@@ -172,7 +172,7 @@ nav button.on{color:var(--band);font-weight:800}
   </div>
   <div class="card"><h2>直近のループ</h2><div id="loops"></div></div>
   <div class="card"><h2>36エンジン</h2><p class="sub" style="margin:0 0 6px">予想に使う要素の一覧です。「重み」が大きいほど、予想に強く効いています（学習で自動的に変わります）。</p><div id="engines"></div></div>
-  <div class="card"><h2>変数（すべて変数化）</h2><p class="sub" style="margin:0 0 6px">「学習」は自動で変わる値、「固定」は運用指針で決まっている値です。「調整可」は分かる方だけが変えてください。ふだんは変えなくて大丈夫です。</p><div id="vars"></div></div>
+  <div class="card"><h2>変数（すべて変数化）</h2><p class="sub" style="margin:0 0 6px">「学習」は結果に合わせて自動で変わる値、「固定」は運用指針で決まっている値、「システム」はシステムが決めた値です。どれも手で変えることはできません。</p><div id="vars"></div></div>
   <div class="card"><h2>変更の履歴</h2><ul class="list" id="changes"></ul></div>
 </section>
 
@@ -213,7 +213,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.15.0";
+const VERSION="3.15.1";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -476,13 +476,13 @@ const zeroT=()=>({w:{},u1:0,u2:0,b:0,t:0});
 /* ---------- 変数（すべて変数化） ---------- */
 const VARS_DEF=[
  ["yen",100,"1点の金額（円）","固定"],["maxPts",3,"1レースの最大点数","固定"],["minPts",1,"1レースの最小点数（見送りなし）","固定"],
- ["candM",8,"買い目候補の数","調整可"],["aKatame",.75,"堅めの的中重視度（0〜1）","学習"],["aStd",.55,"標準の的中重視度","学習"],["aAre",.35,"荒れの的中重視度","学習"],
- ["eLo",2/3,"荒れ境界の理論指数（全数比の何乗）","調整可"],["eHi",1/3,"堅め境界の理論指数","調整可"],["k0",5,"区分の実績補正の事前の強さ（レース相当）","調整可"],["aK0",20,"的中重視度の補正の事前の強さ（レース相当）","調整可"],
- ["torigami",1,"取りガミ判定：オッズ＞点数×この値","調整可"],["eta",.05,"学習率","学習"],["etaMin",.005,"学習率の下限","調整可"],["etaMax",.2,"学習率の上限","調整可"],
- ["cap",.1,"1回で動かす上限","調整可"],["topK",2,"1レースで動かす変数の数","調整可"],["l2g",.02,"過学習防止（全体）","調整可"],["l2d",.3,"過学習防止（グループ別）","調整可"],
- ["dRate",.5,"グループ別補正の学習割合","調整可"],["evalN",50,"自己分析で比べるレース数","調整可"],["eps",.002,"悪化とみなす差","調整可"],
- ["missOdds",.5,"オッズ欠けの補完倍率","調整可"],["venueK0",10,"場別傾向の事前の強さ","調整可"],["riderK0",3,"選手学習の事前の強さ","調整可"],
- ["metaTol",1e-6,"メタループの収束判定","調整可"],["cvEps",.003,"メタループで採用する最小の改善（交差検証）","調整可"],["backupDays",7,"ドライブへの控えを案内するまでの日数","調整可"],["metaQuickN",5,"メタループを簡易にする増加レース数（未満）","調整可"],["metaQuickRate",.1,"メタループを簡易にする増加の割合（未満）","調整可"]
+ ["candM",8,"買い目候補の数","システム"],["aKatame",.75,"堅めの的中重視度（0〜1）","学習"],["aStd",.55,"標準の的中重視度","学習"],["aAre",.35,"荒れの的中重視度","学習"],
+ ["eLo",2/3,"荒れ境界の理論指数（全数比の何乗）","システム"],["eHi",1/3,"堅め境界の理論指数","システム"],["k0",5,"区分の実績補正の事前の強さ（レース相当）","システム"],["aK0",20,"的中重視度の補正の事前の強さ（レース相当）","システム"],
+ ["torigami",1,"取りガミ判定：オッズ＞点数×この値","システム"],["eta",.05,"学習率","学習"],["etaMin",.005,"学習率の下限","システム"],["etaMax",.2,"学習率の上限","システム"],
+ ["cap",.1,"1回で動かす上限","システム"],["topK",2,"1レースで動かす変数の数","システム"],["l2g",.02,"過学習防止（全体）","学習"],["l2d",.3,"過学習防止（グループ別）","学習"],
+ ["dRate",.5,"グループ別補正の学習割合","システム"],["evalN",50,"自己分析で比べるレース数","システム"],["eps",.002,"悪化とみなす差","システム"],
+ ["missOdds",.5,"オッズ欠けの補完倍率","システム"],["venueK0",10,"場別傾向の事前の強さ","システム"],["riderK0",3,"選手学習の事前の強さ","システム"],
+ ["metaTol",1e-6,"メタループの収束判定","システム"],["cvEps",.003,"メタループで採用する最小の改善（交差検証）","システム"],["backupDays",7,"ドライブへの控えを案内するまでの日数","システム"],["metaQuickN",5,"メタループを簡易にする増加レース数（未満）","システム"],["metaQuickRate",.1,"メタループを簡易にする増加の割合（未満）","システム"]
 ].map(([k,v,label,kind])=>({k,v,label,kind}));
 const defaultVars=()=>Object.fromEntries(VARS_DEF.map(d=>[d.k,d.v]));
 
@@ -494,6 +494,8 @@ function migrate(s){
   const d=newState(); s=s&&typeof s==="object"?s:{};
   for(const k of Object.keys(d))if(!(k in s))s[k]=d[k];
   s.vars={...d.vars,...s.vars};
+  // 「固定」と「システム」の値は手で変えられない。読み込んだデータに別の値があっても、システムの値に戻す
+  for(const def of VARS_DEF){const x=+s.vars[def.k];s.vars[def.k]=def.kind==="学習"&&Number.isFinite(x)?x:def.v;}
   for(const p of PARAMS){if(!Number.isFinite(getP(s.theta,p)))setP(s.theta,p,getP(d.theta,p));if(!Number.isFinite(getP(s.theta0,p)))setP(s.theta0,p,getP(d.theta0,p));}
   s.version=VERSION;
   return s;
@@ -1509,7 +1511,7 @@ function renderLearn(){
     else if(e.id==="E36")val="通算 "+(S.loops||0)+"周";
     return `<div class="eng"><span>${e.id}</span><span>${esc(e.name)}<br><span class="sub">${esc(e.kind)}・${esc(e.src)}${e.id<="E26"?"・稼働 "+used(e.id)+"レース":""}</span></span><span class="st">${esc(val)}</span></div>`;}).join("");
   $("vars").innerHTML=`<div class="scroll"><table><thead><tr><th>変数</th><th class="n">値</th><th>種類</th></tr></thead><tbody>${
-    K.VARS_DEF.map(d=>`<tr><td>${esc(d.label)}</td><td class="n">${d.kind==="調整可"?`<input data-var="${d.k}" value="${+(+S.vars[d.k]).toPrecision(4)}" inputmode="decimal" style="width:92px;text-align:right;padding:6px">`:+(+S.vars[d.k]).toPrecision(4)}</td><td class="sub">${esc(d.kind)}</td></tr>`).join("")}</tbody></table></div>`;
+    K.VARS_DEF.map(d=>`<tr><td>${esc(d.label)}</td><td class="n">${+(+S.vars[d.k]).toPrecision(4)}</td><td class="sub">${esc(d.kind)}</td></tr>`).join("")}</tbody></table></div>`;
   const m=(S.metaRuns||[]).slice(-1)[0];
   // 読み込みや照合で最新の見直しが変わったら、表示もそれに合わせる（実行中は触らない）
   if(m&&$("metaMsg").dataset.at!==m.at&&!$("doMeta").disabled){$("metaMsg").innerHTML=metaSummary(m);$("metaMsg").dataset.at=m.at;}
@@ -1592,11 +1594,6 @@ function alertBox(r){
   $("settleOut").innerHTML=`<div class="card"><h2>${esc(r.id)}（旧版記録）</h2><p>買い目 ${r.pred.bets.map(b=>esc(b.key)).join("・")}　結果 ${esc(r.result?.winners?.[0]?.key)}　${r.settle.hit?"的中":"不的中"}　${yen(r.settle.profit)}</p>
   ${r.settle.bets.map(b=>`<p class="why"><b>${esc(b.key)} 勝因</b> ${esc(b.win)}</p><p class="why"><b>敗因</b> ${esc(b.loss)}</p>`).join("")}<p class="sub">${esc(r.settle.note||"")}</p></div>`;tab("kekka");
 }
-$("vars").addEventListener("change",async e=>{
-  const k=e.target.dataset.var;if(!k)return;const v=Number(e.target.value);
-  if(!isFinite(v)){e.target.value=S.vars[k];return;}
-  S.vars[k]=v;S.updatedAt=new Date().toISOString();await Store.save([]);
-});
 $("autoDrive").onchange=()=>{try{localStorage.setItem(LOCALKEY+"-auto",$("autoDrive").checked?"1":"0");}catch(e){}};
 $("saveFull").onclick=async()=>{
   if(!Drive.avail()){msg("driveMsg","このページからはドライブを使えません。「ファイルに書き出す」を使ってください。","err");return;}
