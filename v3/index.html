@@ -153,7 +153,7 @@ nav button.on{color:var(--band);font-weight:800}
 
 <section class="tab" id="t-seiseki">
   <div class="card"><h2>成績</h2>
-    <div class="row" role="group"><button class="sm" data-view="live">実戦</button><button class="sm" data-view="replay">再現（過去データ）</button><button class="sm" data-view="all">すべて</button></div>
+    <div class="row" role="group" id="viewRow"><button class="sm" data-view="live">実戦</button><button class="sm" data-view="replay">再現（過去データ）</button><button class="sm" data-view="all">すべて</button></div>
     <div id="kpi" style="margin-top:10px"></div>
     <p class="sub" id="kpiNote" style="margin:8px 0 0"></p>
     <div class="chart" id="recChart" hidden></div>
@@ -163,6 +163,7 @@ nav button.on{color:var(--band);font-weight:800}
 </section>
 
 <section class="tab" id="t-gakushu">
+  <p class="sub" style="margin:0 4px 10px">このタブでは、アプリが裏で行っている学習の中身を見られます。学習は結果を照合するたびに自動で進むので、ふだんは見なくても大丈夫です。</p>
   <div class="card"><h2>メタループ</h2>
     <p class="sub" style="margin:0 0 8px">結果を照合した全レースを使って、予想の調整をまとめて見直します。見直しても良くならないときは、今の調整のまま使います。終わるまで自動で続けます。</p>
     <div class="row"><button class="main" id="doMeta" style="flex:1">メタループを実行</button><button class="sm" id="stopMeta" hidden>止める</button></div>
@@ -170,8 +171,8 @@ nav button.on{color:var(--band);font-weight:800}
     <div id="metaMsg"></div>
   </div>
   <div class="card"><h2>直近のループ</h2><div id="loops"></div></div>
-  <div class="card"><h2>36エンジン</h2><div id="engines"></div></div>
-  <div class="card"><h2>変数（すべて変数化）</h2><p class="sub" style="margin:0 0 6px">「学習」は自動で更新されます。「固定」は運用指針で決まっている値です。</p><div id="vars"></div></div>
+  <div class="card"><h2>36エンジン</h2><p class="sub" style="margin:0 0 6px">予想に使う要素の一覧です。「重み」が大きいほど、予想に強く効いています（学習で自動的に変わります）。</p><div id="engines"></div></div>
+  <div class="card"><h2>変数（すべて変数化）</h2><p class="sub" style="margin:0 0 6px">「学習」は自動で変わる値、「固定」は運用指針で決まっている値です。「調整可」は分かる方だけが変えてください。ふだんは変えなくて大丈夫です。</p><div id="vars"></div></div>
   <div class="card"><h2>変更の履歴</h2><ul class="list" id="changes"></ul></div>
 </section>
 
@@ -212,7 +213,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.14.1";
+const VERSION="3.15.0";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -673,17 +674,18 @@ function predict(race,state){
   const mRank={};
   if(F.lqm)F.lqm.map((x,j)=>({x,j})).sort((a,b)=>b.x-a.x).forEach((o,i)=>mRank[F.keys[o.j]]=i+1);
   const ooda={
-    観察:`${F.n}車立・オッズ${F.nOdds}/${F.keys.length}通り（全数）・並び${race.lines.length?race.lines.map(l=>l.join("")).join(" / "):"なし"}・天候${race.meta.weather??"未取得"}・風速${race.meta.wind??"未取得"}m`,
-    状況判断:`選手エンジン${actN}/26稼働・${cls.cat}（上位3組の確率${r2(cls.P3*100,1)}%→実績補正後${r2(cls.P3c*100,1)}%、境界 荒れ<${r2(cls.Tlo*100,1)}%・堅め≥${r2(cls.Thi*100,1)}%）`,
-    意思決定:`${pick.bets.length}点 ${pick.bets.map(b=>b.key).join("・")}（的中確率${r2(pick.phit*100,1)}%・期待回収率${r2(pick.roi*100,0)}%）`,
-    実行:`記録して結果待ち。結果表を貼ると照合・学習へ進む`};
-  const pdca={計画:`目標：的中確率${r2(pick.phit*100,1)}%・期待回収率${r2(pick.roi*100,0)}%・投資${pick.bets.length*state.vars.yen}円・取りガミ${pick.torigamiSafe?"なし":"あり（警告）"}`,実行:"予想を記録",評価:"結果待ち",改善:"結果待ち"};
+    観察:`${F.n}車立・3連複のオッズ ${F.keys.length}通りのうち${F.nOdds}通り・並び ${race.lines.length?race.lines.map(l=>l.join("-")).join(" / "):"読み取れず"}・天気 ${race.meta.weather??"取得できず"}・風速 ${race.meta.wind!=null?race.meta.wind+"m":"取得できず"}`,
+    状況判断:`選手の評価に使えた要素 ${actN}/26・区分「${cls.cat}」（人気上位3組で決まる見込み ${r2(cls.P3*100,1)}%、これまでの実績で補正して ${r2(cls.P3c*100,1)}%。${r2(cls.Thi*100,1)}%以上で「堅め」、${r2(cls.Tlo*100,1)}%未満で「荒れ」）`,
+    意思決定:`${pick.bets.length}点 ${pick.bets.map(b=>b.key).join("・")}（的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%）`,
+    実行:`予想を記録して結果待ち。結果を貼ると、当たり外れの確認と学習に進みます`};
+  const pdca={計画:`目標：的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%・投資 ${pick.bets.length*state.vars.yen}円・取りガミ${pick.torigamiSafe?"なし":"のおそれあり"}`,実行:"予想を記録",評価:"結果待ち",改善:"結果待ち"};
   return {F,pred:{at:new Date().toISOString(),cat:cls.cat,cls,bets:pick.bets,phit:pick.phit,roi:pick.roi,a:pick.a,forced:pick.forced,torigamiSafe:pick.torigamiSafe,
     rank,marg,top,contrib,mRank,beta:d.beta,tau:d.tau,actN,act:{...F.act},ooda,pdca}};
 }
 
 /* ---------- 勝因・敗因（E35） ---------- */
 const EN=Object.fromEntries(ENGINES.map(e=>[e.id,e.name]));
+const plainLabel=l=>String(l||"").replace(/^E\d+\s*/u,"");
 function why(list,sign){
   const agg={};for(const x of list||[])agg[x.e]=(agg[x.e]||0)+x.c;
   const xs=Object.entries(agg).map(([e,c])=>({e,c})).filter(x=>sign>0?x.c>0:x.c<0).sort((a,b)=>sign>0?b.c-a.c:a.c-b.c).slice(0,2);
@@ -699,13 +701,13 @@ function analyze(race,res){
     const match=B.filter(x=>R.has(x)), miss=[...R].filter(x=>!B.includes(x)), wrong=B.filter(x=>!R.has(x));
     let w,l;
     if(hit){
-      w=`3車的中（${B.map(x=>x+"番 評価"+P.rank[x]+"位").join("、")}）。主な根拠：${why([].concat(...B.map(x=>P.contrib[x]||[])),1)}`;
+      w=`3車とも3着以内（${B.map(x=>x+"番 評価"+P.rank[x]+"位").join("、")}）。主な根拠：${why([].concat(...B.map(x=>P.contrib[x]||[])),1)}`;
       const weak=B.reduce((a,x)=>P.rank[x]>P.rank[a]?x:a,B[0]);
-      l=P.rank[weak]>3?`${weak}番（${nm(weak)}）の評価が${P.rank[weak]}位と低く、点数配分に余地。弱く見た理由：${why(P.contrib[weak],-1)}`:"この買い目の弱点は小さい（3車とも評価上位）。他の買い目で投資が分散した";
+      l=P.rank[weak]>3?`${weak}番（${nm(weak)}）の評価が${P.rank[weak]}位と低く、買い目の配分に見直しの余地。低く見た理由：${why(P.contrib[weak],-1)}`:"この買い目の弱点は小さい（3車とも評価上位）。ほかの買い目にもお金を分けた分だけ、回収が減った";
     }else{
-      w=match.length?`${match.map(x=>x+"番（評価"+P.rank[x]+"位・"+(fin[x]?.rank?fin[x].rank+"着":"着順不明")+"）").join("、")}は的中。根拠：${why([].concat(...match.map(x=>P.contrib[x]||[])),1)}`:"一致した車はなし";
-      const ms=miss.map(x=>`${x}番（${nm(x)}・評価${P.rank[x]}位・${fin[x]?.rank??"?"}着${fin[x]?.method?"・"+fin[x].method:""}）を外した。低く見た理由：${why(P.contrib[x],-1)}`);
-      const ws=wrong.map(x=>`${x}番（評価${P.rank[x]}位）は${fin[x]?.rank?fin[x].rank+"着":"圏外"}。重く見すぎた要素：${why(P.contrib[x],1)}`);
+      w=match.length?`${match.map(x=>x+"番（評価"+P.rank[x]+"位"+(fin[x]?.rank?"・"+fin[x].rank+"着":"")+"）").join("、")}は3着以内に入った。根拠：${why([].concat(...match.map(x=>P.contrib[x]||[])),1)}`:"3着以内に入った車は、この買い目になかった";
+      const ms=miss.map(x=>`${x}番（${nm(x)}・評価${P.rank[x]}位${fin[x]?.rank?"・"+fin[x].rank+"着":""}${fin[x]?.method?"・"+fin[x].method:""}）を買い目に入れていなかった。低く見た理由：${why(P.contrib[x],-1)}`);
+      const ws=wrong.map(x=>`${x}番（評価${P.rank[x]}位）は${fin[x]?.rank?fin[x].rank+"着":"4着以下"}。重く見すぎた要素：${why(P.contrib[x],1)}`);
       l=[...ms,...ws].join("。");
     }
     return {key:b.key,odds:b.odds,p:b.p,hit,win:w,loss:l};
@@ -815,17 +817,18 @@ function settle(race,res,state,all){
   absorb(state,race,res);
   const L=learnOne(state,race,all);
   const lossNow=F&&wins[0]?lossOf(F,effTheta(state,F),wins[0].key):null;
-  const inact=FEAT.filter(e=>!P.act[e]).map(e=>e+" "+EN[e]);
-  const inc=(L.changes||[]).filter(c=>c.d>0).map(c=>c.label+" +"+c.d), dec=(L.changes||[]).filter(c=>c.d<0).map(c=>c.label+" "+c.d);
-  const smallW=FEAT.filter(e=>Math.abs(state.theta.w[e]||0)<.005&&Math.abs(W0[e])<.005).map(e=>e+" "+EN[e]);
+  const inact=FEAT.filter(e=>!P.act[e]).map(e=>EN[e]);
+  const inc=(L.changes||[]).filter(c=>c.d>0).map(c=>plainLabel(c.label)), dec=(L.changes||[]).filter(c=>c.d<0).map(c=>plainLabel(c.label));
+  const smallW=FEAT.filter(e=>Math.abs(state.theta.w[e]||0)<.005&&Math.abs(W0[e])<.005).map(e=>EN[e]);
+  const chg=(L.changes||[]).map(c=>plainLabel(c.label)+"（"+(c.d>0?"上げた":"下げた")+"）");
   const pHit=sum(P.bets.map(b=>b.p));
   race.settle={at:new Date().toISOString(),hit:an.bets.some(b=>b.hit),refunds:an.bets.filter(b=>b.refund).length,stake,ret,profit:ret-stake,bets:an.bets,note:an.note,P3hit:an.P3hit,estimated:res.estimated,
     learn:{kept:L.kept,Lb:L.Lb,La:L.La,eta:L.eta,changes:L.changes||[],skipped:L.skipped||null},
-    pdca:{...P.pdca,実行:`${P.bets.length}点 ${stake}円`,評価:`${an.bets.some(b=>b.hit)?"的中":"不的中"}${an.bets.some(b=>b.refund)?"・一部返還":""}（予想した的中確率${r2(pHit*100,1)}%）・払戻${ret}円・収支${ret-stake>=0?"+":""}${ret-stake}円`,
-      改善:L.skipped?L.skipped:L.kept?`変数${(L.changes||[]).length}個を更新（${(L.changes||[]).map(c=>c.label+(c.d>0?" +":" ")+c.d).join("、")||"変更なし"}）`:`更新すると直近${v.evalN}レースの成績が悪化するため巻き戻し・学習率を下げた`},
-    A:{改善:(L.changes||[]).map(c=>c.label).join("、")||"なし",改良:`学習率→${r2(L.eta,4)}`,実装:L.kept?"反映":"保留",自己分析:L.Lb!=null?`直近${Math.min(v.evalN,settledOf(all).length)}レースの損失 ${r2(L.Lb,4)}→${r2(L.La,4)}`:"比較対象なし",再実装:L.kept?"維持":"巻き戻し",ループ:`通算${state.loops}周`},
-    B:{必要なもの:inact.length?inact.slice(0,6).join("、")+(inact.length>6?" ほか":""):"不足なし",増やすべきもの:inc.join("、")||"なし",直すべきもの:(race.notes||[]).join("、")||(L.kept?"なし":"今回の更新（巻き戻し済み）"),
-      調整すべきもの:dec.join("、")||"なし",削除すべきもの:smallW.length?smallW.join("、")+"（重み0のまま。削除せず待機）":"なし",ループ:`通算${state.loops}周`},
+    pdca:{...P.pdca,実行:`${P.bets.length}点 ${stake}円`,評価:`${an.bets.some(b=>b.hit)?"的中":"不的中"}${an.bets.some(b=>b.refund)?"・一部返還":""}（当たる見込みは ${r2(pHit*100,1)}%）・払戻 ${ret}円・収支 ${ret-stake>=0?"+":"−"}${Math.abs(ret-stake)}円`,
+      改善:L.skipped?L.skipped:L.kept?(chg.length?"見直した要素："+chg.join("、"):"見直しはなし"):`見直すと直近${v.evalN}レースの成績が悪くなるため元に戻し、学ぶ速さを下げた`},
+    A:{改善:chg.join("、")||"なし",改良:`学ぶ速さ ${r2(L.eta,4)}`,実装:L.kept?"反映した":"反映しなかった",自己分析:L.Lb!=null?`直近${Math.min(v.evalN,settledOf(all).length)}レースの外れ具合（小さいほど良い）：学ぶ前 ${r2(L.Lb,4)}　学んだ後 ${r2(L.La,4)}`:"比べるレースがまだない",再実装:L.kept?"そのまま使う":"元に戻した",ループ:`通算${state.loops}周`},
+    B:{必要なもの:inact.length?inact.slice(0,6).join("、")+(inact.length>6?" ほか":"")+"（このレースでは情報がなく使えなかった）":"不足なし",増やすべきもの:inc.length?inc.join("、")+"（重みを少し上げた）":"なし",直すべきもの:(race.notes||[]).join("、")||(L.kept?"なし":"今回の見直し（元に戻し済み）"),
+      調整すべきもの:dec.length?dec.join("、")+"（重みを少し下げた）":"なし",削除すべきもの:smallW.length?smallW.join("、")+"（今は効いていないが、削除せず待機）":"なし",ループ:`通算${state.loops}周`},
     lossNow};
   state.changes=[...(state.changes||[]),{at:race.settle.at,race:race.id,kept:L.kept,changes:L.changes||[]}].slice(-200);
   return race;
@@ -982,7 +985,7 @@ function stats(races){
 
 return {VERSION,normal,keyOf,C3,identity,gradeOf,parseEntry,parseResult,parseRiders,parseLines,parseOdds,ENGINES,FEAT,PARAMS,W0,VARS_DEF,
   newState,migrate,features,effTheta,dist,classify,choose,buildRace,predict,analyze,settle,learnOne,metaLoop,tuneA,stats,settledOf,evalLoss,
-  objective,getP,prior,lossGrad,fit,kappaOf,nameKey,r2,clone,bankOf,EN};
+  objective,getP,prior,lossGrad,fit,kappaOf,nameKey,r2,clone,bankOf,EN,plainLabel};
 })();
 
 
@@ -1282,13 +1285,13 @@ function showPrediction(r){
     <div class="sub">${esc(m.gk)}・${m.n}車立${m.girls?"・ガールズ":""}・バンク${m.bank??"—"}m${m.indoor?"（屋内）":""}・天候${esc(m.weather??"未取得")}・風速${m.wind??"—"}m${m.wxSrc?"（"+esc(m.wxSrc)+"）":""}${r.revisions?"・再予想"+r.revisions+"回":""}${r.oddsAt?"・オッズ取込 "+esc(new Date(r.oddsAt).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})):""}</div>
     <div class="meter" aria-label="区分メーター"><i style="left:${pos(c.P3c)}%"></i></div>
     <div class="meter-l"><span>荒れ</span><span>標準</span><span>堅め</span></div>
-    <p class="sub" style="margin:6px 0 0">上位3組の確率 ${pct(c.P3)}（${esc(c.src)}）× 実績補正 ${c.kappa.toFixed(3)} ＝ ${pct(c.P3c)}。境界は全数${K.C3(m.n)}通りからの理論値：荒れ＜${pct(c.Tlo)}、堅め≧${pct(c.Thi)}。</p>
+    <p class="sub" style="margin:6px 0 0">人気上位3組で決まる見込み ${pct(c.P3c)}（オッズから ${pct(c.P3)}、これまでの実績で補正）。${pct(c.Thi)}以上で「堅め」、${pct(c.Tlo)}未満で「荒れ」、その間が「標準」です。</p>
   </div>
   <div class="card new">
     <h2>買い目　<span class="sub">3連複・${P.bets.length}点・${yen(P.bets.length*yenPt)}</span></h2>
-    ${P.bets.map(b=>`<div class="bet"><div>${cars(b.key)}</div><div><b>${esc(b.key)}</b><div class="sub">的中確率 ${pct(b.p)}・期待回収 ${b.ev!=null?pct(b.ev,0):"—"}</div></div><div class="num big">${b.odds!=null?b.odds.toFixed(1)+"<small style='font-size:14px'>倍</small>":"—"}</div></div>`).join("")}
-    <div class="kpi" style="margin-top:8px"><div><b>${pct(P.phit)}</b><span>的中確率（合計）</span></div><div><b>${pct(P.roi,0)}</b><span>期待回収率</span></div><div><b class="${P.torigamiSafe?"hit":"warn"}">${P.torigamiSafe?"なし":"注意"}</b><span>取りガミ</span></div></div>
-    ${(()=>{const c=K.stats(allRaces()).cat[P.cat];return c&&c.calN?`<p class="sub" style="margin:8px 0 0">これまでの「${esc(P.cat)}」：予想した的中数 ${c.expHits.toFixed(1)} に対し実際 ${c.hits}（${c.calN}レース）・期待回収 ${yen(c.expRet)} に対し実回収 ${yen(c.realRet)}</p>`:"";})()}
+    ${P.bets.map(b=>`<div class="bet"><div>${cars(b.key)}</div><div><b>${esc(b.key)}</b><div class="sub">的中確率 ${pct(b.p)}・見込みの回収率 ${b.ev!=null?pct(b.ev,0):"—"}</div></div><div class="num big">${b.odds!=null?b.odds.toFixed(1)+"<small style='font-size:14px'>倍</small>":"—"}</div></div>`).join("")}
+    <div class="kpi" style="margin-top:8px"><div><b>${pct(P.phit)}</b><span>的中確率（合計）</span></div><div><b>${pct(P.roi,0)}</b><span>見込みの回収率</span></div><div><b class="${P.torigamiSafe?"hit":"warn"}">${P.torigamiSafe?"なし":"注意"}</b><span>取りガミ</span></div></div>
+    ${(()=>{const c=K.stats(allRaces()).cat[P.cat];return c&&c.calN?`<p class="sub" style="margin:8px 0 0">これまでの「${esc(P.cat)}」${c.calN}レース：的中の見込み ${c.expHits.toFixed(1)}回に対し実際 ${c.hits}回・回収の見込み ${yen(c.expRet)}に対し実際 ${yen(c.realRet)}</p>`:"";})()}
     ${P.forced?`<div class="msg warn">取りガミにならない組合せが無いため、最上位の1点にしています。</div>`:""}
   </div>
   <div class="card new">
@@ -1297,12 +1300,12 @@ function showPrediction(r){
     ${riders.map(x=>`<tr><td>${car(x.id)}</td><td>${esc(x.name)}<div class="sub">${esc(x.cls??"")} ${esc(x.style??"")} ${x.score??"—"}点${x.mark?" "+esc(x.mark):""}</div></td><td class="n">${P.rank[x.id]}位</td><td class="n">${pct(P.marg[x.id],0)}</td><td class="sub">${esc((P.contrib[x.id]||[]).filter(c=>c.c>0).slice(0,2).map(c=>K.EN[c.e]).join("・")||"—")}</td></tr>`).join("")}
     </tbody></table></div>
     <p class="sub" style="margin:6px 0 0">並び：${r.lines.length?r.lines.map(l=>l.join("→")).join("　/　"):"読み取れず（ライン系エンジンは待機）"}</p>
-    <details><summary>確率の上位10組（モデル統合と市場）</summary>
-      <div class="scroll"><table><thead><tr><th>組番</th><th class="n">オッズ</th><th class="n">統合</th><th class="n">市場</th></tr></thead><tbody>
+    <details><summary>当たりやすい組 上位10</summary>
+      <div class="scroll"><table><thead><tr><th>組番</th><th class="n">オッズ</th><th class="n">予想</th><th class="n">オッズだけ</th></tr></thead><tbody>
       ${P.top.map(t=>`<tr><td>${cars(t.key)}</td><td class="n">${t.odds??"—"}</td><td class="n">${pct(t.p)}</td><td class="n">${pct(t.mk)}</td></tr>`).join("")}</tbody></table></div>
-      <p class="sub">モデルの比率 ${pct(P.beta)}・市場の鋭さ ${P.tau.toFixed(3)}（どちらも学習で変わります）</p>
+      <p class="sub">「予想」は選手の評価とオッズを合わせた的中確率、「オッズだけ」はオッズから見た的中確率です。合わせ方は学習で少しずつ変わります。</p>
     </details>
-    <details><summary>観察・状況判断・意思決定・実行</summary><dl class="loop">${Object.entries(P.ooda).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></details>
+    <details><summary>観察・状況判断・意思決定・実行</summary><dl class="loop">${Object.entries(P.ooda).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(plainText(v))}</dd>`).join("")}</dl></details>
     <details><summary>36エンジンの稼働（${engOn.filter(x=>x.st==="稼働").length}/36）</summary>${engOn.map(({e,st})=>`<div class="eng"><span>${e.id}</span><span>${esc(e.name)} <span class="sub">${esc(e.src)}</span></span><span class="st ${st==="稼働"?"hit":"sub"}">${esc(st)}</span></div>`).join("")}</details>
     <details><summary>読み取った内容を直す</summary>
       <div class="grid" style="margin-top:6px">
@@ -1398,13 +1401,24 @@ function showSettle(r){
       <p class="why"><b>勝因</b>　${esc(b.win)}</p><p class="why"><b>敗因</b>　${esc(b.loss)}</p></div>`).join("")}
   </div>
   <div class="card new"><h2>学習（1レース1周）</h2>
-    <p style="margin:0 0 6px">${lr.skipped?esc(lr.skipped):lr.kept?"更新を反映しました。":"更新すると成績が悪化するため巻き戻しました（過学習・負のスパイラルの防止）。"}</p>
+    <p style="margin:0 0 6px">${lr.skipped?esc(lr.skipped):lr.kept?"このレースから学んだ内容を反映しました。":"反映すると最近の成績が悪くなるため、元に戻しました（悪い方向へ学ばないための仕組み）。"}</p>
     ${r.metaAuto?.mode==="簡易"?`<p class="sub" style="margin:0 0 6px">このレースを加えて、予想の調整を自動で学び直しました。</p>`:r.metaAuto?.mode==="要全体"?`<p class="sub" style="margin:0 0 6px">照合済みのレースが前回のメタループから${r.metaAuto.newN}件増えたため、自動の簡易調整では足りません。「学習」タブの「メタループを実行」で全体を見直してください。</p>`:""}
     ${loopHtml(st)}
   </div>`;
 }
+// 以前の版で記録した文も、表示するときに分かりやすい言葉へ置き換える
+const plainText=s=>String(s??"")
+  .replace(/直近(\d+)レースの損失 ([\d.]+)→([\d.]+)/gu,"直近$1レースの外れ具合（小さいほど良い）：学ぶ前 $2　学んだ後 $3")
+  .replace(/変数(\d+)個を更新（([^）]*)）/gu,(m,n,x)=>"見直した要素："+x.replace(/E\d{2}\s*/gu,"").replace(/\s*([+-])[\d.]+/gu,(q,sg)=>sg==="+"?"（上げた）":"（下げた）"))
+  .replace(/学習率→/gu,"学ぶ速さ ").replace(/期待回収率/gu,"見込みの回収率").replace(/予想した的中確率/gu,"当たる見込みは ")
+  .replace(/上位3組の確率/gu,"人気上位3組で決まる見込み ").replace(/→実績補正後/gu,"、実績で補正して ")
+  .replace(/境界 荒れ<([\d.]+)%・堅め≥([\d.]+)%/gu,"$2%以上で堅め・$1%未満で荒れ").replace(/未取得m/gu,"未取得")
+  .replace(/選手エンジン(\d+)\/26稼働/gu,"選手の評価に使えた要素 $1/26").replace(/全数/gu,"すべての組")
+  .replace(/巻き戻し/gu,"元に戻した").replace(/^反映$/u,"反映した").replace(/^維持$/u,"そのまま使う").replace(/^保留$/u,"反映しなかった")
+  .replace(/（重み0のまま。削除せず待機）/gu,"（今は効いていないが、削除せず待機）")
+  .replace(/E\d{2}\s*/gu,"").replace(/ ([+-][\d.]+)(?=、|$)/gu,(m,x)=>x.startsWith("+")?"（上げた）":"（下げた）");
 function loopHtml(st){
-  const blk=(t,o)=>o?`<h3>${t}</h3><dl class="loop">${Object.entries(o).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`:"";
+  const blk=(t,o)=>o?`<h3>${t}</h3><dl class="loop">${Object.entries(o).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(plainText(v))}</dd>`).join("")}</dl>`:"";
   return blk("計画・実行・評価・改善",st.pdca)+blk("①改善 ②改良 ③実装 ④自己分析 ⑤再実装 ⑥ループ",st.A)+blk("①必要なもの ②増やすべきもの ③直すべきもの ④調整すべきもの ⑤削除すべきもの ⑥ループ",st.B);
 }
 
@@ -1458,15 +1472,17 @@ function renderStats(){
     <div><b>${pct(s.races?s.hitRaces/s.races:null)}</b><span>レース的中率</span></div><div><b>${pct(s.pts?s.hitPts/s.pts:null)}</b><span>点的中率（${s.hitPts}/${s.pts}）</span></div>
     <div><b>${yen(s.stake)}</b><span>投資</span></div><div><b>${yen(s.ret)}</b><span>回収</span></div>
     <div><b class="${s.profit>=0?"hit":"miss"}">${s.profit>=0?"+":""}${yen(s.profit)}</b><span>収支</span></div><div><b>${pct(s.roi,1)}</b><span>回収率</span></div></div>`;
-  $("kpiNote").textContent=viewMode==="replay"?"再現：ドライブに残っていた過去の貼り付けを時系列順に予想→照合→学習した記録（予想はその時点までの学習だけで実施）。":viewMode==="live"?"実戦：レース前に予想した記録（旧版の4レースを含む）。":"";
+  const hasReplay=all.some(r=>r.replay), legacyN=all.filter(r=>r.legacy).length;
+  $("viewRow").hidden=!hasReplay;
+  $("kpiNote").textContent=viewMode==="replay"?"再現：過去に貼り付けたレースを、日付の順に予想し直して確かめた記録です（それぞれ、そのレースより前の学習だけで予想）。":viewMode==="live"&&hasReplay?"実戦：レース前に予想した記録です"+(legacyN?"（以前の版の"+legacyN+"レースを含む）。":"。"):"";
   drawChart(pick.filter(r=>r.settle));
   const by=K.stats(pick);
   const tbl=(title,o)=>`<h3>${title}</h3><div class="scroll"><table><thead><tr><th></th><th class="n">レース</th><th class="n">的中</th><th class="n">投資</th><th class="n">回収</th><th class="n">回収率</th></tr></thead><tbody>${
     Object.entries(o).sort((a,b)=>b[1].races-a[1].races).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.races}</td><td class="n">${v.hitRaces}</td><td class="n">${yen(v.stake)}</td><td class="n">${yen(v.ret)}</td><td class="n">${pct(v.roi,0)}</td></tr>`).join("")||`<tr><td colspan="6" class="sub">まだありません</td></tr>`}</tbody></table></div>`;
   const cal=Object.entries({全体:by.all,...by.cat}).filter(([,v])=>v.calN>0);
-  const calHtml=`<h3>自己分析（予想の理論値と実際）</h3><div class="scroll"><table><thead><tr><th></th><th class="n">予想した的中数</th><th class="n">実際</th><th class="n">期待回収</th><th class="n">実回収</th></tr></thead><tbody>${
+  const calHtml=`<h3>自己分析（見込みと実際の比べ）</h3><div class="scroll"><table><thead><tr><th></th><th class="n">的中の見込み</th><th class="n">実際の的中</th><th class="n">回収の見込み</th><th class="n">実際の回収</th></tr></thead><tbody>${
     cal.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.expHits.toFixed(1)}</td><td class="n">${v.hits}/${v.calN}</td><td class="n">${yen(v.expRet)}</td><td class="n">${yen(v.realRet)}</td></tr>`).join("")||`<tr><td colspan="5" class="sub">まだありません</td></tr>`}</tbody></table></div>
-    <p class="sub" style="margin:4px 0 0">予想した的中数＝各レースの的中確率の合計。実際と離れている区分は、学習とメタループで補正されていきます。</p>`;
+    <p class="sub" style="margin:4px 0 0">的中の見込み＝各レースの的中確率を足したもの（回数）。実際との差が大きい区分は、学習で少しずつ直していきます。</p>`;
   $("breakdown").innerHTML=calHtml+tbl("区分",by.cat)+tbl("グレード・ガールズ",by.grade)+tbl("車立",by.cars)+tbl("競輪場",by.venue);
   $("raceList").innerHTML=[...pick].reverse().slice(0,150).map(r=>{
     const st=r.settle;
@@ -1497,7 +1513,7 @@ function renderLearn(){
   const m=(S.metaRuns||[]).slice(-1)[0];
   // 読み込みや照合で最新の見直しが変わったら、表示もそれに合わせる（実行中は触らない）
   if(m&&$("metaMsg").dataset.at!==m.at&&!$("doMeta").disabled){$("metaMsg").innerHTML=metaSummary(m);$("metaMsg").dataset.at=m.at;}
-  $("changes").innerHTML=(S.changes||[]).slice(-20).reverse().map(c=>`<li><b>${esc(c.race)}</b> <span class="sub">${c.kept?"反映":"巻き戻し"}</span><div class="sub">${esc((c.changes||[]).map(x=>x.label+(x.d>0?" +":" ")+x.d).join("、")||"変更なし")}</div></li>`).join("")||`<li class="sub">まだありません</li>`;
+  $("changes").innerHTML=(S.changes||[]).slice(-20).reverse().map(c=>`<li><b>${esc(c.race)}</b> <span class="sub">${c.kept?"反映":"元に戻した"}</span><div class="sub">${esc((c.changes||[]).map(x=>K.plainLabel(x.label)+"（"+(x.d>0?"上げた":"下げた")+"）").join("、")||"変更なし")}</div></li>`).join("")||`<li class="sub">まだありません</li>`;
 }
 // 一般の競輪ファンが読んでも分かる言葉で。「強さ→数字」のような作る側の書き方はしない
 const runScore=m=>{if(m.adopted&&m.chosen!=null){const c=(m.cv||[]).find(c=>c.lam===m.chosen);if(c)return c.cv;}return m.priorCV;};
@@ -1548,7 +1564,7 @@ function refreshHeader(){
   $("startCard").hidden=n>0;
   $("startRestore").hidden=!Drive.avail();
   $("startImport").hidden=Drive.avail();
-  if(!Drive.avail())$("startNote").textContent=S.seeded?"はじめての方は、これまでの72レースで学習した変数から始まります。予想と照合を重ねるほど、あなたの記録で学習が進みます。":"この端末にはまだ記録がありません。";
+  if(!Drive.avail())$("startNote").textContent=S.seeded?"すぐに使えます。最初は、これまでの72レースで学んだ状態から始まります。予想と結果の照合を重ねるほど、あなたの記録で学習が進みます。":"この端末にはまだ記録がありません。";
   for(const id of ["saveFull","restore","autoDriveRow","driveNote"])if($(id))$(id).hidden=!Drive.avail();
   if($("shareDrive"))$("shareDrive").hidden=Drive.avail()||!canShareFile();
 }
