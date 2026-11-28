@@ -216,7 +216,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.17.0";
+const VERSION="3.17.1";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -1004,7 +1004,9 @@ function stats(races){
     const st=sum(list.map(r=>r.settle.stake)),rt=sum(list.map(r=>r.settle.ret));
     const mod=list.filter(r=>!r.legacy&&r.pred?.phit!=null);
     return {races:list.length,hitRaces:list.filter(r=>r.settle.hit??r.settle.ret>0).length,pts,hitPts,stake:st,ret:rt,profit:rt-st,roi:st?rt/st:0,
-      calN:mod.length,expHits:sum(mod.map(r=>r.pred.phit)),hits:mod.filter(r=>r.settle.hit??r.settle.ret>0).length,expRet:sum(mod.map(r=>r.pred.roi*r.settle.stake)),realRet:sum(mod.map(r=>r.settle.ret)),modStake:sum(mod.map(r=>r.settle.stake))};};
+      calN:mod.length,expHits:sum(mod.map(r=>r.pred.phit)),hits:mod.filter(r=>r.settle.hit??r.settle.ret>0).length,expRet:sum(mod.map(r=>r.pred.roi*r.settle.stake)),realRet:sum(mod.map(r=>r.settle.ret)),modStake:sum(mod.map(r=>r.settle.stake)),
+      ...(()=>{const cf=list.filter(r=>r.pred?.conf?.method==="odds"&&!r.pred.conf.none&&r.pred.conf.p!=null);
+        return {confN:cf.length,confExp:sum(cf.map(r=>r.pred.conf.p)),confHits:cf.filter(r=>r.settle.hit??r.settle.ret>0).length};})()};};
   const by=f=>{const m={};for(const r of rs){const k=f(r);(m[k]=m[k]||[]).push(r);}return Object.fromEntries(Object.entries(m).map(([k,l])=>[k,agg(l)]));};
   return {all:agg(rs),cat:by(r=>r.pred?.cat||"不明"),grade:by(r=>r.meta?.gk||"不明"),cars:by(r=>(r.meta?.n||"?")+"車"),venue:by(r=>r.meta?.venue||"不明"),conf:by(r=>r.pred?.conf?.method==="odds"&&!r.pred.conf.none?"自信度 "+r.pred.conf.level:"記録なし"),
     live:agg(rs.filter(r=>!r.replay)),replay:agg(rs.filter(r=>r.replay))};
@@ -1310,14 +1312,14 @@ function showPrediction(r){
   $("predOut").innerHTML=`
   <div class="card new">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(r.id)}</h2><span class="badge b-${esc(P.cat)}">${esc(P.cat)}</span></div>
-    <div class="sub">${esc(m.gk)}・${m.n}車立${m.girls?"・ガールズ":""}・バンク${m.bank??"—"}m${m.indoor?"（屋内）":""}・天候${esc(m.weather??"未取得")}・風速${m.wind??"—"}m${m.wxSrc?"（"+esc(m.wxSrc)+"）":""}${r.revisions?"・再予想"+r.revisions+"回":""}${r.oddsAt?"・オッズ取込 "+esc(new Date(r.oddsAt).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})):""}</div>
-    <div class="meter" aria-label="区分メーター"><i style="left:${pos(c.P3c)}%"></i></div>
-    <div class="meter-l"><span>荒れ</span><span>標準</span><span>堅め</span></div>
-    <p class="sub" style="margin:6px 0 0">人気上位3組で決まる見込み ${pct(c.P3c)}（オッズから ${pct(c.P3)}、これまでの実績で補正）。${pct(c.Thi)}以上で「堅め」、${pct(c.Tlo)}未満で「荒れ」、その間が「標準」です。</p>
+    <div class="sub">${esc(m.gk)}・${m.n}車立${m.girls?"・ガールズ":""}・バンク${m.bank??"—"}m${m.indoor?"（屋内）":""}${m.weather==null&&m.wind==null?"・天気と風は取得できず":"・天気 "+esc(m.weather??"取得できず")+"・風速 "+(m.wind!=null?m.wind+"m":"取得できず")}${m.wxSrc?"（"+esc(m.wxSrc)+"）":""}${r.revisions?"・再予想"+r.revisions+"回":""}${r.oddsAt?"・オッズ取込 "+esc(new Date(r.oddsAt).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})):""}</div>
     ${(()=>{const cf=P.conf&&P.conf.method==="odds"?P.conf:K.confidence(S,r,P,allRaces().filter(x=>x.id!==r.id));
       if(cf.none)return `<div class="conf"><span>自信度</span><b>—</b><span>オッズがないため出せません</span></div>`;
       return `<div class="conf c-${esc(cf.level)}"><span>自信度</span><b>${esc(cf.level)}</b><span>的中の見込み ${Math.round(cf.p*100)}%</span></div>
     <p class="sub" style="margin:4px 0 0">買い目のどれかが当たる見込みを、オッズから計算し、これまでの実績で補正しています。${Math.round(S.vars.confHi*100)}%以上で「高」、${Math.round(S.vars.confLo*100)}%未満で「低」、その間が「中」です。</p>`;})()}
+    <div class="meter" aria-label="区分メーター"><i style="left:${pos(c.P3c)}%"></i></div>
+    <div class="meter-l"><span>荒れ</span><span>標準</span><span>堅め</span></div>
+    <p class="sub" style="margin:6px 0 0">人気上位3組で決まる見込み ${pct(c.P3c)}（オッズから ${pct(c.P3)}、これまでの実績で補正）。${pct(c.Thi)}以上で「堅め」、${pct(c.Tlo)}未満で「荒れ」、その間が「標準」です。</p>
   </div>
   <div class="card new">
     <h2>買い目　<span class="sub">3連複・${P.bets.length}点・${yen(P.bets.length*yenPt)}</span></h2>
@@ -1513,8 +1515,8 @@ function renderStats(){
     Object.entries(o).sort((a,b)=>b[1].races-a[1].races).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.races}</td><td class="n">${v.hitRaces}</td><td class="n">${yen(v.stake)}</td><td class="n">${yen(v.ret)}</td><td class="n">${pct(v.roi,0)}</td></tr>`).join("")||`<tr><td colspan="6" class="sub">まだありません</td></tr>`}</tbody></table></div>`;
   const cal=Object.entries({全体:by.all,...by.cat}).filter(([,v])=>v.calN>0);
   const calHtml=`<h3>自己分析（見込みと実際の比べ）</h3><div class="scroll"><table><thead><tr><th></th><th class="n">的中の見込み</th><th class="n">実際の的中</th><th class="n">回収の見込み</th><th class="n">実際の回収</th></tr></thead><tbody>${
-    cal.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.expHits.toFixed(1)}</td><td class="n">${v.hits}/${v.calN}</td><td class="n">${yen(v.expRet)}</td><td class="n">${yen(v.realRet)}</td></tr>`).join("")||`<tr><td colspan="5" class="sub">まだありません</td></tr>`}</tbody></table></div>
-    <p class="sub" style="margin:4px 0 0">的中の見込み＝各レースの的中確率を足したもの（回数）。実際との差が大きい区分は、学習で少しずつ直していきます。</p>`;
+    (cal.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.expHits.toFixed(1)}</td><td class="n">${v.hits}/${v.calN}</td><td class="n">${yen(v.expRet)}</td><td class="n">${yen(v.realRet)}</td></tr>`).join("")+(by.all.confN?`<tr><td>自信度の見込み</td><td class="n">${by.all.confExp.toFixed(1)}</td><td class="n">${by.all.confHits}/${by.all.confN}</td><td class="n">—</td><td class="n">—</td></tr>`:""))||`<tr><td colspan="5" class="sub">まだありません</td></tr>`}</tbody></table></div>
+    <p class="sub" style="margin:4px 0 0">的中の見込み＝各レースの的中確率を足したもの（回数）。実際との差が大きい区分は、学習で少しずつ直していきます。「自信度の見込み」は、予想したときに表示した的中の見込みと実際の比べです。</p>`;
   $("breakdown").innerHTML=calHtml+tbl("区分",by.cat)+(Object.keys(by.conf).some(k=>k!=="記録なし")?tbl("自信度（予想したときの表示）",by.conf):"")+tbl("グレード・ガールズ",by.grade)+tbl("車立",by.cars)+tbl("競輪場",by.venue);
   $("raceList").innerHTML=[...pick].reverse().slice(0,150).map(r=>{
     const st=r.settle;
