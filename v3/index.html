@@ -164,7 +164,7 @@ nav button.on{color:var(--band);font-weight:800}
 
 <section class="tab" id="t-gakushu">
   <div class="card"><h2>メタループ</h2>
-    <p class="sub" style="margin:0 0 8px">照合済みの全レースで変数を見直します。過学習を防ぐ強さは交差検証で決め、よくならない変更は採用しません。収束するまで回数の上限なしで回ります。</p>
+    <p class="sub" style="margin:0 0 8px">結果を照合した全レースを使って、予想の調整をまとめて見直します。見直しても良くならないときは、今の調整のまま使います。終わるまで自動で続けます。</p>
     <div class="row"><button class="main" id="doMeta" style="flex:1">メタループを実行</button><button class="sm" id="stopMeta" hidden>止める</button></div>
     <div class="prog" style="margin-top:10px"><i id="metaBar"></i></div>
     <div id="metaMsg"></div>
@@ -212,7 +212,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.14.0";
+const VERSION="3.14.1";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -1399,7 +1399,7 @@ function showSettle(r){
   </div>
   <div class="card new"><h2>学習（1レース1周）</h2>
     <p style="margin:0 0 6px">${lr.skipped?esc(lr.skipped):lr.kept?"更新を反映しました。":"更新すると成績が悪化するため巻き戻しました（過学習・負のスパイラルの防止）。"}</p>
-    ${r.metaAuto?.mode==="簡易"?`<p class="sub" style="margin:0 0 6px">メタループ（簡易）を自動で実行しました（前回選んだ学習の強さのまま、このレースを含めて学習し直し）。</p>`:r.metaAuto?.mode==="要全体"?`<p class="sub" style="margin:0 0 6px">照合済みのレースが前回のメタループから${r.metaAuto.newN}件増えたため、自動の簡易調整では足りません。「学習」タブの「メタループを実行」で全体を見直してください。</p>`:""}
+    ${r.metaAuto?.mode==="簡易"?`<p class="sub" style="margin:0 0 6px">このレースを加えて、予想の調整を自動で学び直しました。</p>`:r.metaAuto?.mode==="要全体"?`<p class="sub" style="margin:0 0 6px">照合済みのレースが前回のメタループから${r.metaAuto.newN}件増えたため、自動の簡易調整では足りません。「学習」タブの「メタループを実行」で全体を見直してください。</p>`:""}
     ${loopHtml(st)}
   </div>`;
 }
@@ -1495,17 +1495,23 @@ function renderLearn(){
   $("vars").innerHTML=`<div class="scroll"><table><thead><tr><th>変数</th><th class="n">値</th><th>種類</th></tr></thead><tbody>${
     K.VARS_DEF.map(d=>`<tr><td>${esc(d.label)}</td><td class="n">${d.kind==="調整可"?`<input data-var="${d.k}" value="${+(+S.vars[d.k]).toPrecision(4)}" inputmode="decimal" style="width:92px;text-align:right;padding:6px">`:+(+S.vars[d.k]).toPrecision(4)}</td><td class="sub">${esc(d.kind)}</td></tr>`).join("")}</tbody></table></div>`;
   const m=(S.metaRuns||[]).slice(-1)[0];
-  if(m&&!$("metaMsg").textContent)$("metaMsg").innerHTML=metaSummary(m);
+  // 読み込みや照合で最新の見直しが変わったら、表示もそれに合わせる（実行中は触らない）
+  if(m&&$("metaMsg").dataset.at!==m.at&&!$("doMeta").disabled){$("metaMsg").innerHTML=metaSummary(m);$("metaMsg").dataset.at=m.at;}
   $("changes").innerHTML=(S.changes||[]).slice(-20).reverse().map(c=>`<li><b>${esc(c.race)}</b> <span class="sub">${c.kept?"反映":"巻き戻し"}</span><div class="sub">${esc((c.changes||[]).map(x=>x.label+(x.d>0?" +":" ")+x.d).join("、")||"変更なし")}</div></li>`).join("")||`<li class="sub">まだありません</li>`;
 }
+// 一般の競輪ファンが読んでも分かる言葉で。「強さ→数字」のような作る側の書き方はしない
+const runScore=m=>{if(m.adopted&&m.chosen!=null){const c=(m.cv||[]).find(c=>c.lam===m.chosen);if(c)return c.cv;}return m.priorCV;};
 function metaSummary(m){
-  if(m.mode==="簡易")return `<div class="msg ok">${esc(new Date(m.at).toLocaleString("ja-JP"))}　簡易（増えたレース ${m.newRaces}件のため、前回の交差検証の結果を使って本学習だけ実行）
-${m.adopted?"強さ "+m.chosen+" で学び直し（損失 "+m.before+" → "+m.after+"）":"前回、事前の変数のほうが良かったため、変数は変えていません"}
-的中重視度：${Object.entries(m.a).map(([k,v])=>k+" "+v.a+"（"+v.n+"レース）").join("、")}</div>`;
-  return `<div class="msg ok">${esc(new Date(m.at).toLocaleString("ja-JP"))}　${m.races}レース・交差検証${m.folds}分割
-事前のまま：${m.priorCV}　/　強さ別：${m.cv.map(c=>c.lam+"→"+c.cv).join("、")}
-${m.adopted?"採用：強さ "+m.chosen+"（損失 "+m.before+" → "+m.after+"）":"どの強さでも事前より良くならないため、変数は変えていません"}
-的中重視度：${Object.entries(m.a).map(([k,v])=>k+" "+v.a+"（"+v.n+"レース）").join("、")}</div>`;
+  const when=esc(new Date(m.at).toLocaleString("ja-JP"));
+  const pick=m.a?Object.entries(m.a).map(([k,v])=>k+" "+Math.round(v.a*100)+"%").join("・"):"";
+  const pickLine=pick?"\n買い目の選び方（的中を重視する割合。残りは配当を重視）：\n"+esc(pick):"";
+  if(m.mode==="簡易")return `<div class="msg ok">${when}\n新しく照合した${m.newRaces}レースを加えて、全${m.races}レースで学び直しました。\n大きな見直しは、照合したレースがもう少し増えたときに行います。${pickLine}</div>`;
+  const runs=S.metaRuns||[], i=runs.indexOf(m);
+  const prev=(i<0?runs:runs.slice(0,i)).filter(x=>x!==m&&x.mode!=="簡易"&&x.cv&&x.priorCV!=null).pop();
+  const now=runScore(m), before=prev?runScore(prev):null;
+  const d=before==null?null:now-before;
+  const verdict=d==null?"":d<-0.005?"前回より良くなりました。":d>0.005?"前回より少し下がりました。":"前回とほぼ同じです。";
+  return `<div class="msg ok">${when}\n全${m.races}レースで見直しました${prev&&m.races>prev.races?"（前回より"+(m.races-prev.races)+"レース増）":""}。\n${m.adopted?"見直した調整を採用しました。":"見直しても今より良くならなかったため、今の調整のまま使います。"}${verdict?"\n予想の精度："+verdict:""}\n外れ具合（小さいほど良い）\n${prev?'<span style="white-space:nowrap">前回 '+before.toFixed(4)+'</span>　<span style="white-space:nowrap">今回 '+now.toFixed(4)+'</span>':'今回 '+now.toFixed(4)}${pickLine}</div>`;
 }
 async function runMeta(force){
   metaStop=false;$("doMeta").disabled=true;$("stopMeta").hidden=false;msg("metaMsg","");
@@ -1515,9 +1521,10 @@ async function runMeta(force){
     for(;;){
       if(metaStop){msg("metaMsg","止めました（途中までの変更は残っています）。");break;}
       const y=g.next().value;if(!y)break;
-      if(y.phase==="検証"){k++;$("metaBar").style.width=Math.min(95,k/total*100)+"%";$("metaMsg").innerHTML=`<div class="msg">検証中：強さ ${y.lam}・${y.fold}/${y.kf}</div>`;}
-      if(y.phase==="本学習"){$("metaBar").style.width="97%";$("metaMsg").innerHTML=`<div class="msg">本学習：${y.it}回目・目的関数 ${y.J.toFixed(5)}</div>`;}
+      if(y.phase==="検証"){k++;$("metaBar").style.width=Math.min(95,k/total*100)+"%";$("metaMsg").innerHTML=`<div class="msg">見直し中… ${Math.round(Math.min(95,k/total*100))}%</div>`;}
+      if(y.phase==="本学習"){$("metaBar").style.width="97%";$("metaMsg").innerHTML=`<div class="msg">仕上げ中…</div>`;}
       if(y.done){$("metaBar").style.width="100%";
+        if(y.run)$("metaMsg").dataset.at=y.run.at;
         $("metaMsg").innerHTML=y.run?metaSummary(y.run):`<div class="msg">${esc(y.msg)}</div>`+(y.skipped?`<button id="forceMeta" style="width:100%;margin-top:8px">それでも最初から実行する</button>`:"");
         if(y.skipped){$("forceMeta").onclick=()=>runMeta(true);}
         break;}
