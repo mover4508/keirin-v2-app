@@ -216,7 +216,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.16.0";
+const VERSION="3.16.1";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -1509,7 +1509,7 @@ function renderStats(){
   $("breakdown").innerHTML=calHtml+tbl("区分",by.cat)+(Object.keys(by.conf).some(k=>k!=="記録なし")?tbl("自信度（予想したときの表示）",by.conf):"")+tbl("グレード・ガールズ",by.grade)+tbl("車立",by.cars)+tbl("競輪場",by.venue);
   $("raceList").innerHTML=[...pick].reverse().slice(0,150).map(r=>{
     const st=r.settle;
-    return `<li><div class="row" style="justify-content:space-between"><b>${esc(r.id)}</b><span class="badge b-${esc(r.pred?.cat||"標準")}" style="font-size:12.5px">${esc(r.pred?.cat||"—")}</span></div>
+    return `<li><div class="row" style="justify-content:space-between"><b>${esc(r.id)}</b><span>${r.pred?.conf?`<span class="sub" style="margin-right:6px">自信度 ${esc(r.pred.conf.level)}</span>`:""}<span class="badge b-${esc(r.pred?.cat||"標準")}" style="font-size:12.5px">${esc(r.pred?.cat||"—")}</span></span></div>
       <div class="row" style="margin-top:4px">${(r.pred?.bets||[]).map(b=>`<span style="margin-right:8px">${cars(b.key)}</span>`).join("")}</div>
       <div class="sub">${st?`結果 ${esc(r.result?.winners?.[0]?.key||"—")}・<b class="${st.hit?"hit":"miss"}">${st.voided?"返還":st.hit?"的中":"不的中"}</b>・${st.profit>=0?"+":""}${yen(st.profit)}`:"結果待ち"}${r.replay?"・再現":""}${r.legacy?"・旧版記録":""}</div>
       <div class="row" style="margin-top:4px"><button class="sm" data-open="${esc(r.id)}">詳しく</button>${!st?`<button class="sm" data-del="${esc(r.id)}">削除</button>`:""}</div></li>`;}).join("")||`<li class="sub">まだ記録がありません</li>`;
@@ -1591,7 +1591,13 @@ function refreshHeader(){
   for(const id of ["saveFull","restore","autoDriveRow","driveNote"])if($(id))$(id).hidden=!Drive.avail();
   if($("shareDrive"))$("shareDrive").hidden=Drive.avail()||!canShareFile();
 }
-function renderAll(){refreshHeader();renderRaceSel();renderStats();renderLearn();renderNag();}
+// 結果待ちの予想で自信度がまだないもの（以前の版で予想したもの）にも、今の実績で自信度を付ける。照合済みのレースには後から付けない
+function fillConf(){
+  const all=allRaces(), touched=[];
+  for(const r of all)if(r.pred&&!r.settle&&!r.legacy&&!r.pred.conf){r.pred.conf={...K.confidence(S,r.pred.cat,all.filter(x=>x.id!==r.id)),late:true};touched.push(r);}
+  if(touched.length)Store.save(touched).catch(()=>{});
+}
+function renderAll(){fillConf();refreshHeader();renderRaceSel();renderStats();renderLearn();renderNag();}
 function tab(name){
   document.querySelectorAll("section.tab").forEach(s=>s.classList.toggle("on",s.id==="t-"+name));
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===name));
