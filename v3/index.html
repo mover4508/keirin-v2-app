@@ -216,7 +216,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.19.1";
+const VERSION="3.20.0";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -487,7 +487,8 @@ const VARS_DEF=[
  ["missOdds",.5,"オッズ欠けの補完倍率","システム"],["venueK0",10,"場別傾向の事前の強さ","システム"],["riderK0",3,"選手学習の事前の強さ","システム"],
  ["metaTol",1e-6,"メタループの収束判定","システム"],["cvEps",.003,"メタループで採用する最小の改善（交差検証）","システム"],["backupDays",7,"ドライブへの控えを案内するまでの日数","システム"],["metaQuickN",5,"メタループを簡易にする増加レース数（未満）","システム"],["metaQuickRate",.1,"メタループを簡易にする増加の割合（未満）","システム"],
  ["confHi",.4,"自信度「高」の目安（的中の見込みがこれ以上）","システム"],["confLo",.25,"自信度「低」の目安（的中の見込みがこれ未満）","システム"],["confM",10,"自信度の実績補正の事前の強さ（レース相当）","システム"],
- ["oddsKeep",.7,"締め切りまでに当たり組のオッズが残る割合（取りガミ防止の見込み）","学習"],["keepQ",.05,"オッズの残り具合の見方（下がり方の大きい方から数えた割合）","システム"],["keepPrior",.7,"オッズの残り具合の初めの目安","システム"],["keepK0",10,"オッズの残り具合の事前の強さ（レース相当）","システム"]
+ ["oddsKeep",.7,"締め切りまでに当たり組のオッズが残る割合（取りガミ防止の見込み）","学習"],["keepQ",.05,"オッズの残り具合の見方（下がり方の大きい方から数えた割合）","システム"],["keepPrior",.7,"オッズの残り具合の初めの目安","システム"],["keepK0",10,"オッズの残り具合の事前の強さ（レース相当）","システム"],
+ ["styleSplit",0.5,"脚質「両」「追」を、逃げ・捲り（差し・マーク）に分ける割合","システム"],["frontBonus",0.5,"ラインの先頭の先行度への加点","システム"],["bankBase",400,"バンクの長さの基準（m）","システム"],["noScoreZ",-1.5,"競走得点がない選手の評価（標準化した値）","システム"],["confCap",0.95,"自信度の的中の見込みの上限","システム"],["etaDown",0.5,"成績が悪くなったときの学ぶ速さの倍率","システム"],["etaUp",1.05,"成績が良くなったときの学ぶ速さの倍率","システム"],["keepMin",0.3,"オッズの残り具合の下限","システム"],["keepMem",300,"オッズの残り具合の記録件数","システム"],["fitStep",0.5,"学習計算の初めの歩幅","システム"],["fitTries",14,"学習計算で歩幅を縮めて試す回数","システム"],["fitGrow",1.4,"学習計算がうまくいったときの歩幅の倍率","システム"],["fitStepMax",20,"学習計算の歩幅の上限","システム"],["fitShrink",0.5,"学習計算がうまくいかないときの歩幅の倍率","システム"],["ladderMin",0.003,"メタループで試す過学習防止の強さ（最小）","システム"],["ladderMax",3,"メタループで試す過学習防止の強さ（最大）","システム"],["metaMinRaces",4,"メタループを実行できる照合済みレース数","システム"],["groupRatio",5,"グループ別の過学習防止の強さ（全体の何倍か）","システム"],["cvFoldsMax",5,"交差検証の分割数の上限","システム"],["cvRacesPerFold",8,"交差検証の1分割あたりのレース数の目安","システム"],["cvIter",120,"交差検証での学習計算の回数","システム"],["cvTol",1e-06,"交差検証での学習計算の収束判定","システム"],["metaChunk",10,"メタループ本学習の1回の区切り（計算回数）","システム"],["aKatameMin",0.6,"堅めの的中重視度の下限","システム"],["aKatameMax",0.95,"堅めの的中重視度の上限","システム"],["aStdMin",0.4,"標準の的中重視度の下限","システム"],["aStdMax",0.7,"標準の的中重視度の上限","システム"],["aAreMin",0.1,"荒れの的中重視度の下限","システム"],["aAreMax",0.5,"荒れの的中重視度の上限","システム"],["aStep",0.05,"的中重視度を調べる刻み","システム"],["metaRunsKeep",50,"メタループの記録を残す件数","システム"],["changesKeep",200,"学習の変更履歴を残す件数","システム"]
 ].map(([k,v,label,kind])=>({k,v,label,kind}));
 const defaultVars=()=>Object.fromEntries(VARS_DEF.map(d=>[d.k,d.v]));
 
@@ -509,12 +510,13 @@ function migrate(s){
 
 /* ---------- 特徴量（エンジンE01〜E26） ---------- */
 function gkOf(meta){return meta.girls?"ガールズ":(meta.grade||"不明");}
+let SPLIT=.5;
 function shares(r){
   const k=r.kim, t=k?k.逃+k.捲+k.差+k.マ:0;
   if(k&&t>0)return {逃:k.逃/t,捲:k.捲/t,差:k.差/t,マ:k.マ/t};
   if(r.style==="逃")return {逃:1,捲:0,差:0,マ:0};
-  if(r.style==="両")return {逃:.5,捲:.5,差:0,マ:0};
-  if(r.style==="追")return {逃:0,捲:0,差:.5,マ:.5};
+  if(r.style==="両")return {逃:SPLIT,捲:1-SPLIT,差:0,マ:0};
+  if(r.style==="追")return {逃:0,捲:0,差:SPLIT,マ:1-SPLIT};
   return null;
 }
 function features(race,state){
@@ -526,9 +528,9 @@ function features(race,state){
   const raw={};
   const col=f=>riders.map(r=>{const x=f(r);return Number.isFinite(x)?x:null;});
   const tot=r=>r.starts?sum(r.starts):0;
-  const sh=riders.map(shares);
+  SPLIT=v.styleSplit;const sh=riders.map(shares);
   const front=r=>{const li=lineOf.get(r.id);return hasLines&&lines[li].length>=2&&posOf.get(r.id)===0?1:0;};
-  const frontness=riders.map((r,i)=>sh[i]?sh[i].逃+(front(r)?.5:0):null);
+  const frontness=riders.map((r,i)=>sh[i]?sh[i].逃+(front(r)?v.frontBonus:0):null);
   raw.E01=col(r=>r.score);
   raw.E02=col(r=>CLS[r.cls]);
   raw.E03=col(r=>r.win);raw.E04=col(r=>r.quin);raw.E05=col(r=>r.place);
@@ -548,7 +550,7 @@ function features(race,state){
   const wind=meta.indoor?0:meta.wind, rain=meta.weather?(meta.weather==="雨"||meta.weather==="雪"?1:0):null;
   raw.E22=frontness.map(f=>f!=null&&wind!=null?wind*f:null);
   raw.E23=frontness.map(f=>f!=null&&rain!=null&&!meta.indoor?rain*f:null);
-  raw.E24=sh.map(s=>s&&meta.bank?((meta.bank-400)/100)*(s.差+s.マ-s.逃-s.捲):null);
+  raw.E24=sh.map(s=>s&&meta.bank?((meta.bank-v.bankBase)/100)*(s.差+s.マ-s.逃-s.捲):null);
   const p0=3/n;
   const mem=riders.map(r=>state.rider[nameKey(r.name)]);
   raw.E25=mem.some(m=>m&&m.n>0)?mem.map(m=>((m?.top3||0)+v.riderK0*p0)/((m?.n||0)+v.riderK0)):riders.map(()=>null);
@@ -569,7 +571,7 @@ function features(race,state){
     act[e]=ok?pres.length:0;
     z[e]=x.map(a=>ok&&a!=null?clamp((a-mu)/sd,-3,3):0);
   }
-  riders.forEach((r,i)=>{if(r.noScore&&act.E01)z.E01[i]=-1.5;});
+  riders.forEach((r,i)=>{if(r.noScore&&act.E01)z.E01[i]=v.noScoreZ;});
   // 組合せ（全数）
   const combos=[];
   for(let a=0;a<n;a++)for(let b=a+1;b<n;b++)for(let c=b+1;c<n;c++)combos.push([a,b,c]);
@@ -717,7 +719,7 @@ function confidence(state,race,pred,racesAll){
     const e=mktHit(r,r.pred.bets);if(e==null)continue;
     E+=e;n++;if(r.settle.hit??r.settle.ret>0)H++;
   }
-  const ratio=(H+v.confM)/(E+v.confM), p=Math.min(.95,m*ratio);
+  const ratio=(H+v.confM)/(E+v.confM), p=Math.min(v.confCap,m*ratio);
   return {level:p>=v.confHi?"高":p>=v.confLo?"中":"低",p:r2(p,3),raw:r2(m,3),ratio:r2(ratio,3),n,method:"odds"};
 }
 /* ---------- 勝因・敗因（E35） ---------- */
@@ -814,8 +816,8 @@ function learnOne(state,race,all){
   const worse=Lb!=null&&La!=null&&La>Lb+v.eps;
   if(worse){
     const keepVars={...state.vars};
-    Object.assign(state,clone(before));state.vars={...keepVars,eta:Math.max(v.etaMin,v.eta*.5)};
-  }else state.vars.eta=Math.min(v.etaMax,v.eta*1.05);
+    Object.assign(state,clone(before));state.vars={...keepVars,eta:Math.max(v.etaMin,v.eta*v.etaDown)};
+  }else state.vars.eta=Math.min(v.etaMax,v.eta*v.etaUp);
   state.loops=(state.loops||0)+1;
   return {kept:!worse,Lb,La,eta:state.vars.eta,changes:chosen.map(c=>({p:c.p,label:PLABEL(c.p),d:r2(c.d,4)}))};
 }
@@ -843,7 +845,7 @@ function absorb(state,race,res){
 function updateKeep(state){
   const v=state.vars, d=(state.drift||[]).slice().sort((a,b)=>a-b), n=d.length;
   const emp=n?d[Math.min(n-1,Math.floor(v.keepQ*(n-1)))]:v.keepPrior;
-  v.oddsKeep=r2(Math.min(1,Math.max(.3,(n*emp+v.keepK0*v.keepPrior)/(n+v.keepK0))),3);
+  v.oddsKeep=r2(Math.min(1,Math.max(v.keepMin,(n*emp+v.keepK0*v.keepPrior)/(n+v.keepK0))),3);
   return v.oddsKeep;
 }
 function keepSample(race,res,yen){
@@ -853,7 +855,7 @@ function keepSample(race,res,yen){
 function rebuildKeep(state,races){
   if(state.keepBuilt)return false;
   const rs=(races||[]).filter(r=>r.settle&&!r.settle.voided&&r.result).sort((a,b)=>(a.settle.at||"").localeCompare(b.settle.at||""));
-  state.drift=rs.map(r=>keepSample(r,r.result,state.vars.yen)).filter(x=>x!=null).slice(-300);
+  state.drift=rs.map(r=>keepSample(r,r.result,state.vars.yen)).filter(x=>x!=null).slice(-state.vars.keepMem);
   state.keepBuilt=1;updateKeep(state);return true;
 }
 function settle(race,res,state,all){
@@ -865,7 +867,7 @@ function settle(race,res,state,all){
   const refund=new Set(res.refundIds||[]);
   const isRefund=b=>b.key.split("-").some(x=>refund.has(+x));
   for(const b of P.bets){const w=wins.find(x=>x.key===b.key);if(w)ret+=(w.pay??Math.round((b.odds||0)*yen));else if(isRefund(b))ret+=yen;}
-  {const ks=keepSample(race,res,yen);if(ks!=null){state.drift=[...(state.drift||[]),ks].slice(-300);state.keepBuilt=1;updateKeep(state);}}
+  {const ks=keepSample(race,res,yen);if(ks!=null){state.drift=[...(state.drift||[]),ks].slice(-v.keepMem);state.keepBuilt=1;updateKeep(state);}}
   const an=analyze(race,res);
   for(const b of an.bets)if(!b.hit&&isRefund(b)){b.refund=true;b.loss="返還（欠場の車を含むため購入額が戻る）。"+b.loss;}
   race.result=res;
@@ -886,7 +888,7 @@ function settle(race,res,state,all){
     B:{必要なもの:inact.length?inact.slice(0,6).join("、")+(inact.length>6?" ほか":"")+"（このレースでは情報がなく使えなかった）":"不足なし",増やすべきもの:inc.length?inc.join("、")+"（重みを少し上げた）":"なし",直すべきもの:(race.notes||[]).join("、")||(L.kept?"なし":"今回の見直し（元に戻し済み）"),
       調整すべきもの:dec.length?dec.join("、")+"（重みを少し下げた）":"なし",削除すべきもの:smallW.length?smallW.join("、")+"（今は効いていないが、削除せず待機）":"なし",ループ:`通算${state.loops}周`},
     lossNow};
-  state.changes=[...(state.changes||[]),{at:race.settle.at,race:race.id,kept:L.kept,changes:L.changes||[]}].slice(-200);
+  state.changes=[...(state.changes||[]),{at:race.settle.at,race:race.id,kept:L.kept,changes:L.changes||[]}].slice(-v.changesKeep);
   return race;
 }
 /* メタループ：全レースで変数を最適化。強さ（過学習防止）は交差検証で決める（メタループのメタループ） */
@@ -912,23 +914,25 @@ function gradAll(state,races,l2g,l2d){
   return G;
 }
 function fit(state,races,l2g,l2d,maxIt,tol){
-  let J=objective(state,races,l2g,l2d), step=.5, it=0;
+  const v=state.vars;
+  let J=objective(state,races,l2g,l2d), step=v.fitStep, it=0;
   for(;it<maxIt;it++){
     const G=gradAll(state,races,l2g,l2d);
     const back=clone({theta:state.theta,dG:state.dG,dN:state.dN});
     let ok=false;
-    for(let t=0;t<14;t++){
+    for(let t=0;t<v.fitTries;t++){
       for(const p of PARAMS)setP(state.theta,p,getP(state.theta,p)-step*G.theta[p]);
       for(const k of ["dG","dN"])for(const g in G[k])for(const p of PARAMS)setP(state[k][g],p,getP(state[k][g],p)-step*G[k][g][p]);
       const J2=objective(state,races,l2g,l2d);
-      if(J2<J){const imp=J-J2;J=J2;ok=true;step=Math.min(step*1.4,20);if(imp<tol)return {J,it:it+1};break;}
-      const b=clone(back);state.theta=b.theta;state.dG=b.dG;state.dN=b.dN;step*=.5;
+      if(J2<J){const imp=J-J2;J=J2;ok=true;step=Math.min(step*v.fitGrow,v.fitStepMax);if(imp<tol)return {J,it:it+1};break;}
+      const b=clone(back);state.theta=b.theta;state.dG=b.dG;state.dN=b.dN;step*=v.fitShrink;
     }
     if(!ok)return {J,it:it+1};
   }
   return {J,it};
 }
-const LADDER=[.003,.01,.03,.1,.3,1,3];
+// 試す強さ：最小から最大まで、1・3の刻み（例：0.003, 0.01, 0.03 … 3）
+const ladderOf=v=>{const out=[];for(let e=-8;e<=8;e++)for(const m of [1,3]){const x=+(m*10**e).toPrecision(6);if(x>=v.ladderMin-1e-12&&x<=v.ladderMax+1e-12)out.push(x);}return out;};
 function sigOf(races){
   let h=2166136261;
   for(const x of races.map(r=>r.id+"|"+(r.settle?.at||"")).sort()){for(const ch of x){h^=ch.codePointAt(0);h=Math.imul(h,16777619);}}
@@ -936,7 +940,7 @@ function sigOf(races){
 }
 function* metaLoop(state,racesAll,opts={}){
   const races=settledOf(racesAll), v=state.vars;
-  if(races.length<4){yield {phase:"終了",done:true,msg:"照合済みのレースが4レース以上になると実行できます"};return;}
+  if(races.length<v.metaMinRaces){yield {phase:"終了",done:true,msg:"照合済みのレースが"+v.metaMinRaces+"レース以上になると実行できます"};return;}
   const reset=s=>{s.theta=clone(s.theta0);s.dG={};s.dN={};};
   const sig=sigOf(races), last=(state.metaRuns||[]).slice(-1)[0];
   const mv=x=>x.model||(x.version||x.cv?"1":null);
@@ -956,26 +960,26 @@ function* metaLoop(state,racesAll,opts={}){
     // 増えたレースが少ないとき：前回選んだ強さを使い、交差検証を省いて本学習だけ行う
     const before=evalLoss(state,races);let it=0;
     if(lf.adopted&&lf.chosen!=null){
-      reset(state);v.l2g=lf.chosen;v.l2d=lf.chosen*5;
+      reset(state);v.l2g=lf.chosen;v.l2d=lf.chosen*v.groupRatio;
       let J=objective(state,races,v.l2g,v.l2d);
-      while(true){const r=fit(state,races,v.l2g,v.l2d,10,v.metaTol);it+=r.it;const imp=J-r.J;J=r.J;yield {phase:"本学習",it,J};if(imp<v.metaTol||r.it<10)break;}
+      while(true){const r=fit(state,races,v.l2g,v.l2d,v.metaChunk,v.metaTol);it+=r.it;const imp=J-r.J;J=r.J;yield {phase:"本学習",it,J};if(imp<v.metaTol||r.it<v.metaChunk)break;}
     }
     const a=tuneA(state,racesAll), after=evalLoss(state,races);
     const run={at:new Date().toISOString(),mode:"簡易",races:races.length,newRaces:newN,sig,version:VERSION,model:MODEL_VER,folds:lf.folds,priorCV:lf.priorCV,cv:lf.cv,
       chosen:lf.adopted?lf.chosen:null,adopted:!!lf.adopted,before:r2(before,4),after:r2(after,4),iterations:it,a};
-    state.metaRuns=[...(state.metaRuns||[]),run].slice(-50);
+    state.metaRuns=[...(state.metaRuns||[]),run].slice(-v.metaRunsKeep);
     yield {phase:"終了",done:true,run};return;
   }
   const base=clone(state);reset(base);
-  const kf=Math.min(5,Math.max(2,Math.floor(races.length/8)));
+  const kf=Math.min(v.cvFoldsMax,Math.max(2,Math.floor(races.length/v.cvRacesPerFold)));
   const folds=Array.from({length:kf},(_,k)=>races.filter((_,i)=>i%kf===k));
   const priorCV=sum(folds.map(f=>evalLoss(base,f)*f.length))/races.length;
   const cv=[];
-  for(const lam of LADDER){
+  for(const lam of ladderOf(v)){
     let tot=0;
     for(let k=0;k<kf;k++){
       const s=clone(base);const train=races.filter((_,i)=>i%kf!==k);
-      fit(s,train.map(r=>r),lam,lam*5,120,1e-6);
+      fit(s,train.map(r=>r),lam,lam*v.groupRatio,v.cvIter,v.cvTol);
       tot+=evalLoss(s,folds[k])*folds[k].length;
       yield {phase:"検証",lam,fold:k+1,kf};
     }
@@ -987,13 +991,13 @@ function* metaLoop(state,racesAll,opts={}){
   let res={J:before,it:0};
   if(useFit){
     reset(state);
-    v.l2g=best.lam;v.l2d=best.lam*5;
+    v.l2g=best.lam;v.l2d=best.lam*v.groupRatio;
     let J=objective(state,races,v.l2g,v.l2d),it=0;
     while(true){
-      const r=fit(state,races,v.l2g,v.l2d,10,v.metaTol);it+=r.it;
+      const r=fit(state,races,v.l2g,v.l2d,v.metaChunk,v.metaTol);it+=r.it;
       const imp=J-r.J;J=r.J;
       yield {phase:"本学習",it,J};
-      if(imp<v.metaTol||r.it<10)break;
+      if(imp<v.metaTol||r.it<v.metaChunk)break;
     }
     res={J,it};
   }
@@ -1001,17 +1005,17 @@ function* metaLoop(state,racesAll,opts={}){
   const after=evalLoss(state,races);
   const run={at:new Date().toISOString(),mode:"全体",races:races.length,newRaces:newN,sig,version:VERSION,model:MODEL_VER,folds:kf,priorCV:r2(priorCV,4),cv:cv.map(c=>({lam:c.lam,cv:r2(c.cv,4)})),
     chosen:useFit?best.lam:null,adopted:useFit,before:r2(before,4),after:r2(after,4),iterations:res.it,a};
-  state.metaRuns=[...(state.metaRuns||[]),run].slice(-50);
+  state.metaRuns=[...(state.metaRuns||[]),run].slice(-v.metaRunsKeep);
   yield {phase:"終了",done:true,run};
 }
 /* 区分ごとの的中重視度を実績で補正（理論値を基準に縮小推定） */
 function tuneA(state,racesAll){
-  const races=settledOf(racesAll), out={}, RANGE={堅め:[.6,.95],標準:[.4,.7],荒れ:[.1,.5]};
+  const races=settledOf(racesAll), out={}, V=state.vars, RANGE={堅め:[V.aKatameMin,V.aKatameMax],標準:[V.aStdMin,V.aStdMax],荒れ:[V.aAreMin,V.aAreMax]};
   for(const [cat,k] of [["堅め","aKatame"],["標準","aStd"],["荒れ","aAre"]]){
     const rs=races.filter(r=>r.pred?.cat===cat), [lo,hi]=RANGE[cat];
     if(!rs.length){out[cat]={n:0,a:state.vars[k]};continue;}
     let best=null;
-    for(let a=lo;a<=hi+1e-9;a+=.05){
+    for(let a=lo;a<=hi+1e-9;a+=V.aStep){
       let prof=0,hits=0;
       for(const r of rs){
         const th=effTheta(state,r.F), d=dist(r.F,th), pk=choose(state,r.F,d,r,cat,a), w=r.result.winners;
