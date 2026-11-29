@@ -174,6 +174,7 @@ nav button.on{color:var(--band);font-weight:800}
     <div id="metaMsg"></div>
   </div>
   <div class="card"><h2>直近のループ</h2><div id="loops"></div></div>
+  <div class="card"><h2>6段階のループのまとめ（全レース）</h2><p class="sub" style="margin:0 0 6px">レースごとの「必要なもの・増やすべきもの・直すべきもの・調整すべきもの・削除すべきもの」を、全レース分まとめたものです。照合のたびに自動で更新されます。</p><dl class="loop" id="loopSum"></dl></div>
   <div class="card"><h2>36エンジン</h2><p class="sub" style="margin:0 0 6px">予想に使う要素の一覧です。「重み」が大きいほど、予想に強く効いています（学習で自動的に変わります）。</p><div id="engines"></div></div>
   <div class="card"><h2>変数（すべて変数化）</h2><p class="sub" style="margin:0 0 6px">「学習」は結果に合わせて自動で変わる値、「固定」は運用指針で決まっている値、「システム」はシステムが決めた値です。どれも手で変えることはできません。</p><div id="vars"></div></div>
   <div class="card"><h2>変更の履歴</h2><ul class="list" id="changes"></ul></div>
@@ -216,7 +217,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.21.0";
+const VERSION="3.23.0";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -489,7 +490,8 @@ const VARS_DEF=[
  ["confHi",.4,"自信度「高」の目安（的中の見込みがこれ以上）","システム"],["confLo",.25,"自信度「低」の目安（的中の見込みがこれ未満）","システム"],["confM",10,"自信度の実績補正の事前の強さ（レース相当）","システム"],
  ["oddsKeep",.7,"締め切りまでに当たり組のオッズが残る割合（取りガミ防止の見込み）","学習"],["keepQ",.05,"オッズの残り具合の見方（下がり方の大きい方から数えた割合）","システム"],["keepPrior",.7,"オッズの残り具合の初めの目安","システム"],["keepK0",10,"オッズの残り具合の事前の強さ（レース相当）","システム"],
  ["styleSplit",0.5,"脚質「両」「追」を、逃げ・捲り（差し・マーク）に分ける割合","システム"],["frontBonus",0.5,"ラインの先頭の先行度への加点","システム"],["bankBase",400,"バンクの長さの基準（m）","システム"],["noScoreZ",-1.5,"競走得点がない選手の評価（標準化した値）","システム"],["confCap",0.95,"自信度の的中の見込みの上限","システム"],["etaDown",0.5,"成績が悪くなったときの学ぶ速さの倍率","システム"],["etaUp",1.05,"成績が良くなったときの学ぶ速さの倍率","システム"],["keepMin",0.3,"オッズの残り具合の下限","システム"],["keepMem",300,"オッズの残り具合の記録件数","システム"],["fitStep",0.5,"学習計算の初めの歩幅","システム"],["fitTries",14,"学習計算で歩幅を縮めて試す回数","システム"],["fitGrow",1.4,"学習計算がうまくいったときの歩幅の倍率","システム"],["fitStepMax",20,"学習計算の歩幅の上限","システム"],["fitShrink",0.5,"学習計算がうまくいかないときの歩幅の倍率","システム"],["ladderMin",0.003,"メタループで試す過学習防止の強さ（最小）","システム"],["ladderMax",3,"メタループで試す過学習防止の強さ（最大）","システム"],["metaMinRaces",24,"メタループを実行できる照合済みレース数（交差検証が成り立つ数）","システム"],["groupRatio",5,"グループ別の過学習防止の強さ（全体の何倍か）","システム"],["cvFoldsMax",5,"交差検証の分割数の上限","システム"],["cvRacesPerFold",8,"交差検証の1分割あたりのレース数の目安","システム"],["cvIter",120,"交差検証での学習計算の回数","システム"],["cvTol",1e-06,"交差検証での学習計算の収束判定","システム"],["metaChunk",10,"メタループ本学習の1回の区切り（計算回数）","システム"],["aKatameMin",0.6,"堅めの的中重視度の下限","システム"],["aKatameMax",0.95,"堅めの的中重視度の上限","システム"],["aStdMin",0.4,"標準の的中重視度の下限","システム"],["aStdMax",0.7,"標準の的中重視度の上限","システム"],["aAreMin",0.1,"荒れの的中重視度の下限","システム"],["aAreMax",0.5,"荒れの的中重視度の上限","システム"],["aStep",0.05,"的中重視度を調べる刻み","システム"],["metaRunsKeep",50,"メタループの記録を残す件数","システム"],["changesKeep",200,"学習の変更履歴を残す件数","システム"],
- ["cvZ",1,"見直しを採用する条件：良くなった分が偶然の幅（標準誤差）の何倍を超えるか","システム"]
+ ["cvZ",1,"見直しを採用する条件：良くなった分が偶然の幅（標準誤差）の何倍を超えるか","システム"],
+ ["zClip",3,"選手の評価を標準化するときの上限（±）","システム"]
 ].map(([k,v,label,kind])=>({k,v,label,kind}));
 const defaultVars=()=>Object.fromEntries(VARS_DEF.map(d=>[d.k,d.v]));
 
@@ -563,14 +565,16 @@ function features(race,state){
     const rate=m=>((vs[m]||0)+v.venueK0*g(m))/(N+v.venueK0);
     raw.E26=sh.map(s=>s?sum(["逃","捲","差","マ"].map(m=>s[m]*(rate(m)-g(m))))*10:null);
   }else raw.E26=riders.map(()=>null);
-  const z={}, act={};
+  const z={}, act={}, why={};
   for(const e of FEAT){
     const x=raw[e], pres=x.filter(a=>a!=null);
     let ok=pres.length>=2;
     const mu=ok?sum(pres)/pres.length:0, sd=ok?Math.sqrt(sum(pres.map(a=>(a-mu)**2))/pres.length):0;
+    // 使えなかった理由：情報がない（なし）か、全員同じで差がない（同じ）か
+    if(!ok)why[e]="なし";else if(sd<=1e-9)why[e]="同じ";
     ok=ok&&sd>1e-9;
     act[e]=ok?pres.length:0;
-    z[e]=x.map(a=>ok&&a!=null?clamp((a-mu)/sd,-3,3):0);
+    z[e]=x.map(a=>ok&&a!=null?clamp((a-mu)/sd,-v.zClip,v.zClip):0);
   }
   riders.forEach((r,i)=>{if(r.noScore&&act.E01)z.E01[i]=v.noScoreZ;});
   // 組合せ（全数）
@@ -589,7 +593,7 @@ function features(race,state){
     const s=sum(filled);
     lqm=filled.map(x=>Math.log(x/s));
   }
-  return {ids,n,z,act,combos,keys,g1,g2,lqm,nOdds,gk:gkOf(meta),hasLines};
+  return {ids,n,z,act,why,combos,keys,g1,g2,lqm,nOdds,gk:gkOf(meta),hasLines};
 }
 
 /* ---------- 確率（E27〜E30） ---------- */
@@ -699,7 +703,7 @@ function predict(race,state){
     実行:`予想を記録して結果待ち。結果を貼ると、当たり外れの確認と学習に進みます`};
   const pdca={計画:`目標：的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%・投資 ${pick.bets.length*state.vars.yen}円・取りガミ${pick.torigamiSafe?"なし（オッズが下がる分も見込み済み）":"のおそれあり"}`,実行:"予想を記録",評価:"結果待ち",改善:"結果待ち"};
   return {F,pred:{at:new Date().toISOString(),cat:cls.cat,cls,bets:pick.bets,phit:pick.phit,roi:pick.roi,a:pick.a,forced:pick.forced,nCand:pick.nCand,torigamiSafe:pick.torigamiSafe,
-    rank,marg,top,contrib,mRank,beta:d.beta,tau:d.tau,actN,act:{...F.act},ooda,pdca}};
+    rank,marg,top,contrib,mRank,beta:d.beta,tau:d.tau,actN,act:{...F.act},ooda,pdca,pAll:d.p.map(x=>+x.toPrecision(4))}};
 }
 
 
@@ -878,17 +882,20 @@ function settle(race,res,state,all){
   absorb(state,race,res);
   const L=learnOne(state,race,all);
   const lossNow=F&&wins[0]?lossOf(F,effTheta(state,F),wins[0].key):null;
-  const inact=FEAT.filter(e=>!P.act[e]).map(e=>EN[e]);
+  const inact=FEAT.filter(e=>!P.act[e]&&(!F?.why||F.why[e]!=="同じ")).map(e=>EN[e]);
+  const sameV=F?.why?FEAT.filter(e=>!P.act[e]&&F.why[e]==="同じ").map(e=>EN[e]):[];
   const inc=(L.changes||[]).filter(c=>c.d>0).map(c=>plainLabel(c.label)), dec=(L.changes||[]).filter(c=>c.d<0).map(c=>plainLabel(c.label));
   const smallW=FEAT.filter(e=>Math.abs(state.theta.w[e]||0)<.005&&Math.abs(W0[e])<.005).map(e=>EN[e]);
   const chg=(L.changes||[]).map(c=>plainLabel(c.label)+"（"+(c.d>0?"上げた":"下げた")+"）");
   const pHit=sum(P.bets.map(b=>b.p));
-  race.settle={at:new Date().toISOString(),hit:an.bets.some(b=>b.hit),refunds:an.bets.filter(b=>b.refund).length,stake,ret,profit:ret-stake,bets:an.bets,note:an.note,P3hit:an.P3hit,estimated:res.estimated,
+  const jw=F&&wins[0]?F.keys.indexOf(wins[0].key):-1;
+  const lossM=jw>=0&&P.pAll&&P.pAll[jw]>0?r2(-Math.log(P.pAll[jw]),4):null, lossO=jw>=0&&F.lqm?r2(-F.lqm[jw],4):null;
+  race.settle={at:new Date().toISOString(),hit:an.bets.some(b=>b.hit),lossModel:lossM,lossOdds:lossO,refunds:an.bets.filter(b=>b.refund).length,stake,ret,profit:ret-stake,bets:an.bets,note:an.note,P3hit:an.P3hit,estimated:res.estimated,
     learn:{kept:L.kept,Lb:L.Lb,La:L.La,eta:L.eta,changes:L.changes||[],skipped:L.skipped||null},
     pdca:{...P.pdca,実行:`${P.bets.length}点 ${stake}円`,評価:`${an.bets.some(b=>b.hit)?"的中":"不的中"}${an.bets.some(b=>b.refund)?"・一部返還":""}（当たる見込みは ${r2(pHit*100,1)}%）・払戻 ${ret}円・収支 ${ret-stake>=0?"+":"−"}${Math.abs(ret-stake)}円`,
       改善:L.skipped?L.skipped:L.kept?(chg.length?"見直した要素："+chg.join("、"):"見直しはなし"):`見直すと直近${v.evalN}レースの成績が悪くなるため元に戻し、学ぶ速さを下げた`},
     A:{改善:chg.join("、")||"なし",改良:`学ぶ速さ ${r2(L.eta,4)}`,実装:L.kept?"反映した":"反映しなかった",自己分析:L.Lb!=null?`直近${Math.min(v.evalN,settledOf(all).length)}レースの外れ具合（小さいほど良い）：学ぶ前 ${r2(L.Lb,4)}　学んだ後 ${r2(L.La,4)}`:"比べるレースがまだない",再実装:L.kept?"そのまま使う":"元に戻した",ループ:`通算${state.loops}周`},
-    B:{必要なもの:inact.length?inact.slice(0,6).join("、")+(inact.length>6?" ほか":"")+"（このレースでは情報がなく使えなかった）":"不足なし",増やすべきもの:inc.length?inc.join("、")+"（重みを少し上げた）":"なし",直すべきもの:(race.notes||[]).join("、")||(L.kept?"なし":"今回の見直し（元に戻し済み）"),
+    B:{必要なもの:(inact.length?inact.slice(0,6).join("、")+(inact.length>6?" ほか":"")+"（このレースでは情報がなく使えなかった）":"不足なし")+(sameV.length?"。"+sameV.slice(0,6).join("、")+(sameV.length>6?" ほか":"")+"は全員同じで差がなかった":""),増やすべきもの:inc.length?inc.join("、")+"（重みを少し上げた）":"なし",直すべきもの:(race.notes||[]).join("、")||(L.kept?"なし":"今回の見直し（元に戻し済み）"),
       調整すべきもの:dec.length?dec.join("、")+"（重みを少し下げた）":"なし",削除すべきもの:smallW.length?smallW.join("、")+"（今は効いていないが、削除せず待機）":"なし",ループ:`通算${state.loops}周`},
     lossNow};
   state.changes=[...(state.changes||[]),{at:race.settle.at,race:race.id,kept:L.kept,changes:L.changes||[]}].slice(-v.changesKeep);
@@ -1047,7 +1054,9 @@ function stats(races){
     return {races:list.length,hitRaces:list.filter(r=>r.settle.hit??r.settle.ret>0).length,pts,hitPts,stake:st,ret:rt,profit:rt-st,roi:st?rt/st:0,
       calN:mod.length,expHits:sum(mod.map(r=>r.pred.phit)),hits:mod.filter(r=>r.settle.hit??r.settle.ret>0).length,expRet:sum(mod.map(r=>r.pred.roi*r.settle.stake)),realRet:sum(mod.map(r=>r.settle.ret)),modStake:sum(mod.map(r=>r.settle.stake)),
       ...(()=>{const cf=list.filter(r=>r.pred?.conf?.method==="odds"&&!r.pred.conf.none&&r.pred.conf.p!=null);
-        return {confN:cf.length,confExp:sum(cf.map(r=>r.pred.conf.p)),confHits:cf.filter(r=>r.settle.hit??r.settle.ret>0).length};})()};};
+        return {confN:cf.length,confExp:sum(cf.map(r=>r.pred.conf.p)),confHits:cf.filter(r=>r.settle.hit??r.settle.ret>0).length};})(),
+      ...(()=>{const ac=list.filter(r=>r.settle.lossModel!=null&&r.settle.lossOdds!=null);
+        return {accN:ac.length,accModel:ac.length?sum(ac.map(r=>r.settle.lossModel))/ac.length:null,accOdds:ac.length?sum(ac.map(r=>r.settle.lossOdds))/ac.length:null};})()};};
   const by=f=>{const m={};for(const r of rs){const k=f(r);(m[k]=m[k]||[]).push(r);}return Object.fromEntries(Object.entries(m).map(([k,l])=>[k,agg(l)]));};
   return {all:agg(rs),cat:by(r=>r.pred?.cat||"不明"),grade:by(r=>r.meta?.gk||"不明"),cars:by(r=>(r.meta?.n||"?")+"車"),venue:by(r=>r.meta?.venue||"不明"),conf:by(r=>r.pred?.conf?.method==="odds"&&!r.pred.conf.none?"自信度 "+r.pred.conf.level:"記録なし"),
     live:agg(rs.filter(r=>!r.replay)),replay:agg(rs.filter(r=>r.replay))};
@@ -1559,7 +1568,12 @@ function renderStats(){
   const cal=Object.entries({全体:by.all,...by.cat}).filter(([,v])=>v.calN>0);
   const calHtml=`<h3>自己分析（見込みと実際の比べ）</h3><div class="scroll"><table><thead><tr><th></th><th class="n">的中の見込み</th><th class="n">実際の的中</th><th class="n">回収の見込み</th><th class="n">実際の回収</th></tr></thead><tbody>${
     (cal.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.expHits.toFixed(1)}</td><td class="n">${v.hits}/${v.calN}</td><td class="n">${yen(v.expRet)}</td><td class="n">${yen(v.realRet)}</td></tr>`).join("")+(by.all.confN?`<tr><td>自信度の見込み</td><td class="n">${by.all.confExp.toFixed(1)}</td><td class="n">${by.all.confHits}/${by.all.confN}</td><td class="n">—</td><td class="n">—</td></tr>`:""))||`<tr><td colspan="5" class="sub">まだありません</td></tr>`}</tbody></table></div>
-    <p class="sub" style="margin:4px 0 0">的中の見込み＝各レースの的中確率を足したもの（回数）。実際との差が大きい区分は、学習で少しずつ直していきます。「自信度の見込み」は、予想したときに表示した的中の見込みと実際の比べです。</p>`;
+    <p class="sub" style="margin:4px 0 0">的中の見込み＝各レースの的中確率を足したもの（回数）。実際との差が大きい区分は、学習で少しずつ直していきます。「自信度の見込み」は、予想したときに表示した的中の見込みと実際の比べです。</p>`
+    +(()=>{const rows=[["全体",by.all],...Object.entries(by.grade),...Object.entries(by.cars),...Object.entries(by.cat)].filter(([k,v])=>v.accN);
+      if(!rows.length)return "";
+      return `<h3 style="margin-top:14px">自己分析（予想の正確さ：オッズだけとの比べ）</h3><div class="scroll"><table><thead><tr><th></th><th class="n">レース</th><th class="n">予想</th><th class="n">オッズだけ</th><th>良い方</th></tr></thead><tbody>${
+        rows.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.accN}</td><td class="n">${v.accModel.toFixed(3)}</td><td class="n">${v.accOdds.toFixed(3)}</td><td>${Math.abs(v.accModel-v.accOdds)<.005?"互角":v.accModel<v.accOdds?'<b class="hit">予想</b>':"オッズ"}</td></tr>`).join("")}</tbody></table></div>
+      <p class="sub" style="margin:4px 0 0">数字は、実際に来た組を予想したときにどれだけ低く見ていたか（外れ具合）の平均で、小さいほど良い。予想がオッズだけを上回れているかを、照合のたびに自動で確かめます。</p>`;})();
   $("breakdown").innerHTML=calHtml+tbl("区分",by.cat)+(Object.keys(by.conf).some(k=>k!=="記録なし")?tbl("自信度（予想したときの表示）",by.conf):"")+tbl("グレード・ガールズ",by.grade)+tbl("車立",by.cars)+tbl("競輪場",by.venue);
   $("raceList").innerHTML=[...pick].reverse().slice(0,150).map(r=>{
     const st=r.settle;
@@ -1570,7 +1584,31 @@ function renderStats(){
 }
 
 /* ---------- 学習タブ ---------- */
+function renderLoopSum(){
+  const all=allRaces().filter(r=>r.F&&!r.legacy), withWhy=all.filter(r=>r.F.why);
+  const w=S.theta.w||{}, w0=(S.theta0&&S.theta0.w)||{}, nm=e=>K.EN[e]||e, f2=x=>(+x).toFixed(3);
+  let need="次に予想したレースから集計します。";
+  if(withWhy.length){
+    const miss=K.FEAT.map(e=>({e,r:withWhy.filter(r=>r.F.why[e]==="なし").length/withWhy.length})).filter(x=>x.r>0).sort((a,b)=>b.r-a.r).slice(0,4);
+    const same=K.FEAT.map(e=>({e,r:withWhy.filter(r=>r.F.why[e]==="同じ").length/withWhy.length})).filter(x=>x.r>=.3).sort((a,b)=>b.r-a.r).slice(0,4);
+    need=(miss.length?"情報がなく使えなかった割合："+miss.map(x=>nm(x.e)+" "+Math.round(x.r*100)+"%").join("、"):"情報の不足はありません")+
+      (same.length?"。全員同じで差がなかった割合："+same.map(x=>nm(x.e)+" "+Math.round(x.r*100)+"%").join("、"):"")+`（${withWhy.length}レース）`;
+  }
+  const d=K.FEAT.map(e=>({e,d:(w[e]||0)-(w0[e]||0),w:w[e]||0,w0:w0[e]||0}));
+  const up=[...d].filter(x=>x.d>.005).sort((a,b)=>b.d-a.d).slice(0,4), dn=[...d].filter(x=>x.d<-.005).sort((a,b)=>a.d-b.d).slice(0,4);
+  const zero=d.filter(x=>Math.abs(x.w)<.005);
+  const notes=all.filter(r=>(r.notes||[]).length).length, ch=S.changes||[], back=ch.filter(c=>c.kept===false).length;
+  const items=[
+    ["必要なもの",need],
+    ["増やすべきもの",up.length?up.map(x=>nm(x.e)+"（"+f2(x.w0)+"→"+f2(x.w)+"）").join("、")+"：学習で重みが増えた要素":"なし"],
+    ["直すべきもの",`読み取りで注意が出たレース ${notes}件・学習を元に戻した回数 ${back}回（記録している${ch.length}回のうち）`],
+    ["調整すべきもの",dn.length?dn.map(x=>nm(x.e)+"（"+f2(x.w0)+"→"+f2(x.w)+"）").join("、")+"：学習で重みが減った要素":"なし"],
+    ["削除すべきもの",zero.length?zero.map(x=>nm(x.e)).join("、")+"（今は効いていないが、削除せず待機）":"なし"],
+    ["ループ",`通算${S.loops||0}周・全体の見直しの記録 ${(S.metaRuns||[]).length}回`]];
+  $("loopSum").innerHTML=items.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+}
 function renderLearn(){
+  try{renderLoopSum();}catch(e){}
   const last=allRaces().filter(r=>r.settle&&!r.legacy).slice(-1)[0];
   $("loops").innerHTML=last?`<p class="sub" style="margin:0">${esc(last.id)}</p>${loopHtml(last.settle)}`:`<p class="sub">照合するとここに表示されます。</p>`;
   const th=S.theta;
