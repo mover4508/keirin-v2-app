@@ -216,7 +216,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.19.0";
+const VERSION="3.19.1";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -555,8 +555,9 @@ function features(race,state){
   const vs=state.venue[meta.venue], vg=state.vglobal, gN=sum(Object.values(vg));
   if(vs&&sum(Object.values(vs))>0){
     const N=sum(Object.values(vs));
-    const rate=m=>((vs[m]||0)+v.venueK0*((vg[m]+1)/(gN+4)))/(N+v.venueK0);
-    const g=m=>(vg[m]+1)/(gN+4);
+    // 全体の傾向は、この競輪場のレースを除いて計算する（同じレースを二重に数えないため）
+    const g=m=>(vg[m]-(vs[m]||0)+1)/(gN-N+4);
+    const rate=m=>((vs[m]||0)+v.venueK0*g(m))/(N+v.venueK0);
     raw.E26=sh.map(s=>s?sum(["逃","捲","差","マ"].map(m=>s[m]*(rate(m)-g(m))))*10:null);
   }else raw.E26=riders.map(()=>null);
   const z={}, act={};
@@ -614,9 +615,12 @@ function lossOf(F,th,key){const j=F.keys.indexOf(key);if(j<0)return null;return 
 /* ---------- 区分（E33）：全数と割合 ---------- */
 function kappaOf(state,gk,n){
   const v=state.vars, K=state.kappa;
-  const est=(st,prior)=>st&&st.N>0?(st.H+v.k0*(st.S/st.N)*prior)/(st.S+v.k0*(st.S/st.N)):prior;
-  const g=est(K["全体"],1), cn=est(K["n"+n],g);
-  return est(K[gk+"|"+n],cn);
+  const est=(st,prior)=>st&&st.N>0&&st.S>0?(st.H+v.k0*(st.S/st.N)*prior)/(st.S+v.k0*(st.S/st.N)):prior;
+  // 上の段は、下の段のレースを除いて計算する（同じレースを二重に数えないため）
+  const minus=(a,b)=>!a?null:!b?a:{H:a.H-b.H,S:a.S-b.S,N:a.N-b.N};
+  const all=K["全体"], nn=K["n"+n], gg=K[gk+"|"+n];
+  const g=est(minus(all,nn),1), cn=est(minus(nn,gg),g);
+  return est(gg,cn);
 }
 function classify(state,F,p){
   const v=state.vars, n=F.n, base=3/C3(n);
