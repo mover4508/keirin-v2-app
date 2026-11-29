@@ -216,7 +216,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.18.0";
+const VERSION="3.19.0";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -479,7 +479,7 @@ const zeroT=()=>({w:{},u1:0,u2:0,b:0,t:0});
 /* ---------- 変数（すべて変数化） ---------- */
 const VARS_DEF=[
  ["yen",100,"1点の金額（円）","固定"],["maxPts",3,"1レースの最大点数","固定"],["minPts",1,"1レースの最小点数（見送りなし）","固定"],
- ["candM",8,"買い目候補の数","システム"],["aKatame",.75,"堅めの的中重視度（0〜1）","学習"],["aStd",.55,"標準の的中重視度","学習"],["aAre",.35,"荒れの的中重視度","学習"],
+ ["candMass",.8,"買い目候補：予想の確率を上から足してこの割合になるまでの組","システム"],["candMin",3,"買い目候補の最少の組数","システム"],["candMax",40,"買い目候補の最多の組数","システム"],["aKatame",.75,"堅めの的中重視度（0〜1）","学習"],["aStd",.55,"標準の的中重視度","学習"],["aAre",.35,"荒れの的中重視度","学習"],
  ["eLo",2/3,"荒れ境界の理論指数（全数比の何乗）","システム"],["eHi",1/3,"堅め境界の理論指数","システム"],["k0",5,"区分の実績補正の事前の強さ（レース相当）","システム"],["aK0",20,"的中重視度の補正の事前の強さ（レース相当）","システム"],
  ["torigami",1,"取りガミ判定：オッズ＞点数×この値","システム"],["eta",.05,"学習率","学習"],["etaMin",.005,"学習率の下限","システム"],["etaMax",.2,"学習率の上限","システム"],
  ["cap",.1,"1回で動かす上限","システム"],["topK",2,"1レースで動かす変数の数","システム"],["l2g",.02,"過学習防止（全体）","学習"],["l2d",.3,"過学習防止（グループ別）","学習"],
@@ -501,6 +501,7 @@ function migrate(s){
   s.vars={...d.vars,...s.vars};
   // 「固定」と「システム」の値は手で変えられない。読み込んだデータに別の値があっても、システムの値に戻す
   for(const def of VARS_DEF){const x=+s.vars[def.k];s.vars[def.k]=def.kind==="学習"&&Number.isFinite(x)?x:def.v;}
+  delete s.vars.candM;
   for(const p of PARAMS){if(!Number.isFinite(getP(s.theta,p)))setP(s.theta,p,getP(d.theta,p));if(!Number.isFinite(getP(s.theta0,p)))setP(s.theta0,p,getP(d.theta0,p));}
   s.version=VERSION;
   return s;
@@ -630,7 +631,10 @@ function classify(state,F,p){
 /* ---------- 買い目（E34）：1〜3点・取りガミなし ---------- */
 function choose(state,F,d,race,cat,aOverride){
   const v=state.vars, a=aOverride??(cat==="堅め"?v.aKatame:cat==="荒れ"?v.aAre:v.aStd);
-  const idx=d.p.map((p,j)=>j).sort((x,y)=>d.p[y]-d.p[x]).slice(0,Math.max(3,v.candM));
+  // 候補：予想の確率を上から足して candMass（8割）になるまでの組。堅めのレースは少なく、荒れのレースは多くなる
+  const ord=d.p.map((p,j)=>j).sort((x,y)=>d.p[y]-d.p[x]);
+  let acc=0,cut=0;for(const j of ord){acc+=d.p[j];cut++;if(acc>=v.candMass)break;}
+  const idx=ord.slice(0,Math.min(ord.length,Math.max(v.candMin,Math.min(v.candMax,cut))));
   const odds=race.odds, anyOdds=F.nOdds>0;
   let best=null;
   const keep=k=>k>1?v.oddsKeep:1;
@@ -650,7 +654,7 @@ function choose(state,F,d,race,cat,aOverride){
   }
   if(!best)best={S:[idx[0]],U:0,ph:d.p[idx[0]],ret:(odds[F.keys[idx[0]]]||0)*d.p[idx[0]],k:1,forced:true};
   const bets=best.S.sort((x,y)=>d.p[y]-d.p[x]).map(j=>({key:F.keys[j],odds:odds[F.keys[j]]??null,p:d.p[j],ev:odds[F.keys[j]]?d.p[j]*odds[F.keys[j]]:null}));
-  return {bets,phit:best.ph,roi:best.ret,k:best.k,a,forced:!!best.forced,torigamiSafe:bets.every(b=>b.odds==null||b.odds*keep(bets.length)>bets.length*v.torigami)};
+  return {bets,phit:best.ph,roi:best.ret,k:best.k,a,forced:!!best.forced,nCand:idx.length,torigamiSafe:bets.every(b=>b.odds==null||b.odds*keep(bets.length)>bets.length*v.torigami)};
 }
 
 /* ---------- 予想（観察→状況判断→意思決定→実行） ---------- */
@@ -684,10 +688,10 @@ function predict(race,state){
   const ooda={
     観察:`${F.n}車立・3連複のオッズ ${F.keys.length}通りのうち${F.nOdds}通り・並び ${race.lines.length?race.lines.map(l=>l.join("-")).join(" / "):"読み取れず"}・天気 ${race.meta.weather??"取得できず"}・風速 ${race.meta.wind!=null?race.meta.wind+"m":"取得できず"}`,
     状況判断:`選手の評価に使えた要素 ${actN}/26・区分「${cls.cat}」（人気上位3組で決まる見込み ${r2(cls.P3*100,1)}%、これまでの実績で補正して ${r2(cls.P3c*100,1)}%。${r2(cls.Thi*100,1)}%以上で「堅め」、${r2(cls.Tlo*100,1)}%未満で「荒れ」）`,
-    意思決定:`${pick.bets.length}点 ${pick.bets.map(b=>b.key).join("・")}（的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%）`,
+    意思決定:`候補${pick.nCand}組から${pick.bets.length}点 ${pick.bets.map(b=>b.key).join("・")}（的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%）`,
     実行:`予想を記録して結果待ち。結果を貼ると、当たり外れの確認と学習に進みます`};
   const pdca={計画:`目標：的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%・投資 ${pick.bets.length*state.vars.yen}円・取りガミ${pick.torigamiSafe?"なし（オッズが下がる分も見込み済み）":"のおそれあり"}`,実行:"予想を記録",評価:"結果待ち",改善:"結果待ち"};
-  return {F,pred:{at:new Date().toISOString(),cat:cls.cat,cls,bets:pick.bets,phit:pick.phit,roi:pick.roi,a:pick.a,forced:pick.forced,torigamiSafe:pick.torigamiSafe,
+  return {F,pred:{at:new Date().toISOString(),cat:cls.cat,cls,bets:pick.bets,phit:pick.phit,roi:pick.roi,a:pick.a,forced:pick.forced,nCand:pick.nCand,torigamiSafe:pick.torigamiSafe,
     rank,marg,top,contrib,mRank,beta:d.beta,tau:d.tau,actN,act:{...F.act},ooda,pdca}};
 }
 
@@ -1347,6 +1351,7 @@ function showPrediction(r){
     ${P.bets.map(b=>`<div class="bet"><div>${cars(b.key)}</div><div><b>${esc(b.key)}</b><div class="sub">的中確率 ${pct(b.p)}・見込みの回収率 ${b.ev!=null?pct(b.ev,0):"—"}</div></div><div class="num big">${b.odds!=null?b.odds.toFixed(1)+"<small style='font-size:14px'>倍</small>":"—"}</div></div>`).join("")}
     <div class="kpi" style="margin-top:8px"><div><b>${pct(P.phit)}</b><span>的中確率（合計）</span></div><div><b>${pct(P.roi,0)}</b><span>見込みの回収率</span></div><div><b class="${P.torigamiSafe?"hit":"warn"}">${P.torigamiSafe?"なし":"注意"}</b><span>取りガミ</span></div></div>
     ${(()=>{const c=K.stats(allRaces()).cat[P.cat];return c&&c.calN?`<p class="sub" style="margin:8px 0 0">これまでの「${esc(P.cat)}」${c.calN}レース：的中の見込み ${c.expHits.toFixed(1)}回に対し実際 ${c.hits}回・回収の見込み ${yen(c.expRet)}に対し実際 ${yen(c.realRet)}</p>`:"";})()}
+    ${P.nCand?`<p class="sub" style="margin:6px 0 0">予想で当たりやすい上位${P.nCand}組（予想の確率を上から足して${Math.round(S.vars.candMass*100)}%になるまで）の中から選んでいます。</p>`:""}
     ${P.bets.length>1?`<p class="sub" style="margin:6px 0 0">締め切りまでにオッズが下がっても取りガミにならないよう、オッズが今の${Math.round(S.vars.oddsKeep*100)}%まで下がっても元が取れる組だけを選んでいます（下がり具合は、これまでの結果から自動で学んでいます）。</p>`:""}
     ${P.forced?`<div class="msg warn">取りガミにならない組合せが無いため、最上位の1点にしています。</div>`:""}
   </div>
