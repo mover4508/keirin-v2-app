@@ -185,7 +185,7 @@ nav button.on{color:var(--band);font-weight:800}
     <p class="sub" style="margin:0 0 8px" id="driveNote">保存先：「競輪Ver3_予想_学習データ」（無ければ自動で作成）。レースごとの記録は中の「競輪Ver3_レース記録」へ。形式はAIが読み取れる汎用形式です。</p>
     <label class="row" id="autoDriveRow" style="gap:10px;margin-bottom:10px"><input type="checkbox" id="autoDrive" style="width:22px;height:22px"><span>予想と照合のたびに自動で保存する</span></label>
     <button class="main" id="shareDrive" hidden>スマホの共有でドライブに保存</button>
-    <p class="sub" id="shareNote" style="margin:8px 0 0">記録はこのスマホに自動で保存されています。ドライブへの控えは機種変更や故障に備えるためのもので、週に1回ほどで十分です。共有の画面では、上の段の「My Drive」（ドライブのマーク付き）を押すと早く保存できます。戻すときは下の「読み込み」でそのファイルを選びます。</p>
+    <p class="sub" id="shareNote" style="margin:8px 0 0">記録はこのスマホに自動で保存されています。ドライブへの控えは機種変更や故障に備えるためのもので、週に1回ほどで十分です。控えには、成績の分析用の小さな「要約」ファイルも一緒に付きます。共有の画面では、上の段の「My Drive」（ドライブのマーク付き）を押すと早く保存できます。戻すときは下の「読み込み」でそのファイルを選びます。</p>
     <p class="sub" id="lastShare" style="margin:6px 0 0"></p>
     <div class="row"><button class="main" id="saveFull" style="flex:1">全データをドライブに保存</button></div>
     <div class="row" style="margin-top:8px"><button id="restore" style="flex:1">ドライブから復元</button></div>
@@ -217,7 +217,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.23.0";
+const VERSION="3.24.0";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -727,6 +727,30 @@ function confidence(state,race,pred,racesAll){
   const ratio=(H+v.confM)/(E+v.confM), p=Math.min(v.confCap,m*ratio);
   return {level:p>=v.confHi?"高":p>=v.confLo?"中":"低",p:r2(p,3),raw:r2(m,3),ratio:r2(ratio,3),n,method:"odds"};
 }
+
+/* 分析用の要約（AIが読み取りやすい小さな形式）：控えと一緒に保存する。出走表やオッズの原文は含めない */
+function summaryOf(state,racesAll,ver){
+  const rs=(racesAll||[]).filter(r=>r.pred), st=stats(rs), v=state.vars;
+  const q=s=>s&&{races:s.races,hitRaces:s.hitRaces,stake:s.stake,ret:s.ret,profit:s.profit,roi:s.roi==null?null:r2(s.roi,4),
+    expHits:s.expHits==null?null:r2(s.expHits,2),hits:s.hits,confN:s.confN,confExp:s.confN?r2(s.confExp,2):null,confHits:s.confHits,
+    accN:s.accN,accModel:s.accModel==null?null:r2(s.accModel,4),accOdds:s.accOdds==null?null:r2(s.accOdds,4)};
+  const grp=g=>Object.fromEntries(Object.entries(g||{}).map(([k,s])=>[k,q(s)]));
+  const w=state.theta.w||{}, w0=(state.theta0&&state.theta0.w)||{};
+  return {format:"keirin-v3-summary",version:ver,savedAt:new Date().toISOString(),
+    説明:"競輪予想Ver.3の分析用の要約。原文（出走表・オッズ・結果の貼り付け）は含まない。live=レース前に予想した記録、replay=過去の再現。外れ具合（acc）は小さいほど良い。",
+    成績:{全体:q(st.all),実戦:q(st.live),再現:q(st.replay),区分:grp(st.cat),グレード:grp(st.grade),車立:grp(st.cars),自信度:grp(st.conf)},
+    学習:{変数:Object.fromEntries(VARS_DEF.filter(d=>d.kind==="学習").map(d=>[d.k,v[d.k]])),
+      重み:Object.fromEntries(FEAT.map(e=>[e+" "+EN[e],{初め:r2(w0[e]||0,4),今:r2(w[e]||0,4)}])),
+      その他:{u1:r2(state.theta.u1,4),u2:r2(state.theta.u2,4),モデルの比率:r2(state.theta.b,4),市場の鋭さ:r2(state.theta.t,4)},
+      通算周:state.loops||0,
+      見直し:(state.metaRuns||[]).slice(-8).map(m=>({at:m.at,mode:m.mode||"全体",races:m.races,adopted:m.adopted,chosen:m.chosen,priorCV:m.priorCV,gain:m.gain,noise:m.noise})),
+      元に戻した回数:(state.changes||[]).filter(c=>c.kept===false).length,記録した学習:(state.changes||[]).length},
+    レース:rs.map(r=>{const s=r.settle,P=r.pred,w=r.result?.winners?.[0];return {id:r.id,live:!r.replay,legacy:!!r.legacy,grade:r.meta?.gk,cars:r.meta?.n,girls:!!r.meta?.girls,
+      cat:P.cat,conf:P.conf&&!P.conf.none?{level:P.conf.level,p:P.conf.p}:null,cand:P.nCand??null,
+      bets:(P.bets||[]).map(b=>b.key+"@"+(b.odds??"-")),phit:P.phit==null?null:r2(P.phit,3),
+      result:w?w.key+"@"+w.pay:null,hit:s?(s.hit??s.ret>0):null,stake:s?.stake??null,ret:s?.ret??null,
+      accModel:s?.lossModel??null,accOdds:s?.lossOdds??null,notes:(r.notes||[]).length?r.notes:undefined};})};
+}
 /* ---------- 勝因・敗因（E35） ---------- */
 const EN=Object.fromEntries(ENGINES.map(e=>[e.id,e.name]));
 const plainLabel=l=>String(l||"").replace(/^E\d+\s*/u,"");
@@ -1064,7 +1088,7 @@ function stats(races){
 
 return {VERSION,normal,keyOf,C3,identity,gradeOf,parseEntry,parseResult,parseRiders,parseLines,parseOdds,ENGINES,FEAT,PARAMS,W0,VARS_DEF,
   newState,migrate,features,effTheta,dist,classify,choose,buildRace,predict,analyze,settle,learnOne,metaLoop,tuneA,stats,settledOf,evalLoss,
-  objective,getP,prior,lossGrad,fit,kappaOf,nameKey,r2,clone,bankOf,EN,plainLabel,confidence,mktHit,rebuildKeep,updateKeep};
+  objective,getP,prior,lossGrad,fit,kappaOf,nameKey,r2,clone,bankOf,EN,plainLabel,confidence,mktHit,rebuildKeep,updateKeep,summaryOf};
 })();
 
 
@@ -1205,6 +1229,7 @@ const Drive={server:"Google Drive",mcp:null,folder:null,sub:null,ok:null,
     const parts=splitFull(fullData());
     let last;
     for(let i=0;i<parts.length;i++)last=await this.put("競輪Ver3_全データ_"+t+"_"+(i+1)+"-"+parts.length+".json",parts[i],f.main);
+    try{await this.put("競輪Ver3_要約_"+t+".json",JSON.stringify(K.summaryOf(S,allRaces(),K.VERSION)),f.main);}catch(e){}
     this.ok=true;S.lastFull=new Date().toISOString();
     return {title:"競輪Ver3_全データ_"+t+"（"+parts.length+"ファイル）"};
   },
@@ -1229,7 +1254,8 @@ const Drive={server:"Google Drive",mcp:null,folder:null,sub:null,ok:null,
     const full=key?groups[key].sort((a,b)=>a.part-b.part):[];
     if(full.length&&full.length<full[0].total)throw Error("全データ（"+key+"）の分割ファイルがそろっていません（"+full.length+"/"+full[0].total+"）。");
     const since=full.length?full.map(x=>x.modifiedTime).sort()[0]:"";
-    const later=files.filter(x=>!re.test(x.title)&&x.modifiedTime>since).sort((a,b)=>a.modifiedTime.localeCompare(b.modifiedTime));
+    // 分析用の要約は読み込みに使わない（レースの記録ではないため）
+    const later=files.filter(x=>!re.test(x.title)&&!/要約_/.test(x.title)&&x.modifiedTime>since).sort((a,b)=>a.modifiedTime.localeCompare(b.modifiedTime));
     let n=0;
     for(const file of [...full,...later]){
       let res,text;
@@ -1282,6 +1308,7 @@ function fullData(){
 }
 function mergeData(d){
   if(!d||typeof d!=="object")throw Error("読み込めない形式です。");
+  if(d.format==="keirin-v3-summary")throw Error("これは分析用の要約ファイルです。読み込みには「競輪Ver3_全データ」のファイルを選んでください。");
   if(d.format==="keirin-v3-race"){
     const r=d.race;if(r?.id){const o=R[r.id];if(!o||(r.settle&&!o.settle)||(Date.parse(r.updatedAt||r.createdAt)>Date.parse(o.updatedAt||o.createdAt)))R[r.id]=r;}
     if(d.learned&&Date.parse(d.savedAt)>Date.parse(S.updatedAt||0))S=K.migrate({...S,...d.learned,updatedAt:d.savedAt});
@@ -1742,7 +1769,10 @@ $("exportFile").onclick=async()=>{
 function canShareFile(){try{return !!navigator.canShare&&navigator.canShare({files:[new File(["{}"],"t.txt",{type:"text/plain"})]});}catch(e){return false;}}
 async function shareBackup(el){
   const name="競輪Ver3_全データ_"+new Date(Date.now()+9*3600e3).toISOString().slice(0,16).replace(/[-:]/g,"").replace("T","_")+".txt";
-  try{await navigator.share({files:[new File([JSON.stringify(fullData())],name,{type:"text/plain"})],title:name});S.lastFull=new Date().toISOString();await Store.save([]);msg(el,"控えを残しました。","ok");renderNag();refreshHeader();}
+  const sname=name.replace("全データ","要約");
+  const full=new File([JSON.stringify(fullData())],name,{type:"text/plain"}), summ=new File([JSON.stringify(K.summaryOf(S,allRaces(),K.VERSION))],sname,{type:"text/plain"});
+  let files=[full,summ];try{if(!navigator.canShare||!navigator.canShare({files}))files=[full];}catch(e){files=[full];}
+  try{await navigator.share({files,title:name});S.lastFull=new Date().toISOString();await Store.save([]);msg(el,"控えを残しました。","ok");renderNag();refreshHeader();}
   catch(e){if(e?.name!=="AbortError")msg(el,"共有できませんでした。「ファイルに書き出す」を使ってください。","err");}
 }
 $("shareDrive").onclick=()=>shareBackup("driveMsg");
