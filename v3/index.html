@@ -216,7 +216,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.17.1";
+const VERSION="3.18.0";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -486,7 +486,8 @@ const VARS_DEF=[
  ["dRate",.5,"グループ別補正の学習割合","システム"],["evalN",50,"自己分析で比べるレース数","システム"],["eps",.002,"悪化とみなす差","システム"],
  ["missOdds",.5,"オッズ欠けの補完倍率","システム"],["venueK0",10,"場別傾向の事前の強さ","システム"],["riderK0",3,"選手学習の事前の強さ","システム"],
  ["metaTol",1e-6,"メタループの収束判定","システム"],["cvEps",.003,"メタループで採用する最小の改善（交差検証）","システム"],["backupDays",7,"ドライブへの控えを案内するまでの日数","システム"],["metaQuickN",5,"メタループを簡易にする増加レース数（未満）","システム"],["metaQuickRate",.1,"メタループを簡易にする増加の割合（未満）","システム"],
- ["confHi",.4,"自信度「高」の目安（的中の見込みがこれ以上）","システム"],["confLo",.25,"自信度「低」の目安（的中の見込みがこれ未満）","システム"],["confM",10,"自信度の実績補正の事前の強さ（レース相当）","システム"]
+ ["confHi",.4,"自信度「高」の目安（的中の見込みがこれ以上）","システム"],["confLo",.25,"自信度「低」の目安（的中の見込みがこれ未満）","システム"],["confM",10,"自信度の実績補正の事前の強さ（レース相当）","システム"],
+ ["oddsKeep",.7,"締め切りまでに当たり組のオッズが残る割合（取りガミ防止の見込み）","学習"],["keepQ",.05,"オッズの残り具合の見方（下がり方の大きい方から数えた割合）","システム"],["keepPrior",.7,"オッズの残り具合の初めの目安","システム"],["keepK0",10,"オッズの残り具合の事前の強さ（レース相当）","システム"]
 ].map(([k,v,label,kind])=>({k,v,label,kind}));
 const defaultVars=()=>Object.fromEntries(VARS_DEF.map(d=>[d.k,d.v]));
 
@@ -632,7 +633,8 @@ function choose(state,F,d,race,cat,aOverride){
   const idx=d.p.map((p,j)=>j).sort((x,y)=>d.p[y]-d.p[x]).slice(0,Math.max(3,v.candM));
   const odds=race.odds, anyOdds=F.nOdds>0;
   let best=null;
-  const ok=(j,k)=>{const o=odds[F.keys[j]];return anyOdds?(o>=1&&o>k*v.torigami):true;};
+  const keep=k=>k>1?v.oddsKeep:1;
+  const ok=(j,k)=>{const o=odds[F.keys[j]];return anyOdds?(o>=1&&o*keep(k)>k*v.torigami):true;};
   const consider=S=>{
     const k=S.length, ph=sum(S.map(j=>d.p[j]));
     const ret=anyOdds?sum(S.map(j=>d.p[j]*odds[F.keys[j]]))/k:1;
@@ -648,7 +650,7 @@ function choose(state,F,d,race,cat,aOverride){
   }
   if(!best)best={S:[idx[0]],U:0,ph:d.p[idx[0]],ret:(odds[F.keys[idx[0]]]||0)*d.p[idx[0]],k:1,forced:true};
   const bets=best.S.sort((x,y)=>d.p[y]-d.p[x]).map(j=>({key:F.keys[j],odds:odds[F.keys[j]]??null,p:d.p[j],ev:odds[F.keys[j]]?d.p[j]*odds[F.keys[j]]:null}));
-  return {bets,phit:best.ph,roi:best.ret,k:best.k,a,forced:!!best.forced,torigamiSafe:bets.every(b=>b.odds==null||b.odds>bets.length*v.torigami)};
+  return {bets,phit:best.ph,roi:best.ret,k:best.k,a,forced:!!best.forced,torigamiSafe:bets.every(b=>b.odds==null||b.odds*keep(bets.length)>bets.length*v.torigami)};
 }
 
 /* ---------- 予想（観察→状況判断→意思決定→実行） ---------- */
@@ -684,7 +686,7 @@ function predict(race,state){
     状況判断:`選手の評価に使えた要素 ${actN}/26・区分「${cls.cat}」（人気上位3組で決まる見込み ${r2(cls.P3*100,1)}%、これまでの実績で補正して ${r2(cls.P3c*100,1)}%。${r2(cls.Thi*100,1)}%以上で「堅め」、${r2(cls.Tlo*100,1)}%未満で「荒れ」）`,
     意思決定:`${pick.bets.length}点 ${pick.bets.map(b=>b.key).join("・")}（的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%）`,
     実行:`予想を記録して結果待ち。結果を貼ると、当たり外れの確認と学習に進みます`};
-  const pdca={計画:`目標：的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%・投資 ${pick.bets.length*state.vars.yen}円・取りガミ${pick.torigamiSafe?"なし":"のおそれあり"}`,実行:"予想を記録",評価:"結果待ち",改善:"結果待ち"};
+  const pdca={計画:`目標：的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%・投資 ${pick.bets.length*state.vars.yen}円・取りガミ${pick.torigamiSafe?"なし（オッズが下がる分も見込み済み）":"のおそれあり"}`,実行:"予想を記録",評価:"結果待ち",改善:"結果待ち"};
   return {F,pred:{at:new Date().toISOString(),cat:cls.cat,cls,bets:pick.bets,phit:pick.phit,roi:pick.roi,a:pick.a,forced:pick.forced,torigamiSafe:pick.torigamiSafe,
     rank,marg,top,contrib,mRank,beta:d.beta,tau:d.tau,actN,act:{...F.act},ooda,pdca}};
 }
@@ -828,6 +830,24 @@ function absorb(state,race,res){
   }
   if(res.env&&(res.env.weather||res.env.wind!=null)&&race.meta.date&&race.meta.venue)state.wx[race.meta.date+" "+race.meta.venue]={weather:res.env.weather,wind:res.env.wind,at:race.id};
 }
+
+/* 取りガミ防止：締め切りまでに当たり組のオッズがどれだけ残るか（確定払戻÷貼ったときのオッズ）を記録し、下がり方の大きい側の目安を学ぶ */
+function updateKeep(state){
+  const v=state.vars, d=(state.drift||[]).slice().sort((a,b)=>a-b), n=d.length;
+  const emp=n?d[Math.min(n-1,Math.floor(v.keepQ*(n-1)))]:v.keepPrior;
+  v.oddsKeep=r2(Math.min(1,Math.max(.3,(n*emp+v.keepK0*v.keepPrior)/(n+v.keepK0))),3);
+  return v.oddsKeep;
+}
+function keepSample(race,res,yen){
+  const w=res&&res.winners&&res.winners[0], o=w&&race.odds?race.odds[w.key]:null;
+  return o>=1&&w.pay>0?w.pay/(o*yen):null;
+}
+function rebuildKeep(state,races){
+  if(state.keepBuilt)return false;
+  const rs=(races||[]).filter(r=>r.settle&&!r.settle.voided&&r.result).sort((a,b)=>(a.settle.at||"").localeCompare(b.settle.at||""));
+  state.drift=rs.map(r=>keepSample(r,r.result,state.vars.yen)).filter(x=>x!=null).slice(-300);
+  state.keepBuilt=1;updateKeep(state);return true;
+}
 function settle(race,res,state,all){
   const v=state.vars, P=race.pred, yen=v.yen;
   const stake=P.bets.length*yen;
@@ -837,6 +857,7 @@ function settle(race,res,state,all){
   const refund=new Set(res.refundIds||[]);
   const isRefund=b=>b.key.split("-").some(x=>refund.has(+x));
   for(const b of P.bets){const w=wins.find(x=>x.key===b.key);if(w)ret+=(w.pay??Math.round((b.odds||0)*yen));else if(isRefund(b))ret+=yen;}
+  {const ks=keepSample(race,res,yen);if(ks!=null){state.drift=[...(state.drift||[]),ks].slice(-300);state.keepBuilt=1;updateKeep(state);}}
   const an=analyze(race,res);
   for(const b of an.bets)if(!b.hit&&isRefund(b)){b.refund=true;b.loss="返還（欠場の車を含むため購入額が戻る）。"+b.loss;}
   race.result=res;
@@ -1014,7 +1035,7 @@ function stats(races){
 
 return {VERSION,normal,keyOf,C3,identity,gradeOf,parseEntry,parseResult,parseRiders,parseLines,parseOdds,ENGINES,FEAT,PARAMS,W0,VARS_DEF,
   newState,migrate,features,effTheta,dist,classify,choose,buildRace,predict,analyze,settle,learnOne,metaLoop,tuneA,stats,settledOf,evalLoss,
-  objective,getP,prior,lossGrad,fit,kappaOf,nameKey,r2,clone,bankOf,EN,plainLabel,confidence,mktHit};
+  objective,getP,prior,lossGrad,fit,kappaOf,nameKey,r2,clone,bankOf,EN,plainLabel,confidence,mktHit,rebuildKeep,updateKeep};
 })();
 
 
@@ -1326,6 +1347,7 @@ function showPrediction(r){
     ${P.bets.map(b=>`<div class="bet"><div>${cars(b.key)}</div><div><b>${esc(b.key)}</b><div class="sub">的中確率 ${pct(b.p)}・見込みの回収率 ${b.ev!=null?pct(b.ev,0):"—"}</div></div><div class="num big">${b.odds!=null?b.odds.toFixed(1)+"<small style='font-size:14px'>倍</small>":"—"}</div></div>`).join("")}
     <div class="kpi" style="margin-top:8px"><div><b>${pct(P.phit)}</b><span>的中確率（合計）</span></div><div><b>${pct(P.roi,0)}</b><span>見込みの回収率</span></div><div><b class="${P.torigamiSafe?"hit":"warn"}">${P.torigamiSafe?"なし":"注意"}</b><span>取りガミ</span></div></div>
     ${(()=>{const c=K.stats(allRaces()).cat[P.cat];return c&&c.calN?`<p class="sub" style="margin:8px 0 0">これまでの「${esc(P.cat)}」${c.calN}レース：的中の見込み ${c.expHits.toFixed(1)}回に対し実際 ${c.hits}回・回収の見込み ${yen(c.expRet)}に対し実際 ${yen(c.realRet)}</p>`:"";})()}
+    ${P.bets.length>1?`<p class="sub" style="margin:6px 0 0">締め切りまでにオッズが下がっても取りガミにならないよう、オッズが今の${Math.round(S.vars.oddsKeep*100)}%まで下がっても元が取れる組だけを選んでいます（下がり具合は、これまでの結果から自動で学んでいます）。</p>`:""}
     ${P.forced?`<div class="msg warn">取りガミにならない組合せが無いため、最上位の1点にしています。</div>`:""}
   </div>
   <div class="card new">
@@ -1608,7 +1630,7 @@ function fillConf(){
   for(const r of all)if(r.pred&&!r.settle&&!r.legacy&&r.pred.conf?.method!=="odds"){r.pred.conf={...K.confidence(S,r,r.pred,all.filter(x=>x.id!==r.id)),late:true};touched.push(r);}
   if(touched.length)Store.save(touched).catch(()=>{});
 }
-function renderAll(){fillConf();refreshHeader();renderRaceSel();renderStats();renderLearn();renderNag();}
+function renderAll(){if(K.rebuildKeep(S,allRaces()))Store.save([]).catch(()=>{});fillConf();refreshHeader();renderRaceSel();renderStats();renderLearn();renderNag();}
 function tab(name){
   document.querySelectorAll("section.tab").forEach(s=>s.classList.toggle("on",s.id==="t-"+name));
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===name));
