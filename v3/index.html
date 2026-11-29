@@ -216,7 +216,7 @@ nav button.on{color:var(--band);font-weight:800}
 // 競輪予想 Ver.3 中核：画面なし・通信なしで動く（予想・照合・学習・メタループ）
 const K=(()=>{
 "use strict";
-const VERSION="3.21.0";
+const VERSION="3.22.0";
 const MODEL_VER="1";
 const normal=s=>String(s??"").normalize("NFKC").replace(/\r/g,"");
 const keyOf=a=>[...a].map(Number).sort((x,y)=>x-y).join("-");
@@ -699,7 +699,7 @@ function predict(race,state){
     実行:`予想を記録して結果待ち。結果を貼ると、当たり外れの確認と学習に進みます`};
   const pdca={計画:`目標：的中確率 ${r2(pick.phit*100,1)}%・見込みの回収率 ${r2(pick.roi*100,0)}%・投資 ${pick.bets.length*state.vars.yen}円・取りガミ${pick.torigamiSafe?"なし（オッズが下がる分も見込み済み）":"のおそれあり"}`,実行:"予想を記録",評価:"結果待ち",改善:"結果待ち"};
   return {F,pred:{at:new Date().toISOString(),cat:cls.cat,cls,bets:pick.bets,phit:pick.phit,roi:pick.roi,a:pick.a,forced:pick.forced,nCand:pick.nCand,torigamiSafe:pick.torigamiSafe,
-    rank,marg,top,contrib,mRank,beta:d.beta,tau:d.tau,actN,act:{...F.act},ooda,pdca}};
+    rank,marg,top,contrib,mRank,beta:d.beta,tau:d.tau,actN,act:{...F.act},ooda,pdca,pAll:d.p.map(x=>+x.toPrecision(4))}};
 }
 
 
@@ -883,7 +883,9 @@ function settle(race,res,state,all){
   const smallW=FEAT.filter(e=>Math.abs(state.theta.w[e]||0)<.005&&Math.abs(W0[e])<.005).map(e=>EN[e]);
   const chg=(L.changes||[]).map(c=>plainLabel(c.label)+"（"+(c.d>0?"上げた":"下げた")+"）");
   const pHit=sum(P.bets.map(b=>b.p));
-  race.settle={at:new Date().toISOString(),hit:an.bets.some(b=>b.hit),refunds:an.bets.filter(b=>b.refund).length,stake,ret,profit:ret-stake,bets:an.bets,note:an.note,P3hit:an.P3hit,estimated:res.estimated,
+  const jw=F&&wins[0]?F.keys.indexOf(wins[0].key):-1;
+  const lossM=jw>=0&&P.pAll&&P.pAll[jw]>0?r2(-Math.log(P.pAll[jw]),4):null, lossO=jw>=0&&F.lqm?r2(-F.lqm[jw],4):null;
+  race.settle={at:new Date().toISOString(),hit:an.bets.some(b=>b.hit),lossModel:lossM,lossOdds:lossO,refunds:an.bets.filter(b=>b.refund).length,stake,ret,profit:ret-stake,bets:an.bets,note:an.note,P3hit:an.P3hit,estimated:res.estimated,
     learn:{kept:L.kept,Lb:L.Lb,La:L.La,eta:L.eta,changes:L.changes||[],skipped:L.skipped||null},
     pdca:{...P.pdca,実行:`${P.bets.length}点 ${stake}円`,評価:`${an.bets.some(b=>b.hit)?"的中":"不的中"}${an.bets.some(b=>b.refund)?"・一部返還":""}（当たる見込みは ${r2(pHit*100,1)}%）・払戻 ${ret}円・収支 ${ret-stake>=0?"+":"−"}${Math.abs(ret-stake)}円`,
       改善:L.skipped?L.skipped:L.kept?(chg.length?"見直した要素："+chg.join("、"):"見直しはなし"):`見直すと直近${v.evalN}レースの成績が悪くなるため元に戻し、学ぶ速さを下げた`},
@@ -1047,7 +1049,9 @@ function stats(races){
     return {races:list.length,hitRaces:list.filter(r=>r.settle.hit??r.settle.ret>0).length,pts,hitPts,stake:st,ret:rt,profit:rt-st,roi:st?rt/st:0,
       calN:mod.length,expHits:sum(mod.map(r=>r.pred.phit)),hits:mod.filter(r=>r.settle.hit??r.settle.ret>0).length,expRet:sum(mod.map(r=>r.pred.roi*r.settle.stake)),realRet:sum(mod.map(r=>r.settle.ret)),modStake:sum(mod.map(r=>r.settle.stake)),
       ...(()=>{const cf=list.filter(r=>r.pred?.conf?.method==="odds"&&!r.pred.conf.none&&r.pred.conf.p!=null);
-        return {confN:cf.length,confExp:sum(cf.map(r=>r.pred.conf.p)),confHits:cf.filter(r=>r.settle.hit??r.settle.ret>0).length};})()};};
+        return {confN:cf.length,confExp:sum(cf.map(r=>r.pred.conf.p)),confHits:cf.filter(r=>r.settle.hit??r.settle.ret>0).length};})(),
+      ...(()=>{const ac=list.filter(r=>r.settle.lossModel!=null&&r.settle.lossOdds!=null);
+        return {accN:ac.length,accModel:ac.length?sum(ac.map(r=>r.settle.lossModel))/ac.length:null,accOdds:ac.length?sum(ac.map(r=>r.settle.lossOdds))/ac.length:null};})()};};
   const by=f=>{const m={};for(const r of rs){const k=f(r);(m[k]=m[k]||[]).push(r);}return Object.fromEntries(Object.entries(m).map(([k,l])=>[k,agg(l)]));};
   return {all:agg(rs),cat:by(r=>r.pred?.cat||"不明"),grade:by(r=>r.meta?.gk||"不明"),cars:by(r=>(r.meta?.n||"?")+"車"),venue:by(r=>r.meta?.venue||"不明"),conf:by(r=>r.pred?.conf?.method==="odds"&&!r.pred.conf.none?"自信度 "+r.pred.conf.level:"記録なし"),
     live:agg(rs.filter(r=>!r.replay)),replay:agg(rs.filter(r=>r.replay))};
@@ -1559,7 +1563,12 @@ function renderStats(){
   const cal=Object.entries({全体:by.all,...by.cat}).filter(([,v])=>v.calN>0);
   const calHtml=`<h3>自己分析（見込みと実際の比べ）</h3><div class="scroll"><table><thead><tr><th></th><th class="n">的中の見込み</th><th class="n">実際の的中</th><th class="n">回収の見込み</th><th class="n">実際の回収</th></tr></thead><tbody>${
     (cal.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.expHits.toFixed(1)}</td><td class="n">${v.hits}/${v.calN}</td><td class="n">${yen(v.expRet)}</td><td class="n">${yen(v.realRet)}</td></tr>`).join("")+(by.all.confN?`<tr><td>自信度の見込み</td><td class="n">${by.all.confExp.toFixed(1)}</td><td class="n">${by.all.confHits}/${by.all.confN}</td><td class="n">—</td><td class="n">—</td></tr>`:""))||`<tr><td colspan="5" class="sub">まだありません</td></tr>`}</tbody></table></div>
-    <p class="sub" style="margin:4px 0 0">的中の見込み＝各レースの的中確率を足したもの（回数）。実際との差が大きい区分は、学習で少しずつ直していきます。「自信度の見込み」は、予想したときに表示した的中の見込みと実際の比べです。</p>`;
+    <p class="sub" style="margin:4px 0 0">的中の見込み＝各レースの的中確率を足したもの（回数）。実際との差が大きい区分は、学習で少しずつ直していきます。「自信度の見込み」は、予想したときに表示した的中の見込みと実際の比べです。</p>`
+    +(()=>{const rows=[["全体",by.all],...Object.entries(by.grade),...Object.entries(by.cars),...Object.entries(by.cat)].filter(([k,v])=>v.accN);
+      if(!rows.length)return "";
+      return `<h3 style="margin-top:14px">自己分析（予想の正確さ：オッズだけとの比べ）</h3><div class="scroll"><table><thead><tr><th></th><th class="n">レース</th><th class="n">予想</th><th class="n">オッズだけ</th><th>良い方</th></tr></thead><tbody>${
+        rows.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.accN}</td><td class="n">${v.accModel.toFixed(3)}</td><td class="n">${v.accOdds.toFixed(3)}</td><td>${Math.abs(v.accModel-v.accOdds)<.005?"互角":v.accModel<v.accOdds?'<b class="hit">予想</b>':"オッズ"}</td></tr>`).join("")}</tbody></table></div>
+      <p class="sub" style="margin:4px 0 0">数字は、実際に来た組を予想したときにどれだけ低く見ていたか（外れ具合）の平均で、小さいほど良い。予想がオッズだけを上回れているかを、照合のたびに自動で確かめます。</p>`;})();
   $("breakdown").innerHTML=calHtml+tbl("区分",by.cat)+(Object.keys(by.conf).some(k=>k!=="記録なし")?tbl("自信度（予想したときの表示）",by.conf):"")+tbl("グレード・ガールズ",by.grade)+tbl("車立",by.cars)+tbl("競輪場",by.venue);
   $("raceList").innerHTML=[...pick].reverse().slice(0,150).map(r=>{
     const st=r.settle;
