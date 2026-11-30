@@ -25,7 +25,7 @@ test('実行するプログラムは、指紋（sha256）で許したものだ�
 test('読み込むデータの「__proto__」などは捨てる',()=>{
  const start=html.indexOf('function safeJSON(');const end=html.indexOf('const okRace=',start);
  assert.ok(start>0&&end>start);
- const ctx={JSON,Error,MAX_TEXT:60e6};runInNewContext(html.slice(start,end),ctx);
+ const ctx={JSON,Error,MAX_TEXT:()=>60e6};runInNewContext(html.slice(start,end),ctx);
  const o=ctx.safeJSON('{"a":1,"__proto__":{"x":1},"b":{"constructor":{"prototype":{"y":1}},"c":2}}');
  assert.equal(o.a,1);assert.equal(Object.hasOwn(o,'__proto__'),false);assert.equal(({}).x,undefined);assert.deepEqual(Object.keys(o.b),['c']);
 });
