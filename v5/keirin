@@ -3,10 +3,10 @@
 APP="$HOME/keirin-app/v5"
 DATA="$HOME/keirin-data"
 URL="http://127.0.0.1:${KEIRIN_PORT:-5555}/app/"
-running(){ pgrep -f "node $APP/server.mjs" >/dev/null; }
+running(){ pgrep -f "$APP/supervise.sh" >/dev/null || pgrep -f "node $APP/server.mjs" >/dev/null; }
 case "$1" in
   stop)
-    pkill -f "node $APP/server.mjs" && echo "止めました。"; termux-wake-unlock ;;
+    pkill -f "$APP/supervise.sh"; pkill -f "node $APP/server.mjs" && echo "止めました。"; termux-wake-unlock ;;
   update)
     git -C "$HOME/keirin-app" pull --ff-only && install -m 755 "$APP/keirin" "$PREFIX/bin/keirin" && echo "更新しました。keirin stop のあと keirin で起動し直してください。" ;;
   drive)
@@ -18,7 +18,7 @@ case "$1" in
     mkdir -p "$DATA"
     termux-wake-lock
     if ! running; then
-      nohup node "$APP/server.mjs" >> "$DATA/server.log" 2>&1 &
+      nohup bash "$APP/supervise.sh" >> "$DATA/server.log" 2>&1 &
       sleep 1.5
     fi
     termux-open-url "$URL"

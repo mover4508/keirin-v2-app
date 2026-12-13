@@ -61,7 +61,7 @@ const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
 let lastLoopSave=0,busy=false;
 setInterval(()=>{if(busy)return;busy=true;serial(()=>{
   try{const before=sys.state.events.length,e=sys.exploreOnce();
-    if(sys.state.events.length>before){save();doBackup('採用');log('採用：',e.text)}
+    if(sys.state.events.length>before){save();doBackup('採用').catch(x=>log('保存：',x.message));log('採用：',e.text)}
     else if(Date.now()-lastLoopSave>60000){save();lastLoopSave=Date.now()}}
   catch(e){log('探索ループ：',e.message)}
 }).finally(()=>busy=false)},LOOP_MS);
@@ -91,18 +91,19 @@ http.createServer(async(req,res)=>{
       if(req.method==='POST'&&url.pathname==='/api/paste'){
         const {text}=JSON.parse(await readBody(req));
         const out=await serial(async()=>{const r=await sys.paste(text);save();return r});
-        doBackup(out.kind);return send(res,200,{out,summary:summary()});
+        doBackup(out.kind).catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/import'){
         const json=JSON.parse(await readBody(req));
+        log('取り込みを始めます（'+(Array.isArray(json?.races)?json.races.length+'R':Array.isArray(json?.events)?json.events.length+'件':'形式不明')+'）');
         const out=await serial(()=>{
           if(json?.format==='keirin-v5'){
             if(sys.state.events.length)throw Error('Ver.5の記録がすでにあります。復元は記録が空のときだけ行えます。');
             sys=System.restore(json,{weather:forecast,now});save();return {restored:sys.state.events.length};
           }
-          const r=sys.importV4(json);save();return r;
+          const r=sys.importV4(json);save();log('取り込み：'+r.added+'R（重複'+r.same+'R・読めない'+r.skipped.length+'R）');return r;
         });
-        doBackup('取り込み');return send(res,200,{out,summary:summary()});
+        doBackup('取り込み').catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/backup'){await doBackup('手動');return send(res,200,{backup})}
       return send(res,404,{error:'ありません'});
@@ -117,10 +118,13 @@ http.createServer(async(req,res)=>{
     if(p==='/app/index.html')body=body.toString('utf8').replace('__KEIRIN_TOKEN__',token).replace('__KEIRIN_MODE__','server');
     return send(res,200,body,TYPES[path.extname(file)]||'application/octet-stream');
   }catch(e){send(res,400,{error:e.message})}
-}).listen(PORT,HOST,()=>{
+}).on('error',e=>{if(e.code==='EADDRINUSE'){log('すでに起動しています（'+PORT+'番）');process.exit(3)}log('サーバーの失敗：',e.message)}).listen(PORT,HOST,()=>{
   log('競輪予想 Ver.'+VERSION+' を起動しました → http://127.0.0.1:'+PORT);
   log('記録：'+STATE+'（'+sys.state.events.length+'件の出来事）');
   hasRclone().then(ok=>log(ok?'ドライブ保存：有効（'+REMOTE+':'+DRIVE_DIR+'）':'ドライブ保存：未設定（keirin drive で設定できます）'));
 });
+// 想定外の失敗でもサーバーを落とさない（記録して動き続ける）
+process.on('uncaughtException',e=>log('想定外の失敗：',e?.stack||e));
+process.on('unhandledRejection',e=>log('想定外の失敗：',e?.stack||e));
 process.on('SIGINT',()=>{save();log('記録を保存して終了します');process.exit(0)});
 process.on('SIGTERM',()=>{save();process.exit(0)});
