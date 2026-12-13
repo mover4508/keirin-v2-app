@@ -1,0 +1,89 @@
+/* 和の派手さ・傾奇者の装い：漆黒の地に朱と金、市松の帯、斜めの切り込み。見やすさを最優先。 */
+:root{
+  --sumi:#15110e;--sumi2:#211a15;--sumi3:#2d241d;--shu:#e0412f;--shu2:#b02e20;--kin:#d9ad52;--kin2:#a37a2c;
+  --ai:#3d6aa8;--shiro:#f5ede0;--nezumi:#a79b8e;--wakatake:#6fbf7f;--fuji:#9b7ac4;
+  --mincho:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif;
+  --gothic:"Hiragino Sans","Noto Sans JP","Noto Sans CJK JP","Yu Gothic",sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--sumi);color:var(--shiro);font-family:var(--gothic);-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:
+  radial-gradient(circle at 110% -10%,rgba(224,65,47,.18),transparent 40%),
+  radial-gradient(circle at -20% 30%,rgba(217,173,82,.08),transparent 45%),var(--sumi)}
+[hidden]{display:none!important}
+.head{position:relative;padding:16px 16px 10px;overflow:hidden;border-bottom:3px solid var(--kin)}
+.ichimatsu{position:absolute;right:-20px;top:0;width:58%;height:100%;opacity:.22;transform:skewX(-18deg);
+  background:repeating-conic-gradient(var(--shu) 0 25%,transparent 0 50%) 0 0/18px 18px}
+h1{position:relative;margin:0;font-family:var(--mincho);font-weight:800;letter-spacing:.06em;line-height:1}
+h1 .kan{font-size:30px;text-shadow:2px 2px 0 var(--shu2)}
+h1 .ver{display:inline-block;margin-left:10px;padding:3px 10px;font-size:15px;background:var(--kin);color:var(--sumi);transform:skewX(-12deg);vertical-align:6px}
+.status{position:relative;margin:8px 0 0;font-size:12px;color:var(--nezumi)}
+.status b{color:var(--wakatake);font-weight:600}.status b.ng{color:var(--shu)}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);background:var(--sumi);border-bottom:1px solid var(--sumi3)}
+.tabs button{appearance:none;border:0;background:none;color:var(--nezumi);font:700 15px var(--mincho);padding:13px 0 11px;position:relative}
+.tabs button.on{color:var(--shiro)}
+.tabs button.on::after{content:"";position:absolute;left:18%;right:18%;bottom:0;height:4px;background:var(--shu);transform:skewX(-30deg)}
+main{padding:14px 12px 90px;max-width:640px;margin:0 auto}
+h2{font-family:var(--mincho);font-size:19px;margin:22px 0 10px;display:flex;align-items:center;gap:8px}
+h2::before{content:"";width:6px;height:20px;background:var(--shu);transform:skewX(-15deg)}
+h3{font-size:15px;margin:14px 0 6px;color:var(--kin)}
+p{line-height:1.6}
+.note{font-size:12.5px;color:var(--nezumi);line-height:1.55}
+.paste{background:var(--sumi2);border:2px solid var(--kin2);border-radius:4px;padding:12px;position:relative}
+.paste::before{content:"貼り付け";position:absolute;top:-11px;left:12px;background:var(--kin);color:var(--sumi);font:800 12px var(--mincho);padding:2px 10px;transform:skewX(-12deg)}
+textarea{width:100%;min-height:96px;resize:vertical;background:var(--sumi);color:var(--shiro);border:1px solid var(--sumi3);border-radius:3px;padding:10px;font:14px var(--gothic)}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.btn{appearance:none;border:0;border-radius:3px;padding:12px 14px;font:700 15px var(--gothic);color:var(--sumi);background:var(--kin);flex:1;min-height:46px}
+.btn.shu{background:var(--shu);color:#fff}.btn.ghost{background:var(--sumi3);color:var(--shiro)}
+.btn:active{transform:translateY(1px)}
+.msg{margin:10px 0 0;padding:10px 12px;border-left:4px solid var(--wakatake);background:rgba(111,191,127,.08);font-size:14px;line-height:1.55}
+.msg.ng{border-color:var(--shu);background:rgba(224,65,47,.1)}
+.card{background:var(--sumi2);border:1px solid var(--sumi3);border-radius:4px;margin:10px 0;padding:12px;position:relative;overflow:hidden}
+.card::after{content:"";position:absolute;top:0;right:0;width:46px;height:46px;background:linear-gradient(225deg,var(--edge,transparent) 50%,transparent 50%)}
+.card.t-堅め{--edge:var(--ai)}.card.t-標準{--edge:var(--kin)}.card.t-荒れ{--edge:var(--shu)}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.race{font:800 17px var(--mincho)}
+.chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:2px;background:var(--sumi3);color:var(--shiro)}
+.chip.堅め{background:var(--ai)}.chip.標準{background:var(--kin);color:var(--sumi)}.chip.荒れ{background:var(--shu)}
+.chip.的中{background:var(--wakatake);color:var(--sumi);font-weight:800}.chip.不的中{background:#4a3f36}.chip.結果待ち{background:var(--fuji)}
+.stars{color:var(--kin);letter-spacing:1px;font-size:15px}.stars i{color:#4a3f36;font-style:normal}
+.tickets{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 6px}
+.ticket{font:800 19px var(--gothic);padding:6px 10px;border:2px solid var(--shiro);border-radius:3px;background:var(--sumi)}
+.ticket small{font:600 12px var(--gothic);color:var(--nezumi);margin-left:6px}
+.ticket.hit{border-color:var(--wakatake);color:var(--wakatake)}
+.line{font-size:13.5px;color:var(--shiro);margin:3px 0}.line span{color:var(--nezumi)}
+details{margin-top:8px;border-top:1px dashed var(--sumi3);padding-top:6px}
+summary{cursor:pointer;color:var(--kin);font-size:13.5px;padding:4px 0}
+dl{margin:6px 0;font-size:13px;line-height:1.55}dt{color:var(--kin);margin-top:6px}dd{margin:0 0 0 0}
+.review{font-size:13px;line-height:1.55;margin:6px 0;padding:8px;background:var(--sumi);border-radius:3px}
+.review b{color:var(--wakatake)}.review em{color:var(--shu);font-style:normal;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 6px;border-bottom:1px solid var(--sumi3);text-align:left;vertical-align:top}
+th{color:var(--kin);font-weight:700;white-space:nowrap}
+.nums{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.num{background:var(--sumi2);border:1px solid var(--sumi3);border-radius:4px;padding:10px}
+.num b{display:block;font:800 22px var(--gothic)}.num span{font-size:12px;color:var(--nezumi)}
+.num.plus b{color:var(--wakatake)}.num.minus b{color:var(--shu)}
+.figure{margin:6px 0 12px}
+.chart{width:100%;height:auto;display:block;background:var(--sumi2);border:1px solid var(--sumi3);border-radius:4px}
+.chart .zero{stroke:var(--nezumi);stroke-dasharray:3 3;stroke-width:1}
+.chart .line{stroke-width:2.4}.chart .axis{fill:var(--nezumi);font-size:11px}.chart .axis.small{font-size:10px}.chart .val{fill:var(--shiro);font-size:11px}
+.chart .s1,.legend .s1::before{stroke:var(--shu);fill:var(--shu);background:var(--shu)}
+.chart .s2,.legend .s2::before{stroke:var(--kin);fill:var(--kin);background:var(--kin)}
+.chart .s3,.legend .s3::before{stroke:var(--ai);fill:var(--ai);background:var(--ai)}
+.chart polyline.s1,.chart polyline.s2,.chart polyline.s3{fill:none}
+.chart .bar{fill:var(--kin)}.chart .bar.堅め,.chart .bar.市場{fill:var(--ai)}.chart .bar.荒れ,.chart .bar.外部{fill:var(--shu)}
+.chart .bar.選手{fill:var(--wakatake)}.chart .bar.派生{fill:var(--fuji)}.chart .bar.学習{fill:var(--kin)}.chart .bar.独自{fill:#c9c0b4}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-top:6px;color:var(--nezumi)}
+.legend .key::before{content:"";display:inline-block;width:12px;height:4px;margin-right:5px;vertical-align:middle}
+.log{font-size:12.5px;line-height:1.5;padding:6px 0;border-bottom:1px solid var(--sumi3)}
+.cat{display:inline-block;font-size:11px;padding:1px 6px;margin-right:6px;border-radius:2px;background:var(--sumi3);color:var(--kin)}
+.toast{position:fixed;left:12px;right:12px;bottom:16px;z-index:9;background:var(--kin);color:var(--sumi);font-weight:700;padding:12px 14px;border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.empty{color:var(--nezumi);font-size:13.5px;padding:10px 0}
+input[type=file]{color:var(--nezumi);font-size:13px;margin-top:8px;max-width:100%}
+a.btn{text-decoration:none;text-align:center;display:block}
+.ok{color:var(--wakatake)}.ng{color:var(--shu)}
+
+td:first-child,th:first-child{white-space:nowrap}
+section>.btn,main>.btn,main>a.btn{width:100%;display:block;margin-top:6px}
+.chart .val.small{font-size:9.5px}

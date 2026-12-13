@@ -1,0 +1,93 @@
+// 中核の部品の試験（公開されているレースのページだけを使う。個人の記録は使わない）。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {splitPages,readRace} from '../core/paste.mjs';
+import {readCard} from '../core/card.mjs';
+import {context,runEngines,Memory,defaults,engines} from '../core/engines.mjs';
+import {Meta,levelsFor} from '../core/meta.mjs';
+import {decide,bandOf,TYPES,policyDefaults} from '../core/policy.mjs';
+import {replay} from '../core/brain.mjs';
+import {System,emptyState} from '../core/system.mjs';
+import {forecast} from '../core/weather.mjs';
+import {sha256} from '../core/sha256.mjs';
+import {poissonBinomLower,signTest,alphaFor,pText} from '../core/stats.mjs';
+
+const pages=JSON.parse(fs.readFileSync(new URL('./fixtures/pages.json',import.meta.url)));
+const before=p=>new Date(Date.parse(p.close)-3600e3).toISOString();
+const race=p=>{const [c,o]=splitPages(p.card+'\n'+p.odds);const b=readRace(c,o,before(p));const card=readCard(b.sourcePages.card),by=new Map(card.riders.map(r=>[r.n,r]));
+  return {...b,source:'v5',riders:b.riders.map(r=>({...by.get(r.n),...r})),groups:card.groups,weather:null}};
+// 試験用の架空レース（車立て・オッズを乱数で作る）
+function fake(i,field){
+  const riders=Array.from({length:field},(_,k)=>({n:k+1,name:'選手'+k,score:80+((i*7+k*13)%20),win:(k*11+i)%40,top2:(k*17+i)%60,top3:(k*19+i)%80,mark:k%6,cls:'A1',clsRank:3,style:['逃','両','追'][k%3],gear:3.92,line:1+(k%3),lineSize:3,linePos:1+Math.floor(k/3),S:k%4,B:k%3,starts:20,form:2+k%5,age:25+k,nige:k%3,makuri:k%2,sashi:k%4,marker:k%2,recent:[]}));
+  const odds=[];for(let a=1;a<=field;a++)for(let b=a+1;b<=field;b++)for(let c=b+1;c<=field;c++)odds.push({k:a+'-'+b+'-'+c,odds:Math.round((2+((a*31+b*17+c*7+i)%97)*3.1)*10)/10});
+  return {id:'2026-11-'+String(1+i%28).padStart(2,'0')+'|名古屋|'+(1+i%12)+'|'+i,venue:'名古屋',date:'2026-11-01',round:1+i%12,grade:'FII',div:'男子',riders,odds,at:new Date(Date.UTC(2026,10,1,0,i)).toISOString(),close:new Date(Date.UTC(2026,10,1,0,i,30)).toISOString(),
+    result:{kind:'normal',k:odds[(i*13)%odds.length].k,pay:1000}};
+}
+
+test('出走表の項目（①）を全部の車で読める',()=>{
+  for(const p of pages){const c=readCard(p.card);assert.ok(c.riders.length>=5);assert.ok(c.groups);
+    for(const r of c.riders){assert.ok(r.cls&&r.style&&r.gear>0);assert.ok(r.S!=null&&r.B!=null);assert.ok(r.linePos!=null)}}
+});
+test('36エンジンはどれも全組の確率（合計1・負なし）を出す',()=>{
+  assert.equal(engines.length,36);assert.deepEqual(engines.map(e=>e.id),Array.from({length:36},(_,i)=>i+1));
+  for(const p of pages){const r=race(p),ctx=context(r,{sky:'晴',wind:3}),logs=runEngines(ctx,new Memory(),defaults);
+    assert.equal(logs.length,36);
+    for(const l of logs){const s=l.reduce((a,x)=>a+Math.exp(x),0);assert.ok(Math.abs(s-1)<1e-9);assert.ok(l.every(Number.isFinite))}}
+});
+test('メタループの段はデータとともに増え続ける（上限なし）',()=>{
+  assert.equal(levelsFor(0),2);assert.ok(levelsFor(100)<levelsFor(1000));assert.ok(levelsFor(1e6)<levelsFor(1e7));
+  const races=Array.from({length:60},(_,i)=>fake(i,7)),B=replay(races);
+  assert.equal(B.meta.n,60);assert.equal(B.meta.levels.length+1,levelsFor(60));
+});
+test('予想は、その時点より後の結果に左右されない',()=>{
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const A=replay(races),changed=races.map((r,i)=>i>=20?{...r,result:{...r.result,k:r.odds[(i*5)%r.odds.length].k}}:r),B=replay(changed);
+  for(const r of races.slice(0,21))assert.deepEqual(A.derived.get(r.id).top,B.derived.get(r.id).top);
+  assert.notDeepEqual(A.derived.get(races[25].id).top,B.derived.get(races[25].id).top);
+});
+test('同じ記録からは必ず同じ予想になる',()=>{
+  const races=Array.from({length:25},(_,i)=>fake(i,9));
+  assert.deepEqual([...replay(races).derived.values()].map(d=>d.top),[...replay(races).derived.values()].map(d=>d.top));
+});
+test('買い目は1〜3点・取りガミなし・区分の帯は重ならない',()=>{
+  for(let i=0;i<40;i++){
+    const r=fake(i,[5,6,7,8,9][i%5]),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
+    for(const type of TYPES){const d=decide(ctx,q,type);assert.ok(d.tickets.length>=1&&d.tickets.length<=3);
+      assert.ok(d.tickets.every(t=>t.odds>d.tickets.length));}
+    for(let j=0;j<q.length;j++)assert.equal(TYPES.filter(t=>bandOf(t,ctx.cum[j],policyDefaults.bands)).length,1);
+  }
+});
+test('天候：予報の取り込みと、取れないときは不明',async()=>{
+  const fetchImpl=async()=>({ok:true,json:async()=>({hourly:{time:['2026-12-14T19:00','2026-12-14T20:00'],weather_code:[61,0],wind_speed_10m:[4.26,1],precipitation:[1.2,0],temperature_2m:[8,7]}})});
+  const w=await forecast('静岡','2026-12-14T19:10:00+09:00',{fetchImpl});
+  assert.deepEqual([w.sky,w.wind,w.rain],['雨',4.3,1.2]);
+  assert.equal(await forecast('静岡',null,{fetchImpl:async()=>{throw Error('通信できません')}}),null);
+  assert.equal(await forecast('存在しない場',null,{fetchImpl}),null);
+});
+test('統計：表示は切り捨て、何回試しても誤採用は全体で5%以内',()=>{
+  assert.equal(pText(.04996),'p=4.9%');assert.equal(signTest(3,0).toFixed(3),'0.125');
+  assert.ok(Math.abs(poissonBinomLower([.5,.5],0)-.25)<1e-12);
+  let s=0;for(let j=1;j<=100000;j++)s+=alphaFor(j);assert.ok(s<.05);
+});
+test('SHA-256',()=>assert.equal(sha256('abc'),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'));
+test('公開ページで：予想→結果→学習→勝因と敗因',async()=>{
+  let clock='2026-12-12T00:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  for(const p of pages){
+    clock=before(p);const a=await sys.paste(p.card+'\n'+p.odds);assert.equal(a.items[0].state,'予想');
+    const [h,m]=p.close.slice(11,16).split(':');
+    clock=new Date(Date.parse(p.close)+30*60e3).toISOString();
+    const g=p.grade.replace('III','3').replace('II','2').replace('I','1');
+    const r=await sys.paste(p.venue+'競輪場 '+g+'\n'+p.round+'R 試験 発売締切 '+h+':'+m+' 発走予定 '+h+':'+String(+m+3).padStart(2,'0')+'\n'+p.result);
+    const v=r.items[0].race;assert.equal(v.result.k,p.k);assert.ok(v.review.every(x=>x.plus&&x.minus));
+  }
+  const s=sys.summary();assert.equal(s.counts.live,pages.length);assert.equal(s.integrity.ok,true);
+  await assert.rejects(()=>sys.paste('関係のない文字'),/貼り付けてください/);
+});
+test('探索ループ：結果が少ないうちは採用しない',()=>{
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  for(let i=0;i<20;i++)sys.exploreOnce();
+  assert.equal(sys.adoptions.length,0);assert.equal(sys.state.loop.rounds,20);
+});

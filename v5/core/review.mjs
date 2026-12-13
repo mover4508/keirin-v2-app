@@ -1,0 +1,35 @@
+// 各買い目の勝因・敗因（必ず両方を書く）。学習データとして、押し上げた・押し下げたエンジンも残す。
+import {engines} from './engines.mjs';
+import {TYPES,bandOf} from './policy.mjs';
+const pct=x=>(100*x).toFixed(1)+'%';
+const name=id=>engines[id-1].name;
+
+function pushes(logs,w,i){
+  // 市場そのまま（エンジン1）と比べて、各エンジンがその組をどれだけ上げ下げしたか（重みつき）
+  return engines.map((e,k)=>({id:e.id,v:w[k]*(logs[k][i]-logs[0][i])})).filter(x=>x.id!==1);
+}
+export function bandName(cum,bands){return TYPES.find(t=>bandOf(t,cum,bands))}
+
+export function review({ctx,logs,weights,q,tickets,type,bands,result}){
+  const win=ctx.keys.indexOf(result.k),top=new Set(result.k.split('-').map(Number));
+  const order=[...q.keys()].sort((a,b)=>q[b]-q[a]),qRank=order.indexOf(win)+1;
+  const winBand=bandName(ctx.cum[win],bands);
+  return tickets.map(t=>{
+    const i=ctx.keys.indexOf(t.k),hit=t.k===result.k,p=pushes(logs,weights,i);
+    const up=p.filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2),down=p.filter(x=>x.v<0).sort((a,b)=>a.v-b.v).slice(0,2);
+    const same=t.k.split('-').map(Number).filter(n=>top.has(n));
+    let plus,minus;
+    if(hit){
+      plus='予想'+pct(q[i])+'（市場'+pct(ctx.pm[i])+'）で的中。押し上げたエンジン：'+(up.map(x=>name(x.id)).join('・')||'なし')+'。';
+      minus='危うかった点：'+(down.length?down.map(x=>name(x.id)).join('・')+'は低く見ていた。':'下げたエンジンなし。')+'配当'+t.odds+'倍（取りガミなし）。';
+    }else{
+      const wp=pushes(logs,weights,win).filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2);
+      plus=(same.length?'3着内と'+same.length+'車一致（'+same.join('・')+'番）。':'3着内との一致なし。')+(winBand===type?'区分「'+type+'」は合っていた。':'');
+      minus='実際は'+result.k+'（人気'+ctx.rank[win]+'位・予想'+qRank+'位・'+winBand+'の帯）。'+
+        (winBand!==type?'区分を「'+type+'」と見たが、来たのは「'+winBand+'」の帯。':'')+
+        '入れなかった車：'+[...top].filter(n=>!t.k.split('-').map(Number).includes(n)).join('・')+'番。'+
+        (wp.length?'実際の組を高く見ていたのは：'+wp.map(x=>name(x.id)).join('・')+'。':'');
+    }
+    return {k:t.k,hit,plus,minus,support:up.map(x=>x.id),oppose:down.map(x=>x.id),actualRank:ctx.rank[win],actualQRank:qRank,actualBand:winBand};
+  });
+}

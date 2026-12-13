@@ -1,0 +1,2 @@
+{"name":"競輪予想 Ver.5","short_name":"競輪予想","start_url":"/app/","display":"standalone","background_color":"#15110e","theme_color":"#15110e","lang":"ja",
+ "icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icon.svg","sizes":"any","type":"image/svg+xml"}]}

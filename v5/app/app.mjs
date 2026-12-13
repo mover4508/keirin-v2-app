@@ -1,0 +1,215 @@
+// 競輪予想 Ver.5 の画面。利用者がすることは「表を貼る」だけ。ほかの値はすべてシステムが決め、画面からは変えられない。
+import {connect} from './backend.mjs';
+import {lineChart,barChart,hBars} from './charts.mjs';
+
+const $=s=>document.querySelector(s);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const pct=x=>x==null?'—':(100*x).toFixed(1)+'%';
+const yen=v=>v.toLocaleString('ja-JP')+'円';
+const signed=v=>(v>=0?'+':'−')+Math.abs(v).toLocaleString('ja-JP')+'円';
+const hm=iso=>iso?new Date(Date.parse(iso)+9*3600e3).toISOString().slice(11,16):'—';
+const stars=n=>{const s=el('span','stars');s.textContent='★'.repeat(n||0);const i=el('i',null,'★'.repeat(5-(n||0)));s.append(i);return s};
+let api,S=null,tab='yoso',last=null,draft='';
+
+function toast(text){const t=$('#toast');t.textContent=text;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,3200)}
+
+// ── 貼り付け欄（予想・結果で共通。何の表かは自動で見分ける）
+function pasteBox(hint){
+  const box=el('section','paste'),ta=el('textarea');ta.placeholder=hint;ta.setAttribute('aria-label','貼り付け欄');ta.value=draft;ta.oninput=()=>draft=ta.value;
+  const row=el('div','row'),clip=el('button','btn ghost','コピーした表を取り込む'),go=el('button','btn shu','読み取る');
+  const out=el('div');
+  const run=async text=>{
+    out.replaceChildren();if(!text.trim()){out.append(el('p','msg ng','貼り付け欄が空です。'));return}
+    go.disabled=clip.disabled=true;go.textContent='読み取り中…';
+    try{const r=await api.paste(text);S=r.summary;ta.value='';draft='';last=r.out;render();toast(r.out.kind==='結果'?'結果を照合しました':'読み取りました')}
+    catch(e){out.append(el('p','msg ng',e.message))}
+    finally{go.disabled=clip.disabled=false;go.textContent='読み取る'}
+  };
+  go.onclick=()=>run(ta.value);
+  clip.onclick=async()=>{try{const t=await navigator.clipboard.readText();ta.value=draft=t;run(t)}catch{out.append(el('p','msg ng','コピーした内容を読めませんでした。貼り付け欄に長押しで貼ってください。'))}};
+  row.append(clip,go);box.append(ta,row,out);
+  return box;
+}
+function lastMessage(){
+  if(!last)return null;
+  const wrap=el('div');
+  for(const it of last.items){
+    if(it.state==='待ち')wrap.append(el('p','msg',it.label+' の'+(it.need==='オッズ表'?'出走表':'オッズ表')+'を受け取りました。次に同じレースの'+it.need+'を貼ってください。'));
+    else if(it.state==='記録済み')wrap.append(el('p','msg','このレースはすでに予想済みです（予想は記録した時のまま変わりません）。'));
+    else if(it.state==='照合済み')wrap.append(el('p','msg','この結果はすでに照合済みです。'));
+  }
+  return wrap.childNodes.length?wrap:null;
+}
+// ── レースのカード
+function raceCard(v,{full=false}={}){
+  const c=el('article','card t-'+(v.type||''));
+  const top=el('div','top');
+  top.append(el('span','race',v.label),el('span','chip '+(v.type||''),v.type||'—'));
+  if(v.stars)top.append(stars(v.stars));
+  top.append(el('span','chip '+v.status,v.status));
+  c.append(top);
+  c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close):'不明')].filter(Boolean).join('・')));
+  const tk=el('div','tickets');
+  for(const t of v.tickets){const b=el('span','ticket'+(v.result?.k===t.k?' hit':''),t.k);b.append(el('small',null,t.odds+'倍'));tk.append(b)}
+  c.append(tk);
+  if(v.P!=null)c.append(el('p','line','当たる見込み '+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake)));
+  if(v.weather?.sky)c.append(el('p','line','天候 '+v.weather.sky+'・風 '+(v.weather.wind??'—')+'m（予報）'));
+  if(v.result){
+    const net=v.back-v.stake;
+    c.append(el('p','line','結果 '+(v.result.k||'—')+(v.result.pay?'　払戻 '+yen(v.result.pay):'')+(v.status==='対象外'?'　'+(v.reason||''):'　収支 '+signed(net))));
+  }
+  if(v.recalc)c.append(el('p','line','Ver.5で再現した場合：'+v.recalc.type+'・'+v.recalc.tickets.map(t=>t.k).join(' ')+(v.recalc.hit?'（的中）':'')));
+  if(v.review&&(full||v.status!=='結果待ち')){
+    const d=el('details');d.open=full;d.append(el('summary',null,'勝因・敗因'));
+    for(const r of v.review){const x=el('div','review');x.append(el('b',null,r.k+(r.hit?'　的中':'　不的中')));
+      x.append(el('div',null,'勝因：'+r.plus));const m=el('div');m.append(el('em',null,'敗因：'),document.createTextNode(r.minus));x.append(m);d.append(x)}
+    if(v.next)d.append(el('p','note',v.next));
+    c.append(d);
+  }
+  if(v.ooda){
+    const d=el('details');d.append(el('summary',null,'決め方（観察→状況判断→意思決定→実行）'));
+    const dl=el('dl');for(const [k,t] of Object.entries(v.ooda)){dl.append(el('dt',null,k),el('dd',null,t))}
+    if(v.lead?.length)dl.append(el('dt',null,'よく効いたエンジン'),el('dd',null,v.lead.map(x=>x.name+' '+(100*x.w).toFixed(1)+'%').join('・')));
+    d.append(dl);c.append(d);
+  }
+  if(v.top?.length){
+    const d=el('details');d.append(el('summary',null,'予想の上位5組（全組の中で）'));
+    const t=el('table');t.innerHTML='<tr><th>組</th><th>予想</th><th>市場</th><th>オッズ</th></tr>';
+    for(const x of v.top){const r=el('tr');for(const s of [x.k,pct(x.q),pct(x.pm),x.odds+'倍'])r.append(el('td',null,s));t.append(r)}
+    d.append(t);c.append(d);
+  }
+  return c;
+}
+// ── 各タブ
+function yoso(m){
+  m.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして貼ってください（1枚ずつでも、まとめてでも）。'));
+  const lm=lastMessage();if(lm)m.append(lm);
+  if(last?.kind==='予想')for(const it of last.items)if(it.state==='予想'){m.append(el('h2',null,'いま出た予想'));m.append(raceCard(it.race,{full:true}))}
+  if(S.drafts.length){m.append(el('p','note','受け取り途中：'+S.drafts.map(d=>d.id.replace(/\|/g,' ')+'（'+d.has.join('・')+'）').join('、')))}
+  m.append(el('h2',null,'締切前のおすすめ（自信度の高い順）'));
+  if(!S.recommend.length)m.append(el('p','empty','締切前の予想はありません。出走表とオッズ表を貼ると、ここに並びます。'));
+  for(const v of S.recommend)m.append(raceCard(v));
+  m.append(el('h2',null,'結果待ち'));
+  const wait=S.pending.filter(v=>!S.recommend.includes(v)&&!S.recommend.some(r=>r.id===v.id));
+  if(!wait.length)m.append(el('p','empty','締切を過ぎて結果待ちのレースはありません。'));
+  for(const v of wait)m.append(raceCard(v));
+  if(S.pending.length)m.append(el('p','note','結果待ちのレースは、結果表を貼るまでここに残ります。'));
+}
+function kekka(m){
+  m.append(pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして貼ってください（何レース分でもまとめて照合できます）。'));
+  const lm=lastMessage();if(lm)m.append(lm);
+  if(last?.kind==='結果'){m.append(el('h2',null,'いま照合した結果'));for(const it of last.items)if(it.race)m.append(raceCard(it.race,{full:true}))}
+  m.append(el('h2',null,'結果待ち（'+S.pending.length+'）'));
+  if(!S.pending.length)m.append(el('p','empty','結果待ちはありません。'));
+  for(const v of S.pending)m.append(raceCard(v));
+  m.append(el('h2',null,'これまでの結果'));
+  const done=S.races.filter(v=>v.status!=='結果待ち').slice(0,40);
+  if(!done.length)m.append(el('p','empty','まだありません。'));
+  for(const v of done)m.append(raceCard(v));
+}
+function seiseki(m){
+  const L=S.stats.live;
+  m.append(el('h2',null,'計画・実行・評価・改善'));
+  const t=el('table');t.innerHTML='<tr><th>目標</th><th>計画</th><th>実績</th><th>評価</th></tr>';
+  for(const k of S.pdca.plan){const r=el('tr');for(const s of [k.name,k.plan,k.actual,k.check])r.append(el('td',null,s));t.append(r)}
+  m.append(t);
+  m.append(el('p','note','実行：予想'+S.pdca.do.predictions+'R・確定'+S.pdca.do.settled+'R・結果待ち'+S.pdca.do.pending+'R'));
+  if(S.pdca.act.length){m.append(el('h3',null,'改善（ループが決めたこと）'));for(const a of S.pdca.act)m.append(el('p','note','・'+a))}
+  m.append(el('h2',null,'Ver.5の予想の成績'));
+  const nums=el('div','nums');
+  for(const [label,val,cls] of [['的中',L.hit+'／'+L.n+'R',''],['回収率',L.stake?pct(L.roi):'—',''],['投資',yen(L.stake),''],['収支',signed(L.net),L.net>=0?'plus':'minus']]){const b=el('div','num '+cls);b.append(el('b',null,val),el('span',null,label));nums.append(b)}
+  m.append(nums);
+  m.append(el('h3',null,'収支の推移'));
+  const cv=S.stats.curve;
+  const first=cv.findIndex(x=>x.live!==0);
+  m.append(lineChart([{name:'Ver.5の予想',cls:'s1',start:first<0?0:Math.max(0,first-1),values:first<0?[]:cv.slice(Math.max(0,first-1)).map(x=>x.live)},
+    {name:'Ver.5で再現（参考）',cls:'s2',values:cv.map(x=>x.recalc)},{name:'Ver.4の実績',cls:'s3',values:cv.map(x=>x.v4)}]));
+  m.append(el('p','note','「再現（参考）」は、引き継いだ記録もVer.5の方式で予想時点から作り直した試算です（実際に買った成績ではありません）。'));
+  const by=S.stats.byType,anyLive=Object.values(by).some(x=>x.n);
+  const RT=S.stats.recType,RS=S.stats.recStar,two=(a,b,f)=>[{v:a.n?f(a):0,cls:'s1'},{v:b.n?f(b):0,cls:'s2'}];
+  const keyNote=el('div','legend');for(const [c,t] of [['s1','Ver.5の予想'],['s2','Ver.5で再現（参考）']]){keyNote.append(el('span','key '+c,t))}
+  m.append(el('h3',null,'区分別の的中率'));
+  m.append(barChart(Object.entries(by).map(([k,x])=>({label:k,values:two(x,RT[k],g=>g.hit/g.n),note:x.hit+'/'+x.n+'R・'+RT[k].hit+'/'+RT[k].n+'R'})),{format:v=>pct(v)}));
+  m.append(keyNote.cloneNode(true));
+  m.append(el('h3',null,'区分別の回収率'));
+  m.append(barChart(Object.entries(by).map(([k,x])=>({label:k,values:two(x,RT[k],g=>g.stake?g.back/g.stake:0)})),{format:v=>pct(v)}));
+  m.append(keyNote.cloneNode(true));
+  m.append(el('h3',null,'自信度別の的中率'));
+  m.append(barChart(S.stats.byStar.map((x,i)=>({label:'★'+x.s,values:two(x,RS[i],g=>g.hit/g.n),note:x.hit+'/'+x.n+'・'+RS[i].hit+'/'+RS[i].n})),{format:v=>pct(v)}));
+  m.append(keyNote.cloneNode(true));
+  if(!anyLive)m.append(el('p','note','Ver.5の予想の結果が入ると、朱色の棒が埋まっていきます。'));
+  m.append(el('h2',null,'比べる'));
+  const R=S.stats.recalc,V=S.stats.v4,tt=el('table');
+  tt.innerHTML='<tr><th></th><th>的中</th><th>投資</th><th>払戻</th><th>回収率</th></tr>';
+  for(const [name,x] of [['Ver.5の予想',L],['Ver.5で再現（参考）',R],['Ver.4の実績',V]]){const r=el('tr');for(const s of [name,x.hit+'/'+x.n+'R',yen(x.stake),yen(x.back),x.stake?pct(x.back/x.stake):'—'])r.append(el('td',null,s));tt.append(r)}
+  m.append(tt);
+}
+function gakushu(m){
+  const G=S.learning;
+  m.append(el('h2',null,'予想の確かさ（市場との比べ）'));
+  m.append(el('p','line',G.loss.n?'確定'+G.loss.n+'Rで、予想の外れ具合（対数損失）は市場より 1Rあたり '+Math.abs(G.loss.mean).toFixed(4)+(G.loss.mean<0?' 小さい（良い）':' 大きい（悪い）'):'確定したレースがまだありません。'));
+  m.append(el('p','note',S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check||''));
+  m.append(el('h2',null,'メタループ（段の数に上限なし）'));
+  m.append(el('p','line','いま '+G.meta.levels+'段・1段目の学習者 '+G.meta.learners+'・学習したレース '+G.meta.races+'R'));
+  m.append(el('p','note','1段目は36エンジンの重みを結果から直し、2段目より上は下の段をどれだけ信じるか（直す速さを含む）を直します。データが増えるたびに段が自動で増えます。'));
+  m.append(barChart(G.meta.perLevel.map(l=>({label:l.level+'段目',value:l.count,note:l.rates?'速さ'+l.rates.join('/'):'学習者'})),{format:v=>v}));
+  m.append(el('h2',null,'36エンジンの重み'));
+  m.append(barChart(G.groups.map(g=>({label:g.group,value:g.w,cls:g.group})),{format:v=>pct(v)}));
+  m.append(hBars(G.weights.map(w=>({label:w.name,value:w.w,cls:w.group})),{format:v=>(100*v).toFixed(1)+'%'}));
+  m.append(el('h2',null,'探索ループ'));
+  m.append(el('p','line','回った回数 '+G.loop.rounds+'（上限なし）・動作 '+S.server.mode));
+  const cats=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];
+  const short=['必要','増やす','直す','調整','削除','ループ'];
+  m.append(barChart(cats.map((c,i)=>({label:c.slice(0,1),value:G.loop.counts[c]||0,note:short[i]})),{format:v=>v}));
+  m.append(el('h3',null,'検証中の案'));
+  if(!G.loop.trials.length)m.append(el('p','empty','いまはありません。'));
+  for(const t of G.loop.trials)m.append(el('p','line',t.change+'　新しい結果 '+(t.progress||0)+'R'));
+  m.append(el('h3',null,'採用の記録'));
+  if(!G.adoptions.length)m.append(el('p','empty','まだありません（検証で確かめられた案だけが自動で採用されます）。'));
+  for(const a of G.adoptions)m.append(el('p','line',hm(a.at)+'　'+a.change));
+  m.append(el('h3',null,'ループの記録（新しい順）'));
+  for(const e of G.loop.log.slice(0,25)){const p=el('div','log');p.append(el('span','cat',e.category),document.createTextNode(e.kind+'：'+e.text));m.append(p)}
+  m.append(el('h3',null,'いまの変数（システムが決めた値・変更不可）'));
+  m.append(el('p','note','区分の境目：人気順の確率の合計で '+G.pol.bands.map(x=>pct(x)).join('・')+'　買う基準：市場の'+G.pol.tau+'倍以上　学習データの控えめさ：'+G.cfg.smooth));
+}
+function hozon(m){
+  m.append(el('h2',null,'記録の改ざん検査'));
+  m.append(el('p','line '+(S.integrity.ok?'ok':'ng'),S.integrity.ok?'異常なし（出来事'+S.integrity.count+'件・最新の印 '+S.integrity.head+'）':S.integrity.message));
+  m.append(el('h2',null,'グーグルドライブへの保存'));
+  const b=S.backup||{};
+  if(S.server.mode==='ターマックス'){
+    m.append(el('p','line',b.driveReady?'有効：記録のたびに「競輪予想Ver5」フォルダへ保存します。':'未設定：ターマックスで「keirin drive」と入力すると設定できます。'));
+    if(b.drive)m.append(el('p','note','最後のドライブ保存 '+hm(b.drive.at)));
+    if(b.local)m.append(el('p','note','スマホ内の控え '+hm(b.local.at)+'（'+b.local.dir+'）'));
+    if(b.error)m.append(el('p','msg ng',b.error));
+    const go=el('button','btn','今すぐ保存する');go.onclick=async()=>{go.disabled=true;try{await api.backup();S=await api.summary();render();toast('保存しました')}catch(e){toast(e.message)}finally{go.disabled=false}};
+    m.append(go);
+  }else m.append(el('p','note','この画面だけで動いています。記録はこの端末のブラウザに入っています。下の「書き出す」でファイルに保存し、ドライブに置いてください。'));
+  m.append(el('h2',null,'書き出す'));
+  const a=el('a','btn ghost','記録を書き出す（AIが読める形）');a.href=api.exportURL();a.download='keirin-v5.json';m.append(a);
+  m.append(el('h2',null,'取り込む'));
+  m.append(el('p','note','Ver.4（競輪予想ノート）の記録JSON、またはVer.5の書き出しJSONを選んでください。すでにある記録は変えず、新しいレースだけを加えます。'));
+  const f=el('input');f.type='file';f.accept='application/json,.json';f.hidden=true;
+  const pickBtn=el('button','btn ghost','ファイルを選ぶ');pickBtn.onclick=()=>f.click();m.append(pickBtn);
+  f.onchange=async()=>{const file=f.files[0];if(!file)return;try{const r=await api.importJSON(JSON.parse(await file.text()));S=r.summary;render();
+    toast(r.out.restored!=null?'Ver.5の記録を復元しました':'取り込み '+r.out.added+'R（重複 '+r.out.same+'R・読めない '+r.out.skipped.length+'R）')}catch(e){toast(e.message)}};
+  m.append(f);
+  m.append(el('h2',null,'動作'));
+  m.append(el('p','note','Ver.'+S.version+'・'+S.server.mode+'・探索ループ '+Math.round(S.server.loopMs/1000)+'秒ごと・出来事 '+S.counts.events+'件'));
+}
+function render(){
+  const st=$('#status');st.replaceChildren();
+  st.append(document.createTextNode((S.server.mode)+'・記録 '+S.counts.races+'R・ループ '+S.learning.loop.rounds+'周・'));
+  st.append(el('b',S.integrity.ok?'':'ng',S.integrity.ok?'改ざんなし':'要確認'));
+  for(const b of $('#tabs').children)b.classList.toggle('on',b.dataset.tab===tab);
+  const m=$('#main');m.replaceChildren();
+  ({yoso,kekka,seiseki,gakushu,hozon})[tab](m);
+}
+async function start(){
+  try{api=await connect();S=await api.summary();render()}
+  catch(e){$('#main').append(el('p','msg ng','起動できませんでした：'+e.message))}
+  $('#tabs').onclick=e=>{const t=e.target.closest('button');if(!t)return;tab=t.dataset.tab;if(tab!=='yoso'&&tab!=='kekka')last=null;render();scrollTo(0,0)};
+  const refresh=async()=>{if(document.activeElement?.tagName==='TEXTAREA')return;try{S=await api.summary();render()}catch{}};
+  setInterval(refresh,30000);window.addEventListener('keirin-changed',refresh);
+}
+start();

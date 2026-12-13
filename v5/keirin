@@ -1,0 +1,26 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# 競輪予想 Ver.5 の起動・停止・更新・ドライブ設定。
+APP="$HOME/keirin-app/v5"
+DATA="$HOME/keirin-data"
+URL="http://127.0.0.1:${KEIRIN_PORT:-5555}/app/"
+running(){ pgrep -f "node $APP/server.mjs" >/dev/null; }
+case "$1" in
+  stop)
+    pkill -f "node $APP/server.mjs" && echo "止めました。"; termux-wake-unlock ;;
+  update)
+    git -C "$HOME/keirin-app" pull --ff-only && install -m 755 "$APP/keirin" "$PREFIX/bin/keirin" && echo "更新しました。keirin stop のあと keirin で起動し直してください。" ;;
+  drive)
+    echo "グーグルドライブの設定をします。表示されたアドレスを開き、競輪の記録をまとめているグーグルのアカウントで許可してください。"
+    rclone config create keirin-drive drive scope=drive.file && rclone mkdir "keirin-drive:競輪予想Ver5" && echo "設定しました。記録のたびに「競輪予想Ver5」フォルダへ保存します。" ;;
+  log)
+    tail -n 40 "$DATA/server.log" ;;
+  *)
+    mkdir -p "$DATA"
+    termux-wake-lock
+    if ! running; then
+      nohup node "$APP/server.mjs" >> "$DATA/server.log" 2>&1 &
+      sleep 1.5
+    fi
+    termux-open-url "$URL"
+    echo "起動中です：$URL（画面を閉じても、学習のループは回り続けます。止めるときは keirin stop）" ;;
+esac

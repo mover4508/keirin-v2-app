@@ -1,0 +1,44 @@
+// 予想の決め方の順番：①区分（堅め・標準・荒れ）→②自信度→③自信度に合わせた点数と買い目。
+// 数値は人が決めない。区分の境目は過去の全レースの割合（3等分）から、帯と買う基準は理論の値から始め、探索ループが結果で直す。
+export const policyDefaults=Object.freeze({
+  bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
+  tau:1            // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
+});
+export const TYPES=['堅め','標準','荒れ'];
+const quant=(a,p)=>{const x=[...a].sort((a,b)=>a-b);if(!x.length)return null;const i=(x.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return x[lo]+(x[hi]-x[lo])*(i-lo)};
+
+// ①区分：オッズの散らばり（混戦度：0＝1組に集中、1＝全組均等）を、同じ車立ての過去レースの3等分で分ける。
+export function classify(h,history,field,seed){
+  const same=history.filter(x=>x.field===field).map(x=>x.h);
+  const pool=same.length>=9?same:history.length>=9?history.map(x=>x.h):null;
+  const bounds=pool?[quant(pool,1/3),quant(pool,2/3)]:(seed?.[field]||seed?.all||[.8,.88]);
+  const type=h<bounds[0]?'堅め':h<bounds[1]?'標準':'荒れ';
+  return {type,bounds,basis:pool?(same.length>=9?'同じ車立て'+same.length+'R':'全車立て'+history.length+'R'):'初期値（Ver.4の記録から計算）'};
+}
+// 区分ごとの人気帯（重ならない）。人気順に並べたとき、その組より前にある確率の合計で決める。
+export function bandOf(type,cum,bands){
+  const [b1,b2]=bands;
+  return type==='堅め'?cum<b1:type==='標準'?cum>=b1&&cum<b2:cum>=b2;
+}
+// ②③自信度と買い目。帯の中で予想の確率が高い上位3組のうち、市場より有利（q/市場 ≥ tau）な組を買う（最大3点）。
+// 有利な組が無いときは、帯の中で最も来やすい1点だけにする（見送りはしない）。どの組も当たれば必ず投資を上回る（取りガミ無し）。
+// 上位3組より下は見ない：確率の低い組の「有利さ」は、ほとんどが推定の誤差のため。オッズ表示の上限（9999.9倍）の組は買わない。
+export function decide(ctx,q,type,pol=policyDefaults){
+  const ok=i=>ctx.odds[i]<9999;
+  let idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,ctx.cum[i],pol.bands)).sort((a,b)=>q[b]-q[a]);
+  if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a])[0]];
+  let pick=idx.slice(0,3).filter(i=>q[i]/ctx.pm[i]>=pol.tau);
+  if(!pick.length)pick=[idx[0]];
+  // 取りガミ防止：k点買うなら、どの組もオッズが k 倍より高いこと。満たせなければ点数を減らす。
+  for(let k=pick.length;k>=1;k--){const ok=pick.filter(i=>ctx.odds[i]>k);if(ok.length>=k||k===1){pick=(ok.length?ok:pick).slice(0,k);break}}
+  const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
+  return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:P/M,
+    expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,
+    candidates:idx.length};
+}
+// 自信度（レース単位）：理論より何倍有利か（edge）を、これまでの全予想の中の順位で5段階にする（割合）。
+export function stars(edge,history){
+  if(history.length<10){return edge>=1.3?5:edge>=1.15?4:edge>=1?3:edge>=.9?2:1}
+  const below=history.filter(x=>x<edge).length+.5*history.filter(x=>x===edge).length;
+  return Math.min(5,1+Math.floor(5*below/history.length));
+}
