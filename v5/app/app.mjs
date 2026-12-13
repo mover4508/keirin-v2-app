@@ -191,7 +191,7 @@ function hozon(m){
   m.append(el('p','note','Ver.4（競輪予想ノート）の記録JSON、またはVer.5の書き出しJSONを選んでください。すでにある記録は変えず、新しいレースだけを加えます。'));
   const f=el('input');f.type='file';f.accept='application/json,.json';f.hidden=true;
   const pickBtn=el('button','btn ghost','ファイルを選ぶ');pickBtn.onclick=()=>f.click();m.append(pickBtn);
-  f.onchange=async()=>{const file=f.files[0];if(!file)return;try{const r=await api.importJSON(JSON.parse(await file.text()));S=r.summary;render();
+  f.onchange=async()=>{const file=f.files[0];if(!file)return;toast('取り込み中です。画面を切り替えずにお待ちください…');try{const r=await api.importJSON(JSON.parse(await file.text()));S=r.summary;render();
     toast(r.out.restored!=null?'Ver.5の記録を復元しました':'取り込み '+r.out.added+'R（重複 '+r.out.same+'R・読めない '+r.out.skipped.length+'R）')}catch(e){toast(e.message)}};
   m.append(f);
   m.append(el('h2',null,'動作'));
@@ -209,7 +209,8 @@ async function start(){
   try{api=await connect();S=await api.summary();render()}
   catch(e){$('#main').append(el('p','msg ng','起動できませんでした：'+e.message))}
   $('#tabs').onclick=e=>{const t=e.target.closest('button');if(!t)return;tab=t.dataset.tab;if(tab!=='yoso'&&tab!=='kekka')last=null;render();scrollTo(0,0)};
-  const refresh=async()=>{if(document.activeElement?.tagName==='TEXTAREA')return;try{S=await api.summary();render()}catch{}};
+  const refresh=async()=>{if(document.activeElement?.tagName==='TEXTAREA')return;
+    try{S=await api.summary();render()}catch{const st=$('#status');st.replaceChildren(el('b','ng','サーバーにつながっていません（ターマックスで keirin と入力してください）'))}};
   setInterval(refresh,30000);window.addEventListener('keirin-changed',refresh);
 }
 start();

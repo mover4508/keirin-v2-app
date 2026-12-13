@@ -8,7 +8,9 @@ export async function connect(){
   const token=meta('keirin-token'),mode=meta('keirin-mode');
   if(mode==='server'){
     const call=async(path,body)=>{
-      const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Keirin':token},body:JSON.stringify(body)});
+      let res;
+      try{res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Keirin':token},body:JSON.stringify(body)})}
+      catch{throw Error('ターマックスのサーバーにつながりません。ターマックスで keirin と入力して起動し直してから、もう一度お試しください。')}
       const j=await res.json().catch(()=>({error:'応答を読めません'}));
       if(!res.ok)throw Error(j.error||'失敗しました');
       return j;
