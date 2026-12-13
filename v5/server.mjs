@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+// 競輪予想 Ver.5 のサーバー（ターマックスで動かす）。
+// ・スマホの中だけで動く（127.0.0.1 だけで受け付け、外からはつながらない）。
+// ・画面を閉じていても、探索ループ（メタループ）を回し続ける。
+// ・記録のたびに、スマホ内の控えとグーグルドライブ（rclone を設定した場合）へ保存する。
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {System,emptyState,VERSION} from './core/system.mjs';
+import {forecast} from './core/weather.mjs';
+
+const ROOT=path.dirname(fileURLToPath(import.meta.url));
+const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
+const HOME=process.env.KEIRIN_HOME||path.join(os.homedir(),'keirin-data');
+const SHARED=path.join(os.homedir(),'storage','shared','Documents','競輪予想Ver5');
+const LOOP_MS=+(process.env.KEIRIN_LOOP_MS||15000);
+const REMOTE=process.env.KEIRIN_REMOTE||'keirin-drive';
+const DRIVE_DIR=process.env.KEIRIN_DRIVE_DIR||'競輪予想Ver5';
+fs.mkdirSync(HOME,{recursive:true,mode:0o700});
+const STATE=path.join(HOME,'state.json'),TOKEN_FILE=path.join(HOME,'token');
+const token=fs.existsSync(TOKEN_FILE)?fs.readFileSync(TOKEN_FILE,'utf8').trim():(()=>{const t=crypto.randomBytes(24).toString('hex');fs.writeFileSync(TOKEN_FILE,t,{mode:0o600});return t})();
+// 試験用：KEIRIN_TEST_NOW を指定すると、その時刻から時計を進める（本番では使わない）。
+const T0=process.env.KEIRIN_TEST_NOW?Date.parse(process.env.KEIRIN_TEST_NOW)-Date.now():0;
+const now=()=>new Date(Date.now()+T0).toISOString();
+const log=(...a)=>console.log(new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'}),...a);
+
+let sys;
+try{sys=fs.existsSync(STATE)?new System(JSON.parse(fs.readFileSync(STATE,'utf8')),{weather:forecast,now}):new System(emptyState(now()),{weather:forecast,now})}
+catch(e){log('記録を読めません：',e.message,'→ 空の記録で始め、元のファイルは state.broken.json に残します');
+  if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));sys=new System(emptyState(now()),{weather:forecast,now})}
+if(!sys.integrity.ok)log('注意：',sys.integrity.message);
+
+// 書き込みは一時ファイル→置き換え（途中で落ちても壊れない）。
+function save(){const tmp=STATE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(sys.state));fs.renameSync(tmp,STATE)}
+const backup={local:null,drive:null,driveReady:null,error:null};
+function hasRclone(){return new Promise(res=>execFile('rclone',['listremotes'],(e,out)=>res(!e&&out.split('\n').includes(REMOTE+':'))))}
+async function doBackup(reason){
+  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name='keirin-v5_'+stamp+'.json',body=JSON.stringify(sys.exportJSON());
+  for(const dir of [path.join(HOME,'backups'),...(fs.existsSync(path.dirname(SHARED))?[SHARED]:[])]){
+    try{fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,name),body);
+      const old=fs.readdirSync(dir).filter(f=>f.startsWith('keirin-v5_')).sort();for(const f of old.slice(0,-30))fs.unlinkSync(path.join(dir,f));
+      backup.local={at:new Date().toISOString(),dir}}catch(e){backup.error='スマホ内の控え：'+e.message}
+  }
+  backup.driveReady=await hasRclone();
+  if(!backup.driveReady)return;
+  const file=path.join(HOME,'backups',name);
+  // フォルダが無ければ rclone が自動で作る。最新版は同じ名前でも上書き保存する。
+  await new Promise(res=>execFile('rclone',['copyto',file,REMOTE+':'+DRIVE_DIR+'/'+name],e=>{
+    if(e)backup.error='ドライブ：'+e.message.split('\n')[0];else{backup.drive={at:new Date().toISOString(),reason};backup.error=null}
+    execFile('rclone',['copyto',file,REMOTE+':'+DRIVE_DIR+'/keirin-v5_latest.json'],()=>res());
+  }));
+}
+// 操作は1つずつ順番に（同時に書き換えない）
+let queue=Promise.resolve();
+const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
+
+let lastLoopSave=0,busy=false;
+setInterval(()=>{if(busy)return;busy=true;serial(()=>{
+  try{const before=sys.state.events.length,e=sys.exploreOnce();
+    if(sys.state.events.length>before){save();doBackup('採用');log('採用：',e.text)}
+    else if(Date.now()-lastLoopSave>60000){save();lastLoopSave=Date.now()}}
+  catch(e){log('探索ループ：',e.message)}
+}).finally(()=>busy=false)},LOOP_MS);
+
+const TYPES={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json'};
+const allowedHost=h=>h==='127.0.0.1:'+PORT||h==='localhost:'+PORT;
+const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
+  'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'Cache-Control':'no-store'};
+function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{...headers,'Content-Type':type,...extra});res.end(typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body))}
+function readBody(req,limit=30e6){return new Promise((ok,ng)=>{let n=0;const parts=[];req.on('data',c=>{n+=c.length;if(n>limit){ng(Error('大きすぎます'));req.destroy()}else parts.push(c)});req.on('end',()=>ok(Buffer.concat(parts).toString('utf8')));req.on('error',ng)})}
+const summary=()=>({...sys.summary(),backup,server:{version:VERSION,loopMs:LOOP_MS,mode:'ターマックス'}});
+
+http.createServer(async(req,res)=>{
+  try{
+    // 他のサイトや別の名前からの接続は断る（なりすまし・不正アクセス対策）
+    if(!allowedHost(req.headers.host))return send(res,403,{error:'接続元が違います'});
+    const url=new URL(req.url,'http://'+req.headers.host);
+    if(url.pathname.startsWith('/api/')){
+      if(req.method!=='GET'){
+        const origin=req.headers.origin;
+        if((origin&&!allowedHost(origin.replace(/^https?:\/\//,'')))||req.headers['x-keirin']!==token)return send(res,403,{error:'許可されていない操作です'});
+      }
+      if(req.method==='GET'&&url.pathname==='/api/summary')return send(res,200,summary());
+      if(req.method==='GET'&&url.pathname==='/api/export')
+        return send(res,200,JSON.stringify(sys.exportJSON()),'application/json; charset=utf-8',{'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('keirin-v5_'+new Date().toISOString().slice(0,10)+'.json')});
+      if(req.method==='POST'&&url.pathname==='/api/paste'){
+        const {text}=JSON.parse(await readBody(req));
+        const out=await serial(async()=>{const r=await sys.paste(text);save();return r});
+        doBackup(out.kind);return send(res,200,{out,summary:summary()});
+      }
+      if(req.method==='POST'&&url.pathname==='/api/import'){
+        const json=JSON.parse(await readBody(req));
+        const out=await serial(()=>{
+          if(json?.format==='keirin-v5'){
+            if(sys.state.events.length)throw Error('Ver.5の記録がすでにあります。復元は記録が空のときだけ行えます。');
+            sys=System.restore(json,{weather:forecast,now});save();return {restored:sys.state.events.length};
+          }
+          const r=sys.importV4(json);save();return r;
+        });
+        doBackup('取り込み');return send(res,200,{out,summary:summary()});
+      }
+      if(req.method==='POST'&&url.pathname==='/api/backup'){await doBackup('手動');return send(res,200,{backup})}
+      return send(res,404,{error:'ありません'});
+    }
+    // 画面のファイル（app と core だけを配る）
+    if(url.pathname==='/'||url.pathname==='/app')return send(res,302,'','text/plain; charset=utf-8',{Location:'/app/'});
+    let p=url.pathname==='/app/'?'/app/index.html':decodeURIComponent(url.pathname);
+    if(!/^\/(app|core)\/[\w.\-/]+$/.test(p)||p.includes('..'))return send(res,404,'ありません','text/plain; charset=utf-8');
+    const file=path.join(ROOT,p);
+    if(!fs.existsSync(file))return send(res,404,'ありません','text/plain; charset=utf-8');
+    let body=fs.readFileSync(file);
+    if(p==='/app/index.html')body=body.toString('utf8').replace('__KEIRIN_TOKEN__',token).replace('__KEIRIN_MODE__','server');
+    return send(res,200,body,TYPES[path.extname(file)]||'application/octet-stream');
+  }catch(e){send(res,400,{error:e.message})}
+}).listen(PORT,HOST,()=>{
+  log('競輪予想 Ver.'+VERSION+' を起動しました → http://127.0.0.1:'+PORT);
+  log('記録：'+STATE+'（'+sys.state.events.length+'件の出来事）');
+  hasRclone().then(ok=>log(ok?'ドライブ保存：有効（'+REMOTE+':'+DRIVE_DIR+'）':'ドライブ保存：未設定（keirin drive で設定できます）'));
+});
+process.on('SIGINT',()=>{save();log('記録を保存して終了します');process.exit(0)});
+process.on('SIGTERM',()=>{save();process.exit(0)});
