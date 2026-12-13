@@ -17,7 +17,7 @@ pkg install -y git && git clone --depth 1 https://github.com/mover4508/keirin-v2
 | `keirin` | 起動して画面を開く（画面を閉じても学習は続く） |
 | `keirin stop` | 止める |
 | `keirin update` | 新しい版にする |
-| `keirin drive` | グーグルドライブへの保存を設定する（初回だけ） |
+| `keirin drive` | グーグルドライブへの保存の設定のしかたを出す（初回だけ） |
 | `keirin log` | 動きの記録を見る |
 
 ## 使い方
@@ -31,7 +31,13 @@ pkg install -y git && git clone --depth 1 https://github.com/mover4508/keirin-v2
 ## 記録の場所
 
 - スマホの中：`~/keirin-data/state.json`（控えは `~/keirin-data/backups` と「ドキュメント/競輪予想Ver5」）
-- グーグルドライブ：「競輪予想Ver5」フォルダ（`keirin drive` の設定後。フォルダが無ければ自動で作ります）
+- グーグルドライブ：「10_Ver5_自動保存」フォルダ（受け口の設定後。フォルダが無ければ受け口が作ります。1日1つのファイルと最新版）
+
+## ドライブ保存の設定（初回だけ）
+
+1. 保存したいグーグルアカウントで `https://script.new` を開き、中身を全部消して `v5/drive-uketuke.gs` を貼り、保存する。
+2. 「デプロイ」→「新しいデプロイ」→ 種類「ウェブアプリ」、実行するユーザー「自分」、アクセスできるユーザー「全員」→「デプロイ」→ アクセスを承認する。
+3. 出たウェブアプリのアドレスを付けて、ターマックスで `keirin drive https://script.google.com/macros/s/……/exec` と入力する。
 
 ## ターマックスが無いとき
 
