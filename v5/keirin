@@ -10,8 +10,14 @@ case "$1" in
   update)
     git -C "$HOME/keirin-app" pull --ff-only && install -m 755 "$APP/keirin" "$PREFIX/bin/keirin" && echo "更新しました。keirin stop のあと keirin で起動し直してください。" ;;
   drive)
-    echo "グーグルドライブの設定をします。表示されたアドレスを開き、競輪の記録をまとめているグーグルのアカウントで許可してください。"
-    rclone config create keirin-drive drive scope=drive.file && rclone mkdir "keirin-drive:競輪予想Ver5" && echo "設定しました。記録のたびに「競輪予想Ver5」フォルダへ保存します。" ;;
+    if [ -z "$2" ]; then
+      echo "ドライブ保存の設定："
+      echo "1. グーグルのアプリスクリプトで受け口を作る（コードは $APP/drive-uketuke.gs）"
+      echo "2. ウェブアプリとして公開し、出たアドレスを付けて入力する"
+      echo "   keirin drive https://script.google.com/macros/s/……/exec"
+    else
+      node "$APP/drive-setup.mjs" "$2"
+    fi ;;
   log)
     tail -n 40 "$DATA/server.log" ;;
   *)

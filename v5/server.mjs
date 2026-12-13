@@ -2,7 +2,7 @@
 // 競輪予想 Ver.5 のサーバー（ターマックスで動かす）。
 // ・スマホの中だけで動く（127.0.0.1 だけで受け付け、外からはつながらない）。
 // ・画面を閉じていても、探索ループ（メタループ）を回し続ける。
-// ・記録のたびに、スマホ内の控えとグーグルドライブ（rclone を設定した場合）へ保存する。
+// ・記録のたびに、スマホ内の控えとグーグルドライブ（受け口を設定した場合）へ保存する。
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,14 +12,13 @@ import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
+import {sendDrive} from './drive.mjs';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
 const HOME=process.env.KEIRIN_HOME||path.join(os.homedir(),'keirin-data');
 const SHARED=path.join(os.homedir(),'storage','shared','Documents','競輪予想Ver5');
 const LOOP_MS=+(process.env.KEIRIN_LOOP_MS||15000);
-const REMOTE=process.env.KEIRIN_REMOTE||'keirin-drive';
-const DRIVE_DIR=process.env.KEIRIN_DRIVE_DIR||'競輪予想Ver5';
 fs.mkdirSync(HOME,{recursive:true,mode:0o700});
 const STATE=path.join(HOME,'state.json'),TOKEN_FILE=path.join(HOME,'token');
 const token=fs.existsSync(TOKEN_FILE)?fs.readFileSync(TOKEN_FILE,'utf8').trim():(()=>{const t=crypto.randomBytes(24).toString('hex');fs.writeFileSync(TOKEN_FILE,t,{mode:0o600});return t})();
@@ -36,8 +35,11 @@ if(!sys.integrity.ok)log('注意：',sys.integrity.message);
 
 // 書き込みは一時ファイル→置き換え（途中で落ちても壊れない）。
 function save(){const tmp=STATE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(sys.state));fs.renameSync(tmp,STATE)}
-const backup={local:null,drive:null,driveReady:null,error:null};
-function hasRclone(){return new Promise(res=>execFile('rclone',['listremotes'],(e,out)=>res(!e&&out.split('\n').includes(REMOTE+':'))))}
+const backup={local:null,drive:null,driveReady:false,folder:null,error:null};
+const DRIVE_FILE=path.join(HOME,'drive.json');
+const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))}catch{return null}};
+const jstDay=()=>new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+let uploading=false,again=false;
 async function doBackup(reason){
   const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name='keirin-v5_'+stamp+'.json',body=JSON.stringify(sys.exportJSON());
   for(const dir of [path.join(HOME,'backups'),...(fs.existsSync(path.dirname(SHARED))?[SHARED]:[])]){
@@ -45,14 +47,17 @@ async function doBackup(reason){
       const old=fs.readdirSync(dir).filter(f=>f.startsWith('keirin-v5_')).sort();for(const f of old.slice(0,-30))fs.unlinkSync(path.join(dir,f));
       backup.local={at:new Date().toISOString(),dir}}catch(e){backup.error='スマホ内の控え：'+e.message}
   }
-  backup.driveReady=await hasRclone();
-  if(!backup.driveReady)return;
-  const file=path.join(HOME,'backups',name);
-  // フォルダが無ければ rclone が自動で作る。最新版は同じ名前でも上書き保存する。
-  await new Promise(res=>execFile('rclone',['copyto',file,REMOTE+':'+DRIVE_DIR+'/'+name],e=>{
-    if(e)backup.error='ドライブ：'+e.message.split('\n')[0];else{backup.drive={at:new Date().toISOString(),reason};backup.error=null}
-    execFile('rclone',['copyto',file,REMOTE+':'+DRIVE_DIR+'/keirin-v5_latest.json'],()=>res());
-  }));
+  const cfg=driveConfig();backup.driveReady=!!cfg;backup.folder=cfg?.folder||null;
+  if(!cfg)return;
+  // ドライブには、その日の分を1つのファイルにまとめる（最新版も受け口が残す）。送信中なら終わってからもう一度送る。
+  if(uploading){again=true;return}
+  uploading=true;
+  try{
+    do{again=false;
+      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'.json',JSON.stringify(sys.exportJSON()));
+      if(r.ok){backup.drive={at:new Date().toISOString(),reason};backup.error=null}else{backup.error='ドライブ：'+r.error;log('ドライブ保存：',r.error)}
+    }while(again);
+  }finally{uploading=false}
 }
 // 操作は1つずつ順番に（同時に書き換えない）
 let queue=Promise.resolve();
@@ -121,7 +126,8 @@ http.createServer(async(req,res)=>{
 }).on('error',e=>{if(e.code==='EADDRINUSE'){log('すでに起動しています（'+PORT+'番）');process.exit(3)}log('サーバーの失敗：',e.message)}).listen(PORT,HOST,()=>{
   log('競輪予想 Ver.'+VERSION+' を起動しました → http://127.0.0.1:'+PORT);
   log('記録：'+STATE+'（'+sys.state.events.length+'件の出来事）');
-  hasRclone().then(ok=>log(ok?'ドライブ保存：有効（'+REMOTE+':'+DRIVE_DIR+'）':'ドライブ保存：未設定（keirin drive で設定できます）'));
+  const cfg=driveConfig();backup.driveReady=!!cfg;backup.folder=cfg?.folder||null;
+  log(cfg?'ドライブ保存：有効（'+cfg.folder+'）':'ドライブ保存：未設定（keirin drive で設定のしかたが出ます）');
 });
 // 想定外の失敗でもサーバーを落とさない（記録して動き続ける）
 process.on('uncaughtException',e=>log('想定外の失敗：',e?.stack||e));

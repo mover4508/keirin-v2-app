@@ -2,7 +2,7 @@
 # 競輪予想 Ver.5 をターマックスに入れる（2回目以降は更新になる）。
 set -e
 echo "競輪予想 Ver.5 を入れます。"
-pkg install -y nodejs git rclone >/dev/null
+pkg install -y nodejs git >/dev/null
 DIR="$HOME/keirin-app"
 if [ -d "$DIR/.git" ]; then
   git -C "$DIR" pull --ff-only
@@ -15,4 +15,4 @@ mkdir -p "$HOME/keirin-data" && chmod 700 "$HOME/keirin-data"
 if [ ! -d "$HOME/storage/shared" ]; then termux-setup-storage || true; fi
 echo
 echo "入りました。次からは  keirin  と入力するだけで起動します。"
-echo "グーグルドライブへの保存は  keirin drive  で設定できます。"
+echo "グーグルドライブへの保存は  keirin drive  で設定のしかたが出ます。"

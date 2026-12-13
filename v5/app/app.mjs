@@ -178,7 +178,7 @@ function hozon(m){
   m.append(el('h2',null,'グーグルドライブへの保存'));
   const b=S.backup||{};
   if(S.server.mode==='ターマックス'){
-    m.append(el('p','line',b.driveReady?'有効：記録のたびに「競輪予想Ver5」フォルダへ保存します。':'未設定：ターマックスで「keirin drive」と入力すると設定できます。'));
+    m.append(el('p','line',b.driveReady?'有効：記録のたびに「'+(b.folder||'')+'」フォルダへ保存します（1日1つのファイルにまとめ、最新版も残します）。':'未設定：ターマックスで「keirin drive」と入力すると、設定のしかたが出ます。'));
     if(b.drive)m.append(el('p','note','最後のドライブ保存 '+hm(b.drive.at)));
     if(b.local)m.append(el('p','note','スマホ内の控え '+hm(b.local.at)+'（'+b.local.dir+'）'));
     if(b.error)m.append(el('p','msg ng',b.error));
