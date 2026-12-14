@@ -13,7 +13,7 @@ import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomU
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,cannotPass,alphaFor} from './explore.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 
-export const VERSION='5.5.1';
+export const VERSION='5.5.2';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');

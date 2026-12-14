@@ -43,7 +43,8 @@ export function parseCard(body){
       // Full rows have six more numbers (逃・捲・差・マ・S・B).
       const extra=trailing.match(/^\d+(?:\s+\d+)*(?=\s|$)/)?.[0]||'';
       const missingCell=/\t *\t/.test(stats.match(/^[\d.\t ]*/)[0].trim());
-      if(total!==0||rates.some(x=>+x!==0)||missingCell||
+      // 得点0.00でも、着外だけの出走（落車・失格など）はある。1〜3着が0回で、率がすべて0なら正しい行とみなす。
+      if(counts.slice(0,3).some(c=>c!==0)||rates.some(x=>+x!==0)||missingCell||
          (extra&&!/^0+(?:\s+0+){5}$/.test(extra))){
         throw Error('出走表の'+n+'番車は競走得点0.00と直近成績が一致しません。成績欄の欠落や列ずれを確認してください。');
       }
