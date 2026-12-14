@@ -187,3 +187,51 @@ test('探索ループ：違いがほとんど出ない案は、検証を見送�
   assert.ok(sys.state.loop.log.some(e=>e.text.startsWith('見送り：同じ案')));
   assert.equal(sys.adoptions.length,0);
 });
+
+// ── Ver.5.3.0 で加えたもの
+import {pdca,raceLedger} from '../core/pdca.mjs';
+import {winsOf} from '../core/system.mjs';
+test('貼り直し：締切前は最新のオッズで予想し直し、結果が出たら締切前の最後の予想を数える',async()=>{
+  const p=pages[0],at=m=>new Date(Date.parse(p.close)+m*60e3).toISOString();
+  let clock=at(-120);const sys=new System(emptyState(clock),{now:()=>clock});
+  assert.equal((await sys.paste(p.card+'\n'+p.odds)).items[0].state,'予想');
+  const first=structuredClone(sys.races.get(p.id).frozen);
+  clock=at(-10);const odds2=p.odds.replace(/\n5\.3\n/,'\n4.1\n');assert.notEqual(odds2,p.odds);
+  const u=await sys.paste(odds2);assert.equal(u.items[0].state,'更新');
+  const r=sys.races.get(p.id);assert.equal(r.versions.length,1);assert.equal(r.versions[0].at,at(-120));assert.equal(r.at,at(-10));
+  assert.deepEqual(r.versions[0].frozen.tickets,first.tickets,'前の予想は消さずに残す');
+  assert.equal((await sys.paste(odds2)).items[0].state,'記録済み','同じオッズなら変えない');
+  clock=at(5);assert.equal((await sys.paste(p.odds.replace(/\n5\.3\n/,'\n3.9\n'))).items[0].state,'更新');
+  clock=at(40);sys.append('result',{id:p.id,result:{kind:'normal',k:p.k,pay:p.pay,at:clock,officialClose:p.close,finish:[]}});sys.rebuild();
+  const done=sys.races.get(p.id);
+  assert.equal(done.at,at(-10),'締切後の貼り直しは数えない');assert.equal(done.lateVersions.length,1);assert.equal(done.versions.length,1);
+  assert.equal(sys.integrity.ok,true);
+  const re=System.restore({format:'keirin-v5',events:sys.state.events,exportedAt:clock},{now:()=>clock});
+  assert.equal(re.races.get(p.id).at,at(-10),'記録から作り直しても同じ');
+  assert.equal(re.summary().pdca.do.repaste,1);
+});
+test('PDCA：計画と実績の差を、的中のずれとオッズの下がりに分ける',()=>{
+  const mk=(id,type,P,tickets,res)=>({id,date:'2026-12-14',at:'2026-12-14T01:00:00Z',frozen:{type,stars:3,P,stake:100*tickets.length,tickets},result:res});
+  const races=[
+    mk('a','堅め',.5,[{k:'1-2-3',odds:3,q:.5}],{kind:'normal',k:'1-2-3',pay:200}),
+    mk('b','標準',.2,[{k:'1-2-4',odds:8,q:.1},{k:'1-2-5',odds:9,q:.1}],{kind:'normal',k:'3-4-5',pay:5000}),
+    mk('c','荒れ',.05,[{k:'4-5-6',odds:30,q:.05}],{kind:'normal',k:'1-2-3',pay:300})];
+  const rows=races.map(r=>raceLedger(r,winsOf,'2026-12-14T03:00:00Z')),P=pdca(rows,{gap:30});
+  const T=P.check.totals;
+  assert.equal(T.back,200);assert.ok(Math.abs(T.plan+T.luck+T.drop-T.back)<1e-9,'実績＝計画＋的中のずれ＋オッズの下がり');
+  assert.equal(T.drop,-100);assert.equal(rows[0].mins,120);
+  assert.ok(P.actions.some(a=>a.who==='使う人'&&a.text.includes('貼り直す')),'早く貼っていれば、締切直前の貼り直しを計画に入れる');
+  assert.ok(P.focus.gami>1&&P.focus.bands>1,'差の大きい原因ほど、探索ループで多く試す');
+  assert.equal(P.plan.find(k=>k.name==='的中率').actual,'33.3%（1/3R）');
+});
+test('自信度ごとの点数：★の上限と下限で、点数と買い目が変わる（取りガミ防止は守る）',()=>{
+  for(let i=0;i<30;i++){
+    const r=fake(i,[5,6,7,8,9][i%5]),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
+    for(const type of TYPES){
+      const one=decide(ctx,q,type,{...policyDefaults,ptsMax:[1,1,1,1,1]},1,2);assert.equal(one.tickets.length,1);
+      const many=decide(ctx,q,type,{...policyDefaults,tau:9,ptsMin:[3,3,3,3,3]},1,4);assert.ok(many.tickets.length>=1&&many.tickets.length<=3);
+      assert.ok(many.tickets.length===1||many.tickets.every(t=>t.odds>many.tickets.length));
+    }
+  }
+  const p=proposePolicy(policyDefaults,rng(5),{basis:0,gami:0,bands:0,tau:0,pts:100});assert.ok(p.change.startsWith('自信度★'));
+});

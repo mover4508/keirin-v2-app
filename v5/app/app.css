@@ -92,3 +92,11 @@ section>.btn,main>.btn,main>a.btn{width:100%;display:block;margin-top:6px}
 .chart .bar.s1{fill:var(--shu)}.chart .bar.s2{fill:var(--kin)}
 ol.note{padding-left:20px;margin:6px 0 10px}ol.note li{margin:4px 0}
 details>.btn,details>textarea{width:100%;display:block;margin-top:8px}
+
+/* 5.3.0 貼り直しどき・計画との差 */
+.chip.貼り直し{background:var(--kin);color:var(--sumi);font-weight:800}
+.line.due,.msg.due{color:var(--kin);font-weight:700}
+.msg.ok{border-left:4px solid var(--wakatake)}
+.bar.minus{fill:var(--shu)}.bar.plus{fill:var(--wakatake)}
+dl.ooda{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:6px 0 12px}
+dl.ooda dt{font-weight:800;color:var(--kin)}dl.ooda dd{margin:0}

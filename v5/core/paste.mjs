@@ -179,7 +179,9 @@ export function officialResult(raw,history,at){
         throw Error('着順の上位3車 '+top.join('-')+' と3連複 '+winning+' が異なるため記録を保留しました。');
     }
   }
-  const late=Date.parse(race.at)>=Math.min(Date.parse(close),race.close?Date.parse(race.close):Infinity);
+  // 締切後の取込：最初に貼った予想が締切後なら対象外。貼り直しが締切後でも、締切前の予想が残っていればそれを数える（システム側で選ぶ）。
+  const first=race.versions?.length?race.versions[0].at:race.at;
+  const late=Date.parse(first)>=Math.min(Date.parse(close),race.close?Date.parse(race.close):Infinity);
   const weather=s.match(/■\s*天候\s*([^\s:]+)\s*:\s*風速\s*([0-9.]+)m/);
   const result={at,officialClose:close,finish:placed.map(m=>({rank:m[1],n:+m[2]})),
     observedWeather:weather?{sky:weather[1],wind:+weather[2]}:null,raw:s.slice(block.index).split('操作ガイド/ヘルプ')[0].trim(),
