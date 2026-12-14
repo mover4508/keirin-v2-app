@@ -2,6 +2,9 @@ import {norm,ridersFrom,oddsFrom,key} from './text.mjs';
 const title=/^\s*([^\s()]+?)競輪\s+(出走表|オッズ表)詳細\s*\(\s*(\d{1,2})R\s*[-－]?\s*(\d{4})年(\d{1,2})月(\d{1,2})日/gm;
 const pad=n=>String(n).padStart(2,'0');
 const compact=s=>s.replace(/\s/g,'');
+// 選手名の照合。チャリロトは長い名前を5文字で切る（例：八日市屋浩）。結果表（KEIRIN.JP）は全部書く（八日市屋浩之）。
+// 同じ名前か、短い方が4文字以上で長い方の頭と一致すれば同じ選手とみなす（車番・場・日・Rも一致が条件）。
+export const sameName=(a,b)=>{a=compact(a||'');b=compact(b||'');if(a===b)return true;const [s,l]=a.length<b.length?[a,b]:[b,a];return s.length>=4&&l.startsWith(s)};
 export function splitPages(raw){
   const s=norm(raw).replace(/\r/g,''),heads=[...s.matchAll(title)];
   if(!heads.length)throw Error('チャリロトの出走表・オッズ表の詳細画面を全コピーしてください。');
@@ -129,8 +132,16 @@ export function officialResult(raw,history,at){
   const updated=block[1]+'-'+pad(block[2])+'-'+pad(block[3]);
   const grade=head[2].replace(/\d/,d=>['','I','II','III'][+d]);
   const candidates=history.filter(r=>r.grade===grade&&r.venue===head[1]&&r.round===+races[0][1]&&r.date===updated&&
-    placed.every(m=>r.riders.some(p=>p.n===+m[2]&&compact(p.name)===compact(m[3]))));
-  if(candidates.length!==1)throw Error('開催日・開催場・R・出走選手に合う記録を一意に特定できません。');
+    placed.every(m=>r.riders.some(p=>p.n===+m[2]&&sameName(p.name,m[3]))));
+  if(candidates.length!==1){
+    // どこが合わないかを伝える（予想していないレースか、選手名が合わないか）
+    const same=history.filter(r=>r.venue===head[1]&&r.round===+races[0][1]&&r.date===updated);
+    const label=updated.slice(5).replace('-','/')+' '+head[1]+' '+races[0][1]+'R';
+    if(!same.length)throw Error(label+'は予想の記録がないため、照合できません（出走表とオッズ表を貼ったレースだけ照合できます）。');
+    if(candidates.length>1)throw Error(label+'に合う記録が複数あるため、照合できません。');
+    const bad=placed.filter(m=>!same[0].riders.some(p=>p.n===+m[2]&&sameName(p.name,m[3]))).map(m=>m[2]+'番 '+compact(m[3]));
+    throw Error(label+'の選手名が予想の記録と合いません（'+bad.join('・')+'）。');
+  }
   const race=candidates[0],close=race.date+'T'+races[0][2].padStart(5,'0')+':00+09:00';
   if(!/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(races[0][2])||!Number.isFinite(Date.parse(at)))throw Error('照合日時・公式締切を確認できません。');
   if(Date.parse(at)<Date.parse(close))throw Error('公式締切前です。');
