@@ -100,3 +100,8 @@ details>.btn,details>textarea{width:100%;display:block;margin-top:8px}
 .bar.minus{fill:var(--shu)}.bar.plus{fill:var(--wakatake)}
 dl.ooda{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:6px 0 12px}
 dl.ooda dt{font-weight:800;color:var(--kin)}dl.ooda dd{margin:0}
+
+/* 5.4.0 判定 */
+.chip.v-採用{background:var(--wakatake);color:var(--sumi);font-weight:800}.chip.v-条件付き採用{background:var(--kin);color:var(--sumi)}
+.chip.v-保留{background:var(--sumi3)}.chip.v-棄却{background:var(--shu)}.chip.v-追加調査{background:var(--fuji)}
+.log.hyp small{display:block;color:var(--nezumi);margin-top:2px}

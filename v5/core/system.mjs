@@ -13,7 +13,7 @@ import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomU
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,cannotPass,alphaFor} from './explore.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 
-export const VERSION='5.3.0';
+export const VERSION='5.4.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -259,10 +259,10 @@ export class System{
     const dq=p=>{const x=[...drift].sort((a,b)=>a-b);return x[Math.floor(p*(x.length-1))]};
     const lowVotes=this.brain.pools.get('〜300票')||[];
     const diag=[
-      ...(drift.length>=10?[{cat:'①必要なもの',text:'締切までのオッズの動き（的中組'+drift.length+'件）：確定の払戻は予想時のオッズの中央'+dq(.5).toFixed(2)+'倍、下位5%で'+dq(.05).toFixed(2)+'倍。取りガミ防止はこの動きを見込みます。締切に近い（票数が多い）ほど、オッズは確かになります。'}]:[]),
+      ...(drift.length>=10?[{cat:'①必要なもの',key:'drop',text:'締切までのオッズの動き（的中組'+drift.length+'件）：確定の払戻は予想時のオッズの中央'+dq(.5).toFixed(2)+'倍、下位5%で'+dq(.05).toFixed(2)+'倍。取りガミ防止はこの動きを見込みます。締切に近いほどオッズが確かかどうかは、貼り直したレースで確かめます。'}]:[]),
       ...(staleDays?[{cat:'①必要なもの',text:'前の日までのレースで、結果を貼っていないものが'+staleDays+'Rあります。'}]:[]),
       ...(noWeather?[{cat:'①必要なもの',text:'天候を取れなかった予想が'+noWeather+'Rあります（通信できないときは不明として扱います）。'}]:[]),
-      ...(bn?[{cat:'②増やすべきもの',text:'勝った組が「堅め」の帯から来た割合は'+pct(bandCount['堅め']/bn)+'（理論33.3%、'+bn+'R、多い方向の片側検定 '+pText(favP)+'）。'+(favP<.05?'人気の組が理論より多く来ています（市場は人気薄を高く見すぎ）。帯の決め方を予想の確率で補正する案を、探索ループが検証します。':'理論との差は、まだ偶然と区別できません。')}]:[]),
+      ...(bn?[{cat:'②増やすべきもの',key:'fav',text:'勝った組が「堅め」の帯から来た割合は'+pct(bandCount['堅め']/bn)+'（理論33.3%、'+bn+'R、多い方向の片側検定 '+pText(favP)+'）。'+(favP<.05?'人気の組が理論より多く来ている可能性があります（競馬などで知られる「人気薄の過大評価」と同じ向き）。帯の決め方を予想の確率で補正する案を、探索ループが検証します。':'理論との差は、まだ偶然と区別できません。')}]:[]),
       ...(this.integrity.ok?[]:[{cat:'③直すべきもの',text:this.integrity.message}]),
       ...[...this.brain.derived.values()].filter(d=>d.error).length?[{cat:'③直すべきもの',text:'予想を作り直せないレースが'+[...this.brain.derived.values()].filter(d=>d.error).length+'Rあります。'}]:[],
       ...this.state.loop.trials.map(t=>({cat:'④調整すべきもの',text:'検証中：'+t.change+'（新しい結果 '+(t.progress||0)+'R）'})),
@@ -271,9 +271,15 @@ export class System{
     ];
     const recommend=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&open(v)).sort((x,y)=>y.stars-x.stars||y.edge-x.edge);
     const gap=this.roundGap(),pendingLate=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&v.close&&Date.parse(v.close)<now).length;
-    const P=pdca(this.ledger(),{gap,pendingLate,trials:this.state.loop.trials,adoptions:this.adoptions,
+    const binomLower=(n,k,q)=>k>=n?1:1-binomUpper(n,k+1,q);
+    const extra=[
+      ...(bn?[{key:'fav',text:'勝った組は「堅め」の帯から理論（3分の1）より多く来る',n:bn+'R中'+bandCount['堅め']+'R',p:favP,pOpp:binomLower(bn,bandCount['堅め'],1/3),few:binomUpper(bn,bn,1/3)>=.05}]:[]),
+      ...(diffs.length?[{key:'model',text:'予想は市場より確か（外れ具合が小さい）',n:diffs.length+'R',p:lossP,pOpp:pairedLess(diffs.map(x=>-x)),few:diffs.length<10}]:[])];
+    const P=pdca(this.ledger(),{gap,pendingLate,trials:this.state.loop.trials,adoptions:this.adoptions,drift:this.brain.pools.get('all')||[],extra,
       lossCheck:{name:'予想の確かさ',plan:'市場より良い',actual:diffs.length?(mean<0?'市場より良い':'市場より悪い')+'（1Rあたり'+Math.abs(mean).toFixed(4)+'）':'—',
         check:diffs.length?(tooFewSign(diffs.length)?'データ不足：現時点では市場より良いか判断できません':'市場より良い方向の片側検定 '+pText(lossP)):'—'}});
+    {const h=P.hyp.find(x=>x.key==='model'),k=P.plan.find(x=>x.name==='予想の確かさ');if(h&&k)k.check='【'+h.v+'】'+k.check}
+    for(const d of diag){const h=d.key&&P.hyp.find(x=>x.key===d.key);if(h)d.text='【'+h.v+'】'+d.text}
     // 貼り直しどき：締切まで1レース分の間隔を切ったのに、早い時刻のオッズのままの予想
     for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap}
     // システム全体のOODA（いまの1周）

@@ -132,19 +132,23 @@ function seiseki(m){
   m.append(el('h3',null,'評価：計画と実績の差（原因ごと）'));
   if(C.totals.n){
     m.append(hBars(C.causes.map(c=>({label:c.name,value:Math.abs(c.yen),cls:c.yen<0?'minus':'plus'})),{format:v=>Math.round(v).toLocaleString('ja-JP')+'円'}));
+    m.append(el('p','note','判定：'+C.causes.filter(c=>c.judge).map(c=>c.name+'【'+c.judge.v+'】').join('・')));
     m.append(el('p','note','実績の払戻＝計画の払戻＋的中のずれ＋オッズの下がり。朱色は計画より少ない分、緑は多い分。'));
     m.append(el('h3',null,'区分別の的中：計画と実績'));
     m.append(barChart(C.types.map(x=>({label:x.type,values:[{v:x.planHits,cls:'s2'},{v:x.hits,cls:'s1'}],note:x.hits+'/'+x.n+'R'})),{format:v=>v.toFixed(1)}));
     const k=el('div','legend');k.append(el('span','key s2','計画（予想の確率の合計）'),el('span','key s1','実績'));m.append(k);
-    const dt=el('table');dt.innerHTML='<tr><th>日</th><th>的中／計画</th><th>回収率／計画</th><th>主な原因</th></tr>';
+    const dt=el('table');dt.innerHTML='<tr><th>日</th><th>的中／計画</th><th>回収率／計画</th><th>いちばん大きい差</th></tr>';
     for(const d of [...C.days].reverse().slice(0,10)){const r=el('tr');for(const z of [d.date.slice(5).replace('-','/'),d.hits+'／'+d.planHits.toFixed(1)+'（'+d.n+'R）',pct(d.stake?d.back/d.stake:0)+'／'+pct(d.stake?d.plan/d.stake:0),d.cause])r.append(el('td',null,z));dt.append(r)}
     m.append(dt);
   }else m.append(el('p','empty','結果が入ると、計画との差を原因ごとに分けます。'));
+  m.append(el('h3',null,'検証の判定（仮説ごと）'));
+  for(const h of PD.hyp){const d=el('div','log hyp');d.append(el('span','chip v-'+h.v,h.v),document.createTextNode(' '+h.text));d.append(el('small',null,h.n+'・'+h.why));m.append(d)}
+  m.append(el('p','note','判定：採用＝根拠が十分／条件付き採用＝前提つき、または多くの検定の中の1つとして割り引く／保留＝偶然と区別できない／棄却＝反対の結果／追加調査＝データ不足。基準は5%を仮説の数で割った値です。'));
   m.append(el('h3',null,'改善（次の計画へ）'));
   for(const a of PD.actions){const p=el('div','log');p.append(el('span','cat',a.who),document.createTextNode(a.text));m.append(p)}
   for(const a of PD.act)m.append(el('p','note','・'+a));
   const F=PD.focus,names={basis:'帯の確率',gami:'取りガミ防止',bands:'帯の境目',tau:'買う基準',pts:'★ごとの点数'};
-  m.append(el('p','note','探索ループの重点（原因が大きいほど多く試す）'));
+  m.append(el('p','note','探索ループの重点（証拠が強い原因ほど多く試す）'));
   m.append(barChart(Object.entries(F).map(([k,v])=>({label:names[k],value:v})),{format:v=>v.toFixed(1)}));
   m.append(el('h2',null,'Ver.5の予想の成績'));
   const nums=el('div','nums');

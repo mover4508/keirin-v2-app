@@ -221,7 +221,9 @@ test('PDCA：計画と実績の差を、的中のずれとオッズの下がり�
   assert.equal(T.back,200);assert.ok(Math.abs(T.plan+T.luck+T.drop-T.back)<1e-9,'実績＝計画＋的中のずれ＋オッズの下がり');
   assert.equal(T.drop,-100);assert.equal(rows[0].mins,120);
   assert.ok(P.actions.some(a=>a.who==='使う人'&&a.text.includes('貼り直す')),'早く貼っていれば、締切直前の貼り直しを計画に入れる');
-  assert.ok(P.focus.gami>1&&P.focus.bands>1,'差の大きい原因ほど、探索ループで多く試す');
+  assert.equal(P.focus.bands,1,'偶然と区別できない差では、優先を変えない');
+  assert.ok(!P.actions.some(a=>a.text.includes('優先して検証')&&a.text.includes('帯の境目')),'偶然と区別できない差を原因と呼ばない');
+  assert.ok(P.hyp.every(h=>h.v!=='採用'),'3Rでは、どの仮説も採用にしない');
   assert.equal(P.plan.find(k=>k.name==='的中率').actual,'33.3%（1/3R）');
 });
 test('自信度ごとの点数：★の上限と下限で、点数と買い目が変わる（取りガミ防止は守る）',()=>{
@@ -234,4 +236,26 @@ test('自信度ごとの点数：★の上限と下限で、点数と買い目�
     }
   }
   const p=proposePolicy(policyDefaults,rng(5),{basis:0,gami:0,bands:0,tau:0,pts:100});assert.ok(p.change.startsWith('自信度★'));
+});
+
+// ── Ver.5.4.0：判定（行動規範）。誤った前提・データ不足・偶然を「採用」にしないことを確かめる評価の試験
+import {judge} from '../core/pdca.mjs';
+test('判定：データ不足は追加調査、偶然は保留、反対向きは棄却、多くの検定は割り引く',()=>{
+  assert.equal(judge({p:.001,few:true}).v,'追加調査');
+  assert.equal(judge({p:.001,m:5}).v,'採用');
+  assert.equal(judge({p:.03,m:5}).v,'条件付き採用');
+  assert.equal(judge({p:.001,m:5,cond:'前提つき'}).v,'条件付き採用');
+  assert.equal(judge({p:.4,pOpp:.01}).v,'棄却');
+  assert.equal(judge({p:.3,pOpp:.6}).v,'保留');
+});
+test('貼り直しの効果：同じレースの最初と最後の予想を比べ、件数が少なければ判断しない',()=>{
+  const mk=(i,firstHit,finalHit)=>({id:'r'+i,date:'2026-12-15',type:'標準',P:.2,plan:100,stake:100,hit:finalHit,back:finalHit?500:0,luck:0,drop:0,gami:false,mins:5,repaste:1,
+    first:{hit:firstHit,profit:firstHit?400:-100,pm:.05},final:{hit:finalHit,profit:finalHit?400:-100,pm:.08}});
+  const few=pdca([mk(1,false,true),mk(2,false,true)],{gap:30});
+  assert.equal(few.hyp.find(h=>h.key==='repaste').v,'追加調査');
+  const many=pdca(Array.from({length:14},(_,i)=>mk(i,false,true)),{gap:30});
+  assert.ok(['採用','条件付き採用'].includes(many.hyp.find(h=>h.key==='repaste').v));
+  assert.equal(many.hyp.find(h=>h.key==='later').v,'条件付き採用','競輪で確かめるまでは前提つき');
+  const worse=pdca(Array.from({length:14},(_,i)=>mk(i,true,false)),{gap:30});
+  assert.equal(worse.hyp.find(h=>h.key==='repaste').v,'棄却','貼り直しで悪くなるなら棄却と出す');
 });
