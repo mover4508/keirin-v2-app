@@ -9,7 +9,7 @@ export async function connect(){
   if(mode==='server'){
     const call=async(path,body)=>{
       let res;
-      try{res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Keirin':token},body:JSON.stringify(body)})}
+      try{res=await fetch(path,body===undefined?{headers:{'X-Keirin':token}}:{method:'POST',headers:{'Content-Type':'application/json','X-Keirin':token},body:JSON.stringify(body)})}
       catch{throw Error('ターマックスのサーバーにつながりません。ターマックスで keirin と入力して起動し直してから、もう一度お試しください。')}
       const j=await res.json().catch(()=>({error:'応答を読めません'}));
       if(!res.ok)throw Error(j.error||'失敗しました');
@@ -21,7 +21,8 @@ export async function connect(){
       importJSON:json=>call('/api/import',json),
       backup:()=>call('/api/backup',{}),
       drive:url=>call('/api/drive',{url}),
-      exportURL:()=>'/api/export'};
+      // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
+      exportURL:async()=>{const r=await fetch('/api/export',{headers:{'X-Keirin':token}});if(!r.ok)throw Error('書き出せませんでした');return URL.createObjectURL(await r.blob())}};
   }
   // この画面だけで動かす（ターマックスが無いとき）。記録はこの端末のブラウザに保存する。
   const KEY='keirin-v5-state';
@@ -37,5 +38,5 @@ export async function connect(){
     importJSON:async json=>{let out;if(json?.format==='keirin-v5'){if(sys.state.events.length)throw Error('Ver.5の記録がすでにあります。');sys=System.restore(json,{weather:forecast});out={restored:sys.state.events.length}}else out=sys.importV4(json);save();return {out,summary:sum()}},
     backup:async()=>({backup:{}}),
     drive:async()=>{throw Error('ドライブ保存は、ターマックスで動かしているときに使えます。')},
-    exportURL:()=>URL.createObjectURL(new Blob([JSON.stringify(sys.exportJSON())],{type:'application/json'}))};
+    exportURL:async()=>URL.createObjectURL(new Blob([JSON.stringify(sys.exportJSON())],{type:'application/json'}))};
 }

@@ -29,7 +29,7 @@ export function proposeModel(cfg,r){
   const old=next.pop;next.pop=r2(Math.min(.97,Math.max(.3,old*(f>1?1.05:.95))));return {value:next,change:'人気順の減り方 '+old+'→'+next.pop};
 }
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
-export const POLICY_KINDS=['basis','gami','bands','tau','pts'];
+export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank'];
 export function proposePolicy(pol,r,focus={}){
   const next={bandBasis:'市場',...structuredClone(pol)},w=POLICY_KINDS.map(k=>Math.max(.01,focus[k]??1)),tot=w.reduce((a,b)=>a+b,0);
   let x=r()*tot,kind=POLICY_KINDS.at(-1);for(const [i,k] of POLICY_KINDS.entries()){if(x<w[i]){kind=k;break}x-=w[i]}
@@ -38,6 +38,7 @@ export function proposePolicy(pol,r,focus={}){
   if(kind==='bands'){const i=r()<.5?0:1,old=next.bands[i],d=(r()<.5?-1:1)*.05;
     next.bands[i]=r2(Math.min(.9,Math.max(.1,old+d)));if(next.bands[0]>=next.bands[1])return proposePolicy(pol,r,focus);
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+next.bands[i]}}
+  if(kind==='rank'){const old=next.rankBasis||'予想';next.rankBasis=old==='予想'?'市場':'予想';return {value:next,change:'帯の中で来やすい順に並べる確率 「'+old+'」→「'+next.rankBasis+'」'}}
   if(kind==='pts'){
     const lo=[...(next.ptsMin||[1,1,1,1,1])],hi=[...(next.ptsMax||[3,3,3,3,3])],s=Math.floor(r()*5),up=r()<.5;
     const was=lo[s]+'〜'+hi[s]+'点';

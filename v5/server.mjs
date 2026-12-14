@@ -73,28 +73,34 @@ setInterval(()=>{if(busy)return;busy=true;serial(()=>{
 
 const TYPES={'.gs':'text/plain; charset=utf-8','.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json'};
 const allowedHost=h=>h==='127.0.0.1:'+PORT||h==='localhost:'+PORT;
+// 合言葉（この端末だけの鍵）の照合は、一致までの時間で中身が分からない比べ方にする
+const tokenBuf=Buffer.from(token);
+const tokenOK=v=>{const b=Buffer.from(String(v||''));return b.length===tokenBuf.length&&crypto.timingSafeEqual(b,tokenBuf)};
+// 断ったアクセスの記録（保存タブに出す）。断るたびに少し待たせ、総当たりを遅くする。
+const denied={count:0,last:null,reason:null};
+const deny=async(res,reason)=>{denied.count++;denied.last=new Date().toISOString();denied.reason=reason;log('断りました：',reason);await new Promise(r=>setTimeout(r,300));send(res,403,{error:reason})};
 const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
   'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'Cache-Control':'no-store'};
 function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{...headers,'Content-Type':type,...extra});res.end(typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body))}
 function readBody(req,limit=30e6){return new Promise((ok,ng)=>{let n=0;const parts=[];req.on('data',c=>{n+=c.length;if(n>limit){ng(Error('大きすぎます'));req.destroy()}else parts.push(c)});req.on('end',()=>ok(Buffer.concat(parts).toString('utf8')));req.on('error',ng)})}
-const summary=()=>({...sys.summary(),backup,server:{version:VERSION,loopMs:LOOP_MS,mode:'ターマックス'}});
+const summary=()=>({...sys.summary(),backup,server:{version:VERSION,loopMs:LOOP_MS,mode:'ターマックス',denied}});
 
 http.createServer(async(req,res)=>{
   try{
     // 他のサイトや別の名前からの接続は断る（なりすまし・不正アクセス対策）
-    if(!allowedHost(req.headers.host))return send(res,403,{error:'接続元が違います'});
+    if(!allowedHost(req.headers.host))return deny(res,'接続元が違います');
     const url=new URL(req.url,'http://'+req.headers.host);
     if(url.pathname.startsWith('/api/')){
-      if(req.method!=='GET'){
-        const origin=req.headers.origin;
-        if((origin&&!allowedHost(origin.replace(/^https?:\/\//,'')))||req.headers['x-keirin']!==token)return send(res,403,{error:'許可されていない操作です'});
-      }
+      // 読むだけの操作も含め、すべて合言葉が要る（他のアプリから記録を読まれないように）
+      const origin=req.headers.origin;
+      if(origin&&!allowedHost(origin.replace(/^https?:\/\//,'')))return deny(res,'別のサイトからの操作です');
+      if(!tokenOK(req.headers['x-keirin']))return deny(res,'許可されていない操作です');
       if(req.method==='GET'&&url.pathname==='/api/summary')return send(res,200,summary());
       if(req.method==='GET'&&url.pathname==='/api/export')
         return send(res,200,JSON.stringify(sys.exportJSON()),'application/json; charset=utf-8',{'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('keirin-v5_'+new Date().toISOString().slice(0,10)+'.json')});
       if(req.method==='POST'&&url.pathname==='/api/paste'){
-        const {text}=JSON.parse(await readBody(req));
+        const {text}=JSON.parse(await readBody(req,5e6));
         const out=await serial(async()=>{const r=await sys.paste(text);save();return r});
         doBackup(out.kind).catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
       }
