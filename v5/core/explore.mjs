@@ -3,7 +3,7 @@
 // 2) 検証：選別で良かった案だけを「検証中」に加え、その後に結果が出たレースだけで、今の方式と比べる（後から選んだ有利を消す）。
 // 3) 採用：検証で、何回試しても誤採用が全体で5%を超えない基準を下回ったときだけ、自動で切り替える。
 import {replay,settled} from './brain.mjs';
-import {decide} from './policy.mjs';
+import {decide,driftFactor,addDrift} from './policy.mjs';
 import {engines,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {pairedLess,signTest,alphaFor,pText,binomUpper} from './stats.mjs';
@@ -31,6 +31,7 @@ export function proposeModel(cfg,r){
 export function proposePolicy(pol,r){
   const next={bandBasis:'市場',...structuredClone(pol)},what=r();
   if(what<.2){const old=next.bandBasis;next.bandBasis=old==='市場'?'予想':'市場';return {value:next,change:'帯を3等分する確率 「'+old+'」→「'+next.bandBasis+'」'}}
+  if(what<.35){const old=next.gamiQ??.05,v=r2(Math.min(.5,Math.max(.01,old*(r()<.5?2:.5))));next.gamiQ=v;return {value:next,change:'取りガミ防止で見込むオッズの下がり幅（下から） '+old+'→'+v}}
   if(what<.6){const i=r()<.5?0:1,old=next.bands[i],d=(r()<.5?-1:1)*.05;
     next.bands[i]=r2(Math.min(.9,Math.max(.1,old+d)));if(next.bands[0]>=next.bands[1])return proposePolicy(pol,r);
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+next.bands[i]}}
@@ -39,11 +40,14 @@ export function proposePolicy(pol,r){
 }
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 export function policyOutcome(derived,pol,ids){
-  const out=new Map();
-  for(const id of ids){
-    const d=derived.get(id);if(!d?.lite)continue;
-    const L=d.lite,dec=decide(L,L.q,d.type,pol),hit=dec.tickets.some(t=>t.k===L.result.k);
-    out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake});
+  const out=new Map(),want=new Set(ids),pools=new Map();
+  // 記録の順（予想した順）にたどり、オッズの動きもその時点までの結果だけで見込む
+  for(const [id,d] of derived){
+    if(d?.lite&&want.has(id)){
+      const L=d.lite,dec=decide(L,L.q,d.type,pol,driftFactor(pools,d.votes,pol.gamiQ??.05)),hit=dec.tickets.some(t=>t.k===L.result.k);
+      out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake});
+    }
+    if(d?.samples)addDrift(pools,d.votes,d.samples);
   }
   return out;
 }

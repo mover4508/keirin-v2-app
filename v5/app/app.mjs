@@ -186,7 +186,7 @@ function gakushu(m){
   m.append(el('h3',null,'ループの記録（新しい順）'));
   for(const e of G.loop.log.slice(0,25)){const p=el('div','log');p.append(el('span','cat',e.category),document.createTextNode(e.kind+'：'+e.text));m.append(p)}
   m.append(el('h3',null,'いまの変数（システムが決めた値・変更不可）'));
-  m.append(el('p','note','区分の境目：人気順の確率の合計で '+G.pol.bands.map(x=>pct(x)).join('・')+'　買う基準：市場の'+G.pol.tau+'倍以上　学習データの控えめさ：'+G.cfg.smooth));
+  m.append(el('p','note','区分の境目：人気順の確率の合計で '+G.pol.bands.map(x=>pct(x)).join('・')+'　買う基準：市場の'+G.pol.tau+'倍以上　取りガミ防止：オッズの下がり方を下から'+pct(G.pol.gamiQ??.05)+'まで見込む　学習データの控えめさ：'+G.cfg.smooth));
 }
 function hozon(m){
   m.append(el('h2',null,'記録の改ざん検査'));

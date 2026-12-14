@@ -161,3 +161,29 @@ test('同着：払戻が2組あれば、どちらを買っていても的中。�
   assert.equal((await b.paste(page)).items[0].state,'照合済み');assert.equal(b.integrity.ok,true);
   assert.ok(b.state.events.some(e=>e.type==='result'&&e.data.result.kind==='excluded'),'前の記録も残る');
 });
+
+// ── Ver.5.2.0 で加えたもの
+import {driftFactor,addDrift} from '../core/policy.mjs';
+test('取りガミ防止：締切までのオッズの下がり方を、それまでの結果から見込む',()=>{
+  const pools=new Map();
+  assert.equal(driftFactor(pools,800,.05),1); // 結果が少ないうちは見込まない
+  addDrift(pools,800,Array.from({length:20},(_,i)=>.5+i*.05));
+  const f=driftFactor(pools,800,.05);assert.ok(f>.5&&f<.6);
+  assert.equal(driftFactor(pools,50000,.05),f); // 同じ票数の区分が少なければ全体で見込む
+  addDrift(pools,800,[3,3,3]);assert.ok(driftFactor(pools,800,.99)<=1); // 上がる方には見込まない
+  for(let i=0;i<40;i++){
+    const r=fake(i,[5,6,7,8,9][i%5]),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
+    for(const type of TYPES){const d=decide(ctx,q,type,policyDefaults,.5);assert.ok(d.tickets.length>=1&&d.tickets.length<=3);
+      if(d.tickets.length>1)assert.ok(d.tickets.every(t=>t.odds*.5>d.tickets.length));}
+  }
+});
+test('探索ループ：違いがほとんど出ない案は、検証を見送って枠を空ける',()=>{
+  const races=Array.from({length:45},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  sys.state.loop.trials.push({kind:'policy',value:{...sys.pol},change:'同じ案',since:-1,progress:0});
+  sys.exploreOnce();sys.exploreOnce();
+  assert.equal(sys.state.loop.trials.filter(t=>t.change==='同じ案').length,0);
+  assert.ok(sys.state.loop.log.some(e=>e.text.startsWith('見送り：同じ案')));
+  assert.equal(sys.adoptions.length,0);
+});

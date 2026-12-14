@@ -12,7 +12,7 @@ import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomUpper} from './stats.mjs';
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,cannotPass,alphaFor} from './explore.mjs';
 
-export const VERSION='5.1.2';
+export const VERSION='5.2.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -160,7 +160,7 @@ export class System{
     return {
       観察:race.riders.length+'車・全'+race.odds.length+'組のオッズ・天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+w.source+'）':'不明')+'・学習済み'+f.learned+'R',
       状況判断:'混戦度'+f.h.toFixed(3)+' → 区分「'+f.type+'」（境目 '+f.bounds.map(x=>x.toFixed(3)).join('〜')+'、'+f.basis+'）',
-      意思決定:'「'+f.type+'」の帯から候補'+f.candidates+'組 → 予想が市場の'+f.tau+'倍以上の組を'+f.tickets.length+'点（理論の'+f.edge.toFixed(2)+'倍・自信度★'+f.stars+'）',
+      意思決定:'「'+f.type+'」の帯から候補'+f.candidates+'組 → 予想が市場の'+f.tau+'倍以上の組を'+f.tickets.length+'点（理論の'+f.edge.toFixed(2)+'倍・自信度★'+f.stars+'）'+(f.drift!=null&&f.drift<1?'。取りガミ防止：締切までにオッズが'+f.drift.toFixed(2)+'倍まで下がっても、払戻が投資を上回る組だけ':''),
       実行:hm(this.now())+'に記録（締切'+(this.closeOf(race)?hm(this.closeOf(race).at)+(this.closeOf(race).basis==='推定'?'・推定':''):'不明')+'）・投資'+f.stake+'円'+(f.votes!=null?'・票数'+f.votes.toLocaleString('ja-JP')+'票の時点のオッズ':'')
     };
   }
@@ -234,7 +234,11 @@ export class System{
     const engineLow=weights.filter(x=>x.w<.002).map(x=>x.name);
     const staleDays=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&v.date<today).length;
     const noWeather=all.filter(r=>r.source==='v5'&&!r.weather?.sky).length;
+    const drift=this.brain.pools.get('all')||[];
+    const dq=p=>{const x=[...drift].sort((a,b)=>a-b);return x[Math.floor(p*(x.length-1))]};
+    const lowVotes=this.brain.pools.get('〜300票')||[];
     const diag=[
+      ...(drift.length>=10?[{cat:'①必要なもの',text:'締切までのオッズの動き（的中組'+drift.length+'件）：確定の払戻は予想時のオッズの中央'+dq(.5).toFixed(2)+'倍、下位5%で'+dq(.05).toFixed(2)+'倍。取りガミ防止はこの動きを見込みます。締切に近い（票数が多い）ほど、オッズは確かになります。'}]:[]),
       ...(staleDays?[{cat:'①必要なもの',text:'前の日までのレースで、結果を貼っていないものが'+staleDays+'Rあります。'}]:[]),
       ...(noWeather?[{cat:'①必要なもの',text:'天候を取れなかった予想が'+noWeather+'Rあります（通信できないときは不明として扱います）。'}]:[]),
       ...(bn?[{cat:'②増やすべきもの',text:'勝った組が「堅め」の帯から来た割合は'+pct(bandCount['堅め']/bn)+'（理論33.3%、'+bn+'R、多い方向の片側検定 '+pText(favP)+'）。'+(favP<.05?'人気の組が理論より多く来ています（市場は人気薄を高く見すぎ）。帯の決め方を予想の確率で補正する案を、探索ループが検証します。':'理論との差は、まだ偶然と区別できません。')}]:[]),
@@ -281,7 +285,12 @@ export class System{
         return log('⑤削除すべきもの','不採用：'+t.change+'（新しい'+cmp.n+'Rで改善を示せず、'+pText(cmp.p)+'）');
       }else{
         const base=policyOutcome(this.brain.derived,this.pol,fresh),cand=policyOutcome(this.brain.derived,t.value,fresh),cmp=comparePolicy(base,cand,fresh);
-        const m=cmp.candOnly+cmp.baseOnly;
+        const m=cmp.candOnly+cmp.baseOnly,need=Math.ceil(Math.log2(1/alpha));
+        // 差がほとんど出ない案は、判断までに長くかかりすぎるので見送る（ほかの案を検証できるように枠を空ける）
+        if(fresh.length>=20&&(m===0?fresh.length>=40:need/(m/fresh.length)>2*ids.length)){
+          L.trials=L.trials.filter(x=>x!==t);
+          return log('⑤削除すべきもの','見送り：'+t.change+'（新しい'+fresh.length+'Rで違いが出たのは'+m+'件。判断までに長くかかりすぎるため、枠を空けます）');
+        }
         if(cannotPass(m,alpha)&&fresh.length<200)continue;
         L.tests++;L.trials=L.trials.filter(x=>x!==t);
         if(cmp.candOnly>cmp.baseOnly&&cmp.candProfit>cmp.baseProfit&&cmp.p<alpha){this.append('adopt',{kind:'policy',value:t.value,change:t.change,evidence:{...cmp,alpha}});this.rebuild();

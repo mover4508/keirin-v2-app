@@ -1,10 +1,21 @@
+import {voteClass} from './extras.mjs';
 // 予想の決め方の順番：①区分（堅め・標準・荒れ）→②自信度→③自信度に合わせた点数と買い目。
 // 数値は人が決めない。区分の境目は過去の全レースの割合（3等分）から、帯と買う基準は理論の値から始め、探索ループが結果で直す。
 export const policyDefaults=Object.freeze({
   bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
   tau:1,           // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
-  bandBasis:'市場' // 3等分に使う確率：「市場」（オッズ）か「予想」（実際の結果で補正された確率）。並び順はどちらも人気順
+  bandBasis:'市場', // 3等分に使う確率：「市場」（オッズ）か「予想」（実際の結果で補正された確率）。並び順はどちらも人気順
+  gamiQ:.05        // 取りガミ防止：締切までにオッズが下がる幅の、下から何割の所まで見込むか（5%＝検定と同じ基準）
 });
+// 締切までのオッズの動き：的中組の「確定の払戻÷予想時のオッズ」を票数の区分ごとにためる（予想時点より前の結果だけ）。
+export function driftFactor(pools,votes,q){
+  const own=pools.get(voteClass(votes)),all=pools.get('all');
+  const a=own&&own.length>=10?own:all&&all.length>=10?all:null;
+  if(!a)return 1;
+  const x=[...a].sort((m,n)=>m-n),i=(x.length-1)*q,lo=Math.floor(i),hi=Math.ceil(i);
+  return Math.min(1,x[lo]+(x[hi]-x[lo])*(i-lo));
+}
+export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,[]);pools.get(k).push(v)}}
 export const withPolicyDefaults=p=>({...structuredClone(policyDefaults),...structuredClone(p||{})});
 // 帯を決める累積の確率。人気順（オッズの順）に並べ、市場または予想の確率を足していく。
 export function cumFor(ctx,q,pol){
@@ -32,18 +43,20 @@ export function bandOf(type,cum,bands){
 // ②③自信度と買い目。帯の中で予想の確率が高い上位3組のうち、市場より有利（q/市場 ≥ tau）な組を買う（最大3点）。
 // 有利な組が無いときは、帯の中で最も来やすい1点だけにする（見送りはしない）。どの組も当たれば必ず投資を上回る（取りガミ無し）。
 // 上位3組より下は見ない：確率の低い組の「有利さ」は、ほとんどが推定の誤差のため。オッズ表示の上限（9999.9倍）の組は買わない。
-export function decide(ctx,q,type,pol=policyDefaults){
+export function decide(ctx,q,type,pol=policyDefaults,drift=1){
   const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
   let idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands)).sort((a,b)=>q[b]-q[a]);
   if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a])[0]];
   let pick=idx.slice(0,3).filter(i=>q[i]/ctx.pm[i]>=pol.tau);
   if(!pick.length)pick=[idx[0]];
-  // 取りガミ防止：k点買うなら、どの組もオッズが k 倍より高いこと。満たせなければ点数を減らす。
-  for(let k=pick.length;k>=1;k--){const ok=pick.filter(i=>ctx.odds[i]>k);if(ok.length>=k||k===1){pick=(ok.length?ok:pick).slice(0,k);break}}
+  // 取りガミ防止：k点買うなら、締切までにオッズが下がっても（drift倍まで）払戻が投資を上回る組だけ。満たせなければ点数を減らす。
+  for(let k=pick.length;k>=1;k--){const ok=pick.filter(i=>ctx.odds[i]*drift>k);if(ok.length>=k||k===1){pick=(ok.length?ok:pick).slice(0,k);break}}
+  // 1点でも下がると割れる組なら、帯の中で次に来やすく、割れない組に替える（無ければそのまま）
+  if(pick.length===1&&!(ctx.odds[pick[0]]*drift>1)){const alt=idx.find(i=>ctx.odds[i]*drift>1);if(alt!=null)pick=[alt]}
   const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
   return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:P/M,
     expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,
-    candidates:idx.length};
+    candidates:idx.length,drift};
 }
 // 自信度（レース単位）：理論より何倍有利か（edge）を、これまでの全予想の中の順位で5段階にする（割合）。
 export function stars(edge,history){
