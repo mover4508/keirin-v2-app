@@ -12,7 +12,7 @@ import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomUpper} from './stats.mjs';
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,cannotPass,alphaFor} from './explore.mjs';
 
-export const VERSION='5.1.0';
+export const VERSION='5.1.1';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');

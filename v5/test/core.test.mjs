@@ -135,3 +135,8 @@ test('締切が無いときは、同じ日・同じ場の締切と間隔から�
   assert.deepEqual(sys.closeOf(sys.races.get(c.id)),{at:'2026-12-01T07:00:00.000Z',basis:'推定'});
   const s=sys.summary();assert.ok(s.learning.diag.some(d=>d.cat==='⑥メタループ'));assert.ok(Array.isArray(s.stats.daily));
 });
+import {sameName} from '../core/paste.mjs';
+test('長い選手名が切れていても、結果表と照合できる',()=>{
+  assert.ok(sameName('八日市屋浩','八日市屋　浩之'));assert.ok(sameName('小松原正登','小松原　正登'));
+  assert.ok(!sameName('小松原','小松原正登'),'3文字以下の部分一致は認めない');assert.ok(!sameName('八日市屋浩','八日市屋聡'));
+});
