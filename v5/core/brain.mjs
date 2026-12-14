@@ -2,7 +2,7 @@
 // 同じ記録からは必ず同じ状態になる。予想の時点より後の結果は、その予想に使わない。
 import {context,runEngines,Memory,defaults,remember,withDefaults} from './engines.mjs';
 import {Meta} from './meta.mjs';
-import {classify,decide,stars,policyDefaults,withPolicyDefaults} from './policy.mjs';
+import {classify,decide,stars,policyDefaults,withPolicyDefaults,driftFactor,addDrift} from './policy.mjs';
 import {review} from './review.mjs';
 
 // 区分の境目の初期値（Ver.4の記録87件の混戦度を、車立てごとに3等分して計算した値）。過去のレースが9件たまれば、その実データに切り替わる。
@@ -16,7 +16,7 @@ function step(r,B){
   const ctx=context(r,weatherOf(r)),logs=runEngines(ctx,B.mem,B.cfg);
   const cls=classify(ctx.h,B.hist,ctx.field,B.seed),tags={...ctx.tagsBase,type:cls.type};
   const trace=B.meta.predict(logs,r,tags),q=trace.q;
-  const decision=decide(ctx,q,cls.type,B.pol),star=stars(decision.edge,B.edges);
+  const decision=decide(ctx,q,cls.type,B.pol,driftFactor(B.pools,ctx.votes,B.pol.gamiQ)),star=stars(decision.edge,B.edges);
   return {ctx,logs,trace,q,cls,tags,decision,star};
 }
 const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=>({k:ctx.keys[i],q:q[i],pm:ctx.pm[i],odds:ctx.odds[i]}));
@@ -24,7 +24,7 @@ const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=
 export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=true}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
   const list=[...races].sort((a,b)=>timeOf(a)-timeOf(b)||a.id.localeCompare(b.id));
-  const B={mem:new Memory(),meta:new Meta(cfg.meta),hist:[],edges:[],cfg,pol,seed,derived:new Map(),loss:[]};
+  const B={mem:new Memory(),meta:new Meta(cfg.meta),hist:[],edges:[],cfg,pol,seed,derived:new Map(),loss:[],pools:new Map()};
   for(const r of list){
     let s;
     try{s=step(r,B)}catch(e){B.derived.set(r.id,{error:e.message});continue}
@@ -44,6 +44,10 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
         remember(B.mem,ctx,r.result.k);
       }
     }
+    // 締切までのオッズの動き（的中組の 確定の払戻÷予想時のオッズ）。同着も含む。
+    const wins=r.result?.kind==='normal'?[{k:r.result.k,pay:r.result.pay}]:r.result?.kind==='deadheat'?r.result.wins:[];
+    d.samples=wins.map(w=>{const i=ctx.keys.indexOf(w.k);return i>=0?w.pay/100/ctx.odds[i]:null}).filter(x=>x!=null&&Number.isFinite(x));
+    addDrift(B.pools,ctx.votes,d.samples);
     if(keep)d.top=topOf(ctx,q);
     // 買い方の検証用に、全組の予想と市場の値を残す（探索ループが同じ予想で買い方だけを比べる）
     if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,result:r.result};
@@ -59,5 +63,5 @@ export function predict(B,race){
   const lead=[...weights.keys()].sort((a,b)=>weights[b]-weights[a]).slice(0,5).map(i=>({id:i+1,w:weights[i]}));
   return {type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,votes:ctx.votes,tags,
     tickets:decision.tickets,P:decision.P,edge:decision.edge,stars:star,expected:decision.expected,stake:decision.stake,
-    candidates:decision.candidates,top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
+    candidates:decision.candidates,drift:decision.drift,top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }
