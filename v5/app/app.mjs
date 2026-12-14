@@ -48,7 +48,7 @@ function raceCard(v,{full=false}={}){
   if(v.stars)top.append(stars(v.stars));
   top.append(el('span','chip '+v.status,v.status));
   c.append(top);
-  c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close):'不明')].filter(Boolean).join('・')));
+  c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close)+(v.closeBasis==='推定'?'（推定）':''):'不明'),v.votes!=null&&v.source==='v5'?'票数 '+v.votes.toLocaleString('ja-JP'):null].filter(Boolean).join('・')));
   const tk=el('div','tickets');
   for(const t of v.tickets){const b=el('span','ticket'+(v.result?.k===t.k?' hit':''),t.k);b.append(el('small',null,t.odds+'倍'));tk.append(b)}
   c.append(tk);
@@ -138,6 +138,12 @@ function seiseki(m){
   m.append(barChart(S.stats.byStar.map((x,i)=>({label:'★'+x.s,values:two(x,RS[i],g=>g.hit/g.n),note:x.hit+'/'+x.n+'・'+RS[i].hit+'/'+RS[i].n})),{format:v=>pct(v)}));
   m.append(keyNote.cloneNode(true));
   if(!anyLive)m.append(el('p','note','Ver.5の予想の結果が入ると、朱色の棒が埋まっていきます。'));
+  m.append(el('h3',null,'日別の回収率と収支'));
+  const D=S.stats.daily.slice(-10);
+  if(D.length){m.append(barChart(D.map(x=>({label:x.date.slice(5).replace('-','/'),values:[{v:x.stake?x.back/x.stake:0,cls:'s1'},{v:x.rstake?x.rback/x.rstake:0,cls:'s2'}],note:x.n?signed(x.net):'—'})),{format:v=>pct(v)}));
+    const t=el('table');t.innerHTML='<tr><th>日</th><th>Ver.5の予想</th><th>再現（参考）</th></tr>';
+    for(const x of [...D].reverse()){const r=el('tr');for(const z of [x.date.slice(5).replace('-','/'),x.n?x.hit+'/'+x.n+'R・'+signed(x.net):'—',x.rhit+'/'+x.rn+'R・'+signed(x.rnet)])r.append(el('td',null,z));t.append(r)}
+    m.append(t);m.append(keyNote.cloneNode(true))}
   m.append(el('h2',null,'比べる'));
   const R=S.stats.recalc,V=S.stats.v4,tt=el('table');
   tt.innerHTML='<tr><th></th><th>的中</th><th>投資</th><th>払戻</th><th>回収率</th></tr>';
@@ -146,6 +152,13 @@ function seiseki(m){
 }
 function gakushu(m){
   const G=S.learning;
+  m.append(el('h2',null,'自己分析'));
+  for(const d of G.diag){const p=el('div','log');p.append(el('span','cat',d.cat),document.createTextNode(d.text));m.append(p)}
+  if(G.bands.n){
+    m.append(el('h3',null,'勝った組は、人気のどの帯から来たか'));
+    m.append(barChart(['堅め','標準','荒れ'].map(t=>({label:t,values:[{v:G.bands.market[t]/G.bands.n,cls:t},{v:1/3,cls:'理論'}],note:G.bands.market[t]+'/'+G.bands.n+'R'})),{format:v=>pct(v)}));
+    const k=el('div','legend');k.append(el('span','key','色の棒：実際（市場の確率で3等分した帯）'),el('span','key theory','理論（どの帯も33.3%）'));m.append(k);
+  }
   m.append(el('h2',null,'予想の確かさ（市場との比べ）'));
   m.append(el('p','line',G.loss.n?'確定'+G.loss.n+'Rで、予想の外れ具合（対数損失）は市場より 1Rあたり '+Math.abs(G.loss.mean).toFixed(4)+(G.loss.mean<0?' 小さい（良い）':' 大きい（悪い）'):'確定したレースがまだありません。'));
   m.append(el('p','note',S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check||''));
@@ -178,12 +191,22 @@ function hozon(m){
   m.append(el('h2',null,'グーグルドライブへの保存'));
   const b=S.backup||{};
   if(S.server.mode==='ターマックス'){
-    m.append(el('p','line',b.driveReady?'有効：記録のたびに「'+(b.folder||'')+'」フォルダへ保存します（1日1つのファイルにまとめ、最新版も残します）。':'未設定：ターマックスで「keirin drive」と入力すると、設定のしかたが出ます。'));
+    m.append(el('p','line',b.driveReady?'有効：記録のたびに「'+(b.folder||'')+'」フォルダへ保存します（1日1つのファイルにまとめ、最新版も残します）。':'未設定：下の手順で、自分のグーグルに受け口を作ってつなぎます（初回だけ）。'));
     if(b.drive)m.append(el('p','note','最後のドライブ保存 '+hm(b.drive.at)));
     if(b.local)m.append(el('p','note','スマホ内の控え '+hm(b.local.at)+'（'+b.local.dir+'）'));
     if(b.error)m.append(el('p','msg ng',b.error));
     const go=el('button','btn','今すぐ保存する');go.onclick=async()=>{go.disabled=true;try{await api.backup();S=await api.summary();render();toast('保存しました')}catch(e){toast(e.message)}finally{go.disabled=false}};
     m.append(go);
+    const box=el('details');box.open=!b.driveReady;box.append(el('summary',null,b.driveReady?'受け口をつなぎ直す':'受け口の作り方とつなぎ方'));
+    const ol=el('ol','note');
+    for(const t of ['下の「受け口のコードをコピー」を押す','保存したいグーグルアカウントで script.new を開き、中身を全部消して貼り、保存する','「デプロイ」→「新しいデプロイ」→ 種類「ウェブアプリ」・実行「自分」・アクセス「全員」→「デプロイ」→ 承認する','出たウェブアプリのアドレス（…/exec）をコピーし、下の欄に貼って「つなぐ」を押す'])ol.append(el('li',null,t));
+    box.append(ol);
+    const cp=el('button','btn ghost','受け口のコードをコピー');
+    cp.onclick=async()=>{try{const t=await (await fetch('drive-uketuke.gs')).text();await navigator.clipboard.writeText(t);toast('受け口のコードをコピーしました')}catch{toast('コピーできませんでした')}};
+    const inp=el('textarea');inp.placeholder='https://script.google.com/macros/s/…/exec';inp.rows=2;
+    const con=el('button','btn shu','つなぐ');
+    con.onclick=async()=>{con.disabled=true;con.textContent='つないでいます…';try{const r=await api.drive(inp.value.trim());S=r.summary;render();toast('つなぎました：「'+r.folder+'」へ保存します')}catch(e){toast(e.message)}finally{con.disabled=false;con.textContent='つなぐ'}};
+    box.append(cp,inp,con);m.append(box);
   }else m.append(el('p','note','この画面だけで動いています。記録はこの端末のブラウザに入っています。下の「書き出す」でファイルに保存し、ドライブに置いてください。'));
   m.append(el('h2',null,'書き出す'));
   const a=el('a','btn ghost','記録を書き出す（AIが読める形）');a.href=api.exportURL();a.download='keirin-v5.json';m.append(a);

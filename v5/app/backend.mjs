@@ -20,6 +20,7 @@ export async function connect(){
       paste:text=>call('/api/paste',{text}),
       importJSON:json=>call('/api/import',json),
       backup:()=>call('/api/backup',{}),
+      drive:url=>call('/api/drive',{url}),
       exportURL:()=>'/api/export'};
   }
   // この画面だけで動かす（ターマックスが無いとき）。記録はこの端末のブラウザに保存する。
@@ -35,5 +36,6 @@ export async function connect(){
     paste:async text=>{const out=await sys.paste(text);save();return {out,summary:sum()}},
     importJSON:async json=>{let out;if(json?.format==='keirin-v5'){if(sys.state.events.length)throw Error('Ver.5の記録がすでにあります。');sys=System.restore(json,{weather:forecast});out={restored:sys.state.events.length}}else out=sys.importV4(json);save();return {out,summary:sum()}},
     backup:async()=>({backup:{}}),
+    drive:async()=>{throw Error('ドライブ保存は、ターマックスで動かしているときに使えます。')},
     exportURL:()=>URL.createObjectURL(new Blob([JSON.stringify(sys.exportJSON())],{type:'application/json'}))};
 }

@@ -91,3 +91,47 @@ test('探索ループ：結果が少ないうちは採用しない',()=>{
   for(let i=0;i<20;i++)sys.exploreOnce();
   assert.equal(sys.adoptions.length,0);assert.equal(sys.state.loop.rounds,20);
 });
+
+// ── Ver.5.1.0 で加えたもの
+import {extrasOf,voteClass} from '../core/extras.mjs';
+import {withDefaults} from '../core/engines.mjs';
+import {cumFor,withPolicyDefaults} from '../core/policy.mjs';
+import {grid} from '../core/meta.mjs';
+import {proposeModel,proposePolicy,rng} from '../core/explore.mjs';
+test('票数と開催の何日目かを読み、区分に分ける',()=>{
+  const e=extrasOf({sourcePages:{card:'立川競輪 出走表詳細(2R 2026年12月14日 2日目)\n',odds:'3連複\n発売票数:15,504票\n'}});
+  assert.deepEqual(e,{votes:15504,day:'2日目'});
+  assert.equal(extrasOf({sourcePages:{card:'出走表詳細(12R 2026年12月14日 最終日)',odds:''}}).day,'最終日');
+  assert.deepEqual([voteClass(null),voteClass(121),voteClass(400),voteClass(1500),voteClass(99298)],['不明','〜300票','316票〜','1000票〜','3万票〜']);
+  for(const p of pages){const e=extrasOf({sourcePages:{card:p.card,odds:p.odds}});assert.ok(e.votes>0&&e.day)}
+});
+test('以前に採用された値にも、新しい変数の初期値が足される',()=>{
+  const old={beta:{7:2},smooth:9,lineBonus:.5,pop:.8};
+  const c=withDefaults(old);assert.equal(c.beta[7],2);assert.equal(c.beta[8],1);assert.equal(c.smooth,9);assert.deepEqual(c.meta,{});
+  assert.equal(withPolicyDefaults({bands:[.3,.6],tau:1}).bandBasis,'市場');
+  assert.equal(new Meta({}).learners.length,grid.scope.length*grid.eta.length*grid.sharp.length+1);
+  assert.ok(grid.scope.includes('票数')&&grid.scope.includes('日目'));
+});
+test('探索ループは、メタループの変数と帯の決め方も試す',()=>{
+  const r=rng(7),seen=new Set();
+  for(let i=0;i<300;i++){const m=proposeModel(withDefaults({}),r);seen.add(m.change.split(' ')[0]);const p=proposePolicy(withPolicyDefaults({}),r);seen.add(p.change.split(' ')[0]);
+    assert.ok(p.value.bands[0]<p.value.bands[1])}
+  for(const k of ['初めに市場へ置く重み','確信の強さの候補','直す速さの候補','帯を3等分する確率'])assert.ok([...seen].some(x=>x.startsWith(k.split(' ')[0])),k);
+});
+test('帯を「予想」の確率で3等分しても、人気順のまま重ならない',()=>{
+  const r=fake(3,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(j%3?1.2:.6));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
+  const c=cumFor(ctx,q,{bandBasis:'予想'}),order=[...ctx.pm.keys()].sort((a,b)=>ctx.pm[b]-ctx.pm[a]);
+  for(let i=1;i<order.length;i++)assert.ok(c[order[i]]>=c[order[i-1]]);
+  for(let j=0;j<q.length;j++)assert.equal(TYPES.filter(t=>bandOf(t,c[j],policyDefaults.bands)).length,1);
+  for(const type of TYPES){const d=decide(ctx,q,type,{...policyDefaults,bandBasis:'予想'});assert.ok(d.tickets.length>=1&&d.tickets.length<=3)}
+});
+test('締切が無いときは、同じ日・同じ場の締切と間隔から推定する',async()=>{
+  let clock='2026-12-12T00:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const a={...fake(1,7),id:'2026-12-01|名古屋|5|a',venue:'名古屋',date:'2026-12-01',round:5,close:'2026-12-01T05:00:00Z'};
+  const b={...fake(2,7),id:'2026-12-01|名古屋|6|b',venue:'名古屋',date:'2026-12-01',round:6,close:'2026-12-01T05:30:00Z'};
+  const c={...fake(3,7),id:'2026-12-01|名古屋|9|c',venue:'名古屋',date:'2026-12-01',round:9,close:null,result:null};
+  sys.append('import',{from:'試験',races:[a,b,c]});sys.rebuild();
+  assert.equal(sys.roundGap(),30);
+  assert.deepEqual(sys.closeOf(sys.races.get(c.id)),{at:'2026-12-01T07:00:00.000Z',basis:'推定'});
+  const s=sys.summary();assert.ok(s.learning.diag.some(d=>d.cat==='⑥メタループ'));assert.ok(Array.isArray(s.stats.daily));
+});

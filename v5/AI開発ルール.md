@@ -14,7 +14,7 @@ Claude・チャットGPT・ジェミニなど、どのAIが手を入れても同
 | --- | --- |
 | `core/paste.mjs` `core/text.mjs` | 貼り付けの読み取り（Ver.4.22.0で検証済みの部品） |
 | `core/card.mjs` | 出走表の項目（入力項目①） |
-| `core/venues.mjs` `core/weather.mjs` | 競輪場・天候・風（入力項目④） |
+| `core/venues.mjs` `core/weather.mjs` `core/extras.mjs` | 競輪場・天候・風・発売票数・開催の何日目か（入力項目④） |
 | `core/engines.mjs` | 36エンジンと学習データ（入力項目②③） |
 | `core/meta.mjs` | メタループ（段の数に上限なし） |
 | `core/policy.mjs` | ①区分 →②自信度 →③点数と買い目 |
@@ -22,7 +22,8 @@ Claude・チャットGPT・ジェミニなど、どのAIが手を入れても同
 | `core/brain.mjs` | 記録をレース順に「予想→結果で学習」とたどり直す |
 | `core/explore.mjs` | 探索ループ（選別→検証→採用） |
 | `core/system.mjs` | 記録・貼り付け・集計・書き出し |
-| `server.mjs` | ターマックスで動くサーバー |
+| `server.mjs` `supervise.sh` | ターマックスで動くサーバーと、止まったら起動し直す見張り役 |
+| `drive.mjs` `app/drive-uketuke.gs` | ドライブの受け口（グーグルのアプリスクリプト）への保存 |
 | `app/` | 画面 |
 
 ## 必ず守ること

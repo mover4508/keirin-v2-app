@@ -87,3 +87,8 @@ a.btn{text-decoration:none;text-align:center;display:block}
 td:first-child,th:first-child{white-space:nowrap}
 section>.btn,main>.btn,main>a.btn{width:100%;display:block;margin-top:6px}
 .chart .val.small{font-size:9.5px}
+
+.chart .bar.理論,.legend .theory::before{fill:#4a3f36;background:#4a3f36}
+.chart .bar.s1{fill:var(--shu)}.chart .bar.s2{fill:var(--kin)}
+ol.note{padding-left:20px;margin:6px 0 10px}ol.note li{margin:4px 0}
+details>.btn,details>textarea{width:100%;display:block;margin-top:8px}

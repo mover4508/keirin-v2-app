@@ -12,7 +12,7 @@ import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
-import {sendDrive} from './drive.mjs';
+import {sendDrive,setupDrive} from './drive.mjs';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
@@ -71,7 +71,7 @@ setInterval(()=>{if(busy)return;busy=true;serial(()=>{
   catch(e){log('探索ループ：',e.message)}
 }).finally(()=>busy=false)},LOOP_MS);
 
-const TYPES={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json'};
+const TYPES={'.gs':'text/plain; charset=utf-8','.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json'};
 const allowedHost=h=>h==='127.0.0.1:'+PORT||h==='localhost:'+PORT;
 const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
   'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -109,6 +109,13 @@ http.createServer(async(req,res)=>{
           const r=sys.importV4(json);save();log('取り込み：'+r.added+'R（重複'+r.same+'R・読めない'+r.skipped.length+'R）');return r;
         });
         doBackup('取り込み').catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
+      }
+      if(req.method==='POST'&&url.pathname==='/api/drive'){
+        const {url:u}=JSON.parse(await readBody(req,1e4));
+        const r=await setupDrive(HOME,u,process.env.KEIRIN_TEST_DRIVE?{allow:/^http:\/\/127\.0\.0\.1:\d+\/exec$/}:undefined);
+        if(!r.ok)return send(res,400,{error:r.error});
+        log('ドライブ保存：設定しました（'+r.folder+'）');doBackup('設定').catch(e=>log('保存：',e.message));
+        return send(res,200,{folder:r.folder,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/backup'){await doBackup('手動');return send(res,200,{backup})}
       return send(res,404,{error:'ありません'});

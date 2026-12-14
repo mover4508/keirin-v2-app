@@ -6,13 +6,13 @@ import {splitPages,readRace,officialResult,resultPages} from './paste.mjs';
 import {readCard} from './card.mjs';
 import {fromV4} from './import.mjs';
 import {replay,predict,settled,timeOf} from './brain.mjs';
-import {defaults,engines} from './engines.mjs';
-import {policyDefaults,TYPES} from './policy.mjs';
+import {defaults,engines,withDefaults} from './engines.mjs';
+import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults} from './policy.mjs';
 import {sha256,canonical} from './sha256.mjs';
-import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest} from './stats.mjs';
+import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomUpper} from './stats.mjs';
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,cannotPass,alphaFor} from './explore.mjs';
 
-export const VERSION='5.0.2';
+export const VERSION='5.1.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -42,7 +42,7 @@ export class System{
     return {ok:true,count:this.state.events.length,head:prev.slice(0,12)};
   }
   materialize(){
-    this.races=new Map();this.cfg=structuredClone(defaults);this.pol=structuredClone(policyDefaults);this.adoptions=[];this.resultSeq=new Map();
+    this.races=new Map();this.cfg=withDefaults(defaults);this.pol=withPolicyDefaults(policyDefaults);this.adoptions=[];this.resultSeq=new Map();
     for(const ev of this.state.events)this.apply(ev);
   }
   apply(ev){
@@ -51,7 +51,7 @@ export class System{
     if(ev.type==='predict'&&!this.races.has(d.race.id))this.races.set(d.race.id,structuredClone(d.race));
     if(ev.type==='result'){const r=this.races.get(d.id);if(r&&!r.result){r.result=structuredClone(d.result);this.resultSeq.set(d.id,ev.seq)}}
     if(ev.type==='import')for(const r of d.races)if(r.result&&!this.resultSeq.has(r.id))this.resultSeq.set(r.id,ev.seq);
-    if(ev.type==='adopt'){if(d.kind==='model')this.cfg=structuredClone(d.value);if(d.kind==='policy')this.pol=structuredClone(d.value);this.adoptions.push({seq:ev.seq,at:ev.at,...d,value:undefined})}
+    if(ev.type==='adopt'){if(d.kind==='model')this.cfg=withDefaults(d.value);if(d.kind==='policy')this.pol=withPolicyDefaults(d.value);this.adoptions.push({seq:ev.seq,at:ev.at,...d,value:undefined})}
   }
   append(type,data){
     if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、新しい記録を止めています。保存からの復元が必要です。');
@@ -59,7 +59,27 @@ export class System{
     ev.hash=hashOf(ev);this.state.events.push(ev);this.apply(ev);this.integrity={ok:true,count:ev.seq,head:ev.hash.slice(0,12)};
     return ev;
   }
-  rebuild(){this.brain=replay([...this.races.values()],{cfg:this.cfg,pol:this.pol})}
+  rebuild(){this.brain=replay([...this.races.values()],{cfg:this.cfg,pol:this.pol});this.gapCache=undefined}
+  // 同じ日・同じ場の、前後のレースの間隔（分）。記録にある締切時刻から求める（人が決めた値は使わない）。
+  roundGap(){
+    if(this.gapCache!==undefined)return this.gapCache;
+    const by=new Map();
+    for(const r of this.races.values()){const at=r.close||r.result?.officialClose;if(!at)continue;const k=r.venue+'|'+r.date;(by.get(k)||by.set(k,[]).get(k)).push({round:r.round,t:Date.parse(at)})}
+    const gaps=[];
+    for(const list of by.values()){list.sort((a,b)=>a.round-b.round);for(let i=1;i<list.length;i++){const dr=list[i].round-list[i-1].round;if(dr>0)gaps.push((list[i].t-list[i-1].t)/dr/60e3)}}
+    gaps.sort((a,b)=>a-b);
+    return this.gapCache=gaps.length?gaps[Math.floor(gaps.length/2)]:null;
+  }
+  // 締切時刻：公式が分かればそれを、無ければ同じ日・同じ場のレースの締切と間隔から推定する（推定は表示と天候にだけ使う）。
+  closeOf(r){
+    if(r.close)return {at:r.close,basis:'公式'};
+    if(r.result?.officialClose)return {at:r.result.officialClose,basis:'公式'};
+    const gap=this.roundGap();if(gap==null)return null;
+    const same=[...this.races.values()].filter(x=>x.id!==r.id&&x.venue===r.venue&&x.date===r.date).map(x=>({round:x.round,at:x.close||x.result?.officialClose})).filter(x=>x.at);
+    if(!same.length)return null;
+    const k=same.sort((a,b)=>Math.abs(a.round-r.round)-Math.abs(b.round-r.round))[0];
+    return {at:new Date(Date.parse(k.at)+(r.round-k.round)*gap*60e3).toISOString(),basis:'推定'};
+  }
 
   // 貼り付け：出走表とオッズ表なら予想、結果表なら照合。何の表かは自動で見分ける。
   async paste(text){
@@ -83,7 +103,9 @@ export class System{
       const card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
       const race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
         riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team})),groups:card.groups,odds:base.odds,at:now,close:base.close,
-        weather:await this.weather(base.venue,base.close),sourcePages:base.sourcePages};
+        weather:null,sourcePages:base.sourcePages};
+      const est=this.closeOf(race);
+      race.weather=await this.weather(base.venue,est?.at||null);
       for(const r of race.riders){for(const k of ['score','win','top2','top3'])if(byN.get(r.n)?.[k]===null)r[k]=null}
       const f=predict(this.brain,race);
       race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),ooda:this.ooda(race,f)};
@@ -126,7 +148,7 @@ export class System{
       観察:race.riders.length+'車・全'+race.odds.length+'組のオッズ・天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+w.source+'）':'不明')+'・学習済み'+f.learned+'R',
       状況判断:'混戦度'+f.h.toFixed(3)+' → 区分「'+f.type+'」（境目 '+f.bounds.map(x=>x.toFixed(3)).join('〜')+'、'+f.basis+'）',
       意思決定:'「'+f.type+'」の帯から候補'+f.candidates+'組 → 予想が市場の'+f.tau+'倍以上の組を'+f.tickets.length+'点（理論の'+f.edge.toFixed(2)+'倍・自信度★'+f.stars+'）',
-      実行:hm(this.now())+'に記録（締切'+hm(race.close)+'）・投資'+f.stake+'円'
+      実行:hm(this.now())+'に記録（締切'+(this.closeOf(race)?hm(this.closeOf(race).at)+(this.closeOf(race).basis==='推定'?'・推定':''):'不明')+'）・投資'+f.stake+'円'+(f.votes!=null?'・票数'+f.votes.toLocaleString('ja-JP')+'票の時点のオッズ':'')
     };
   }
 
@@ -136,7 +158,7 @@ export class System{
     const tickets=f?.tickets||(r.source==='v4'?r.v4.tickets:[]);
     const normal=res?.kind==='normal',hit=normal&&tickets.some(t=>t.k===res.k);
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade,div:r.div,field:r.riders.length,source:r.source,
-      close:r.close,at:r.at,weather:r.weather,
+      close:this.closeOf(r)?.at||null,closeBasis:this.closeOf(r)?.basis||null,at:r.at,weather:r.weather,votes:d?.votes??null,
       type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,P:f?.P??null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
       top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engines[x.id-1].name,w:x.w}))||[],
       status:!res?'結果待ち':res.kind==='normal'?(hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
@@ -177,12 +199,38 @@ export class System{
     const lossP=pairedLess(diffs);
     const meta=this.brain.meta.summary();
     const latest=all.find(r=>!r.error)||null;
-    const w=latest?this.brain.meta.engineWeights(latest,this.brain.derived.get(latest.id)?.type||'標準'):new Float64Array(engines.length);
+    const w=latest&&this.brain.derived.get(latest.id)?.tags?this.brain.meta.engineWeights(latest,this.brain.derived.get(latest.id).tags):new Float64Array(engines.length);
     const weights=engines.map((e,i)=>({id:e.id,name:e.name,group:e.group,w:w[i]})).sort((x,y)=>y.w-x.w);
     const groups=[...new Set(engines.map(e=>e.group))].map(g=>({group:g,w:weights.filter(x=>x.group===g).reduce((s,x)=>s+x.w,0)}));
     // 締切前のおすすめ：締切が分かればその前まで。貼った表に締切が無いときは、予想した日のうちは並べる。
     const today=jst(this.now()).slice(0,10);
     const open=v=>v.close?Date.parse(v.close)>now:jst(v.at).slice(0,10)===today&&v.date===today;
+    // 日別の収支（Ver.5の予想と、再現の参考）
+    const days=new Map();
+    for(const r of all){if(!settled(r))continue;const x=days.get(r.date)||{date:r.date,n:0,hit:0,net:0,stake:0,back:0,rn:0,rhit:0,rnet:0,rstake:0,rback:0};
+      if(r.frozen){const t=r.frozen.tickets,h=t.some(k=>k.k===r.result.k),b=h?r.result.pay:0;x.n++;x.hit+=h?1:0;x.stake+=100*t.length;x.back+=b;x.net+=b-100*t.length}
+      const d=this.brain.derived.get(r.id);if(d?.decision){x.rn++;x.rhit+=d.hit?1:0;x.rstake+=d.stake;x.rback+=d.back;x.rnet+=d.back-d.stake}
+      days.set(r.date,x)}
+    const daily=[...days.values()].sort((a,b)=>a.date.localeCompare(b.date));
+    // 自己分析：勝った組は人気のどの帯から来たか（市場の確率の3等分。理論はどれも3分の1）
+    const bandCount={堅め:0,標準:0,荒れ:0},modelCount={堅め:0,標準:0,荒れ:0};let bn=0;
+    for(const r of all){const d=this.brain.derived.get(r.id);if(!d?.lite)continue;const L=d.lite,y=L.keys.indexOf(r.result.k);if(y<0)continue;bn++;
+      bandCount[TYPES.find(t=>bandOf(t,L.cum[y],this.pol.bands))]++;modelCount[TYPES.find(t=>bandOf(t,cumFor(L,L.q,{bandBasis:'予想'})[y],this.pol.bands))]++}
+    const favP=bn?binomUpper(bn,bandCount['堅め'],1/3):1;
+    const bands={n:bn,market:bandCount,model:modelCount,favP};
+    const engineLow=weights.filter(x=>x.w<.002).map(x=>x.name);
+    const staleDays=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&v.date<today).length;
+    const noWeather=all.filter(r=>r.source==='v5'&&!r.weather?.sky).length;
+    const diag=[
+      ...(staleDays?[{cat:'①必要なもの',text:'前の日までのレースで、結果を貼っていないものが'+staleDays+'Rあります。'}]:[]),
+      ...(noWeather?[{cat:'①必要なもの',text:'天候を取れなかった予想が'+noWeather+'Rあります（通信できないときは不明として扱います）。'}]:[]),
+      ...(bn?[{cat:'②増やすべきもの',text:'勝った組が「堅め」の帯から来た割合は'+pct(bandCount['堅め']/bn)+'（理論33.3%、'+bn+'R、多い方向の片側検定 '+pText(favP)+'）。'+(favP<.05?'人気の組が理論より多く来ています（市場は人気薄を高く見すぎ）。帯の決め方を予想の確率で補正する案を、探索ループが検証します。':'理論との差は、まだ偶然と区別できません。')}]:[]),
+      ...(this.integrity.ok?[]:[{cat:'③直すべきもの',text:this.integrity.message}]),
+      ...[...this.brain.derived.values()].filter(d=>d.error).length?[{cat:'③直すべきもの',text:'予想を作り直せないレースが'+[...this.brain.derived.values()].filter(d=>d.error).length+'Rあります。'}]:[],
+      ...this.state.loop.trials.map(t=>({cat:'④調整すべきもの',text:'検証中：'+t.change+'（新しい結果 '+(t.progress||0)+'R）'})),
+      ...(engineLow.length?[{cat:'⑤削除すべきもの',text:'ほとんど効いていないエンジン'+engineLow.length+'個（'+engineLow.slice(0,5).join('・')+(engineLow.length>5?'など':'')+'）。結果で戻ることがあるため、消さずに下限の重みで残しています。'}]:[]),
+      {cat:'⑥メタループ',text:'メタループ'+meta.levels+'段・探索ループ'+this.state.loop.rounds+'周（上限なし）'}
+    ];
     const recommend=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&open(v)).sort((x,y)=>y.stars-x.stars||y.edge-x.edge);
     const kpi=[
       {name:'的中数',plan:'理論（市場の確率）以上',actual:L.hit+'回／理論'+L.theoryHits.toFixed(1)+'回',check:hitTest},
@@ -193,8 +241,8 @@ export class System{
     ];
     return {version:VERSION,now:this.now(),integrity:this.integrity,counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
-      stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve},
-      learning:{meta,weights,groups,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
+      stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
+      learning:{meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
         loop:{rounds:this.state.loop.rounds,trials:this.state.loop.trials,log:this.state.loop.log.slice(-40).reverse(),counts:this.state.loop.counts}},
       pdca:{plan:kpi,do:{predictions:all.filter(r=>r.frozen).length,settled:live.length,pending:pending.length},
         act:[...this.adoptions.slice(-3).reverse().map(a=>'採用：'+a.change),...this.state.loop.trials.map(t=>'検証中：'+t.change+'（新しい結果 '+t.progress+'R）')]},

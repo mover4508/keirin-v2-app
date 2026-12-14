@@ -1,6 +1,6 @@
 // 各買い目の勝因・敗因（必ず両方を書く）。学習データとして、押し上げた・押し下げたエンジンも残す。
 import {engines} from './engines.mjs';
-import {TYPES,bandOf} from './policy.mjs';
+import {TYPES,bandOf,cumFor} from './policy.mjs';
 const pct=x=>(100*x).toFixed(1)+'%';
 const name=id=>engines[id-1].name;
 
@@ -10,10 +10,10 @@ function pushes(logs,w,i){
 }
 export function bandName(cum,bands){return TYPES.find(t=>bandOf(t,cum,bands))}
 
-export function review({ctx,logs,weights,q,tickets,type,bands,result}){
+export function review({ctx,logs,weights,q,tickets,type,bands,result,pol}){
   const win=ctx.keys.indexOf(result.k),top=new Set(result.k.split('-').map(Number));
   const order=[...q.keys()].sort((a,b)=>q[b]-q[a]),qRank=order.indexOf(win)+1;
-  const winBand=bandName(ctx.cum[win],bands);
+  const winBand=bandName(cumFor(ctx,q,pol)[win],bands);
   return tickets.map(t=>{
     const i=ctx.keys.indexOf(t.k),hit=t.k===result.k,p=pushes(logs,weights,i);
     const up=p.filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2),down=p.filter(x=>x.v<0).sort((a,b)=>a.v-b.v).slice(0,2);

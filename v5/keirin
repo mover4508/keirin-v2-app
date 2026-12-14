@@ -12,8 +12,8 @@ case "$1" in
   drive)
     if [ -z "$2" ]; then
       echo "ドライブ保存の設定："
-      echo "1. グーグルのアプリスクリプトで受け口を作る（コードは $APP/drive-uketuke.gs）"
-      echo "2. ウェブアプリとして公開し、出たアドレスを付けて入力する"
+      echo "1. グーグルのアプリスクリプトで受け口を作る（コードは $APP/app/drive-uketuke.gs。アプリの「保存」タブからもコピーできます）"
+      echo "2. ウェブアプリとして公開し、出たアドレスをアプリの「保存」タブに貼るか、次のように入力する"
       echo "   keirin drive https://script.google.com/macros/s/……/exec"
     else
       node "$APP/drive-setup.mjs" "$2"
