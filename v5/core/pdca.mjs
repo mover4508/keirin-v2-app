@@ -41,11 +41,11 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
     stake:sum(a,x=>x.stake),plan:sum(a,x=>x.plan),back:sum(a,x=>x.back),luck:sum(a,x=>x.luck),drop:sum(a,x=>x.drop)}});
   // ── 計画（目標とKPI）
   const kpi=[
-    {name:'的中率',plan:n?pct(sum(rows,x=>x.P)/n)+'（予想の確率の平均）':'—',actual:n?pct(hits/n)+'（'+hits+'/'+n+'R）':'—',check:hc.text},
-    {name:'回収率',plan:stake?pct(plan/stake)+'（予想の払戻の見込み）':'—',actual:stake?pct(back/stake):'—',
+    {name:'的中率',plan:n?pct(sum(rows,x=>x.P)/n):'—',actual:n?pct(hits/n)+'（'+hits+'/'+n+'R）':'—',check:hc.text},
+    {name:'回収率',plan:stake?pct(plan/stake):'—',actual:stake?pct(back/stake):'—',
       check:n?'差 '+yenS(back-plan)+'＝的中のずれ '+yenS(luck)+'・オッズの下がり '+yenS(drop):'—'},
     {name:'取りガミ',plan:'0回',actual:gami+'回',check:gami?'取りガミ防止の見込みを検証します':'○'},
-    {name:'貼る時刻',plan:gap?'締切の直前（あと'+Math.round(gap)+'分以内）':'締切の直前',
+    {name:'貼る時刻',plan:gap?'締切'+Math.round(gap)+'分前以降':'締切の直前',
       actual:timed.length?'締切の中央'+Math.round(med(timed.map(x=>x.mins)))+'分前・直前は'+near.length+'/'+timed.length+'R':'—',
       check:near.length&&far.length&&dropOf(near)!=null&&dropOf(far)!=null?'的中の払戻÷予想時のオッズ：直前 '+dropOf(near).toFixed(2)+'倍・早め '+dropOf(far).toFixed(2)+'倍':
         far.length?'早く貼るほど、締切までにオッズが動きます（貼り直すと最新のオッズで予想し直します）':'○'}

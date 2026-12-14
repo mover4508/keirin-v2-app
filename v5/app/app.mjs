@@ -126,7 +126,7 @@ function seiseki(m){
   const t=el('table');t.innerHTML='<tr><th>目標</th><th>計画</th><th>実績</th><th>評価</th></tr>';
   for(const k of PD.plan){const r=el('tr');for(const s of [k.name,k.plan,k.actual,k.check])r.append(el('td',null,s));t.append(r)}
   m.append(t);
-  m.append(el('p','note','計画は人が決めた数字ではなく、予想そのものが出した見込み（当たる確率・払戻の見込み）です。'));
+  m.append(el('p','note','計画は人が決めた数字ではなく、予想そのものの見込みです（的中率＝当たる確率の平均、回収率＝払戻の見込み、貼る時刻＝前後のレースの締切の間隔）。'));
   m.append(el('h3',null,'実行'));
   m.append(el('p','note','予想'+PD.do.predictions+'R・確定'+PD.do.settled+'R・結果待ち'+PD.do.pending+'R・貼り直し'+PD.do.repaste+'R'));
   m.append(el('h3',null,'評価：計画と実績の差（原因ごと）'));
@@ -183,7 +183,7 @@ function seiseki(m){
 }
 function gakushu(m){
   const G=S.learning;
-  if(S.ooda){m.append(el('h2',null,'観察→状況判断→意思決定→実行（いまの1周）'));const dl=el('dl','ooda');for(const [k,t] of Object.entries(S.ooda))dl.append(el('dt',null,k),el('dd',null,t));m.append(dl)}
+  if(S.ooda){m.append(el('h2',null,'観察→状況判断→意思決定→実行'));const dl=el('dl','ooda');for(const [k,t] of Object.entries(S.ooda))dl.append(el('dt',null,k),el('dd',null,t));m.append(dl)}
   m.append(el('h2',null,'自己分析'));
   for(const d of G.diag){const p=el('div','log');p.append(el('span','cat',d.cat),document.createTextNode(d.text));m.append(p)}
   if(G.bands.n){

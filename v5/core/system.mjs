@@ -226,7 +226,7 @@ export class System{
     const ordered=[...all].reverse(),curve=[];let a=0,b=0,c=0;
     for(const r of ordered){if(!paid(r))continue;const d=this.brain.derived.get(r.id);
       if(r.frozen){const t=r.frozen.tickets;a+=payOf(r.result,t).back-100*t.length}
-      if(d?.decision)b+=d.back-d.stake;
+      if(d?.decision){const q=payOf(r.result,d.decision.tickets);b+=q.back-d.decision.stake}
       if(r.source==='v4'&&settled(r))c+=(r.v4.tickets.some(t=>t.k===r.result.k)?r.result.pay:0)-100*r.v4.tickets.length;
       curve.push({id:r.id,live:a,recalc:b,v4:c})}
     const loss=this.brain.loss,diffs=loss.map(x=>x.model-x.market),mean=diffs.length?diffs.reduce((s,x)=>s+x,0)/diffs.length:0;
@@ -243,7 +243,7 @@ export class System{
     const days=new Map();
     for(const r of all){if(!paid(r))continue;const x=days.get(r.date)||{date:r.date,n:0,hit:0,net:0,stake:0,back:0,rn:0,rhit:0,rnet:0,rstake:0,rback:0};
       if(r.frozen){const t=r.frozen.tickets,p=payOf(r.result,t);x.n++;x.hit+=p.hit?1:0;x.stake+=100*t.length;x.back+=p.back;x.net+=p.back-100*t.length}
-      const d=this.brain.derived.get(r.id);if(d?.decision){x.rn++;x.rhit+=d.hit?1:0;x.rstake+=d.stake;x.rback+=d.back;x.rnet+=d.back-d.stake}
+      const d=this.brain.derived.get(r.id);if(d?.decision){const q=payOf(r.result,d.decision.tickets);x.rn++;x.rhit+=q.hit?1:0;x.rstake+=d.decision.stake;x.rback+=q.back;x.rnet+=q.back-d.decision.stake}
       days.set(r.date,x)}
     const daily=[...days.values()].sort((a,b)=>a.date.localeCompare(b.date));
     // 自己分析：勝った組は人気のどの帯から来たか（市場の確率の3等分。理論はどれも3分の1）
