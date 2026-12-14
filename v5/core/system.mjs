@@ -12,13 +12,17 @@ import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomUpper} from './stats.mjs';
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,cannotPass,alphaFor} from './explore.mjs';
 
-export const VERSION='5.1.1';
+export const VERSION='5.1.2';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
 const hm=iso=>iso?jst(iso).slice(11):'—';
 const pct=x=>(100*x).toFixed(1)+'%';
 export const label=r=>r.date.slice(5).replace('-','/')+' '+r.venue+' '+r.round+'R';
+// 的中した組と払戻（同着なら2組以上）。収支はこれで数える。学習（予想の確かさ）は同着を使わない。
+export const winsOf=res=>res?.kind==='normal'?[{k:res.k,pay:res.pay}]:res?.kind==='deadheat'?res.wins:[];
+export const paid=r=>r.result?.kind==='normal'||r.result?.kind==='deadheat';
+export function payOf(res,tickets){const w=winsOf(res);let back=0,hit=false;for(const t of tickets||[]){const x=w.find(v=>v.k===t.k);if(x){hit=true;back+=x.pay}}return {hit,back}}
 
 export function emptyState(now=new Date().toISOString()){
   return {format:FORMAT,version:VERSION,created:now,events:[],drafts:{},loop:{rounds:0,log:[],counts:{},trials:[],tests:0}};
@@ -51,6 +55,7 @@ export class System{
     if(ev.type==='predict'&&!this.races.has(d.race.id))this.races.set(d.race.id,structuredClone(d.race));
     if(ev.type==='result'){const r=this.races.get(d.id);if(r&&!r.result){r.result=structuredClone(d.result);this.resultSeq.set(d.id,ev.seq)}}
     if(ev.type==='import')for(const r of d.races)if(r.result&&!this.resultSeq.has(r.id))this.resultSeq.set(r.id,ev.seq);
+    if(ev.type==='result-fix'){const r=this.races.get(d.id);if(r){r.result=structuredClone(d.result);this.resultSeq.set(d.id,ev.seq)}}
     if(ev.type==='adopt'){if(d.kind==='model')this.cfg=withDefaults(d.value);if(d.kind==='policy')this.pol=withPolicyDefaults(d.value);this.adoptions.push({seq:ev.seq,at:ev.at,...d,value:undefined})}
   }
   append(type,data){
@@ -116,15 +121,18 @@ export class System{
   }
   results(s){
     const at=this.now(),pages=resultPages(s),items=[],hist=[...this.races.values()];
-    const found=[];
+    const found=[],fixes=[];
     for(const [i,page] of pages.entries()){
       try{
         const {race,result}=officialResult(page,hist,at);
         if(found.some(x=>x.race.id===race.id))throw Error('同じレースが重複しています。');
         if(race.result){
           const o=race.result;
-          if(o.kind!==result.kind||o.k!==result.k||o.pay!==result.pay)throw Error(label(race)+'：登録済みの結果と異なるため保留しました。');
-          items.push({id:race.id,state:'照合済み',race:this.view(race)});continue;
+          const same=o.kind===result.kind&&o.k===result.k&&o.pay===result.pay&&JSON.stringify(o.wins||null)===JSON.stringify(result.wins||null);
+          if(same){items.push({id:race.id,state:'照合済み',race:this.view(race)});continue}
+          // 前の版で「同着・返還等」として対象外にしたものを、同着の払戻で読み直したときだけ訂正する（記録は追記で残る）
+          if(o.kind==='excluded'&&o.reason==='同着・返還等'&&result.kind!=='excluded'){fixes.push({race,result});continue}
+          throw Error(label(race)+'：登録済みの結果と異なるため保留しました。');
         }
         found.push({race,result});
       }catch(e){throw Error((pages.length>1?(i+1)+'件目で全件保留。':'')+e.message)}
@@ -133,8 +141,13 @@ export class System{
       const {raw,...keep}=result;
       this.append('result',{id:race.id,result:{...keep,raw:raw?.slice(0,4000)}});
     }
-    if(found.length)this.rebuild();
+    for(const {race,result} of fixes){
+      const {raw,...keep}=result;
+      this.append('result-fix',{id:race.id,result:{...keep,raw:raw?.slice(0,4000)},note:'前の版は同着を対象外としていたため、同着の払戻で読み直して訂正'});
+    }
+    if(found.length||fixes.length)this.rebuild();
     for(const {race} of found)items.push({id:race.id,state:'照合',race:this.view(this.races.get(race.id))});
+    for(const {race} of fixes)items.push({id:race.id,state:'訂正',race:this.view(this.races.get(race.id))});
     return {kind:'結果',items};
   }
   importV4(json){
@@ -156,15 +169,15 @@ export class System{
   view(r){
     const d=this.brain.derived.get(r.id),res=r.result,f=r.frozen;
     const tickets=f?.tickets||(r.source==='v4'?r.v4.tickets:[]);
-    const normal=res?.kind==='normal',hit=normal&&tickets.some(t=>t.k===res.k);
+    const {hit,back}=payOf(res,tickets);
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade,div:r.div,field:r.riders.length,source:r.source,
       close:this.closeOf(r)?.at||null,closeBasis:this.closeOf(r)?.basis||null,at:r.at,weather:r.weather,votes:d?.votes??null,
       type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,P:f?.P??null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
       top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engines[x.id-1].name,w:x.w}))||[],
-      status:!res?'結果待ち':res.kind==='normal'?(hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
-      result:res?{k:res.k,pay:res.pay}:null,stake:100*tickets.length,back:hit?res.pay:0,
+      status:!res?'結果待ち':paid(r)?(hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
+      result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
       review:d?.review||null};
-    if(normal&&d?.review){const x=d.review[0];v.next='次の観察へ：的中組は人気'+x.actualRank+'位・予想'+x.actualQRank+'位・「'+x.actualBand+'」の帯'}
+    if(res?.kind==='normal'&&d?.review){const x=d.review[0];v.next='次の観察へ：的中組は人気'+x.actualRank+'位・予想'+x.actualQRank+'位・「'+x.actualBand+'」の帯'}
     if(r.source==='v4'&&d?.decision)v.recalc={type:d.type,tickets:d.decision.tickets.map(t=>({k:t.k,odds:t.odds})),hit:d.hit};
     return v;
   }
@@ -172,10 +185,10 @@ export class System{
   summary(){
     const all=[...this.races.values()].sort((a,b)=>timeOf(b)-timeOf(a)),now=Date.parse(this.now());
     const views=all.map(r=>this.view(r));
-    const live=all.filter(r=>r.frozen&&settled(r)),pending=all.filter(r=>r.frozen&&!r.result);
+    const live=all.filter(r=>r.frozen&&paid(r)),pending=all.filter(r=>r.frozen&&!r.result);
     const agg=(rows,tk=r=>r.frozen.tickets)=>{let n=0,hit=0,stake=0,back=0,theory=[],expect=0,gami=0;
-      for(const r of rows){const t=tk(r);if(!t?.length)continue;n++;stake+=100*t.length;const h=t.some(x=>x.k===r.result.k);
-        if(h){hit++;back+=r.result.pay;if(r.result.pay<=100*t.length)gami++}
+      for(const r of rows){const t=tk(r);if(!t?.length)continue;n++;stake+=100*t.length;const p=payOf(r.result,t);
+        if(p.hit){hit++;back+=p.back;if(p.back<=100*t.length)gami++}
         theory.push(Math.min(1,t.reduce((s,x)=>s+(x.pm??0),0)));expect+=t.reduce((s,x)=>s+(x.q??0),0)}
       return {n,hit,stake,back,net:back-stake,roi:stake?back/stake:0,theoryHits:theory.reduce((a,b)=>a+b,0),theory,modelHits:expect,gami}};
     const L=agg(live);
@@ -190,10 +203,10 @@ export class System{
     const v4=all.filter(r=>r.source==='v4'&&settled(r));
     const v4Agg={n:v4.length,hit:v4.filter(r=>r.v4.tickets.some(t=>t.k===r.result.k)).length,stake:v4.reduce((s,r)=>s+100*r.v4.tickets.length,0),back:v4.reduce((s,r)=>s+(r.v4.tickets.some(t=>t.k===r.result.k)?r.result.pay:0),0)};
     const ordered=[...all].reverse(),curve=[];let a=0,b=0,c=0;
-    for(const r of ordered){if(!settled(r))continue;const d=this.brain.derived.get(r.id);
-      if(r.frozen){const t=r.frozen.tickets;a+=(t.some(x=>x.k===r.result.k)?r.result.pay:0)-100*t.length}
+    for(const r of ordered){if(!paid(r))continue;const d=this.brain.derived.get(r.id);
+      if(r.frozen){const t=r.frozen.tickets;a+=payOf(r.result,t).back-100*t.length}
       if(d?.decision)b+=d.back-d.stake;
-      if(r.source==='v4')c+=(r.v4.tickets.some(t=>t.k===r.result.k)?r.result.pay:0)-100*r.v4.tickets.length;
+      if(r.source==='v4'&&settled(r))c+=(r.v4.tickets.some(t=>t.k===r.result.k)?r.result.pay:0)-100*r.v4.tickets.length;
       curve.push({id:r.id,live:a,recalc:b,v4:c})}
     const loss=this.brain.loss,diffs=loss.map(x=>x.model-x.market),mean=diffs.length?diffs.reduce((s,x)=>s+x,0)/diffs.length:0;
     const lossP=pairedLess(diffs);
@@ -207,8 +220,8 @@ export class System{
     const open=v=>v.close?Date.parse(v.close)>now:jst(v.at).slice(0,10)===today&&v.date===today;
     // 日別の収支（Ver.5の予想と、再現の参考）
     const days=new Map();
-    for(const r of all){if(!settled(r))continue;const x=days.get(r.date)||{date:r.date,n:0,hit:0,net:0,stake:0,back:0,rn:0,rhit:0,rnet:0,rstake:0,rback:0};
-      if(r.frozen){const t=r.frozen.tickets,h=t.some(k=>k.k===r.result.k),b=h?r.result.pay:0;x.n++;x.hit+=h?1:0;x.stake+=100*t.length;x.back+=b;x.net+=b-100*t.length}
+    for(const r of all){if(!paid(r))continue;const x=days.get(r.date)||{date:r.date,n:0,hit:0,net:0,stake:0,back:0,rn:0,rhit:0,rnet:0,rstake:0,rback:0};
+      if(r.frozen){const t=r.frozen.tickets,p=payOf(r.result,t);x.n++;x.hit+=p.hit?1:0;x.stake+=100*t.length;x.back+=p.back;x.net+=p.back-100*t.length}
       const d=this.brain.derived.get(r.id);if(d?.decision){x.rn++;x.rhit+=d.hit?1:0;x.rstake+=d.stake;x.rback+=d.back;x.rnet+=d.back-d.stake}
       days.set(r.date,x)}
     const daily=[...days.values()].sort((a,b)=>a.date.localeCompare(b.date));

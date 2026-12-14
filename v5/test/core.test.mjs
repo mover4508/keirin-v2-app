@@ -140,3 +140,24 @@ test('長い選手名が切れていても、結果表と照合できる',()=>{
   assert.ok(sameName('八日市屋浩','八日市屋　浩之'));assert.ok(sameName('小松原正登','小松原　正登'));
   assert.ok(!sameName('小松原','小松原正登'),'3文字以下の部分一致は認めない');assert.ok(!sameName('八日市屋浩','八日市屋聡'));
 });
+
+// ── 5.1.2 同着
+test('同着：払戻が2組あれば、どちらを買っていても的中。前の対象外は貼り直しで訂正する',async()=>{
+  const names=['田中勝仁','山崎晃','渡邊恭典','鈴木愼二','安部達也','坂田学','山本修平'];
+  const odds=[];for(let a=1;a<=7;a++)for(let b=a+1;b<=7;b++)for(let c=b+1;c<=7;c++)odds.push({k:a+'-'+b+'-'+c,odds:10});
+  const race={id:'2026-12-14|松戸|7|t',source:'v5',venue:'松戸',date:'2026-12-14',round:7,grade:'FII',div:'男子',riders:names.map((name,i)=>({n:i+1,name,score:50})),odds,
+    at:'2026-12-14T09:00:00Z',close:null,frozen:{type:'堅め',stars:3,tickets:[{k:'3-5-7',odds:4.6,q:.2,pm:.2},{k:'1-5-7',odds:5.8,q:.15,pm:.15}]}};
+  const page=fs.readFileSync(new URL('./fixtures/deadheat-matsudo7.txt',import.meta.url),'utf8');
+  let clock='2026-12-14T10:30:00Z';
+  const a=new System(emptyState(clock),{now:()=>clock});a.append('predict',{race});a.rebuild();
+  const r=await a.paste(page),v=r.items[0].race;
+  assert.equal(r.items[0].state,'照合');assert.equal(v.status,'的中');assert.equal(v.back,200);
+  assert.deepEqual(v.result.wins,[{k:'1-4-5',pay:920},{k:'1-5-7',pay:200}]);
+  assert.equal(a.summary().stats.live.hit,1);
+  // 前の版で対象外にしていた記録の訂正
+  const b=new System(emptyState(clock),{now:()=>clock});b.append('predict',{race});
+  b.append('result',{id:race.id,result:{kind:'excluded',reason:'同着・返還等',at:clock,finish:[]}});b.rebuild();
+  const f=await b.paste(page);assert.equal(f.items[0].state,'訂正');assert.equal(f.items[0].race.status,'的中');
+  assert.equal((await b.paste(page)).items[0].state,'照合済み');assert.equal(b.integrity.ok,true);
+  assert.ok(b.state.events.some(e=>e.type==='result'&&e.data.result.kind==='excluded'),'前の記録も残る');
+});

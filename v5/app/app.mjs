@@ -37,6 +37,7 @@ function lastMessage(){
     if(it.state==='待ち')wrap.append(el('p','msg',it.label+' の'+(it.need==='オッズ表'?'出走表':'オッズ表')+'を受け取りました。次に同じレースの'+it.need+'を貼ってください。'));
     else if(it.state==='記録済み')wrap.append(el('p','msg','このレースはすでに予想済みです（予想は記録した時のまま変わりません）。'));
     else if(it.state==='照合済み')wrap.append(el('p','msg','この結果はすでに照合済みです。'));
+    else if(it.state==='訂正')wrap.append(el('p','msg',it.race.label+'：前は「同着・返還等」で対象外にしていた結果を、同着の払戻で訂正しました（前の記録も残っています）。'));
   }
   return wrap.childNodes.length?wrap:null;
 }
@@ -50,13 +51,15 @@ function raceCard(v,{full=false}={}){
   c.append(top);
   c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close)+(v.closeBasis==='推定'?'（推定）':''):'不明'),v.votes!=null&&v.source==='v5'?'票数 '+v.votes.toLocaleString('ja-JP'):null].filter(Boolean).join('・')));
   const tk=el('div','tickets');
-  for(const t of v.tickets){const b=el('span','ticket'+(v.result?.k===t.k?' hit':''),t.k);b.append(el('small',null,t.odds+'倍'));tk.append(b)}
+  const winKeys=v.result?.wins?v.result.wins.map(w=>w.k):v.result?.k?[v.result.k]:[];
+  for(const t of v.tickets){const b=el('span','ticket'+(winKeys.includes(t.k)?' hit':''),t.k);b.append(el('small',null,t.odds+'倍'));tk.append(b)}
   c.append(tk);
   if(v.P!=null)c.append(el('p','line','当たる見込み '+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake)));
   if(v.weather?.sky)c.append(el('p','line','天候 '+v.weather.sky+'・風 '+(v.weather.wind??'—')+'m（予報）'));
   if(v.result){
     const net=v.back-v.stake;
-    c.append(el('p','line','結果 '+(v.result.k||'—')+(v.result.pay?'　払戻 '+yen(v.result.pay):'')+(v.status==='対象外'?'　'+(v.reason||''):'　収支 '+signed(net))));
+    const rs=v.result.wins?v.result.wins.map(w=>w.k+'（'+yen(w.pay)+'）').join('・')+'　同着':(v.result.k||'—')+(v.result.pay?'　払戻 '+yen(v.result.pay):'');
+    c.append(el('p','line','結果 '+rs+(v.status==='対象外'?'　'+(v.reason||''):'　収支 '+signed(net))));
   }
   if(v.recalc)c.append(el('p','line','Ver.5で再現した場合：'+v.recalc.type+'・'+v.recalc.tickets.map(t=>t.k).join(' ')+(v.recalc.hit?'（的中）':'')));
   if(v.review&&(full||v.status!=='結果待ち')){
