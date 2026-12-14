@@ -287,3 +287,24 @@ test('回収率の検定：理論どおりなら払戻がこれより少なく�
   assert.equal(a.p,b.p);assert.ok(a.p<.2&&a.p>0);
   assert.equal(pdca(rows,{sim:false}).hyp.find(h=>h.key==='roi'),undefined);
 });
+
+// ── 5.5.1 欠車
+test('欠車：出走表の（取消）とオッズ0の組を外して予想し、結果表の「欠」と返還の表示でも照合できる',async()=>{
+  const t=fs.readFileSync(new URL('./fixtures/scratch-tachikawa2.txt',import.meta.url),'utf8');
+  let clock='2026-12-14T22:46:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const r=await sys.paste(t);assert.equal(r.items[0].state,'予想');
+  const race=sys.races.get('2026-12-15|立川|2');
+  assert.deepEqual(race.riders.map(x=>x.n),[1,2,4,5,6]);assert.deepEqual(race.scratched,[{n:3,name:'池上孝之'}]);
+  assert.equal(race.odds.length,10);assert.ok(race.odds.every(o=>!o.k.split('-').includes('3')&&o.odds>=1));
+  assert.ok(race.groups.flat().every(n=>n!==3));
+  // 結果表（欠車の選手は「欠」、2の車番を含む車券は返還）
+  const names=['田中勝仁','山崎晃','渡邊恭典','鈴木愼二','安部達也','坂田学','山本修平'];
+  const odds=[];for(let a=1;a<=7;a++)for(let b=a+1;b<=7;b++)for(let c=b+1;c<=7;c++)if(![a,b,c].includes(2))odds.push({k:a+'-'+b+'-'+c,odds:10});
+  const m7={id:'2026-12-14|松戸|7|s',source:'v5',venue:'松戸',date:'2026-12-14',round:7,grade:'FII',div:'男子',riders:names.map((name,i)=>({n:i+1,name,score:50})).filter(x=>x.n!==2),
+    scratched:[{n:2,name:'山崎晃'}],odds,at:'2026-12-14T09:00:00Z',close:null,frozen:{type:'堅め',stars:3,stake:100,tickets:[{k:'1-4-5',odds:9.2,q:.2}]}};
+  let page=fs.readFileSync(new URL('./fixtures/deadheat-matsudo7.txt',import.meta.url),'utf8');
+  page=page.replace('1=5=7\t200円\t(2)\n','').replace('3連複\t\n','3連複\t\n2を含む車券は返還\n').replace(/\n3\n\n7\t山本/,'\n4\n\n7\t山本').replace(/\n7\n\n2\t山崎/,'\n欠\n\n2\t山崎');
+  clock='2026-12-14T10:30:00Z';const b=new System(emptyState(clock),{now:()=>clock});b.append('predict',{race:m7});b.rebuild();
+  const res=await b.paste(page);assert.equal(res.items[0].state,'照合',res.items[0].error);
+  assert.equal(res.items[0].race.status,'的中');assert.equal(res.items[0].race.back,920);
+});

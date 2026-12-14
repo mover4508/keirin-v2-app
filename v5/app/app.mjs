@@ -53,7 +53,7 @@ function raceCard(v,{full=false}={}){
   if(v.repasteNow)top.append(el('span','chip 貼り直し','貼り直しどき'));
   top.append(el('span','chip '+v.status,v.status));
   c.append(top);
-  c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close)+(v.closeBasis==='推定'?'（推定）':v.closeBasis==='前日'?'（前日の時刻から推定）':''):'不明'),v.votes!=null&&v.source==='v5'?'票数 '+v.votes.toLocaleString('ja-JP'):null].filter(Boolean).join('・')));
+  c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close)+(v.closeBasis==='推定'?'（推定）':v.closeBasis==='前日'?'（前日の時刻から推定）':''):'不明'),v.votes!=null&&v.source==='v5'?'票数 '+v.votes.toLocaleString('ja-JP'):null,v.scratched?.length?'欠車 '+v.scratched.map(x=>x.n+'番 '+x.name).join('・'):null].filter(Boolean).join('・')));
   if(v.source==='v5'&&(v.before!=null||v.repaste))c.append(el('p','line'+(v.repasteNow?' due':''),[v.before!=null?'締切の'+v.before+'分前のオッズで予想':null,v.repaste?'貼り直し'+v.repaste+'回':null,v.lateRepaste?'締切後の貼り直し'+v.lateRepaste+'回は数えていません':null,v.status==='結果待ち'&&v.left>0?'締切まであと'+v.left+'分':null].filter(Boolean).join('・')));
   if(v.repasteNow)c.append(el('p','msg due','いまが貼り直しどき：オッズ表を貼ると、最新のオッズで予想し直します。'));
   const tk=el('div','tickets');

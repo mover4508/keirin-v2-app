@@ -13,7 +13,7 @@ import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomU
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,cannotPass,alphaFor} from './explore.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 
-export const VERSION='5.5.0';
+export const VERSION='5.5.1';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -135,8 +135,10 @@ export class System{
       if(old&&canonical(base.odds)===canonical(old.odds)){delete this.state.drafts[id];items.push({id,state:'記録済み',race:this.view(old)});continue}
       const card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
       const race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
-        riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team})),groups:card.groups,odds:base.odds,at:now,close:base.close,
-        weather:null,sourcePages:base.sourcePages};
+        riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team})),odds:base.odds,at:now,close:base.close,
+        // 欠車の選手は並び（ライン）からも外す
+        groups:(card.groups||[]).map(g=>Array.isArray(g)?g.filter(n=>base.riders.some(r=>r.n===+n)):g).filter(g=>!Array.isArray(g)||g.length),
+        scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages};
       const est=this.closeOf(race);
       race.weather=await this.weather(base.venue,est?.at||null);
       for(const r of race.riders){for(const k of ['score','win','top2','top3'])if(byN.get(r.n)?.[k]===null)r[k]=null}
@@ -204,7 +206,7 @@ export class System{
       top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engines[x.id-1].name,w:x.w}))||[],
       status:!res?'結果待ち':paid(r)?(hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
       result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
-      review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0};
+      review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[]};
     const c=this.closeOf(r);if(c&&r.source==='v5')v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
     if(res?.kind==='normal'&&d?.review){const x=d.review[0];v.next='次の観察へ：的中組は人気'+x.actualRank+'位・予想'+x.actualQRank+'位・「'+x.actualBand+'」の帯'}
     if(r.source==='v4'&&d?.decision)v.recalc={type:d.type,tickets:d.decision.tickets.map(t=>({k:t.k,odds:t.odds})),hit:d.hit};

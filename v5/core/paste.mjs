@@ -28,7 +28,9 @@ export function parseCard(body){
       if(suspect)throw Error('出走表の'+suspect[1]+'番車の級班・脚質などの列を確認できません。');
       continue;
     }
-    const n=+m[1],name=compact(m[2]),rates=m.slice(6,9);
+    // 欠車：選手名の後ろに「（取消）」「（欠車）」が付く。名前から外し、欠車として覚える（オッズ表ではこの車番の組が0になる）
+    const scratched=/[（(]\s*(?:取消|欠車)\s*[)）]/.test(m[2]);
+    const n=+m[1],name=compact(m[2].replace(/[（(]\s*(?:取消|欠車)\s*[)）]/g,'')),rates=m.slice(6,9);
     if(roster.some(r=>r.n===n))throw Error('出走表の'+n+'番車が重複しています。対象レースを1回だけコピーしてください。');
     const noStarts=m[4]==='0.00';
     if(!name||!Number.isFinite(+m[4])||(!noStarts&&+m[4]<=0))throw Error('出走表の'+n+'番車の選手名・競走得点を確認してください。');
@@ -51,7 +53,7 @@ export function parseCard(body){
       cumulative+=counts[i];
       return +value>100||(i>0&&+value<+rates[i-1])||Math.abs(+value-(total?100*cumulative/total:0))>1;
     }))throw Error('出走表の'+n+'番車の着数と勝率・連対率が一致しません。成績欄の欠落や列ずれを確認してください。');
-    roster.push({n,name,category:m[3],score:m[4],rates});
+    roster.push({n,name,category:m[3],score:m[4],rates,scratched});
   }
   const groups=body.match(/周回予想[^\n]*\n([^\n]+)/)?.[1].trim().split(/\t{2,}| {2,}/).map(g=>g.trim().split(/\s+/));
   if(groups&&groups.flat().every(n=>/^[1-9]$/.test(n))){
@@ -67,16 +69,20 @@ export function parseCard(body){
   }
   if(roster.length<5||roster.length>9)throw Error('出走表から読み取れた選手は'+roster.length+'人です。5〜9車の出走表全体を確認してください。');
   const grouped=groups?.length>1&&groups.flat().length===roster.length&&new Set(groups.flat()).size===roster.length&&roster.every(r=>groups.flat().includes(String(r.n)));
-  const rawRiders=roster.map(r=>[r.n,r.name,r.score,...r.rates,grouped?1+groups.findIndex(g=>g.includes(String(r.n))):'-'].join(' ')).join('\n');
-  return {riders:ridersFrom(rawRiders),rawRiders,div:roster.every(r=>r.category==='L1')?'ガールズ':roster.every(r=>!r.category.startsWith('L'))?'男子':(()=>{throw Error('種別が混在しています。')})()};
+  const active=roster.filter(r=>!r.scratched),scratched=roster.filter(r=>r.scratched).map(r=>({n:r.n,name:r.name}));
+  if(active.length<5)throw Error('欠車（'+scratched.map(r=>r.n+'番').join('・')+'）で出走が'+active.length+'車になったため、予想できません（5〜9車が対象）。');
+  const rawRiders=active.map(r=>[r.n,r.name,r.score,...r.rates,grouped?1+groups.findIndex(g=>g.includes(String(r.n))):'-'].join(' ')).join('\n');
+  return {riders:ridersFrom(rawRiders),rawRiders,scratched,div:active.every(r=>r.category==='L1')?'ガールズ':active.every(r=>!r.category.startsWith('L'))?'男子':(()=>{throw Error('種別が混在しています。')})()};
 }
-export function parseOdds(body,riders){
+export function parseOdds(body,riders,scratched=[]){
   const marker=body.match(/^\s*3連複\s*\n(?:\s*発売票数[^\n]*\n)?/m);
   if(!marker)throw Error('チャリロトの3連複オッズ表を全コピーしてください。');
   const lines=body.slice(marker.index+marker[0].length).split(/\n/).map(x=>x.trim()).filter(Boolean);
   // 発売前はオッズが空（「表示するデータがありません」）。見出し欠落と誤表示しない。
   if(/^表示するデータがありません/.test(lines[0]||''))throw Error('オッズがまだ出ていません（発売前）。発売が始まってから、オッズ表をもう一度貼り付けてください。');
-  const nums=riders.map(r=>r.n).sort((a,b)=>a-b);
+  // 欠車の車番も、オッズ表の並びには見出しとして残る。欠車を含む組（オッズ0）は読み飛ばす。
+  const out=new Set(scratched.map(r=>r.n)),everyone=[...riders,...scratched];
+  const nums=everyone.map(r=>r.n).sort((a,b)=>a-b);
   for(const line of lines){
     const header=line.match(/^([1-9])\s+([^\d\s].*)$/);
     if(header&&/\p{L}/u.test(header[2])&&!nums.includes(+header[1]))
@@ -85,7 +91,7 @@ export function parseOdds(body,riders){
   let pos=0;
   function heading(n){
     const m=lines[pos++]?.match(/^([1-9])\s+(.+)$/);
-    const rider=riders.find(r=>r.n===n);
+    const rider=everyone.find(r=>r.n===n);
     if(!m||+m[1]!==n)throw Error('オッズ表の'+n+'番車（'+rider.name+'）の見出しが欠落、または順序が異なります。');
     if(compact(m[2])!==rider.name)throw Error('オッズ表と出走表の'+n+'番車の選手名が一致しません。開催日とレース番号を確認してください。');
   }
@@ -97,8 +103,9 @@ export function parseOdds(body,riders){
       for(let k=j+1;k<nums.length;k++){
         const parts=(lines[pos++]||'').split(/\s+/);
         const value=parts.length===2?parts[1]:lines[pos++];
-        if(parts.length>2||parts[0]!==String(nums[k])||!/^\d+(?:\.\d+)?$/.test(value||'')||!Number.isFinite(+value)||+value<1)throw Error('3連複 '+[nums[i],nums[j],nums[k]].join('-')+' のオッズを読み取れません。オッズ表を再度全コピーしてください。');
-        rows.push([nums[i],nums[j],nums[k]].join('-')+' '+value);
+        const gone=out.has(nums[i])||out.has(nums[j])||out.has(nums[k]);
+        if(parts.length>2||parts[0]!==String(nums[k])||!/^\d+(?:\.\d+)?$/.test(value||'')||!Number.isFinite(+value)||(!gone&&+value<1))throw Error('3連複 '+[nums[i],nums[j],nums[k]].join('-')+' のオッズを読み取れません。オッズ表を再度全コピーしてください。');
+        if(!gone)rows.push([nums[i],nums[j],nums[k]].join('-')+' '+value);
       }
     }
   }
@@ -110,8 +117,8 @@ export function parseOdds(body,riders){
 export function readRace(card,market,at){
   if(card.id!==market.id)throw Error('出走表とオッズ表のレースが異なります。');
   let data,prices;
-  try{data=parseCard(card.body);prices=parseOdds(market.body,data.riders)}
-  catch(error){throw Error(raceLabel(card)+'　'+error.message)}
+  try{data=parseCard(card.body);prices=parseOdds(market.body,data.riders,data.scratched)}
+  catch(error){throw Error(card.date.slice(5).replace('-','/')+' '+card.venue+' '+card.round+'R　'+error.message)}
   const gradeMatches=[...new Set((card.body+'\n'+market.body).split('\n').filter(l=>l.includes(card.venue)&&l.includes('年')&&l.includes('日')&&new RegExp('\\b'+card.round+'R\\b').test(l)).flatMap(l=>l.match(/\b(?:GP|G(?:III|II|I|[123])|F(?:II|I|[12]))\b/g)||[]))];
   if(gradeMatches.length!==1)throw Error('対象レースのグレードを特定できません。');
   const grade=gradeMatches[0].replace(/\d/,d=>['','I','II','III'][+d]);
@@ -132,14 +139,14 @@ export function officialResult(raw,history,at){
   const updated=block[1]+'-'+pad(block[2])+'-'+pad(block[3]);
   const grade=head[2].replace(/\d/,d=>['','I','II','III'][+d]);
   const candidates=history.filter(r=>r.grade===grade&&r.venue===head[1]&&r.round===+races[0][1]&&r.date===updated&&
-    placed.every(m=>r.riders.some(p=>p.n===+m[2]&&sameName(p.name,m[3]))));
+    placed.every(m=>[...r.riders,...(r.scratched||[])].some(p=>p.n===+m[2]&&sameName(p.name,m[3]))));
   if(candidates.length!==1){
     // どこが合わないかを伝える（予想していないレースか、選手名が合わないか）
     const same=history.filter(r=>r.venue===head[1]&&r.round===+races[0][1]&&r.date===updated);
     const label=updated.slice(5).replace('-','/')+' '+head[1]+' '+races[0][1]+'R';
     if(!same.length)throw Error(label+'は予想の記録がないため、照合できません（出走表とオッズ表を貼ったレースだけ照合できます）。');
     if(candidates.length>1)throw Error(label+'に合う記録が複数あるため、照合できません。');
-    const bad=placed.filter(m=>!same[0].riders.some(p=>p.n===+m[2]&&sameName(p.name,m[3]))).map(m=>m[2]+'番 '+compact(m[3]));
+    const bad=placed.filter(m=>![...same[0].riders,...(same[0].scratched||[])].some(p=>p.n===+m[2]&&sameName(p.name,m[3]))).map(m=>m[2]+'番 '+compact(m[3]));
     throw Error(label+'の選手名が予想の記録と合いません（'+bad.join('・')+'）。');
   }
   const race=candidates[0],close=race.date+'T'+races[0][2].padStart(5,'0')+':00+09:00';
@@ -148,7 +155,8 @@ export function officialResult(raw,history,at){
   const trio=block[4].match(/(?:^|\n)\s*(?:3連複|3連勝複式)\s*([\s\S]*?)(?=\n\s*(?:[23](?:枠|車|連)|ワイド|■)|$)/);
   const pays=[...(trio?.[1]||'').matchAll(/([1-9]\s*[-=]\s*[1-9]\s*[-=]\s*[1-9])\s+(\d+)\s*円/g)];
   // 同着：3連複の払戻が2つ以上あれば、どれも的中（同着）として記録する。返還・不成立・中止は対象外。
-  const text=block[4]+'\n'+standings.split('操作ガイド')[0],refund=/返還|不成立|中止/.test(text);
+  // 欠車があるレースは、欠車の車番を含む車券だけが返還になる（レースは成立）。払戻が1つあれば、ふつうに照合する。
+  const text=block[4]+'\n'+standings.split('操作ガイド')[0],refund=/不成立|中止/.test(text)||(/返還/.test(text)&&!(race.scratched?.length&&pays.length===1));
   const ranks=placed.map(m=>m[1]).filter(n=>/^\d$/.test(n)),tie=new Set(ranks).size<ranks.length;
   const top3=[...new Set(placed.filter(m=>/^\d$/.test(m[1])&&+m[1]<=3).map(m=>+m[2]))].sort((a,b)=>a-b);
   const deadheat=!refund&&pays.length>1;
