@@ -3,7 +3,7 @@
 // 2) 検証：選別で良かった案だけを「検証中」に加え、その後に結果が出たレースだけで、今の方式と比べる（後から選んだ有利を消す）。
 // 3) 採用：検証で、何回試しても誤採用が全体で5%を超えない基準を下回ったときだけ、自動で切り替える。
 import {replay,settled} from './brain.mjs';
-import {decide,driftFactor,addDrift} from './policy.mjs';
+import {decide,driftFactor,addDrift,stars} from './policy.mjs';
 import {engines,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {pairedLess,signTest,alphaFor,pText,binomUpper} from './stats.mjs';
@@ -28,26 +28,41 @@ export function proposeModel(cfg,r){
   if(what<.9){const old=next.lineBonus;next.lineBonus=r2(Math.min(3,old*f));return {value:next,change:'同じラインの上乗せ '+old+'→'+next.lineBonus}}
   const old=next.pop;next.pop=r2(Math.min(.97,Math.max(.3,old*(f>1?1.05:.95))));return {value:next,change:'人気順の減り方 '+old+'→'+next.pop};
 }
-export function proposePolicy(pol,r){
-  const next={bandBasis:'市場',...structuredClone(pol)},what=r();
-  if(what<.2){const old=next.bandBasis;next.bandBasis=old==='市場'?'予想':'市場';return {value:next,change:'帯を3等分する確率 「'+old+'」→「'+next.bandBasis+'」'}}
-  if(what<.35){const old=next.gamiQ??.05,v=r2(Math.min(.5,Math.max(.01,old*(r()<.5?2:.5))));next.gamiQ=v;return {value:next,change:'取りガミ防止で見込むオッズの下がり幅（下から） '+old+'→'+v}}
-  if(what<.6){const i=r()<.5?0:1,old=next.bands[i],d=(r()<.5?-1:1)*.05;
-    next.bands[i]=r2(Math.min(.9,Math.max(.1,old+d)));if(next.bands[0]>=next.bands[1])return proposePolicy(pol,r);
+// 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
+export const POLICY_KINDS=['basis','gami','bands','tau','pts'];
+export function proposePolicy(pol,r,focus={}){
+  const next={bandBasis:'市場',...structuredClone(pol)},w=POLICY_KINDS.map(k=>Math.max(.01,focus[k]??1)),tot=w.reduce((a,b)=>a+b,0);
+  let x=r()*tot,kind=POLICY_KINDS.at(-1);for(const [i,k] of POLICY_KINDS.entries()){if(x<w[i]){kind=k;break}x-=w[i]}
+  if(kind==='basis'){const old=next.bandBasis;next.bandBasis=old==='市場'?'予想':'市場';return {value:next,change:'帯を3等分する確率 「'+old+'」→「'+next.bandBasis+'」'}}
+  if(kind==='gami'){const old=next.gamiQ??.05,v=r2(Math.min(.5,Math.max(.01,old*(r()<.5?2:.5))));next.gamiQ=v;return {value:next,change:'取りガミ防止で見込むオッズの下がり幅（下から） '+old+'→'+v}}
+  if(kind==='bands'){const i=r()<.5?0:1,old=next.bands[i],d=(r()<.5?-1:1)*.05;
+    next.bands[i]=r2(Math.min(.9,Math.max(.1,old+d)));if(next.bands[0]>=next.bands[1])return proposePolicy(pol,r,focus);
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+next.bands[i]}}
+  if(kind==='pts'){
+    const lo=[...(next.ptsMin||[1,1,1,1,1])],hi=[...(next.ptsMax||[3,3,3,3,3])],s=Math.floor(r()*5),up=r()<.5;
+    const was=lo[s]+'〜'+hi[s]+'点';
+    if(up){if(hi[s]<3)hi[s]++;else if(lo[s]<3)lo[s]++;else hi[s]=lo[s]=2}
+    else{if(lo[s]>1)lo[s]--;else if(hi[s]>1)hi[s]--;else hi[s]=2}
+    next.ptsMin=lo;next.ptsMax=hi;
+    return {value:next,change:'自信度★'+(s+1)+'の点数 '+was+'→'+lo[s]+'〜'+hi[s]+'点'};
+  }
   const old=next.tau;next.tau=r2(Math.min(2,Math.max(.5,old*(r()<.5?1.1:1/1.1))));
   return {value:next,change:'買う基準（市場の何倍以上） '+old+'→'+next.tau};
 }
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 export function policyOutcome(derived,pol,ids){
-  const out=new Map(),want=new Set(ids),pools=new Map();
-  // 記録の順（予想した順）にたどり、オッズの動きもその時点までの結果だけで見込む
+  const out=new Map(),want=new Set(ids),pools=new Map(),edges=[];
+  // 記録の順（予想した順）にたどり、オッズの動きと自信度も、その時点までの記録だけで決める
   for(const [id,d] of derived){
-    if(d?.lite&&want.has(id)){
-      const L=d.lite,dec=decide(L,L.q,d.type,pol,driftFactor(pools,d.votes,pol.gamiQ??.05)),hit=dec.tickets.some(t=>t.k===L.result.k);
-      out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake});
+    if(!d||d.error)continue;
+    let e0=d.edge0??d.decision?.edge;
+    if(d.lite){
+      const L=d.lite,drift=driftFactor(pools,d.votes,pol.gamiQ??.05),first=decide(L,L.q,d.type,pol,drift);e0=first.edge;
+      if(want.has(id)){const dec=decide(L,L.q,d.type,pol,drift,stars(first.edge,edges)),hit=dec.tickets.some(t=>t.k===L.result.k);
+        out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake})}
     }
-    if(d?.samples)addDrift(pools,d.votes,d.samples);
+    if(d.samples)addDrift(pools,d.votes,d.samples);
+    if(e0!=null)edges.push(e0);
   }
   return out;
 }

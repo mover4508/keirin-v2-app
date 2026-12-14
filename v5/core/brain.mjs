@@ -16,8 +16,10 @@ function step(r,B){
   const ctx=context(r,weatherOf(r)),logs=runEngines(ctx,B.mem,B.cfg);
   const cls=classify(ctx.h,B.hist,ctx.field,B.seed),tags={...ctx.tagsBase,type:cls.type};
   const trace=B.meta.predict(logs,r,tags),q=trace.q;
-  const decision=decide(ctx,q,cls.type,B.pol,driftFactor(B.pools,ctx.votes,B.pol.gamiQ)),star=stars(decision.edge,B.edges);
-  return {ctx,logs,trace,q,cls,tags,decision,star};
+  // ②自信度は、まず指針どおり（1〜3点）に選んだときの有利さで決め、③その自信度に合わせて点数と買い目を決める
+  const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ),first=decide(ctx,q,cls.type,B.pol,drift),star=stars(first.edge,B.edges);
+  const decision=decide(ctx,q,cls.type,B.pol,drift,star);
+  return {ctx,logs,trace,q,cls,tags,decision,star,edge0:first.edge};
 }
 const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=>({k:ctx.keys[i],q:q[i],pm:ctx.pm[i],odds:ctx.odds[i]}));
 
@@ -28,7 +30,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
   for(const r of list){
     let s;
     try{s=step(r,B)}catch(e){B.derived.set(r.id,{error:e.message});continue}
-    const {ctx,logs,trace,q,cls,tags,decision,star}=s;
+    const {ctx,logs,trace,q,cls,tags,decision,star,edge0}=s;
     const d={type:cls.type,bounds:cls.bounds,h:ctx.h,decision,stars:star,field:ctx.field,tags,votes:ctx.votes};
     if(settled(r)){
       const y=ctx.keys.indexOf(r.result.k);
@@ -51,7 +53,8 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
     if(keep)d.top=topOf(ctx,q);
     // 買い方の検証用に、全組の予想と市場の値を残す（探索ループが同じ予想で買い方だけを比べる）
     if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,result:r.result};
-    B.hist.push({field:ctx.field,h:ctx.h});B.edges.push(decision.edge);
+    d.edge0=edge0;
+    B.hist.push({field:ctx.field,h:ctx.h});B.edges.push(edge0);
     B.derived.set(r.id,d);
   }
   return B;
@@ -63,5 +66,5 @@ export function predict(B,race){
   const lead=[...weights.keys()].sort((a,b)=>weights[b]-weights[a]).slice(0,5).map(i=>({id:i+1,w:weights[i]}));
   return {type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,votes:ctx.votes,tags,
     tickets:decision.tickets,P:decision.P,edge:decision.edge,stars:star,expected:decision.expected,stake:decision.stake,
-    candidates:decision.candidates,drift:decision.drift,top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
+    candidates:decision.candidates,drift:decision.drift,pts:[B.pol.ptsMin?.[star-1]??1,Math.max(B.pol.ptsMin?.[star-1]??1,B.pol.ptsMax?.[star-1]??3)],top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }
