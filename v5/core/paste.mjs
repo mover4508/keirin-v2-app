@@ -147,10 +147,22 @@ export function officialResult(raw,history,at){
   if(Date.parse(at)<Date.parse(close))throw Error('公式締切前です。');
   const trio=block[4].match(/(?:^|\n)\s*(?:3連複|3連勝複式)\s*([\s\S]*?)(?=\n\s*(?:[23](?:枠|車|連)|ワイド|■)|$)/);
   const pays=[...(trio?.[1]||'').matchAll(/([1-9]\s*[-=]\s*[1-9]\s*[-=]\s*[1-9])\s+(\d+)\s*円/g)];
-  const special=/同着|返還|不成立|中止/.test(block[4]+'\n'+standings.split('操作ガイド')[0])||new Set(placed.map(m=>m[1]).filter(n=>/^\d$/.test(n))).size<placed.filter(m=>/^\d$/.test(m[1])).length||pays.length>1;
-  if(!special&&pays.length!==1)throw Error('3連複の確定払戻を確認できません。');
+  // 同着：3連複の払戻が2つ以上あれば、どれも的中（同着）として記録する。返還・不成立・中止は対象外。
+  const text=block[4]+'\n'+standings.split('操作ガイド')[0],refund=/返還|不成立|中止/.test(text);
+  const ranks=placed.map(m=>m[1]).filter(n=>/^\d$/.test(n)),tie=new Set(ranks).size<ranks.length;
+  const top3=[...new Set(placed.filter(m=>/^\d$/.test(m[1])&&+m[1]<=3).map(m=>+m[2]))].sort((a,b)=>a-b);
+  const deadheat=!refund&&pays.length>1;
+  // 2着や3着の同着でも、3着内がちょうど3車で払戻が1つなら、ふつうの的中と同じ
+  const tieButOne=!refund&&tie&&pays.length===1&&top3.length===3&&top3.join('-')===key(pays[0][1]);
+  if(deadheat){
+    for(const p of pays){const k=key(p[1]),nums=k.split('-').map(Number);
+      if(!race.odds.some(o=>o.k===k)||!Number.isSafeInteger(+p[2])||+p[2]<100||!nums.every(n=>top3.includes(n)))
+        throw Error('同着の3連複（'+k+'）を着順と照合できません。結果表全体を貼り付けてください。');}
+  }
+  const special=refund||(!deadheat&&!tieButOne&&(tie||/同着/.test(text)));
+  if(!special&&!deadheat&&pays.length!==1)throw Error('3連複の確定払戻を確認できません。');
   const empty=/■\s*着順/.test(s)&&/^(?:着\s+車番\s+選手名[^\n]*)?$/.test(standings.split('操作ガイド')[0].trim());
-  if(!special){
+  if(!special&&!deadheat){
     const winning=key(pays[0][1]);
     if(!race.odds.some(o=>o.k===winning)||!Number.isSafeInteger(+pays[0][2])||+pays[0][2]<100)
       throw Error('3連複の車番または払戻金額を確認できません。');
@@ -160,7 +172,7 @@ export function officialResult(raw,history,at){
       if(combinations.length!==1||key(combinations[0][1])!==winning)
         throw Error('着順が空欄で、3連単と3連複の照合ができません。払戻金の掲載内容を確認してください。');
     }else{
-      const top=[1,2,3].map(rank=>placed.find(m=>+m[1]===rank)?.[2]);
+      const top=tieButOne?top3.map(String):[1,2,3].map(rank=>placed.find(m=>+m[1]===rank)?.[2]);
       if(top.includes(undefined)||new Set(top).size!==3)
         throw Error('着順の1〜3着を読み取れません。着順を含む結果表全体を貼り付けてください。');
       if(top.sort().join('-')!==winning)
@@ -170,8 +182,10 @@ export function officialResult(raw,history,at){
   const late=Date.parse(race.at)>=Math.min(Date.parse(close),race.close?Date.parse(race.close):Infinity);
   const weather=s.match(/■\s*天候\s*([^\s:]+)\s*:\s*風速\s*([0-9.]+)m/);
   const result={at,officialClose:close,finish:placed.map(m=>({rank:m[1],n:+m[2]})),
-    observedWeather:weather?{sky:weather[1],wind:+weather[2]}:null,raw:s.slice(block.index).split('操作ガイド/ヘルプ')[0].trim(),kind:special||late?'excluded':'normal',reason:late?'締切後の取込':special?'同着・返還等':null};
+    observedWeather:weather?{sky:weather[1],wind:+weather[2]}:null,raw:s.slice(block.index).split('操作ガイド/ヘルプ')[0].trim(),
+    kind:late||special?'excluded':deadheat?'deadheat':'normal',reason:late?'締切後の取込':special?(refund?'返還・中止等':'同着・返還等'):deadheat?'同着':null};
   if(result.kind==='normal'){result.k=key(pays[0][1]);result.pay=+pays[0][2];if(empty)result.basis='payouts'}
+  if(result.kind==='deadheat')result.wins=pays.map(p=>({k:key(p[1]),pay:+p[2]}));
   return {race,close,result};
 }
 
