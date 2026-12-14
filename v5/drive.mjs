@@ -10,3 +10,21 @@ async function post(url,body,timeout=90000){
 }
 export const pingDrive=({url,token})=>post(url,{token,ping:true},30000);
 export const sendDrive=({url,token},name,content)=>post(url,{token,name,content});
+
+// 受け口の設定（画面からでもターマックスからでも同じ処理）。鍵はスマホの中だけ（drive.json）に保存する。
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+export const DRIVE_URL=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+export async function setupDrive(home,url,{allow=DRIVE_URL}={}){
+  url=String(url||'').trim();
+  if(!allow.test(url))return {ok:false,error:'受け口のアドレスではありません（https://script.google.com/macros/s/…/exec の形）。'};
+  const file=path.join(home,'drive.json');
+  fs.mkdirSync(home,{recursive:true,mode:0o700});
+  let old=null;try{old=JSON.parse(fs.readFileSync(file,'utf8'))}catch{}
+  const token=old?.token||crypto.randomBytes(32).toString('hex');
+  const r=await pingDrive({url,token});
+  if(!r.ok)return {ok:false,error:r.error};
+  fs.writeFileSync(file,JSON.stringify({url,token,folder:r.folder,at:new Date().toISOString()}),{mode:0o600});
+  return {ok:true,folder:r.folder};
+}

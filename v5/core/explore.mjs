@@ -4,7 +4,8 @@
 // 3) 採用：検証で、何回試しても誤採用が全体で5%を超えない基準を下回ったときだけ、自動で切り替える。
 import {replay,settled} from './brain.mjs';
 import {decide} from './policy.mjs';
-import {engines} from './engines.mjs';
+import {engines,withDefaults} from './engines.mjs';
+import {grid} from './meta.mjs';
 import {pairedLess,signTest,alphaFor,pText,binomUpper} from './stats.mjs';
 
 export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
@@ -12,7 +13,15 @@ const pick=(r,a)=>a[Math.floor(r()*a.length)];
 const r2=x=>Math.round(x*1000)/1000;
 
 export function proposeModel(cfg,r){
-  const next=structuredClone(cfg),f=r()<.5?1.3:1/1.3,what=r();
+  const next=withDefaults(cfg),f=r()<.5?1.3:1/1.3,what=r();
+  // メタループそのものの変数（初めの重み・戻り・確信の強さ・直す速さ）も試す（すべての変数化）
+  if(r()<.25){
+    const m={...grid,...next.meta},k=r();
+    if(k<.3){const old=m.prior,v=r2(Math.min(.97,Math.max(.5,old+(f>1?.05:-.05))));next.meta.prior=v;return {value:next,change:'初めに市場へ置く重み '+old+'→'+v}}
+    if(k<.5){const old=m.share,v=r2(Math.min(.05,Math.max(.0005,old*(f>1?2:.5))));next.meta.share=v;return {value:next,change:'信じなくなった学習者へ戻す割合 '+old+'→'+v}}
+    if(k<.8){const old=[...m.sharp],v=f>1?[...old,r2(Math.max(...old)*1.25)]:old.length>2?old.slice(0,-1):[...old,r2(Math.min(...old)*.8)];next.meta.sharp=v;return {value:next,change:'確信の強さの候補 '+old.join('/')+'→'+v.join('/')}}
+    const old=[...m.eta],v=f>1?[...old,r2(Math.max(...old)*2)]:[r2(Math.min(...old)/2),...old];next.meta.eta=v;return {value:next,change:'直す速さの候補 '+old.join('/')+'→'+v.join('/')};
+  }
   if(what<.6){const id=pick(r,Object.keys(next.beta));const old=next.beta[id];next.beta[id]=r2(old*f);
     return {value:next,change:'「'+engines[id-1].name+'」の効き '+old+'→'+next.beta[id]}}
   if(what<.8){const old=next.smooth;next.smooth=r2(Math.min(50,Math.max(.5,old*(f>1?2:.5))));return {value:next,change:'学習データの控えめさ '+old+'→'+next.smooth}}
@@ -20,7 +29,8 @@ export function proposeModel(cfg,r){
   const old=next.pop;next.pop=r2(Math.min(.97,Math.max(.3,old*(f>1?1.05:.95))));return {value:next,change:'人気順の減り方 '+old+'→'+next.pop};
 }
 export function proposePolicy(pol,r){
-  const next=structuredClone(pol),what=r();
+  const next={bandBasis:'市場',...structuredClone(pol)},what=r();
+  if(what<.2){const old=next.bandBasis;next.bandBasis=old==='市場'?'予想':'市場';return {value:next,change:'帯を3等分する確率 「'+old+'」→「'+next.bandBasis+'」'}}
   if(what<.6){const i=r()<.5?0:1,old=next.bands[i],d=(r()<.5?-1:1)*.05;
     next.bands[i]=r2(Math.min(.9,Math.max(.1,old+d)));if(next.bands[0]>=next.bands[1])return proposePolicy(pol,r);
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+next.bands[i]}}

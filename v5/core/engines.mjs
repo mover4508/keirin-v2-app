@@ -2,14 +2,18 @@
 // 入力項目：①出走表の項目 ②①から派生する項目 ③学習データの項目 ④外部の項目（競輪場・天候・風）。
 import {combosOf,keyOf,normalize,floor,trioFromStrength,trioFromTop3,zscores,entropyRatio} from './combos.mjs';
 import {venueOf,bankClass,straightClass} from './venues.mjs';
+import {extrasOf,voteClass,dayClass} from './extras.mjs';
 
 export const defaults=Object.freeze({
   // ルールで動くエンジンの効きの強さ（変数。探索ループが試して、良ければ候補に加える）
   beta:{7:1.2,8:1,9:1,11:.8,12:1,13:1,14:1,16:1,17:.7,18:.5,31:.8,32:.8,33:.5},
   smooth:4,      // 学習データの補正をどれだけ控えめにするか（件数換算）
   lineBonus:.5,  // 同じラインの2車が組に入るときの上乗せ
-  pop:.8         // 市場の順位だけを使うエンジンの減り方
+  pop:.8,        // 市場の順位だけを使うエンジンの減り方
+  meta:{}        // メタループの変数（空なら meta.mjs の初期値）。探索ループが変えて試す
 });
+// 以前に採用された値に、新しく増えた変数の初期値を足す（古い記録もそのまま使える）。
+export const withDefaults=cfg=>({...structuredClone(defaults),...structuredClone(cfg||{}),beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})}});
 
 // 学習データ（③）：結果が出たレースから、項目ごとに「実際に3着以内に入った数」と「基準の数」をためる。
 export class Memory{
@@ -37,8 +41,9 @@ export function context(race,weather){
   let acc=0;order.forEach((i,r)=>{rank[i]=r+1;cum[i]=acc;acc+=pm[i]});
   const decile=Array.from(pm,(p,i)=>Math.min(9,Math.floor(10*(cum[i]+p/2))));
   const byRank=(f,desc=true)=>{const s=[...riders].sort((a,b)=>{const x=f(a),y=f(b);if(x==null&&y==null)return a.n-b.n;if(x==null)return 1;if(y==null)return -1;return desc?y-x:x-y});return new Map(s.map((r,i)=>[r.n,i+1]))};
-  const venue=venueOf(race.venue);
-  return {race,riders,nums,combos,keys,odds,pm,marg,rank,cum,decile,field:nums.length,
+  const venue=venueOf(race.venue),ex=extrasOf(race);
+  return {race,riders,nums,combos,keys,odds,pm,marg,rank,cum,decile,field:nums.length,votes:ex.votes,
+    tagsBase:{vote:voteClass(ex.votes),day:dayClass(ex.day)},
     marketRank:byRank(r=>marg.get(r.n)),scoreRank:byRank(r=>r.score),venue,
     bank:bankClass(venue),straight:straightClass(venue),
     sky:skyClass(weather?.sky),wind:windClass(weather?.wind),h:entropyRatio(pm)};

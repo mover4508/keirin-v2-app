@@ -4,22 +4,27 @@
 // 段はデータが増えるたびに自動で増える（上限なし）。どの段も「予想した後に結果を見て直す」順番だけを守る。
 import {engines} from './engines.mjs';
 
+// メタループの変数（初期値）。どれも探索ループが別の値を試し、検証で良ければ採用する（engines.mjs の defaults.meta）。
 export const grid=Object.freeze({
   eta:[.01,.03,.1,.3],          // 1段目の直す速さ
   sharp:[.8,1,1.25],            // 1段目の確信の強さ
-  scope:['全体','車立','グレード','種別','区分'],
+  scope:['全体','車立','グレード','種別','区分','票数','日目'],
   mix:[.3,1,3],                 // 2段目より上の直す速さ
   share:.005,                   // 一度信じなくなったものにも少し戻す（負のスパイラル・固まり過ぎを防ぐ）
-  floor:1e-4                    // 1段目の重みの下限（どのエンジンも完全には捨てない）
+  floor:1e-4,                   // 1段目の重みの下限（どのエンジンも完全には捨てない）
+  prior:.8                      // 初めの重みのうち、市場（エンジン1）に置く割合
 });
 export const levelsFor=n=>2+Math.floor(Math.log2(1+n/10));
 const E=engines.length;
 // 初めの重み：市場（エンジン1）を中心に置き、ほかのエンジンは結果で効くと分かった分だけ重くなる。
-const prior=(m=.8)=>{const w=new Float64Array(E).fill((1-m)/(E-1));w[0]=m;return w};
-export const scopeKey=(scope,race,type)=>scope==='全体'?'all':scope==='車立'?String(race.riders.length):scope==='グレード'?race.grade:scope==='種別'?race.div:type;
+const prior=m=>{const w=new Float64Array(E).fill((1-m)/(E-1));w[0]=m;return w};
+// 分け方ごとの見出し。tags は予想の時点で分かる値だけ（区分・票数の区分・開催の何日目か）。
+export const scopeKey=(scope,race,tags)=>scope==='全体'?'all':scope==='車立'?String(race.riders.length):scope==='グレード'?race.grade:scope==='種別'?race.div:
+  scope==='票数'?tags.vote:scope==='日目'?tags.day:tags.type;
 
 export class Meta{
-  constructor(g=grid){
+  constructor(conf={}){
+    const g={...grid,...conf};
     this.g=g;this.n=0;this.learners=[];
     for(const scope of g.scope)for(const eta of g.eta)for(const sharp of g.sharp)this.learners.push({scope,eta,sharp,w:new Map(),loss:0});
     // 錨（いかり）：市場そのままの学習者。ほかが崩れても、ここへ戻れる（負のスパイラル対策）。
@@ -33,10 +38,10 @@ export class Meta{
       this.levels.push(this.g.mix.map(rate=>({rate,v:new Float64Array(inputs).fill(1/inputs),loss:0})));
     }
   }
-  weights(l,key){if(!l.w.has(key))l.w.set(key,l.anchor?prior(1):prior());return l.w.get(key)}
-  predict(logs,race,type){
+  weights(l,key){if(!l.w.has(key))l.w.set(key,l.anchor?prior(1):prior(this.g.prior));return l.w.get(key)}
+  predict(logs,race,tags){
     const N=logs[0].length,first=this.learners.map(l=>{
-      const w=this.weights(l,scopeKey(l.scope,race,type)),s=new Float64Array(N);
+      const w=this.weights(l,scopeKey(l.scope,race,tags)),s=new Float64Array(N);
       for(let e=0;e<E;e++){const we=w[e],le=logs[e];for(let c=0;c<N;c++)s[c]+=we*le[c]}
       let m=-Infinity;for(let c=0;c<N;c++){s[c]*=l.sharp;if(s[c]>m)m=s[c]}
       let z=0;for(let c=0;c<N;c++){s[c]=Math.exp(s[c]-m);z+=s[c]}
@@ -50,12 +55,12 @@ export class Meta{
     }
     const top=new Float64Array(N),last=outs.at(-1);
     for(const q of last)for(let c=0;c<N;c++)top[c]+=q[c]/last.length;
-    return {q:top,outs,race,type};
+    return {q:top,outs,race,tags};
   }
   update(trace,logs,y,pmY){
-    const {outs,race,type}=trace,N=logs[0].length;
+    const {outs,race,tags}=trace,N=logs[0].length;
     this.learners.forEach((l,i)=>{
-      const q=outs[0][i],w=this.weights(l,scopeKey(l.scope,race,type));l.loss-=Math.log(q[y]);
+      const q=outs[0][i],w=this.weights(l,scopeKey(l.scope,race,tags));l.loss-=Math.log(q[y]);
       if(l.anchor)return;
       let total=0;
       for(let e=0;e<E;e++){
@@ -88,9 +93,9 @@ export class Meta{
     return infl;
   }
   // このレースで、各エンジンが実際にどれだけ使われるか（最終予想への効き方の合計）。
-  engineWeights(race,type){
+  engineWeights(race,tags){
     const infl=this.influence(),out=new Float64Array(E);
-    this.learners.forEach((l,i)=>{const w=this.weights(l,scopeKey(l.scope,race,type));for(let e=0;e<E;e++)out[e]+=infl[i]*w[e]});
+    this.learners.forEach((l,i)=>{const w=this.weights(l,scopeKey(l.scope,race,tags));for(let e=0;e<E;e++)out[e]+=infl[i]*w[e]});
     return out;
   }
   summary(){

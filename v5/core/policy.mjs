@@ -2,8 +2,17 @@
 // 数値は人が決めない。区分の境目は過去の全レースの割合（3等分）から、帯と買う基準は理論の値から始め、探索ループが結果で直す。
 export const policyDefaults=Object.freeze({
   bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
-  tau:1            // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
+  tau:1,           // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
+  bandBasis:'市場' // 3等分に使う確率：「市場」（オッズ）か「予想」（実際の結果で補正された確率）。並び順はどちらも人気順
 });
+export const withPolicyDefaults=p=>({...structuredClone(policyDefaults),...structuredClone(p||{})});
+// 帯を決める累積の確率。人気順（オッズの順）に並べ、市場または予想の確率を足していく。
+export function cumFor(ctx,q,pol){
+  if((pol?.bandBasis||'市場')!=='予想')return ctx.cum;
+  const order=[...ctx.pm.keys()].sort((a,b)=>ctx.pm[b]-ctx.pm[a]),cum=new Float64Array(ctx.pm.length);
+  let acc=0;for(const i of order){cum[i]=acc;acc+=q[i]}
+  return cum;
+}
 export const TYPES=['堅め','標準','荒れ'];
 const quant=(a,p)=>{const x=[...a].sort((a,b)=>a-b);if(!x.length)return null;const i=(x.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return x[lo]+(x[hi]-x[lo])*(i-lo)};
 
@@ -24,8 +33,8 @@ export function bandOf(type,cum,bands){
 // 有利な組が無いときは、帯の中で最も来やすい1点だけにする（見送りはしない）。どの組も当たれば必ず投資を上回る（取りガミ無し）。
 // 上位3組より下は見ない：確率の低い組の「有利さ」は、ほとんどが推定の誤差のため。オッズ表示の上限（9999.9倍）の組は買わない。
 export function decide(ctx,q,type,pol=policyDefaults){
-  const ok=i=>ctx.odds[i]<9999;
-  let idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,ctx.cum[i],pol.bands)).sort((a,b)=>q[b]-q[a]);
+  const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
+  let idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands)).sort((a,b)=>q[b]-q[a]);
   if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a])[0]];
   let pick=idx.slice(0,3).filter(i=>q[i]/ctx.pm[i]>=pol.tau);
   if(!pick.length)pick=[idx[0]];

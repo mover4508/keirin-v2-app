@@ -35,9 +35,9 @@ pkg install -y git && git clone --depth 1 https://github.com/mover4508/keirin-v2
 
 ## ドライブ保存の設定（初回だけ）
 
-1. 保存したいグーグルアカウントで `https://script.new` を開き、中身を全部消して `v5/drive-uketuke.gs` を貼り、保存する。
+1. 保存したいグーグルアカウントで `https://script.new` を開き、中身を全部消して `v5/app/drive-uketuke.gs`（アプリの「保存」タブの「受け口のコードをコピー」でも可）を貼り、保存する。
 2. 「デプロイ」→「新しいデプロイ」→ 種類「ウェブアプリ」、実行するユーザー「自分」、アクセスできるユーザー「全員」→「デプロイ」→ アクセスを承認する。
-3. 出たウェブアプリのアドレスを付けて、ターマックスで `keirin drive https://script.google.com/macros/s/……/exec` と入力する。
+3. 出たウェブアプリのアドレスを、アプリの「保存」タブに貼って「つなぐ」を押す（ターマックスで `keirin drive アドレス` でも可）。
 
 ## ターマックスが無いとき
 
