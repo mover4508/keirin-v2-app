@@ -44,11 +44,15 @@ test('サーバー',async t=>{
   const res=await post({text:p.card+'\n'+p.odds},{'X-Keirin':token,Origin:base});
   const j=await res.json();assert.equal(res.status,200,j.error);assert.equal(j.out.items[0].state,'予想');
   await new Promise(r=>setTimeout(r,1500));
-  const s=await (await fetch(base+'/api/summary')).json();
+  assert.equal((await fetch(base+'/api/summary')).status,403,'合言葉なしでは読めない');
+  assert.equal((await fetch(base+'/api/summary',{headers:{'X-Keirin':token.slice(0,-1)+'x'}})).status,403,'違う合言葉では読めない');
+  const s=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
+  assert.ok(s.server.denied.count>=2,'断った回数を記録する');
   assert.equal(s.counts.events,1);assert.ok(s.learning.loop.rounds>=1);assert.equal(s.backup.driveReady,true);
   assert.ok(got.some(x=>/^keirin-v5_\d{4}-\d{2}-\d{2}\.json$/.test(x)),'ドライブの受け口に届く');
   assert.ok(fs.existsSync(path.join(home,'state.json')));
   assert.ok(fs.readdirSync(path.join(home,'backups')).some(f=>f.startsWith('keirin-v5_')));
-  const exp=await fetch(base+'/api/export');assert.match(exp.headers.get('content-disposition'),/attachment/);
+  assert.equal((await fetch(base+'/api/export')).status,403,'合言葉なしでは書き出せない');
+  const exp=await fetch(base+'/api/export',{headers:{'X-Keirin':token}});assert.match(exp.headers.get('content-disposition'),/attachment/);
   assert.equal((await exp.json()).format,'keirin-v5');
 });

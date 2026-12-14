@@ -37,7 +37,8 @@ function lastMessage(){
     if(it.state==='待ち')wrap.append(el('p','msg',it.label+' の'+(it.need==='オッズ表'?'出走表':'オッズ表')+'を受け取りました。次に同じレースの'+it.need+'を貼ってください。'));
     else if(it.state==='記録済み')wrap.append(el('p','msg',it.race.label+'：すでに予想済みです（オッズが変わっていない、または結果が出ています）。締切前なら、新しいオッズ表を貼ると予想し直します。'));
     else if(it.state==='締切後')wrap.append(el('p','msg',it.race.label+'：締切を過ぎたため、前の予想のままです。'));
-    else if(it.state==='更新')wrap.append(el('p','msg ok',it.race.label+'：最新のオッズで予想し直しました（前の予想も記録に残っています）。'));
+    else if(it.state==='更新')wrap.append(el('p','msg '+(it.maybeLate?'due':'ok'),it.race.label+'：最新のオッズで予想し直しました（前の予想も記録に残っています）。'+
+      (it.maybeLate?(it.closeGuess?'締切（'+hm(it.closeGuess.at)+'ごろ・'+it.closeGuess.basis+'）を過ぎているかもしれません。':'締切の時刻がまだ分かりません。')+'締切後に貼った予想は、成績に数えません（結果が出た時に公式の締切で決めます）。':'')));
     else if(it.state==='照合済み')wrap.append(el('p','msg','この結果はすでに照合済みです。'));
     else if(it.state==='訂正')wrap.append(el('p','msg',it.race.label+'：前は「同着・返還等」で対象外にしていた結果を、同着の払戻で訂正しました（前の記録も残っています）。'));
   }
@@ -52,7 +53,7 @@ function raceCard(v,{full=false}={}){
   if(v.repasteNow)top.append(el('span','chip 貼り直し','貼り直しどき'));
   top.append(el('span','chip '+v.status,v.status));
   c.append(top);
-  c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close)+(v.closeBasis==='推定'?'（推定）':''):'不明'),v.votes!=null&&v.source==='v5'?'票数 '+v.votes.toLocaleString('ja-JP'):null].filter(Boolean).join('・')));
+  c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close)+(v.closeBasis==='推定'?'（推定）':v.closeBasis==='前日'?'（前日の時刻から推定）':''):'不明'),v.votes!=null&&v.source==='v5'?'票数 '+v.votes.toLocaleString('ja-JP'):null].filter(Boolean).join('・')));
   if(v.source==='v5'&&(v.before!=null||v.repaste))c.append(el('p','line'+(v.repasteNow?' due':''),[v.before!=null?'締切の'+v.before+'分前のオッズで予想':null,v.repaste?'貼り直し'+v.repaste+'回':null,v.lateRepaste?'締切後の貼り直し'+v.lateRepaste+'回は数えていません':null,v.status==='結果待ち'&&v.left>0?'締切まであと'+v.left+'分':null].filter(Boolean).join('・')));
   if(v.repasteNow)c.append(el('p','msg due','いまが貼り直しどき：オッズ表を貼ると、最新のオッズで予想し直します。'));
   const tk=el('div','tickets');
@@ -126,7 +127,7 @@ function seiseki(m){
   const t=el('table');t.innerHTML='<tr><th>目標</th><th>計画</th><th>実績</th><th>評価</th></tr>';
   for(const k of PD.plan){const r=el('tr');for(const s of [k.name,k.plan,k.actual,k.check])r.append(el('td',null,s));t.append(r)}
   m.append(t);
-  m.append(el('p','note','計画は人が決めた数字ではなく、予想そのものの見込みです（的中率＝当たる確率の平均、回収率＝払戻の見込み、貼る時刻＝前後のレースの締切の間隔）。'));
+  m.append(el('p','note','計画は人が決めた数字ではなく、理論（市場のオッズから出した確率）が基準です。予想の確率は、市場より高い組を選ぶため選んだ買い目では高めに出るので、並べて示します。貼る時刻＝前後のレースの締切の間隔。'));
   m.append(el('h3',null,'実行'));
   m.append(el('p','note','予想'+PD.do.predictions+'R・確定'+PD.do.settled+'R・結果待ち'+PD.do.pending+'R・貼り直し'+PD.do.repaste+'R'));
   m.append(el('h3',null,'評価：計画と実績の差（原因ごと）'));
@@ -136,7 +137,7 @@ function seiseki(m){
     m.append(el('p','note','実績の払戻＝計画の払戻＋的中のずれ＋オッズの下がり。朱色は計画より少ない分、緑は多い分。'));
     m.append(el('h3',null,'区分別の的中：計画と実績'));
     m.append(barChart(C.types.map(x=>({label:x.type,values:[{v:x.planHits,cls:'s2'},{v:x.hits,cls:'s1'}],note:x.hits+'/'+x.n+'R'})),{format:v=>v.toFixed(1)}));
-    const k=el('div','legend');k.append(el('span','key s2','計画（予想の確率の合計）'),el('span','key s1','実績'));m.append(k);
+    const k=el('div','legend');k.append(el('span','key s2','理論（市場の確率の合計）'),el('span','key s1','実績'));m.append(k);
     const dt=el('table');dt.innerHTML='<tr><th>日</th><th>的中／計画</th><th>回収率／計画</th><th>いちばん大きい差</th></tr>';
     for(const d of [...C.days].reverse().slice(0,10)){const r=el('tr');for(const z of [d.date.slice(5).replace('-','/'),d.hits+'／'+d.planHits.toFixed(1)+'（'+d.n+'R）',pct(d.stake?d.back/d.stake:0)+'／'+pct(d.stake?d.plan/d.stake:0),d.cause])r.append(el('td',null,z));dt.append(r)}
     m.append(dt);
@@ -245,7 +246,12 @@ function hozon(m){
     box.append(cp,inp,con);m.append(box);
   }else m.append(el('p','note','この画面だけで動いています。記録はこの端末のブラウザに入っています。下の「書き出す」でファイルに保存し、ドライブに置いてください。'));
   m.append(el('h2',null,'書き出す'));
-  const a=el('a','btn ghost','記録を書き出す（AIが読める形）');a.href=api.exportURL();a.download='keirin-v5.json';m.append(a);
+  const a=el('button','btn ghost','記録を書き出す（AIが読める形）');
+  a.onclick=async()=>{try{const u=await api.exportURL(),x=el('a');x.href=u;x.download='keirin-v5_'+new Date().toISOString().slice(0,10)+'.json';document.body.append(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}catch(e){toast(e.message)}};m.append(a);
+  const dn=S.server?.denied;
+  m.append(el('h2',null,'不正アクセス防止'));
+  m.append(el('p','note','この端末の中（127.0.0.1）からだけ受け付け、操作にも読み取りにも、この端末だけの合言葉が要ります。記録は1件ごとに前の記録の指紋（ハッシュ）を含み、書き換えると止まります。'));
+  m.append(el('p','note',dn?'断ったアクセス：'+dn.count+'回'+(dn.last?'（最後 '+hm(dn.last)+'・'+dn.reason+'）':''):'断ったアクセス：—'));
   m.append(el('h2',null,'取り込む'));
   m.append(el('p','note','Ver.4（競輪予想ノート）の記録JSON、またはVer.5の書き出しJSONを選んでください。すでにある記録は変えず、新しいレースだけを加えます。'));
   const f=el('input');f.type='file';f.accept='application/json,.json';f.hidden=true;

@@ -13,7 +13,7 @@ import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomU
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,cannotPass,alphaFor} from './explore.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 
-export const VERSION='5.4.0';
+export const VERSION='5.5.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -91,11 +91,19 @@ export class System{
   closeOf(r){
     if(r.close)return {at:r.close,basis:'公式'};
     if(r.result?.officialClose)return {at:r.result.officialClose,basis:'公式'};
-    const gap=this.roundGap();if(gap==null)return null;
-    const same=[...this.races.values()].filter(x=>x.id!==r.id&&x.venue===r.venue&&x.date===r.date).map(x=>({round:x.round,at:x.close||x.result?.officialClose})).filter(x=>x.at);
-    if(!same.length)return null;
-    const k=same.sort((a,b)=>Math.abs(a.round-r.round)-Math.abs(b.round-r.round))[0];
-    return {at:new Date(Date.parse(k.at)+(r.round-k.round)*gap*60e3).toISOString(),basis:'推定'};
+    const gap=this.roundGap();
+    const same=gap==null?[]:[...this.races.values()].filter(x=>x.id!==r.id&&x.venue===r.venue&&x.date===r.date).map(x=>({round:x.round,at:x.close||x.result?.officialClose})).filter(x=>x.at);
+    if(same.length){
+      const k=same.sort((a,b)=>Math.abs(a.round-r.round)-Math.abs(b.round-r.round))[0];
+      return {at:new Date(Date.parse(k.at)+(r.round-k.round)*gap*60e3).toISOString(),basis:'推定'};
+    }
+    // その日の結果がまだ無いとき：同じ場・同じRの、直近3日の公式締切の時刻（同じ開催は時刻が同じことが多いが、ずれる日もある）
+    for(let d=1;d<=3;d++){
+      const day=new Date(Date.parse(r.date+'T00:00:00Z')-d*864e5).toISOString().slice(0,10);
+      const p=[...this.races.values()].find(x=>x.venue===r.venue&&x.round===r.round&&x.date===day&&x.result?.officialClose);
+      if(p)return {at:new Date(Date.parse(p.result.officialClose)+d*864e5).toISOString(),basis:'前日'};
+    }
+    return null;
   }
 
   // 貼り付け：出走表とオッズ表なら予想、結果表なら照合。何の表かは自動で見分ける。
@@ -117,8 +125,9 @@ export class System{
       const old=this.races.get(id);
       if(old){
         // 締切前の貼り直し：オッズ表が新しければ、最新のオッズで予想し直す（前の予想も記録に残る）
-        const c=this.closeOf(old);
-        if(old.result||!dr['オッズ表']||(!dr['出走表']&&!old.sourcePages?.card)||(c&&Date.parse(now)>=Date.parse(c.at))){delete this.state.drafts[id];items.push({id,state:old.result||!c||Date.parse(now)<Date.parse(c.at)?'記録済み':'締切後',race:this.view(old)});continue}
+        // 断るのは公式の締切が分かっていて過ぎたときだけ。推定の締切は外れることがあるので、受け付けて注意を出す（数えるかは結果が出た時に公式の締切で決める）。
+        const c=this.closeOf(old),past=c&&c.basis==='公式'&&Date.parse(now)>=Date.parse(c.at);
+        if(old.result||!dr['オッズ表']||(!dr['出走表']&&!old.sourcePages?.card)||past){delete this.state.drafts[id];items.push({id,state:past&&!old.result?'締切後':'記録済み',race:this.view(old)});continue}
       }
       if(!old&&(!dr['出走表']||!dr['オッズ表'])){items.push({id,state:'待ち',need:dr['出走表']?'オッズ表':'出走表',label:label(dr['出走表']||dr['オッズ表'])});continue}
       const cardPage=dr['出走表']||{...dr['オッズ表'],kind:'出走表',body:old.sourcePages.card};
@@ -134,7 +143,8 @@ export class System{
       const f=predict(this.brain,race);
       race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),ooda:this.ooda(race,f)};
       this.append(old?'update':'predict',{race});delete this.state.drafts[id];this.rebuild();
-      items.push({id,state:old?'更新':'予想',race:this.view(this.races.get(id))});
+      const after=this.races.get(id),cc=this.closeOf(after),maybeLate=old&&(!cc||Date.parse(now)>=Date.parse(cc.at));
+      items.push({id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after)});
     }
     return {kind:'予想',items};
   }
@@ -177,7 +187,7 @@ export class System{
   ooda(race,f){
     const w=race.weather,c=this.closeOf(race),before=c?Math.round((Date.parse(c.at)-Date.parse(this.now()))/60e3):null;
     return {
-      観察:race.riders.length+'車・全'+race.odds.length+'組のオッズ'+(f.votes!=null?'（票数'+f.votes.toLocaleString('ja-JP')+'票）':'')+(before!=null?'・締切'+before+'分前'+(c.basis==='推定'?'（推定）':''):'')+'・天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+w.source+'）':'不明')+'・学習済み'+f.learned+'R',
+      観察:race.riders.length+'車・全'+race.odds.length+'組のオッズ'+(f.votes!=null?'（票数'+f.votes.toLocaleString('ja-JP')+'票）':'')+(before!=null?'・締切'+before+'分前'+(c.basis==='推定'?'（推定）':c.basis==='前日'?'（前日の時刻から推定）':''):'')+'・天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+w.source+'）':'不明')+'・学習済み'+f.learned+'R',
       状況判断:'混戦度'+f.h.toFixed(3)+' → 区分「'+f.type+'」（境目 '+f.bounds.map(x=>x.toFixed(3)).join('〜')+'、'+f.basis+'）'+(f.drift!=null&&f.drift<1?'。締切までにオッズが'+f.drift.toFixed(2)+'倍まで下がる見込み（これまでの結果から）':''),
       意思決定:'「'+f.type+'」の帯から候補'+f.candidates+'組 → 自信度★'+f.stars+(f.pts?'（'+f.pts[0]+'〜'+f.pts[1]+'点）':'')+' → 予想が市場の'+f.tau+'倍以上の組を'+f.tickets.length+'点（理論の'+f.edge.toFixed(2)+'倍）'+(f.drift!=null&&f.drift<1?'。取りガミ防止：オッズが下がっても払戻が投資を上回る組だけ':''),
       実行:hm(this.now())+'に記録・投資'+f.stake+'円。締切の直前に貼り直すと最新のオッズで予想し直し、結果が出たら勝因・敗因を学習'
@@ -284,8 +294,10 @@ export class System{
     for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap}
     // システム全体のOODA（いまの1周）
     const T=P.check.totals,worstCause=[...P.check.causes].sort((a,b)=>a.yen-b.yen)[0];
-    const ooda={観察:'確定'+T.n+'R（的中'+T.hits+'・計画'+T.planHits.toFixed(1)+'）・結果待ち'+pending.length+'R・貼り直し'+P.do.repaste+'R',
-      状況判断:worstCause&&worstCause.yen<0?'計画との差が最も大きい原因：'+worstCause.name+'（'+(worstCause.yen<0?'−':'+')+Math.abs(Math.round(worstCause.yen)).toLocaleString('ja-JP')+'円）':'計画どおり以上',
+    const strong=P.hyp.filter(h=>h.v==='採用'||h.v==='条件付き採用');
+    const ooda={観察:'確定'+T.n+'R（的中'+T.hits+'・理論'+T.planHits.toFixed(1)+'）・結果待ち'+pending.length+'R・貼り直し'+P.do.repaste+'R',
+      状況判断:(worstCause&&worstCause.yen<0?'理論との差が最も大きいもの：'+worstCause.name+'（−'+Math.abs(Math.round(worstCause.yen)).toLocaleString('ja-JP')+'円'+(worstCause.judge?'・'+worstCause.judge.v:'')+'）。':'理論どおり以上。')+
+        (strong.length?'根拠のある所見：'+strong.map(h=>h.text+'【'+h.v+'】').join('／'):'根拠のある所見はまだありません'),
       意思決定:P.actions.filter(a=>a.who==='システム').map(a=>a.text).join('／')||'いまの方式を続ける',
       実行:'探索ループ'+this.state.loop.rounds+'周・検証中'+this.state.loop.trials.length+'件・採用'+this.adoptions.length+'件'};
     return {version:VERSION,now:this.now(),integrity:this.integrity,counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
@@ -337,7 +349,7 @@ export class System{
         return log('②増やすべきもの','検証に加えた：'+c.change+'（これまでの'+cmp.n+'Rでは1Rあたり'+(-cmp.mean).toFixed(4)+'良い。これから出る結果で確かめる）')}
       return log('⑥メタループ','選別：'+c.change+'（これまでの'+cmp.n+'Rで'+(cmp.mean<0?'良いが検証枠が満杯':'改善なし')+'）');
     }
-    const focus=pdca(this.ledger()).focus;L.focus=focus;
+    const focus=pdca(this.ledger(),{sim:false,drift:this.brain.pools.get('all')||[]}).focus;L.focus=focus;
     const c=proposePolicy(this.pol,r,focus),base=policyOutcome(this.brain.derived,this.pol,ids),cand=policyOutcome(this.brain.derived,c.value,ids),cmp=comparePolicy(base,cand,ids);
     const dup=L.trials.some(t=>canonical(t.value)===canonical(c.value));
     if(cmp.candOnly>cmp.baseOnly&&cmp.candProfit>cmp.baseProfit&&!dup&&L.trials.filter(t=>t.kind==='policy').length<2){

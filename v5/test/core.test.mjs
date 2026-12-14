@@ -259,3 +259,31 @@ test('貼り直しの効果：同じレースの最初と最後の予想を比�
   const worse=pdca(Array.from({length:14},(_,i)=>mk(i,true,false)),{gap:30});
   assert.equal(worse.hyp.find(h=>h.key==='repaste').v,'棄却','貼り直しで悪くなるなら棄却と出す');
 });
+
+// ── Ver.5.5.0
+test('締切の推定：その日の結果が無ければ、同じ場・同じRの前日の公式締切の時刻を使う。断るのは公式の締切を過ぎた時だけ',async()=>{
+  const p=pages[0],at=m=>new Date(Date.parse(p.close)+m*60e3).toISOString();
+  let clock=at(-120);const sys=new System(emptyState(clock),{now:()=>clock});
+  await sys.paste(p.card+'\n'+p.odds);
+  const r=sys.races.get(p.id);
+  // 前日の同じ場・同じRの記録（公式締切つき）を加える
+  const prev={...structuredClone(r),id:p.id.replace(r.date,'X'),date:new Date(Date.parse(r.date+'T00:00:00Z')-864e5).toISOString().slice(0,10)};
+  prev.id=prev.date+'|'+r.venue+'|'+r.round;delete prev.frozen;
+  sys.append('import',{from:'試験',races:[{...prev,result:{kind:'normal',k:p.k,pay:p.pay,officialClose:new Date(Date.parse(p.close)-864e5).toISOString()}}]});sys.rebuild();
+  const c=sys.closeOf(sys.races.get(p.id));assert.equal(c.basis,'前日');assert.equal(c.at,new Date(Date.parse(p.close)).toISOString());
+  clock=at(3);const u=await sys.paste(p.odds.replace(/\n5\.3\n/,'\n4.4\n'));
+  assert.equal(u.items[0].state,'更新','推定の締切を過ぎても断らない（結果が出た時に公式の締切で決める）');assert.equal(u.items[0].maybeLate,true);
+});
+test('並べ方の変数：帯の中を市場の確率の順に並べられる',()=>{
+  for(let i=0;i<20;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
+    const d=decide(ctx,q,'標準',{...policyDefaults,rankBasis:'市場',tau:0},1);
+    const pms=d.tickets.map(t=>ctx.pm[ctx.keys.indexOf(t.k)]);assert.deepEqual(pms,[...pms].sort((a,b)=>b-a));}
+  const p=proposePolicy(policyDefaults,rng(3),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:9});assert.match(p.change,/並べる確率/);
+});
+test('回収率の検定：理論どおりなら払戻がこれより少なくなる確率を、毎回同じ値で出す',()=>{
+  const row=(i,hit)=>({id:'r'+i,date:'2026-12-15',type:'荒れ',stars:3,P:.05,Pq:.06,plan:75,stake:100,hit,back:hit?2000:0,luck:0,drop:0,gami:false,mins:null,repaste:0,sim:[{p:.05,pay:1500}]});
+  const rows=Array.from({length:40},(_,i)=>row(i,false));
+  const a=pdca(rows).hyp.find(h=>h.key==='roi'),b=pdca(rows.map(x=>({...x}))).hyp.find(h=>h.key==='roi');
+  assert.equal(a.p,b.p);assert.ok(a.p<.2&&a.p>0);
+  assert.equal(pdca(rows,{sim:false}).hyp.find(h=>h.key==='roi'),undefined);
+});

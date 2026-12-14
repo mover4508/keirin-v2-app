@@ -7,7 +7,8 @@ export const policyDefaults=Object.freeze({
   bandBasis:'市場', // 3等分に使う確率：「市場」（オッズ）か「予想」（実際の結果で補正された確率）。並び順はどちらも人気順
   gamiQ:.05,       // 取りガミ防止：締切までにオッズが下がる幅の、下から何割の所まで見込むか（5%＝検定と同じ基準）
   ptsMin:[1,1,1,1,1], // ③自信度（★1〜★5）ごとの点数の下限と上限。初めは指針どおり1〜3点で、探索ループが結果で直す
-  ptsMax:[3,3,3,3,3]
+  ptsMax:[3,3,3,3,3],
+  rankBasis:'予想'  // 帯の中で来やすい順に並べる確率：「予想」か「市場」（予想が市場より確かと示せない間は、市場の順も探索ループが試す）
 });
 // 締切までのオッズの動き：的中組の「確定の払戻÷予想時のオッズ」を票数の区分ごとにためる（予想時点より前の結果だけ）。
 export function driftFactor(pools,votes,q){
@@ -47,8 +48,9 @@ export function bandOf(type,cum,bands){
 // 上位3組より下は見ない：確率の低い組の「有利さ」は、ほとんどが推定の誤差のため。オッズ表示の上限（9999.9倍）の組は買わない。
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
-  let idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands)).sort((a,b)=>q[b]-q[a]);
-  if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a])[0]];
+  const by=pol.rankBasis==='市場'?ctx.pm:q;
+  let idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands)).sort((a,b)=>by[b]-by[a]);
+  if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>by[b]-by[a])[0]];
   let pick=idx.slice(0,3).filter(i=>q[i]/ctx.pm[i]>=pol.tau);
   if(!pick.length)pick=[idx[0]];
   // ③自信度に合わせた点数：★ごとの上限まで減らし、下限に足りなければ帯の中で次に来やすい組を足す（上位3組まで）
@@ -56,7 +58,7 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
     const lo=pol.ptsMin?.[star-1]??1,hi=Math.max(lo,pol.ptsMax?.[star-1]??3);
     pick=pick.slice(0,hi);
     for(const i of idx.slice(0,3)){if(pick.length>=lo)break;if(!pick.includes(i))pick.push(i)}
-    pick.sort((a,b)=>q[b]-q[a]);
+    pick.sort((a,b)=>by[b]-by[a]);
   }
   // 取りガミ防止：k点買うなら、締切までにオッズが下がっても（drift倍まで）払戻が投資を上回る組だけ。満たせなければ点数を減らす。
   for(let k=pick.length;k>=1;k--){const ok=pick.filter(i=>ctx.odds[i]*drift>k);if(ok.length>=k||k===1){pick=(ok.length?ok:pick).slice(0,k);break}}
