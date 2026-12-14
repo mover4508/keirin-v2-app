@@ -308,3 +308,12 @@ test('欠車：出走表の（取消）とオッズ0の組を外して予想し�
   const res=await b.paste(page);assert.equal(res.items[0].state,'照合',res.items[0].error);
   assert.equal(res.items[0].race.status,'的中');assert.equal(res.items[0].race.back,920);
 });
+test('得点0.00：着外だけの出走（落車など）は正しい行として読み、1〜3着があれば列ずれとして止める',async()=>{
+  const t=fs.readFileSync(new URL('./fixtures/zero-score-hofu2.txt',import.meta.url),'utf8');
+  const clock='2026-12-14T22:56:00Z',sys=new System(emptyState(clock),{now:()=>clock});
+  const r=await sys.paste(t);assert.equal(r.items[0].state,'予想',r.items[0].error);
+  const m=sys.races.get('2026-12-15|防府|2').riders.find(x=>x.n===6);assert.equal(m.score,null,'0.00は「得点なし」として扱う');
+  const bad=t.replace('3.86\t0.00\t0\t0\t0\t1','3.86\t0.00\t1\t0\t0\t0');assert.notEqual(bad,t);
+  const s2=new System(emptyState(clock),{now:()=>clock});
+  await assert.rejects(s2.paste(bad),/6番車は競走得点0\.00と直近成績が一致しません/);
+});
