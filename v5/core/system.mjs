@@ -14,7 +14,7 @@ import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,
 import {raceLedger,pdca} from './pdca.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='5.6.0';
+export const VERSION='5.7.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -213,7 +213,7 @@ export class System{
     // 区分の見込みと当たり外れ：結果の荒れ具合（払戻を、それまでの記録で3等分した位置）と比べる
     const oP=f?.outlook||d?.oP;if(oP)v.outlook=oP.map(x=>Math.round(100*x));
     if(res?.kind==='normal'&&d?.cuts){const k=payClass(+res.pay,d.cuts);v.resultClass=KUBUN_RESULT[k];v.kubunHit=['堅め','標準','荒れ'].indexOf(v.type)===k;v.cuts=d.cuts}
-    if(res?.kind==='normal'&&d?.review){const x=d.review[0];v.next='次の観察へ：的中組は人気'+x.actualRank+'位・予想'+x.actualQRank+'位・「'+x.actualBand+'」の帯'}
+    if(res?.kind==='normal'&&d?.review){const x=d.review[0];v.next='次の観察へ：的中組は人気'+x.actualRank+'位・予想'+x.actualQRank+'位・払戻は「'+x.actualBand+'」の範囲'}
     if(r.source==='v4'&&d?.decision)v.recalc={type:d.type,tickets:d.decision.tickets.map(t=>({k:t.k,odds:t.odds})),hit:d.hit};
     return v;
   }
@@ -346,7 +346,7 @@ export class System{
           return log('④調整すべきもの','採用：'+t.change+'（新しい'+cmp.n+'Rで市場との差が改善、'+pText(cmp.p)+'、基準'+pText(alpha)+'）')}
         return log('⑤削除すべきもの','不採用：'+t.change+'（新しい'+cmp.n+'Rで改善を示せず、'+pText(cmp.p)+'）');
       }else{
-        const base=policyOutcome(this.brain.derived,this.pol,fresh),cand=policyOutcome(this.brain.derived,t.value,fresh),cmp=comparePolicy(base,cand,fresh,compareMode(this.pol,t.value));
+        const base=policyOutcome(this.brain.derived,this.pol,fresh),cand=policyOutcome(this.brain.derived,withPolicyDefaults(t.value),fresh),cmp=comparePolicy(base,cand,fresh,compareMode(this.pol,withPolicyDefaults(t.value)));
         const m=cmp.candOnly+cmp.baseOnly,need=Math.ceil(Math.log2(1/alpha));
         // 差がほとんど出ない案は、判断までに長くかかりすぎるので見送る（ほかの案を検証できるように枠を空ける）
         if(fresh.length>=20&&(m===0?fresh.length>=40:need/(m/fresh.length)>2*ids.length)){

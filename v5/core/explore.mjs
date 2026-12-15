@@ -29,15 +29,19 @@ export function proposeModel(cfg,r){
   const old=next.pop;next.pop=r2(Math.min(.97,Math.max(.3,old*(f>1?1.05:.95))));return {value:next,change:'人気順の減り方 '+old+'→'+next.pop};
 }
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
-export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type'];
+export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy'];
 export function proposePolicy(pol,r,focus={}){
-  const next={bandBasis:'市場',...structuredClone(pol)},w=POLICY_KINDS.map(k=>Math.max(.01,focus[k]??1)),tot=w.reduce((a,b)=>a+b,0);
+  const next={bandBasis:'市場',...structuredClone(pol)};
+  // 払戻の帯のときは、確率の帯の変数（帯の境目・3等分する確率）は効かないので試さない
+  const off=new Set(next.bandBy==='払戻'?['basis','bands']:[]);
+  const w=POLICY_KINDS.map(k=>off.has(k)?0:Math.max(.01,focus[k]??1)),tot=w.reduce((a,b)=>a+b,0);
   let x=r()*tot,kind=POLICY_KINDS.at(-1);for(const [i,k] of POLICY_KINDS.entries()){if(x<w[i]){kind=k;break}x-=w[i]}
   if(kind==='basis'){const old=next.bandBasis;next.bandBasis=old==='市場'?'予想':'市場';return {value:next,change:'帯を3等分する確率 「'+old+'」→「'+next.bandBasis+'」'}}
   if(kind==='gami'){const old=next.gamiQ??.05,v=r2(Math.min(.5,Math.max(.01,old*(r()<.5?2:.5))));next.gamiQ=v;return {value:next,change:'取りガミ防止で見込むオッズの下がり幅（下から） '+old+'→'+v}}
   if(kind==='bands'){const i=r()<.5?0:1,old=next.bands[i],d=(r()<.5?-1:1)*.05;
     next.bands[i]=r2(Math.min(.9,Math.max(.1,old+d)));if(next.bands[0]>=next.bands[1])return proposePolicy(pol,r,focus);
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+next.bands[i]}}
+  if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
   if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想';next.rankBasis=old==='予想'?'市場':'予想';return {value:next,change:'帯の中で来やすい順に並べる確率 「'+old+'」→「'+next.rankBasis+'」'}}
   if(kind==='pts'){

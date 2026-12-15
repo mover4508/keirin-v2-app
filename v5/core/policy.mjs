@@ -9,7 +9,9 @@ export const policyDefaults=Object.freeze({
   ptsMin:[1,1,1,1,1], // ③自信度（★1〜★5）ごとの点数の下限と上限。初めは指針どおり1〜3点で、探索ループが結果で直す
   ptsMax:[3,3,3,3,3],
   rankBasis:'予想', // 帯の中で来やすい順に並べる確率：「予想」か「市場」（予想が市場より確かと示せない間は、市場の順も探索ループが試す）
-  typeBasis:'混戦度' // ①区分の決め方：「混戦度」（市場の確率の散らばり）か「荒れ具合」（結果の荒れ具合の見込み）。探索ループが、区分と結果の一致で比べる
+  typeBasis:'混戦度', // ①区分の決め方：「混戦度」（市場の確率の散らばり）か「荒れ具合」（結果の荒れ具合の見込み）。探索ループが、区分と結果の一致で比べる
+  bandBy:'払戻'      // 買う帯の決め方：「払戻」（払戻の見込み＝オッズ×締切までの下がりが、結果の荒れ具合の3等分のどこに入るか）か「確率」（人気順に確率を3等分）。
+                    // 5.7.0で「払戻」に：区分の当たり外れと同じ物差しにそろえる。過去156R（その時点より前の記録だけで計算）で的中20→32・損失−15,280→−7,700円。探索ループが「確率」に戻す案も試し続ける
 });
 // 締切までのオッズの動き：的中組の「確定の払戻÷予想時のオッズ」を票数の区分ごとにためる（予想時点より前の結果だけ）。
 export function driftFactor(pools,votes,q){
@@ -69,7 +71,13 @@ export function bandOf(type,cum,bands){
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
   const by=pol.rankBasis==='市場'?ctx.pm:q;
-  let idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands)).sort((a,b)=>by[b]-by[a]);
+  let idx;
+  // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組。
+  // そのレースで3つの荒れ具合のどれかに組が1つも無いときは、帯が重ならないよう、そのレースは確率の帯で分ける。
+  const cls=i=>payClass(ctx.odds[i]*100*(ctx.dmed||1),ctx.cuts);
+  const usePay=pol.bandBy==='払戻'&&ctx.cuts&&[0,1,2].every(c=>[...q.keys()].some(i=>ok(i)&&cls(i)===c));
+  if(usePay){const t=TYPES.indexOf(type);idx=[...q.keys()].filter(i=>ok(i)&&cls(i)===t).sort((a,b)=>by[b]-by[a])}
+  else idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands)).sort((a,b)=>by[b]-by[a]);
   if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>by[b]-by[a])[0]];
   let pick=idx.slice(0,3).filter(i=>q[i]/ctx.pm[i]>=pol.tau);
   if(!pick.length)pick=[idx[0]];
