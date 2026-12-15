@@ -24,6 +24,10 @@ test('サーバー',async t=>{
   t.after(()=>child.kill());
   await new Promise((ok,ng)=>{child.stdout.on('data',d=>String(d).includes('起動しました')&&ok());child.on('exit',c=>ng(Error('exit '+c)));setTimeout(()=>ng(Error('起動しない')),5000)});
   const base='http://127.0.0.1:'+port,token=fs.readFileSync(path.join(home,'token'),'utf8').trim();
+  // 探索ループが回っても、記録（出来事）が変わらなければ state.json は書き直さない。ループの状態は loop.json に書く。
+  assert.ok(fs.existsSync(path.join(home,'loop.json')),'探索ループの状態は別のファイル');
+  const m0=fs.statSync(path.join(home,'state.json')).mtimeMs;await new Promise(r=>setTimeout(r,1500));
+  assert.equal(fs.statSync(path.join(home,'state.json')).mtimeMs,m0,'記録が変わらない間は、記録全体を書き直さない');
   assert.equal((fs.statSync(path.join(home,'token')).mode&0o777).toString(8),'600');
   const post=(body,h={})=>fetch(base+'/api/paste',{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify(body)});
   assert.equal((await post({text:'x'})).status,403,'鍵なしは断る');
