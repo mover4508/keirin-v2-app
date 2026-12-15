@@ -14,7 +14,7 @@ import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,
 import {raceLedger,pdca} from './pdca.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='5.7.1';
+export const VERSION='5.7.2';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
