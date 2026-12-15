@@ -12,8 +12,16 @@ export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a
 const pick=(r,a)=>a[Math.floor(r()*a.length)];
 const r2=x=>Math.round(x*1000)/1000;
 
-export function proposeModel(cfg,r,step=1){
-  const next=withDefaults(cfg),f=(r()<.5?1.3:1/1.3)**step,what=r();
+export const SCOPES=['全体','車立','グレード','種別','区分','票数','日目'];
+export function proposeModel(cfg,r,step=1,mv={}){
+  const next=withDefaults(cfg),base=mv.model??1.3,f=(r()<.5?base:1/base)**step,what=r();
+  // 36エンジンそれぞれの確信の強さ（出した確率を何乗するか）
+  if(r()<.12){const id=1+Math.floor(r()*engines.length),old=next.sharpen[id]??1,v=r2(Math.max(.05,old*f));next.sharpen={...next.sharpen,[id]:v};
+    return {value:next,change:'「'+engines[id-1].name+'」の確信の強さ '+old+'→'+v}}
+  // メタループの学習者の分け方（全体・車立・グレード・種別・区分・票数・日目）：1つ外す／戻す
+  if(r()<.06){const m={...grid,...next.meta},cur=[...m.scope],off=SCOPES.filter(x=>!cur.includes(x));
+    if(off.length&&(r()<.5||cur.length<=1)){const k=off[Math.floor(r()*off.length)];next.meta.scope=[...cur,k];return {value:next,change:'学習者の分け方に「'+k+'」を戻す'}}
+    if(cur.length>1){const k=cur[Math.floor(r()*cur.length)];next.meta.scope=cur.filter(x=>x!==k);return {value:next,change:'学習者の分け方から「'+k+'」を外す'}}}
   // 人気薄の過大評価の補正 γ：候補の範囲（端を外へ／内へ）と、使い始める件数
   if(r()<.1){const g={...next.gamma},k=r();
     if(k<.4){const old=g.hi,v=r2(f>1?old+.25*step:Math.max(g.lo+.1,old-.25*step));g.hi=v;next.gamma=g;return {value:next,change:'人気薄の補正 γ の候補の上の端 '+old+'→'+v}}
@@ -40,25 +48,26 @@ export function proposeModel(cfg,r,step=1){
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
 export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','payQ','starQ','minN'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
-export function proposePolicy(pol,r,focus={},step=1){
+export function proposePolicy(pol,r,focus={},step=1,mv={}){
+  const E=mv.edge??.05,TF=mv.tau??1.1,GF=mv.gami??2;
   const next={bandBasis:'市場',...structuredClone(pol)},D=pol=>({...pol});
   // 払戻の帯のときは、確率の帯の変数（帯の境目・3等分する確率）は効かないので試さない
   const off=new Set(next.bandBy==='払戻'?['basis','bands']:[]);
   const w=POLICY_KINDS.map(k=>off.has(k)?0:Math.max(.01,focus[k]??1)),tot=w.reduce((a,b)=>a+b,0);
   let x=r()*tot,kind=POLICY_KINDS.at(-1);for(const [i,k] of POLICY_KINDS.entries()){if(x<w[i]){kind=k;break}x-=w[i]}
-  const sign=r()<.5?-1:1,again=()=>proposePolicy(pol,r,focus,step);
+  const sign=r()<.5?-1:1,again=()=>proposePolicy(pol,r,focus,step,mv);
   if(kind==='basis'){const old=next.bandBasis;next.bandBasis=old==='市場'?'予想':'市場';return {value:next,change:'帯を3等分する確率 「'+old+'」→「'+next.bandBasis+'」'}}
-  if(kind==='gami'){const old=next.gamiQ??.05,v=r2(Math.min(.99,Math.max(.001,old*2**(sign*step))));if(v===old)return again();next.gamiQ=v;return {value:next,change:'取りガミ防止で見込むオッズの下がり幅（下から） '+old+'→'+v}}
-  if(kind==='bands'){const i=r()<.5?0:1,v=edgeMove(next.bands,i,sign*.05*step);if(!v)return again();const old=next.bands[i];next.bands=v;
+  if(kind==='gami'){const old=next.gamiQ??.05,v=r2(Math.min(.99,Math.max(.001,old*GF**(sign*step))));if(v===old)return again();next.gamiQ=v;return {value:next,change:'取りガミ防止で見込むオッズの下がり幅（下から） '+old+'→'+v}}
+  if(kind==='bands'){const i=r()<.5?0:1,v=edgeMove(next.bands,i,sign*E*step);if(!v)return again();const old=next.bands[i];next.bands=v;
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+v[i]}}
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
   if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
   if(kind==='cap'){const old=next.ptsCap??3,v=Math.max(1,old+sign*Math.max(1,Math.round(step)));if(v===old)return again();next.ptsCap=v;
     return {value:next,change:'1レースの点数の上限 '+old+'点→'+v+'点'}}
-  if(kind==='typeQ'||kind==='payQ'){const k=kind,i=r()<.5?0:1,arr=next[k]||[1/3,2/3],v=edgeMove(arr,i,sign*.05*step);if(!v)return again();next[k]=v;
+  if(kind==='typeQ'||kind==='payQ'){const k=kind,i=r()<.5?0:1,arr=next[k]||[1/3,2/3],v=edgeMove(arr,i,sign*E*step);if(!v)return again();next[k]=v;
     return {value:next,change:(k==='typeQ'?'①区分の境目（レースの割合）':'払戻の荒れ具合の境目（払戻の割合）')+(i?' 標準｜荒れ ':' 堅め｜標準 ')+r2(arr[i])+'→'+v[i]}}
-  if(kind==='starQ'){const arr=next.starQ||[.2,.4,.6,.8],i=Math.floor(r()*arr.length),v=edgeMove(arr,i,sign*.05*step);if(!v)return again();next.starQ=v;
+  if(kind==='starQ'){const arr=next.starQ||[.2,.4,.6,.8],i=Math.floor(r()*arr.length),v=edgeMove(arr,i,sign*E*step);if(!v)return again();next.starQ=v;
     return {value:next,change:'自信度★'+(i+1)+'と★'+(i+2)+'の境目（割合） '+r2(arr[i])+'→'+v[i]}}
   if(kind==='minN'){const N={...(next.minN||{hist:9,pay:15,drift:10,star:10})},ks=Object.keys(N),k=ks[Math.floor(r()*ks.length)],old=N[k],v=Math.max(2,Math.round(old*2**(sign*Math.max(.5,step)*.5)));
     if(v===old)return again();N[k]=v;next.minN=N;const nm={hist:'区分',pay:'払戻の境目',drift:'オッズの下がり',star:'自信度'}[k];
@@ -72,7 +81,7 @@ export function proposePolicy(pol,r,focus={},step=1){
     next.ptsMin=lo;next.ptsMax=hi;
     return {value:next,change:'自信度★'+(s+1)+'の点数 '+was+'→'+lo[s]+'〜'+hi[s]+'点'+(lo[s]===0?'（基準を満たす組が無ければ見送り）':'')};
   }
-  const old=next.tau;next.tau=r2(Math.max(.01,old*1.1**(sign*step)));if(next.tau===old)return again();
+  const old=next.tau;next.tau=r2(Math.max(.01,old*TF**(sign*step)));if(next.tau===old)return again();
   return {value:next,change:'買う基準（市場の何倍以上） '+old+'→'+next.tau};
 }
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。

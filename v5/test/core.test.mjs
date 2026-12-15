@@ -420,12 +420,38 @@ test('案は全部の変数から出て、値は正しい範囲に収まる',()=
     assert.ok((v.ptsMin||[]).every((x,k)=>x>=0&&x<=(v.ptsMax?.[k]??3)))}
   for(const k of ['1レースの点数の上限','①区分の境目（レースの割合）','払戻の荒れ具合の境目（払戻の割合）','自信度★','区分を記録の割合で決め始める件数','買う基準（市場の何倍以上）'])assert.ok([...seen].some(x=>k.startsWith(x)||x.startsWith(k.split(' ')[0])),k);
 });
-test('変数の一覧：固定は1点100円だけ（採用の基準は理由つきで直さない）。探索ループは枠の数と案を動かす幅を自分で直す',()=>{
+test('変数の一覧：固定は1点100円だけ。探索ループは枠の数・案を動かす幅・採用の基準も自分で直す',()=>{
   const races=Array.from({length:40},(_,i)=>fake(i,7));
   const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
   sys.append('import',{from:'試験',races});sys.rebuild();
   const v=sys.summary().learning.vars;assert.deepEqual(v.filter(x=>x.how==='固定').map(x=>x.name),['1点の金額']);
-  assert.ok(v.some(x=>x.how==='固定（理由あり）'&&x.name==='採用の基準'));
+  assert.ok(v.some(x=>x.name==='採用の基準'&&x.how.includes('後検証')));
   for(let i=0;i<30;i++)sys.exploreOnce();
   const P=sys.state.loop.params;assert.ok(P.slots>=1&&P.step>0&&Array.isArray(P.screen));
+});
+
+// ── 5.11.0 すべて変数
+import {LOOP_DEFAULTS,loopParams} from '../core/system.mjs';
+import {withDefaults as wd} from '../core/engines.mjs';
+test('採用の基準も変数：後検証の外れが多ければ厳しく、少なければ緩める（結果そのものではなく、採用後の新しい結果で決める）',()=>{
+  const races=Array.from({length:60},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  const L=sys.state.loop;L.params=loopParams({postMin:3,rel:{minFresh:1,zeroFresh:40,factor:2}});
+  // 前の値＝今の値の「外れ」後検証を3件（前の値より悪くない＝当たり）にして、基準が緩むことを確かめる
+  L.post=[0,1,2].map(i=>({kind:i%2?'model':'policy',prev:i%2?sys.cfg:sys.pol,value:i%2?sys.cfg:sys.pol,change:'試験'+i,since:-1,done:false}));
+  for(let i=0;i<6;i++)sys.exploreOnce();
+  assert.ok(L.post.every(a=>a.done&&a.ok));assert.ok(L.params.alpha>LOOP_DEFAULTS.alpha,'外れが無ければ少し緩める');
+  assert.ok(L.params.alpha<=L.params.alphaMax);
+  L.post.push(...[0,1,2,3,4].map(i=>({kind:'policy',done:true,ok:false})));const before=L.params.alpha;
+  L.post.push({kind:'policy',prev:{...sys.pol,tau:.01},value:sys.pol,change:'外れ',since:-1,done:false});
+  for(let i=0;i<4;i++)sys.exploreOnce();
+  assert.ok(L.params.alpha<before,'外れが多ければ厳しくする');
+});
+test('36エンジンそれぞれの確信の強さと、学習者の分け方も探索ループが試す',()=>{
+  const r=fake(3,7),ctx=context(r,null),a=runEngines(ctx,new Memory(),wd({})),b=runEngines(ctx,new Memory(),wd({sharpen:{2:2}}));
+  assert.notDeepEqual(Array.from(b[1]),Array.from(a[1]));assert.deepEqual(Array.from(b[0]),Array.from(a[0]));
+  const z=Array.from(b[1]).reduce((s,x)=>s+Math.exp(x),0);assert.ok(Math.abs(z-1)<1e-9,'確率の合計は1のまま');
+  const rr=rng(21),seen=new Set();for(let i=0;i<400;i++)seen.add(proposeModel(withDefaults({}),rr).change.replace(/「.*」/,'「」').split(' ')[0]);
+  assert.ok([...seen].some(x=>x.includes('確信の強さ')));assert.ok([...seen].some(x=>x.startsWith('学習者の分け方')));
 });
