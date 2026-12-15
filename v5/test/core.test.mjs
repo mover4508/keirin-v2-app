@@ -114,9 +114,10 @@ test('以前に採用された値にも、新しい変数の初期値が足さ�
 });
 test('探索ループは、メタループの変数と帯の決め方も試す',()=>{
   const r=rng(7),seen=new Set();
-  for(let i=0;i<300;i++){const m=proposeModel(withDefaults({}),r);seen.add(m.change.split(' ')[0]);const p=proposePolicy(withPolicyDefaults({}),r);seen.add(p.change.split(' ')[0]);
-    assert.ok(p.value.bands[0]<p.value.bands[1])}
-  for(const k of ['初めに市場へ置く重み','確信の強さの候補','直す速さの候補','帯を3等分する確率'])assert.ok([...seen].some(x=>x.startsWith(k.split(' ')[0])),k);
+  for(let i=0;i<300;i++){const m=proposeModel(withDefaults({}),r);seen.add(m.change.split(' ')[0]);
+    for(const bandBy of ['払戻','確率']){const p=proposePolicy(withPolicyDefaults({bandBy}),r);seen.add(bandBy+':'+p.change.split(' ')[0]);assert.ok(p.value.bands[0]<p.value.bands[1])}}
+  for(const k of ['初めに市場へ置く重み','確信の強さの候補','直す速さの候補','確率:帯を3等分する確率','払戻:買う帯の決め方','確率:買う帯の決め方'])assert.ok([...seen].some(x=>x.startsWith(k.split(' ')[0])),k);
+  assert.ok(![...seen].some(x=>x.startsWith('払戻:帯を3等分')||x.startsWith('払戻:標準と荒れの帯の境目')||x.startsWith('払戻:堅めと標準の帯の境目')),'払戻の帯では、確率の帯の変数を試さない');
 });
 test('帯を「予想」の確率で3等分しても、人気順のまま重ならない',()=>{
   const r=fake(3,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(j%3?1.2:.6));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
@@ -235,7 +236,7 @@ test('自信度ごとの点数：★の上限と下限で、点数と買い目�
       assert.ok(many.tickets.length===1||many.tickets.every(t=>t.odds>many.tickets.length));
     }
   }
-  const p=proposePolicy(policyDefaults,rng(5),{basis:0,gami:0,bands:0,tau:0,pts:100});assert.ok(p.change.startsWith('自信度★'));
+  const p=proposePolicy(policyDefaults,rng(5),{basis:0,gami:0,bands:0,tau:0,pts:100,rank:0,type:0,bandBy:0});assert.ok(p.change.startsWith('自信度★'));
 });
 
 // ── Ver.5.4.0：判定（行動規範）。誤った前提・データ不足・偶然を「採用」にしないことを確かめる評価の試験
@@ -278,7 +279,7 @@ test('並べ方の変数：帯の中を市場の確率の順に並べられる',
   for(let i=0;i<20;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
     const d=decide(ctx,q,'標準',{...policyDefaults,rankBasis:'市場',tau:0},1);
     const pms=d.tickets.map(t=>ctx.pm[ctx.keys.indexOf(t.k)]);assert.deepEqual(pms,[...pms].sort((a,b)=>b-a));}
-  const p=proposePolicy(policyDefaults,rng(3),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:9});assert.match(p.change,/並べる確率/);
+  const p=proposePolicy(policyDefaults,rng(3),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:9,type:0,bandBy:0});assert.match(p.change,/並べる確率/);
 });
 test('回収率の検定：理論どおりなら払戻がこれより少なくなる確率を、毎回同じ値で出す',()=>{
   const row=(i,hit)=>({id:'r'+i,date:'2026-12-15',type:'荒れ',stars:3,P:.05,Pq:.06,plan:75,stake:100,hit,back:hit?2000:0,luck:0,drop:0,gami:false,mins:null,repaste:0,sim:[{p:.05,pay:1500}]});
@@ -340,5 +341,19 @@ test('区分の決め方の比較は、的中ではなく「区分と結果の�
   const mode=compareMode(policyDefaults,{...policyDefaults,typeBasis:'荒れ具合'});assert.equal(mode,'agree');
   const cmp=comparePolicy(base,cand,['a','b','c'],mode);assert.equal(cmp.candOnly,2);assert.equal(cmp.baseOnly,0);assert.ok(better(cmp));
   assert.equal(compareMode(policyDefaults,{...policyDefaults,tau:1.1}),'hit');
-  const p=proposePolicy(policyDefaults,rng(4),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:0,type:9});assert.match(p.change,/区分の決め方/);
+  const p=proposePolicy(policyDefaults,rng(4),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:0,type:9,bandBy:0});assert.match(p.change,/区分の決め方/);
+});
+
+// ── 5.7.0 買う帯を払戻の荒れ具合で
+test('払戻の帯：区分と同じ荒れ具合の払戻の組から買い、帯どうしは重ならない。荒れで低い払戻の組は買わない',()=>{
+  const cuts=[500,1500];
+  for(let i=0;i<30;i++){const r=fake(i,7),ctx=context(r,null);ctx.cuts=cuts;ctx.dmed=.9;const q=ctx.pm;
+    const cls=k=>payClass(ctx.odds[ctx.keys.indexOf(k)]*100*.9,cuts);
+    const seen=new Map();
+    for(const [t,type] of ['堅め','標準','荒れ'].entries()){const d=decide(ctx,q,type,{...policyDefaults,bandBy:'払戻',tau:0},1);
+      const all=[0,1,2].every(c=>ctx.keys.some((k,j)=>ctx.odds[j]<9999&&cls(k)===c));
+      if(all)assert.ok(d.tickets.every(x=>cls(x.k)===t),type);
+      if(type==='荒れ'&&all)assert.ok(d.tickets.every(x=>x.odds*100*.9>=1500));
+      for(const x of d.tickets){assert.ok(!seen.has(x.k)||seen.get(x.k)===type,'帯が重ならない');seen.set(x.k,type)}}
+  }
 });
