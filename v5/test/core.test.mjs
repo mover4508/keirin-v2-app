@@ -427,7 +427,7 @@ test('変数の一覧：固定は1点100円だけ。探索ループは枠の数�
   const v=sys.summary().learning.vars;assert.deepEqual(v.filter(x=>x.how==='固定').map(x=>x.name),['1点の金額']);
   assert.ok(v.some(x=>x.name==='採用の基準'&&x.how.includes('後検証')));
   for(let i=0;i<30;i++)sys.exploreOnce();
-  const P=sys.state.loop.params;assert.ok(P.slots>=1&&P.step>0&&Array.isArray(P.screen));
+  const P=sys.state.loop.params;assert.ok(P.slots>=1&&P.steps.model>0&&P.steps.policy>0&&Array.isArray(P.screens.model)&&Array.isArray(P.screens.policy));
 });
 
 // ── 5.11.0 すべて変数
@@ -521,3 +521,22 @@ test('自信度★の元：期待値・有利さ・当たる確率を出し、�
   const f=predict(b,fake(99,7));assert.equal(f.starBasis,'期待値');assert.ok(f.starValue>0&&f.stars>=1&&f.stars<=5);
   const rr=rng(3),seen=new Set();for(let i=0;i<600;i++)seen.add(proposePolicy(policyDefaults,rr).change.split(' ')[0]);assert.ok(seen.has('②自信度★の元'));
 });
+
+// ── 5.14.0 案を動かす幅の暴走を直す
+test('案を動かす幅：幅で大きさが変わらない案は数えない。予想と買い方で別々に持ち、範囲の中に収める。前の版の暴走した幅は初めの値に戻す',()=>{
+  const rp=rng(11);let tog=0,sc=0;
+  for(let i=0;i<400;i++){const c=proposePolicy(policyDefaults,rp,{},1);if(/「/.test(c.change)&&!/点数/.test(c.change)){assert.ok(!c.scaled,c.change);tog++}if(c.scaled)sc++}
+  assert.ok(tog>0&&sc>0);
+  // 端で止まる大きさの案は、幅で決まった案ではない
+  const rb=rng(5);for(let i=0;i<300;i++){const c=proposePolicy(policyDefaults,rb,{},5000);if(/取りガミ/.test(c.change))assert.ok(!c.scaled,c.change)}
+  const rm=rng(9);for(let i=0;i<300;i++){const c=proposeModel(wd({}),rm,1);if(/学習者の分け方|控えめさ|人気順の減り方|候補 /.test(c.change))assert.ok(!c.scaled,c.change)}
+  const races=Array.from({length:40},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  const L=sys.state.loop;L.params={...loopParams({}),step:1567.8859,screen:[true,false]};
+  for(let i=0;i<200;i++)sys.exploreOnce();
+  const P=L.params;assert.equal(P.step,undefined);assert.equal(P.screen,undefined);
+  assert.ok((L.metaLog||[]).some(x=>x.text.startsWith('案を動かす幅を初めの値1に戻した')));
+  for(const k of ['model','policy'])assert.ok(P.steps[k]>=P.stepMin&&P.steps[k]<=P.stepMax,k+' '+P.steps[k]);
+});
+
