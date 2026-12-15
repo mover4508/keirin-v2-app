@@ -14,7 +14,7 @@ import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,
 import {raceLedger,pdca} from './pdca.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='5.7.0';
+export const VERSION='5.7.1';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -334,6 +334,15 @@ export class System{
     const log=(category,text,extra={})=>{const e={round,at:this.now(),kind:kind==='model'?'予想':'買い方',category,text,...extra};L.log.push(e);if(L.log.length>300)L.log.splice(0,L.log.length-300);L.counts[category]=(L.counts[category]||0)+1;return e};
     const races=[...this.races.values()],ids=races.filter(settled).map(x=>x.id);
     if(ids.length<5)return log('①必要なもの','確定したレースが'+ids.length+'Rのため、比べられません。結果表の貼り付けが必要です。');
+    // ⑤削除すべきもの：いまの買い方では効かない変数だけを変える検証は見送る（例：買う帯を払戻で決めるとき、確率の帯の境目はほとんど効かない）
+    if(kind==='policy'&&this.pol.bandBy==='払戻'){
+      const inert=new Set(['bands','bandBasis']);
+      for(const t of [...L.trials].filter(t=>t.kind==='policy')){
+        const v=withPolicyDefaults(t.value),diff=Object.keys(v).filter(k=>canonical(v[k])!==canonical(this.pol[k]));
+        if(diff.length&&diff.every(k=>inert.has(k))){L.trials=L.trials.filter(x=>x!==t);
+          return log('⑤削除すべきもの','見送り：'+t.change+'（買う帯を払戻の荒れ具合で決めているため、この変数はほとんど効かない。枠を空けます）')}
+      }
+    }
     // 検証中の案を、加えた後に出た結果だけで確かめる
     for(const t of [...L.trials].filter(t=>t.kind===kind)){
       const fresh=ids.filter(id=>(this.resultSeq.get(id)||0)>t.since);t.progress=fresh.length;
