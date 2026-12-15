@@ -125,3 +125,4 @@ dl.ooda dt{font-weight:800;color:var(--kin)}dl.ooda dd{margin:0}
 .prow .ptime.past{color:var(--kin);font-weight:700}.prow .ptime.soon{color:var(--wakatake)}
 .prow[open]>summary{border-bottom-left-radius:0;border-bottom-right-radius:0}
 .prow>.card{margin-top:0;border-top-left-radius:0;border-top-right-radius:0}
+.ticket.skip{opacity:.7;border-style:dashed}

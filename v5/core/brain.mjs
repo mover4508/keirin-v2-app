@@ -3,11 +3,11 @@
 import {context,runEngines,Memory,defaults,remember,withDefaults} from './engines.mjs';
 import {Meta} from './meta.mjs';
 import {calProbs} from './money.mjs';
-import {classify,decide,stars,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,bestGamma,outlookP,GAMMAS} from './policy.mjs';
+import {classify,decide,stars,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,outlookP,SEED,gammaGrid} from './policy.mjs';
 import {review} from './review.mjs';
 
 // 区分の境目の初期値（Ver.4の記録87件の混戦度を、車立てごとに3等分して計算した値）。過去のレースが9件たまれば、その実データに切り替わる。
-export const SEED=Object.freeze({all:[.8249,.8625],5:[.8249,.8625],6:[.8249,.8625],7:[.8152,.858],9:[.8621,.8933]});
+export {SEED};
 export const timeOf=r=>Date.parse(r.close||r.result?.officialClose||r.at);
 export const settled=r=>r.result?.kind==='normal';
 // 天候：予想の時に取得した値。Ver.4から引き継いだレースは予想時の天候がないため、結果表の天候で代える（参考）。
@@ -16,26 +16,27 @@ export const weatherOf=r=>r.weather?.sky?r.weather:r.source==='v4'&&r.result?.ob
 function step(r,B){
   const ctx=context(r,weatherOf(r)),logs=runEngines(ctx,B.mem,B.cfg);
   // ①区分：混戦度と、結果の荒れ具合の見込みの両方を出し、決め方の変数（typeBasis）で選ぶ
-  const all=B.pools.get('all')||[],med=all.length>=10?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;
-  const cuts=payCuts(B.kb.pays,ctx.field),gamma=bestGamma(B.kb.ll,B.kb.n),oP=outlookP(ctx,{gamma,drift:med,cuts}),o=oP?oP[1]+2*oP[2]:null;
+  const N=B.pol.minN||policyDefaults.minN,all=B.pools.get('all')||[],med=all.length>=N.drift?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;
+  const cuts=payCuts(B.kb.pays,ctx.field,B.pol.payQ,N.pay),gamma=B.kb.best(),oP=outlookP(ctx,{gamma,drift:med,cuts}),o=oP?oP[1]+2*oP[2]:null;
   ctx.cuts=cuts;ctx.dmed=med;ctx.gamma=gamma;
   const histO=B.hist.filter(x=>x.o!=null).map(x=>({field:x.field,h:x.o}));
-  const clsH=classify(ctx.h,B.hist,ctx.field,B.seed);
-  const cls=B.pol.typeBasis==='荒れ具合'&&o!=null&&histO.length>=9?{...classify(o,histO,ctx.field,null),by:'荒れ具合',value:o}:{...clsH,by:'混戦度',value:ctx.h};
+  const clsH=classify(ctx.h,B.hist,ctx.field,B.seed,B.pol.typeQ,N.hist);
+  const cls=B.pol.typeBasis==='荒れ具合'&&o!=null&&histO.length>=N.hist?{...classify(o,histO,ctx.field,null,B.pol.typeQ,N.hist),by:'荒れ具合',value:o}:{...clsH,by:'混戦度',value:ctx.h};
   const tags={...ctx.tagsBase,type:cls.type};
   const trace=B.meta.predict(logs,r,tags),q=trace.q;
   // ②自信度は、まず指針どおり（1〜3点）に選んだときの有利さで決め、③その自信度に合わせて点数と買い目を決める
-  const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ),first=decide(ctx,q,cls.type,B.pol,drift),star=stars(first.edge,B.edges);
+  const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ,N.drift),first=decide(ctx,q,cls.type,B.pol,drift),star=stars(first.edge,B.edges,B.pol.starQ,N.star,B.pol.starInit);
   const decision=decide(ctx,q,cls.type,B.pol,drift,star);
   return {ctx,logs,trace,q,cls,tags,decision,star,edge0:first.edge,o,oP,cuts,gamma};
 }
 const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=>({k:ctx.keys[i],q:q[i],pm:ctx.pm[i],odds:ctx.odds[i]}));
 
-const newKb=()=>({pays:[],ll:GAMMAS.map(()=>0),n:0});
+// 人気薄の過大評価の補正（γ）：候補の範囲と、使い始める件数は変数（cfg.gamma）。いちばん当てはまる γ が範囲の端なら、端の外の値も試す案を探索ループが出す。
+const newKb=cfg=>{const G=gammaGrid(cfg?.gamma);return {pays:[],G,ll:G.map(()=>0),n:0,min:cfg?.gamma?.min??20,best(){if(this.n<this.min)return 1;let b=0;for(let i=1;i<this.ll.length;i++)if(this.ll[i]>this.ll[b])b=i;return this.G[b]}}};
 export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=true}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
   const list=[...races].sort((a,b)=>timeOf(a)-timeOf(b)||a.id.localeCompare(b.id));
-  const B={mem:new Memory(),meta:new Meta(cfg.meta),hist:[],edges:[],cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),kb:newKb()};
+  const B={mem:new Memory(),meta:new Meta(cfg.meta),hist:[],edges:[],cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),kb:newKb(cfg)};
   for(const r of list){
     let s;
     try{s=step(r,B)}catch(e){B.derived.set(r.id,{error:e.message});continue}
@@ -55,7 +56,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
         remember(B.mem,ctx,r.result.k);
         // 区分の荒れ具合の学習：払戻の3等分の材料と、人気薄の過大評価の補正（γ ごとの当てはまり）
         B.kb.pays.push({field:ctx.field,pay:+r.result.pay});B.kb.n++;
-        GAMMAS.forEach((g,i)=>{let s=0;for(const p of ctx.pm)s+=p**g;B.kb.ll[i]+=g*Math.log(ctx.pm[y])-Math.log(s)});
+        B.kb.G.forEach((g,i)=>{let s=0;for(const p of ctx.pm)s+=p**g;B.kb.ll[i]+=g*Math.log(ctx.pm[y])-Math.log(s)});
       }
     }
     // 締切までのオッズの動き（的中組の 確定の払戻÷予想時のオッズ）。同着も含む。

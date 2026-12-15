@@ -12,9 +12,10 @@ export const grid=Object.freeze({
   mix:[.3,1,3],                 // 2段目より上の直す速さ
   share:.005,                   // 一度信じなくなったものにも少し戻す（負のスパイラル・固まり過ぎを防ぐ）
   floor:1e-4,                   // 1段目の重みの下限（どのエンジンも完全には捨てない）
-  prior:.8                      // 初めの重みのうち、市場（エンジン1）に置く割合
+  prior:.8,                     // 初めの重みのうち、市場（エンジン1）に置く割合
+  levelEvery:10                 // メタループの段を増やす間隔：段の数＝2＋log2(1＋確定レース数÷この値)（上限なし）
 });
-export const levelsFor=n=>2+Math.floor(Math.log2(1+n/10));
+export const levelsFor=(n,every=10)=>2+Math.floor(Math.log2(1+n/every));
 const E=engines.length;
 // 初めの重み：市場（エンジン1）を中心に置き、ほかのエンジンは結果で効くと分かった分だけ重くなる。
 const prior=m=>{const w=new Float64Array(E).fill((1-m)/(E-1));w[0]=m;return w};
@@ -32,7 +33,7 @@ export class Meta{
     this.levels=[];this.loss={top:0,market:0};this.ensure();
   }
   ensure(){
-    const want=levelsFor(this.n);
+    const want=levelsFor(this.n,this.g.levelEvery??10);
     while(this.levels.length+1<want){
       const inputs=this.levels.length?this.levels.at(-1).length:this.learners.length;
       this.levels.push(this.g.mix.map(rate=>({rate,v:new Float64Array(inputs).fill(1/inputs),loss:0})));

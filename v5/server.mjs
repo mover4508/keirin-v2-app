@@ -75,7 +75,7 @@ async function doBackup(reason){
 let queue=Promise.resolve();
 const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
 
-// 探索ループ：上限なく回し続ける。1周にかかった時間の20倍は休む（スマホの計算の5%以内）。記録が増えて1周が重くなっても、電池を使い切らない。
+// 探索ループ：上限なく回し続ける。1周にかかった時間を、計算の割合（変数・初め5%）で割った間隔で回す。記録が増えて1周が重くなっても、電池を使い切らない。
 let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0};
 function loopTick(){
   serial(()=>{
@@ -84,7 +84,7 @@ function loopTick(){
       if(sys.state.events.length>before){save();doBackup('採用').catch(x=>log('保存：',x.message));log('採用：',e.text)}
       else if(Date.now()-lastLoopSave>60000){saveLoop();lastLoopSave=Date.now()}}
     catch(e){log('探索ループ：',e.message)}
-    loopInfo.last=Date.now()-t0;loopInfo.every=Math.max(LOOP_MS,20*loopInfo.last);
+    loopInfo.last=Date.now()-t0;loopInfo.every=Math.max(LOOP_MS,loopInfo.last/Math.max(.001,sys.state.loop.params?.share??.05));
   }).finally(()=>setTimeout(loopTick,loopInfo.every));
 }
 setTimeout(loopTick,LOOP_MS);

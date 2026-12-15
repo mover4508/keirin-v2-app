@@ -236,7 +236,7 @@ test('自信度ごとの点数：★の上限と下限で、点数と買い目�
       assert.ok(many.tickets.length===1||many.tickets.every(t=>t.odds>many.tickets.length));
     }
   }
-  const p=proposePolicy(policyDefaults,rng(5),{basis:0,gami:0,bands:0,tau:0,pts:100,rank:0,type:0,bandBy:0});assert.ok(p.change.startsWith('自信度★'));
+  const p=proposePolicy(policyDefaults,rng(5),only('pts'));assert.ok(p.change.startsWith('自信度★'));
 });
 
 // ── Ver.5.4.0：判定（行動規範）。誤った前提・データ不足・偶然を「採用」にしないことを確かめる評価の試験
@@ -279,7 +279,7 @@ test('並べ方の変数：帯の中を市場の確率の順に並べられる',
   for(let i=0;i<20;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
     const d=decide(ctx,q,'標準',{...policyDefaults,rankBasis:'市場',tau:0},1);
     const pms=d.tickets.map(t=>ctx.pm[ctx.keys.indexOf(t.k)]);assert.deepEqual(pms,[...pms].sort((a,b)=>b-a));}
-  const p=proposePolicy(policyDefaults,rng(3),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:9,type:0,bandBy:0});assert.match(p.change,/帯の中の並べ方/);
+  const p=proposePolicy(policyDefaults,rng(3),only('rank'));assert.match(p.change,/帯の中の並べ方/);
 });
 test('回収率の検定：理論どおりなら払戻がこれより少なくなる確率を、毎回同じ値で出す',()=>{
   const row=(i,hit)=>({id:'r'+i,date:'2026-12-15',type:'荒れ',stars:3,P:.05,Pq:.06,plan:75,stake:100,hit,back:hit?2000:0,luck:0,drop:0,gami:false,mins:null,repaste:0,sim:[{p:.05,pay:1500}]});
@@ -320,8 +320,9 @@ test('得点0.00：着外だけの出走（落車など）は正しい行とし�
 });
 
 // ── 5.6.0 区分の当たり外れと、区分の決め方の変数
-import {payCuts,payClass,outlookP,GAMMAS} from '../core/policy.mjs';
-import {comparePolicy,compareMode,better} from '../core/explore.mjs';
+import {payCuts,payClass,outlookP,GAMMAS,classify,stars} from '../core/policy.mjs';
+import {comparePolicy,compareMode,better,POLICY_KINDS} from '../core/explore.mjs';
+const only=k=>Object.fromEntries(POLICY_KINDS.map(x=>[x,x===k?1000:0]));
 test('区分：結果の荒れ具合（払戻の3等分）と見込みを、その時点より前の記録だけで出す',()=>{
   assert.equal(payCuts([{field:7,pay:500}],7),null,'少なければ境目を出さない');
   const pays=Array.from({length:30},(_,i)=>({field:7,pay:100*(i+1)}));const c=payCuts(pays,7);
@@ -341,7 +342,7 @@ test('区分の決め方の比較は、的中ではなく「区分と結果の�
   const mode=compareMode(policyDefaults,{...policyDefaults,typeBasis:'荒れ具合'});assert.equal(mode,'agree');
   const cmp=comparePolicy(base,cand,['a','b','c'],mode);assert.equal(cmp.candOnly,2);assert.equal(cmp.baseOnly,0);assert.ok(better(cmp));
   assert.equal(compareMode(policyDefaults,{...policyDefaults,tau:1.1}),'hit');
-  const p=proposePolicy(policyDefaults,rng(4),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:0,type:9,bandBy:0});assert.match(p.change,/区分の決め方/);
+  const p=proposePolicy(policyDefaults,rng(4),only('type'));assert.match(p.change,/区分の決め方/);
 });
 
 // ── 5.7.0 買う帯を払戻の荒れ具合で
@@ -383,4 +384,74 @@ test('資金管理：試算は毎回同じ値で、落ち込み・連続不的�
   const ci=bootstrapROI(Array.from({length:30},(_,i)=>({stake:100,back:i%3?0:240})));assert.ok(ci[0]<.8&&ci[1]>.8);
   assert.equal(moneyOutlook(races.slice(0,5)),null,'少なければ見通しを出さない');
   const o=moneyOutlook(races,{n:50});assert.ok(o.dd95>=0&&o.q05<=o.q95);
+});
+
+// ── 5.10.0 固定は1点100円だけ
+test('点数の上限と見送りも変数：上限4点まで買え、下限0なら基準を満たす組が無い時に見送る',()=>{
+  let four=0,skip=0;
+  for(let i=0;i<40;i++){const r=fake(i,9),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.6*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
+    const d4=decide(ctx,q,'荒れ',{...policyDefaults,bandBy:'確率',ptsCap:4,ptsMin:[4,4,4,4,4],ptsMax:[4,4,4,4,4],tau:0},1,3);
+    assert.ok(d4.tickets.length<=4);if(d4.tickets.length===4)four++;
+    const d0=decide(ctx,q,'堅め',{...policyDefaults,ptsMin:[0,0,0,0,0],tau:99},1,2);
+    assert.ok(d0.tickets.length===0&&d0.skip&&d0.stake===0);skip++;
+    const d1=decide(ctx,q,'堅め',{...policyDefaults,tau:99},1,2);assert.equal(d1.tickets.length,1,'初めの値（下限1）では見送らない');}
+  assert.ok(four>0&&skip===40);
+});
+test('境目も変数：区分・払戻・自信度の割合を変えると境目が動く。メタループの段の間隔も変数',()=>{
+  const pays=Array.from({length:40},(_,i)=>({field:7,pay:100*(i+1)}));
+  const a=payCuts(pays,7),b=payCuts(pays,7,[.5,.9]);assert.ok(b[0]>a[0]&&b[1]>a[1]);
+  assert.equal(payCuts(pays.slice(0,10),7,[1/3,2/3],8)!==null,true,'使い始める件数も変数');
+  const hist=Array.from({length:30},(_,i)=>({field:7,h:i/30}));
+  assert.equal(classify(.5,hist,7,null).type,'標準');assert.equal(classify(.5,hist,7,null,[.1,.4]).type,'荒れ');
+  const edges=Array.from({length:50},(_,i)=>i/50);assert.equal(stars(.5,edges),3);assert.equal(stars(.5,edges,[.1,.2,.3,.4]),5);
+  assert.ok(levelsFor(100,10)>levelsFor(100,50));
+});
+test('点数を変える案は「率」（回収率と的中率）で比べる',()=>{
+  const base=new Map([['a',{hit:false,profit:-100,stake:100}],['b',{hit:true,profit:300,stake:100}],['c',{hit:false,profit:-300,stake:300}]]);
+  const cand=new Map([['a',{hit:false,profit:0,stake:0}],['b',{hit:true,profit:300,stake:100}],['c',{hit:false,profit:0,stake:0}]]);
+  const mode=compareMode(policyDefaults,{...policyDefaults,ptsMin:[0,1,1,1,1]});assert.equal(mode,'rate');
+  const cmp=comparePolicy(base,cand,['a','b','c'],mode);assert.equal(cmp.candOnly,2);assert.ok(cmp.candROI>cmp.baseROI&&cmp.candHitRate>cmp.baseHitRate);assert.ok(better(cmp));
+});
+test('案は全部の変数から出て、値は正しい範囲に収まる',()=>{
+  const r=rng(11),seen=new Set();
+  for(let i=0;i<600;i++){const p=proposePolicy(withPolicyDefaults({}),r,{},1+((i%3)-1)*.5);seen.add(p.change.split(' ')[0].replace(/★\d.*$/,'★'));
+    const v=p.value;assert.ok(v.ptsCap>=1);assert.ok(v.typeQ[0]>0&&v.typeQ[0]<v.typeQ[1]&&v.typeQ[1]<1);assert.ok(v.payQ[0]<v.payQ[1]);
+    assert.ok(v.starQ.every((x,k)=>x>0&&x<1&&(k===0||x>v.starQ[k-1])));assert.ok(v.tau>0&&v.gamiQ>0&&v.gamiQ<1);
+    assert.ok((v.ptsMin||[]).every((x,k)=>x>=0&&x<=(v.ptsMax?.[k]??3)))}
+  for(const k of ['1レースの点数の上限','①区分の境目（レースの割合）','払戻の荒れ具合の境目（払戻の割合）','自信度★','区分を記録の割合で決め始める件数','買う基準（市場の何倍以上）'])assert.ok([...seen].some(x=>k.startsWith(x)||x.startsWith(k.split(' ')[0])),k);
+});
+test('変数の一覧：固定は1点100円だけ。探索ループは枠の数・案を動かす幅・採用の基準も自分で直す',()=>{
+  const races=Array.from({length:40},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  const v=sys.summary().learning.vars;assert.deepEqual(v.filter(x=>x.how==='固定').map(x=>x.name),['1点の金額']);
+  assert.ok(v.some(x=>x.name==='採用の基準'&&x.how.includes('後検証')));
+  for(let i=0;i<30;i++)sys.exploreOnce();
+  const P=sys.state.loop.params;assert.ok(P.slots>=1&&P.step>0&&Array.isArray(P.screen));
+});
+
+// ── 5.11.0 すべて変数
+import {LOOP_DEFAULTS,loopParams} from '../core/system.mjs';
+import {withDefaults as wd} from '../core/engines.mjs';
+test('採用の基準も変数：後検証の外れが多ければ厳しく、少なければ緩める（結果そのものではなく、採用後の新しい結果で決める）',()=>{
+  const races=Array.from({length:60},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  const L=sys.state.loop;L.params=loopParams({postMin:3,rel:{minFresh:1,zeroFresh:40,factor:2}});
+  // 前の値＝今の値の「外れ」後検証を3件（前の値より悪くない＝当たり）にして、基準が緩むことを確かめる
+  L.post=[0,1,2].map(i=>({kind:i%2?'model':'policy',prev:i%2?sys.cfg:sys.pol,value:i%2?sys.cfg:sys.pol,change:'試験'+i,since:-1,done:false}));
+  for(let i=0;i<6;i++)sys.exploreOnce();
+  assert.ok(L.post.every(a=>a.done&&a.ok));assert.ok(L.params.alpha>LOOP_DEFAULTS.alpha,'外れが無ければ少し緩める');
+  assert.ok(L.params.alpha<=L.params.alphaMax);
+  L.post.push(...[0,1,2,3,4].map(i=>({kind:'policy',done:true,ok:false})));const before=L.params.alpha;
+  L.post.push({kind:'policy',prev:{...sys.pol,tau:.01},value:sys.pol,change:'外れ',since:-1,done:false});
+  for(let i=0;i<4;i++)sys.exploreOnce();
+  assert.ok(L.params.alpha<before,'外れが多ければ厳しくする');
+});
+test('36エンジンそれぞれの確信の強さと、学習者の分け方も探索ループが試す',()=>{
+  const r=fake(3,7),ctx=context(r,null),a=runEngines(ctx,new Memory(),wd({})),b=runEngines(ctx,new Memory(),wd({sharpen:{2:2}}));
+  assert.notDeepEqual(Array.from(b[1]),Array.from(a[1]));assert.deepEqual(Array.from(b[0]),Array.from(a[0]));
+  const z=Array.from(b[1]).reduce((s,x)=>s+Math.exp(x),0);assert.ok(Math.abs(z-1)<1e-9,'確率の合計は1のまま');
+  const rr=rng(21),seen=new Set();for(let i=0;i<400;i++)seen.add(proposeModel(withDefaults({}),rr).change.replace(/「.*」/,'「」').split(' ')[0]);
+  assert.ok([...seen].some(x=>x.includes('確信の強さ')));assert.ok([...seen].some(x=>x.startsWith('学習者の分け方')));
 });
