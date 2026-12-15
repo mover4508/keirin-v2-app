@@ -6,7 +6,7 @@ import {splitPages,readRace,officialResult,resultPages} from './paste.mjs';
 import {readCard} from './card.mjs';
 import {fromV4} from './import.mjs';
 import {replay,predict,settled,timeOf} from './brain.mjs';
-import {defaults,engines,withDefaults} from './engines.mjs';
+import {defaults,engines,withDefaults,MARKET} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults} from './policy.mjs';
 import {sha256,canonical} from './sha256.mjs';
@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='5.13.0';
+export const VERSION='5.16.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -40,7 +40,9 @@ function activate(r){
 }
 // 探索ループ自身の変数（初めの値）。どれも変数で、画面の一覧に出る。直す決まりがあるもの：枠の数・案を動かす幅・採用の基準。
 export const LOOP_DEFAULTS=Object.freeze({
-  slots:2,step:1,screen:[],waiting:0,idle:0,
+  slots:2,waiting:0,idle:0,
+  steps:{model:1,policy:1},screens:{model:[],policy:[]},stepCount:{model:0,policy:0}, // 案を動かす幅：予想の案と買い方の案で別々に持つ（5.14.0）
+  stepMin:.125,stepMax:8,                            // 案を動かす幅の範囲（元の幅の8分の1〜8倍）
   alpha:.05,fdr:.05,alphaMax:.5,postMin:3,          // 採用の基準：判定1回ごとに5%（検証の回数では小さくしない）。後検証の外れの割合が fdr を超えたら半分に、半分を下回れば1.5倍（上は alphaMax）
   refill:50,free:.5,cap:2,wealth:null,seen:null,     // 採用の余裕：新しい結果 refill 件で基準1回分戻る。偶然の確率が free を超えた判定は使わない。上限は判定 cap 回分
   power:.8,                                          // 予想の案：選別での差が本当なら、この確率で見分けられるだけの新しい結果を待ってから判定する
@@ -52,7 +54,8 @@ export const LOOP_DEFAULTS=Object.freeze({
   share:.05,                                         // 探索ループが使う計算の割合（スマホの負担）
   measure:{sims:20000,boot:5000,horizon:100,horizonSims:4000}  // 資金管理の試算の回数と見通しのレース数
 });
-export const loopParams=p=>{const d=structuredClone(LOOP_DEFAULTS),x={...d,...(p||{})};x.rel={...d.rel,...(p?.rel||{})};x.mv={...d.mv,...(p?.mv||{})};x.measure={...d.measure,...(p?.measure||{})};return x};
+export const loopParams=p=>{const d=structuredClone(LOOP_DEFAULTS),x={...d,...(p||{})};x.rel={...d.rel,...(p?.rel||{})};
+  for(const k of ['steps','screens','stepCount'])x[k]={...d[k],...(p?.[k]||{})};x.mv={...d.mv,...(p?.mv||{})};x.measure={...d.measure,...(p?.measure||{})};return x};
 const W=cmp=>cmp.mode==='agree'?'区分が結果と一致':cmp.mode==='rate'?'収支が良い':'的中';
 export function emptyState(now=new Date().toISOString()){
   return {format:FORMAT,version:VERSION,created:now,events:[],drafts:{},loop:{rounds:0,log:[],counts:{},trials:[],tests:0}};
@@ -287,15 +290,18 @@ export class System{
       {name:'②自信度★の境目（割合）',value:f(P.starQ)+'・記録が少ない間 '+((P.starBasis||'期待値')==='有利さ'?f(P.starInit):'★3'),how:L},
       {name:'記録の割合を使い始める件数',value:'区分'+P.minN.hist+'R・払戻'+P.minN.pay+'R・下がり'+P.minN.drift+'R・★'+P.minN.star+'R',how:L},
       {name:'人気薄の補正 γ',value:'候補 '+C.gamma.lo+'〜'+C.gamma.hi+'（刻み'+C.gamma.step+'）・'+C.gamma.min+'Rから',how:L},
-      {name:'エンジンの効き（36個のうち変えたもの）',value:Object.entries(C.beta).filter(([k,v])=>v!==defaults.beta[k]).map(([k,v])=>k+'番'+v).join('・')||'初めの値のまま',how:L},
-      {name:'学習の控えめさ・ラインの上乗せ・人気順の減り方',value:f([C.smooth,C.lineBonus,C.pop]),how:L},
-      {name:'メタループ（直す速さ・確信の強さ・戻す割合・まとめ役・初めの重み・確率の下限）',value:'速さ'+f(M.eta)+' 強さ'+f(M.sharp)+' 戻す'+M.share+' まとめ'+f(M.mix)+' 重み'+M.prior+' 下限'+M.floor,how:L},
+      {name:'エンジンの効き（'+engines.length+'個のうち変えたもの）',value:Object.entries(C.beta).filter(([k,v])=>v!==defaults.beta[k]).map(([k,v])=>k+'番'+v).join('・')||'初めの値のまま',how:L},
+      {name:'予想に使う情報',value:'出走表・学習・外部（競輪場・天候・風）だけ。市場（オッズ・人気・票数）を使う'+[...MARKET].length+'エンジンと、区分・票数での分け方は使わない（5.14.0）',how:'利用者の決まり'},
+      {name:'学習の控えめさ・ラインの上乗せ',value:f([C.smooth,C.lineBonus]),how:L},
+      {name:'統計の模型（順位ロジット・ベイズの逐次更新）',value:'事前の強さ'+f(C.stat.lams)+'・2段目'+C.stat.lam2+'・鋭さ'+C.stat.lamT+'・着順'+(C.stat.depth>=9?'全部':'上位'+C.stat.depth+'着')+'・ニュートン法'+C.stat.newton+'回',how:L},
+      {name:'統計の模型が学んだ重み',value:'その時点までの着順から計算（学習タブのグラフ）',how:R},
+      {name:'メタループ（直す速さ・確信の強さ・戻す割合・まとめ役・確率の下限）',value:'速さ'+f(M.eta)+' 強さ'+f(M.sharp)+' 戻す'+M.share+' まとめ'+f(M.mix)+' 下限'+M.floor+'（初めの重みは、市場を使わないエンジンに均等）',how:L},
       {name:'メタループの段を増やす間隔',value:(M.levelEvery??10)+'Rごとに倍（段の数は上限なし）',how:L},
       {name:'区分の境目・払戻の境目・オッズの下がり・γの値そのもの',value:'その時点の記録から計算',how:R},
-      {name:'36エンジンの確信の強さ（変えたもの）',value:Object.entries(C.sharpen||{}).map(([k,v])=>k+'番'+v).join('・')||'初めの値（1）のまま',how:L},
-      {name:'学習者の分け方',value:(M.scope||[]).join('・'),how:L},
+      {name:engines.length+'エンジンの確信の強さ（変えたもの）',value:Object.entries(C.sharpen||{}).map(([k,v])=>k+'番'+v).join('・')||'初めの値（1）のまま',how:L},
+      {name:'学習者の分け方',value:(M.scope||[]).filter(s=>s!=='区分'&&s!=='票数').join('・'),how:L},
       {name:'検証の枠の数',value:Lp.slots+'（待つ良い案'+Lp.wait+'件で増・空き'+Lp.idleMax+'周で減）',how:S},
-      {name:'案を動かす幅',value:f(Lp.step)+'（選別を通る目安'+Math.round(100*Lp.target)+'%・直す倍率'+Lp.stepFactor+'・見る件数'+Lp.window+'・'+Lp.every+'周ごと）',how:S},
+      {name:'案を動かす幅',value:'予想 '+f(Lp.steps.model)+'・買い方 '+f(Lp.steps.policy)+'（範囲'+Lp.stepMin+'〜'+Lp.stepMax+'。幅で大きさが決まる案だけを数え、選別を通る目安'+Math.round(100*Lp.target)+'%・直す倍率'+Lp.stepFactor+'・見る件数'+Lp.window+'・'+Lp.every+'件ごと）',how:S},
       {name:'案を動かす元の幅',value:'予想×'+Lp.mv.model+'・境目±'+Lp.mv.edge+'・基準×'+Lp.mv.tau+'・取りガミ×'+Lp.mv.gami,how:S},
       {name:'採用の基準',value:'判定1回ごとに'+f(Lp.alpha)+'（検証の回数では小さくしない。これまで'+(this.state.loop.tests||0)+'回）。後検証の外れが'+Math.round(100*Lp.fdr)+'%を超えたら厳しく、半分未満なら緩める（上は'+Lp.alphaMax+'、後検証'+Lp.postMin+'件から）',how:S+'（後検証）'},
       {name:'採用の余裕',value:(Lp.wealth==null?'まだ数えていない':f(Lp.wealth))+'（上限'+f(wealthMax(Lp))+'＝判定'+Lp.cap+'回分。新しい結果'+Lp.refill+'Rで基準1回分戻る。偶然の確率が'+Math.round(100*Lp.free)+'%を超えた判定は使わない）',how:S},
@@ -414,7 +420,7 @@ export class System{
     return {version:VERSION,now:this.now(),integrity:this.integrity,counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
-      learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
+      learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
         loop:{rounds:this.state.loop.rounds,trials:this.state.loop.trials,log:this.state.loop.log.slice(-40).reverse(),counts:this.state.loop.counts}},
       pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},ooda,
       kubun:{M:kub.M,n:kub.n,ok:kub.ok,exp:kub.exp,live:kub.live},
@@ -428,9 +434,15 @@ export class System{
     // 探索ループ自身の変数（メタループのメタ）：検証の枠の数、案を動かす幅。結果を見て自分で直す。
     // 採用の基準は、選別や検証の結果そのものでは直さない（偶然を採用してしまうため。利用者の行動規範）。直す材料は後検証だけ。
     const Pm=L.params=loopParams(L.params);
-    const screened=ok=>{Pm.screen.push(!!ok);while(Pm.screen.length>Pm.window)Pm.screen.shift();
-      if(Pm.screen.length>=Math.min(10,Pm.window)&&L.rounds%Pm.every===0){const rate=Pm.screen.filter(Boolean).length/Pm.screen.length,old=Pm.step;
-        Pm.step=+(rate>Pm.target?old*Pm.stepFactor:rate<Pm.target?old/Pm.stepFactor:old).toFixed(4);if(Pm.step!==old)L.metaLog=(L.metaLog||[]).concat({round,text:'案を動かす幅 '+old+'→'+Pm.step+'（選別を通った割合 '+Math.round(100*rate)+'%、目安は'+Math.round(100*Pm.target)+'%）'}).slice(-50)}};
+    // 5.13.0までは、幅で大きさの変わらない案（切り替え・決まった倍率・端で止まった案）まで数え、予想と買い方を混ぜて直していたため、幅が際限なく広がった。
+    // いまは予想・買い方で別々に、幅で大きさが決まった案だけで直し、範囲 stepMin〜stepMax の中に収める。
+    if(Pm.step!=null||Pm.screen!=null){const old=Pm.step;delete Pm.step;delete Pm.screen;
+      if(old!=null&&old!==1)L.metaLog=(L.metaLog||[]).concat({round,text:'案を動かす幅を初めの値1に戻した（前の版は、幅で大きさが変わらない案まで数えて直していたため'+old+'まで広がり、意味のない大きさの案ばかりになっていた）'}).slice(-50)}
+    const screened=(k,ok,scaled)=>{if(!scaled)return;const S=Pm.screens[k];S.push(!!ok);while(S.length>Pm.window)S.shift();
+      if(++Pm.stepCount[k]<Pm.every||S.length<Math.min(10,Pm.window))return;Pm.stepCount[k]=0;
+      const rate=S.filter(Boolean).length/S.length,old=Pm.steps[k];
+      const v=+Math.min(Pm.stepMax,Math.max(Pm.stepMin,rate>Pm.target?old*Pm.stepFactor:rate<Pm.target?old/Pm.stepFactor:old)).toFixed(4);
+      if(v!==old){Pm.steps[k]=v;L.metaLog=(L.metaLog||[]).concat({round,text:'案を動かす幅（'+(k==='model'?'予想':'買い方')+'） '+old+'→'+v+'（幅で大きさが決まる案のうち選別を通った割合 '+Math.round(100*rate)+'%、目安は'+Math.round(100*Pm.target)+'%）'}).slice(-50)}};
     const slotsFor=k=>L.trials.filter(t=>t.kind===k).length<Pm.slots;
     // 良い案が枠の空きを待っていたら枠を増やす。ただし採用の余裕を待っている案があるときは、足りないのは枠ではなく余裕なので増やさない
     const full=()=>{if(L.trials.some(t=>t.wait))return;Pm.waiting++;if(Pm.waiting>=Pm.wait){Pm.slots++;Pm.waiting=0;L.metaLog=(L.metaLog||[]).concat({round,text:'検証の枠 '+(Pm.slots-1)+'→'+Pm.slots+'（良い案が枠の空きを待っているため）'}).slice(-50)}};
@@ -502,9 +514,9 @@ export class System{
     }
     // 選別：新しい案を全レースで試す（ここでは採用しない）
     if(kind==='model'){
-      const c=proposeModel(this.cfg,r,Pm.step,Pm.mv),B=replay(races,{cfg:c.value,pol:this.pol,keep:false}),cmp=compareModel(this.brain.loss,B.loss,ids);
+      const c=proposeModel(this.cfg,r,Pm.steps.model,Pm.mv),B=replay(races,{cfg:c.value,pol:this.pol,keep:false}),cmp=compareModel(this.brain.loss,B.loss,ids);
       const dup=L.trials.some(t=>t.kind==='model'&&canonical(withDefaults(t.value))===canonical(withDefaults(c.value)));
-      screened(cmp.mean<0);
+      screened('model',cmp.mean<0,c.scaled);
       // 選別での差とばらつきから、新しい結果で見分けるのに要るレース数を見積もる（これまでの記録だけで決める）。多すぎる案は検証しない（余裕も枠も使わない）
       const need=racesNeeded(cmp.mean,cmp.sd,Pm.alpha,Pm.power);
       if(cmp.mean<0&&need>Pm.maxFresh)return log('⑥メタループ','選別：'+c.change+'（これまでの'+cmp.n+'Rで1Rあたり'+(-cmp.mean).toFixed(4)+'良いが、差が小さく、新しい結果で見分けるには約'+(Number.isFinite(need)?need.toLocaleString('ja-JP'):'—')+'R必要（上限'+Pm.maxFresh+'R）。検証しない）');
@@ -514,9 +526,9 @@ export class System{
       return log('⑥メタループ','選別：'+c.change+'（これまでの'+cmp.n+'Rで'+(cmp.mean<0?(dup?'良いが、同じ案を検証中':'良いが検証枠が満杯'):'改善なし')+'）');
     }
     const focus=pdca(this.ledger(),{sim:false,drift:this.brain.pools.get('all')||[]}).focus;L.focus=focus;
-    const c=proposePolicy(this.pol,r,focus,Pm.step,Pm.mv),base=policyOutcome(this.brain.derived,this.pol,ids),cand=policyOutcome(this.brain.derived,c.value,ids),cmp=comparePolicy(base,cand,ids,compareMode(this.pol,c.value));
+    const c=proposePolicy(this.pol,r,focus,Pm.steps.policy,Pm.mv),base=policyOutcome(this.brain.derived,this.pol,ids),cand=policyOutcome(this.brain.derived,c.value,ids),cmp=comparePolicy(base,cand,ids,compareMode(this.pol,c.value));
     const dup=L.trials.some(t=>t.kind==='policy'&&canonical(withPolicyDefaults(t.value))===canonical(withPolicyDefaults(c.value)));
-    screened(better(cmp));if(better(cmp)&&!dup&&!slotsFor('policy'))full();
+    screened('policy',better(cmp),c.scaled);if(better(cmp)&&!dup&&!slotsFor('policy'))full();
     if(better(cmp)&&!dup&&slotsFor('policy')){
       L.trials.push({kind:'policy',value:c.value,change:c.change,since:this.state.events.length,progress:0});
       return log('②増やすべきもの','検証に加えた：'+c.change+'（これまでの'+cmp.n+'Rで比較案だけ'+W(cmp)+cmp.candOnly+'件、現行だけ'+W(cmp)+cmp.baseOnly+'件、収支'+(cmp.candProfit-cmp.baseProfit)+'円）')}

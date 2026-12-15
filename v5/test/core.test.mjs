@@ -29,10 +29,10 @@ test('出走表の項目（①）を全部の車で読める',()=>{
   for(const p of pages){const c=readCard(p.card);assert.ok(c.riders.length>=5);assert.ok(c.groups);
     for(const r of c.riders){assert.ok(r.cls&&r.style&&r.gear>0);assert.ok(r.S!=null&&r.B!=null);assert.ok(r.linePos!=null)}}
 });
-test('36エンジンはどれも全組の確率（合計1・負なし）を出す',()=>{
-  assert.equal(engines.length,36);assert.deepEqual(engines.map(e=>e.id),Array.from({length:36},(_,i)=>i+1));
+test('39エンジン（36＋統計の模型3つ）はどれも全組の確率（合計1・負なし）を出す',()=>{
+  assert.equal(engines.length,39);assert.deepEqual(engines.map(e=>e.id),Array.from({length:39},(_,i)=>i+1));
   for(const p of pages){const r=race(p),ctx=context(r,{sky:'晴',wind:3}),logs=runEngines(ctx,new Memory(),defaults);
-    assert.equal(logs.length,36);
+    assert.equal(logs.length,39);
     for(const l of logs){const s=l.reduce((a,x)=>a+Math.exp(x),0);assert.ok(Math.abs(s-1)<1e-9);assert.ok(l.every(Number.isFinite))}}
 });
 test('メタループの段はデータとともに増え続ける（上限なし）',()=>{
@@ -110,13 +110,14 @@ test('以前に採用された値にも、新しい変数の初期値が足さ�
   const c=withDefaults(old);assert.equal(c.beta[7],2);assert.equal(c.beta[8],1);assert.equal(c.smooth,9);assert.deepEqual(c.meta,{});
   assert.equal(withPolicyDefaults({bands:[.3,.6],tau:1}).bandBasis,'市場');
   assert.equal(new Meta({}).learners.length,grid.scope.length*grid.eta.length*grid.sharp.length+1);
-  assert.ok(grid.scope.includes('票数')&&grid.scope.includes('日目'));
+  assert.ok(grid.scope.includes('日目')&&!grid.scope.includes('票数')&&!grid.scope.includes('区分'),'5.14.0：区分・票数（オッズ・票数から決まる）は予想の分け方に使わない');
 });
 test('探索ループは、メタループの変数と帯の決め方も試す',()=>{
   const r=rng(7),seen=new Set();
   for(let i=0;i<300;i++){const m=proposeModel(withDefaults({}),r);seen.add(m.change.split(' ')[0]);
     for(const bandBy of ['払戻','確率']){const p=proposePolicy(withPolicyDefaults({bandBy}),r);seen.add(bandBy+':'+p.change.split(' ')[0]);assert.ok(p.value.bands[0]<p.value.bands[1])}}
-  for(const k of ['初めに市場へ置く重み','確信の強さの候補','直す速さの候補','確率:帯を3等分する確率','払戻:買う帯の決め方','確率:買う帯の決め方'])assert.ok([...seen].some(x=>x.startsWith(k.split(' ')[0])),k);
+  assert.ok(![...seen].some(x=>x.startsWith('初めに市場へ置く重み')||x.startsWith('人気順の減り方')),'5.14.0：市場の変数は試さない');
+  for(const k of ['確信の強さの候補','直す速さの候補','確率:帯を3等分する確率','払戻:買う帯の決め方','確率:買う帯の決め方'])assert.ok([...seen].some(x=>x.startsWith(k.split(' ')[0])),k);
   assert.ok(![...seen].some(x=>x.startsWith('払戻:帯を3等分')||x.startsWith('払戻:標準と荒れの帯の境目')||x.startsWith('払戻:堅めと標準の帯の境目')),'払戻の帯では、確率の帯の変数を試さない');
 });
 test('帯を「予想」の確率で3等分しても、人気順のまま重ならない',()=>{
@@ -427,7 +428,7 @@ test('変数の一覧：固定は1点100円だけ。探索ループは枠の数�
   const v=sys.summary().learning.vars;assert.deepEqual(v.filter(x=>x.how==='固定').map(x=>x.name),['1点の金額']);
   assert.ok(v.some(x=>x.name==='採用の基準'&&x.how.includes('後検証')));
   for(let i=0;i<30;i++)sys.exploreOnce();
-  const P=sys.state.loop.params;assert.ok(P.slots>=1&&P.step>0&&Array.isArray(P.screen));
+  const P=sys.state.loop.params;assert.ok(P.slots>=1&&P.steps.model>0&&P.steps.policy>0&&Array.isArray(P.screens.model)&&Array.isArray(P.screens.policy));
 });
 
 // ── 5.11.0 すべて変数
@@ -520,4 +521,51 @@ test('自信度★の元：期待値・有利さ・当たる確率を出し、�
   for(const r of races){const x=a.derived.get(r.id),y=b.derived.get(r.id);assert.deepEqual(x.decision.tickets.map(t=>t.k),y.decision.tickets.map(t=>t.k))}
   const f=predict(b,fake(99,7));assert.equal(f.starBasis,'期待値');assert.ok(f.starValue>0&&f.stars>=1&&f.stars<=5);
   const rr=rng(3),seen=new Set();for(let i=0;i<600;i++)seen.add(proposePolicy(policyDefaults,rr).change.split(' ')[0]);assert.ok(seen.has('②自信度★の元'));
+});
+
+// ── 5.14.0 案を動かす幅の暴走を直す
+test('案を動かす幅：幅で大きさが変わらない案は数えない。予想と買い方で別々に持ち、範囲の中に収める。前の版の暴走した幅は初めの値に戻す',()=>{
+  const rp=rng(11);let tog=0,sc=0;
+  for(let i=0;i<400;i++){const c=proposePolicy(policyDefaults,rp,{},1);if(/「/.test(c.change)&&!/点数/.test(c.change)){assert.ok(!c.scaled,c.change);tog++}if(c.scaled)sc++}
+  assert.ok(tog>0&&sc>0);
+  // 端で止まる大きさの案は、幅で決まった案ではない
+  const rb=rng(5);for(let i=0;i<300;i++){const c=proposePolicy(policyDefaults,rb,{},5000);if(/取りガミ/.test(c.change))assert.ok(!c.scaled,c.change)}
+  const rm=rng(9);for(let i=0;i<300;i++){const c=proposeModel(wd({}),rm,1);if(/学習者の分け方|控えめさ|人気順の減り方|候補 /.test(c.change))assert.ok(!c.scaled,c.change)}
+  const races=Array.from({length:40},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  const L=sys.state.loop;L.params={...loopParams({}),step:1567.8859,screen:[true,false]};
+  for(let i=0;i<200;i++)sys.exploreOnce();
+  const P=L.params;assert.equal(P.step,undefined);assert.equal(P.screen,undefined);
+  assert.ok((L.metaLog||[]).some(x=>x.text.startsWith('案を動かす幅を初めの値1に戻した')));
+  for(const k of ['model','policy'])assert.ok(P.steps[k]>=P.stepMin&&P.steps[k]<=P.stepMax,k+' '+P.steps[k]);
+});
+
+// ── 5.14.0 予想から市場を取り除く（利用者の指示）
+import {MARKET} from '../core/engines.mjs';
+test('予想から市場を取り除く：オッズ・人気・票数を使うエンジンの重みは0。オッズだけを変えても予想の確率は変わらない',()=>{
+  assert.deepEqual([...MARKET].sort((a,b)=>a-b),[1,2,3,4,5,6,19,20,29,30,31,35]);
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const B=replay(races);const r=fake(99,7);
+  const w=B.meta.engineWeights(r,{type:'荒れ',vote:'多',day:'1'});for(const id of MARKET)assert.equal(w[id-1],0,'エンジン'+id);
+  // オッズを入れ替えても（市場が変わっても）、予想の確率は同じ
+  const r2=structuredClone(r),ks=r2.odds.map(o=>o.odds);r2.odds=r2.odds.map((o,i)=>({...o,odds:ks[(i+5)%ks.length]}));
+  const a=predict(B,r),b=predict(B,r2);
+  const qa=new Map(a.top.map(x=>[x.k,x.q])),qb=new Map(b.top.map(x=>[x.k,x.q]));
+  for(const [k,q] of qa)if(qb.has(k))assert.ok(Math.abs(q-qb.get(k))<1e-12,k);
+  for(let i=0;i<300;i++){const m=proposeModel(wd({}),rng(i));const id=/「(.+)」の確信の強さ/.exec(m.change)?.[1];if(id)assert.ok(!engines.filter(e=>MARKET.has(e.id)).some(e=>e.name===id),m.change)}
+});
+
+// ── 5.16.0 統計の模型（市場を使わない。順位ロジット＋ベイズの逐次更新）
+import {StatModel,statFeatures,STAT_FEATURES} from '../core/stat.mjs';
+test('統計の模型：着順から項目の重みを学ぶ（得点の高い選手が上位に来る記録なら、得点の重みが＋になる）。確率の合計は1',()=>{
+  const S=new StatModel({lam:5});
+  for(let i=0;i<40;i++){const r=fake(i,7),ctx=context(r,null);
+    const order=[...r.riders].sort((a,b)=>(b.score??0)-(a.score??0)).map((x,k)=>({rank:String(k+1),n:x.n}));
+    const k=order.slice(0,3).map(x=>x.n).sort((a,b)=>a-b).join('-');S.update(ctx,k,order)}
+  const sum=S.summary();assert.equal(sum.n,40);assert.ok(sum.weights.find(w=>w.name==='得点').w>.3,JSON.stringify(sum.weights[0]));
+  const ctx=context(fake(77,7),null),{q}=S.probs(ctx);assert.ok(Math.abs(q.reduce((a,b)=>a+b,0)-1)<1e-9);
+  const X=statFeatures(fake(5,7),null);assert.equal(X[0].length,STAT_FEATURES.length);
+  // 予想に使うエンジン：市場を使わない27個（統計の模型3つを含む）
+  assert.equal(engines.filter(e=>!MARKET.has(e.id)).length,27);assert.ok(engines.some(e=>e.group==='統計'));
 });

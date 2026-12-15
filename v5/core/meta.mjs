@@ -2,23 +2,24 @@
 // 1段目：36エンジンの重みを結果から直す学習者たち（直す速さ・確信の強さ・分け方〈全体／車立／グレード／種別／区分〉の組み合わせ）。
 // 2段目より上：1つ下の段の予想を、どれだけ信じるかを結果から直す。直す速さそのものも、さらに上の段が選ぶ。
 // 段はデータが増えるたびに自動で増える（上限なし）。どの段も「予想した後に結果を見て直す」順番だけを守る。
-import {engines} from './engines.mjs';
+import {engines,MARKET} from './engines.mjs';
 
 // メタループの変数（初期値）。どれも探索ループが別の値を試し、検証で良ければ採用する（engines.mjs の defaults.meta）。
 export const grid=Object.freeze({
   eta:[.01,.03,.1,.3],          // 1段目の直す速さ
   sharp:[.8,1,1.25],            // 1段目の確信の強さ
-  scope:['全体','車立','グレード','種別','区分','票数','日目'],
+  scope:['全体','車立','グレード','種別','日目'],  // 5.14.0：「区分」「票数」はオッズ・票数から決まるので、予想の分け方には使わない
   mix:[.3,1,3],                 // 2段目より上の直す速さ
   share:.005,                   // 一度信じなくなったものにも少し戻す（負のスパイラル・固まり過ぎを防ぐ）
   floor:1e-4,                   // 1段目の重みの下限（どのエンジンも完全には捨てない）
-  prior:.8,                     // 初めの重みのうち、市場（エンジン1）に置く割合
+  prior:.8,                     // （5.14.0から使わない）以前は初めの重みのうち市場に置く割合。いまは市場を使わないエンジンに均等
   levelEvery:10                 // メタループの段を増やす間隔：段の数＝2＋log2(1＋確定レース数÷この値)（上限なし）
 });
 export const levelsFor=(n,every=10)=>2+Math.floor(Math.log2(1+n/every));
-const E=engines.length;
-// 初めの重み：市場（エンジン1）を中心に置き、ほかのエンジンは結果で効くと分かった分だけ重くなる。
-const prior=m=>{const w=new Float64Array(E).fill((1-m)/(E-1));w[0]=m;return w};
+const E=engines.length,USE=engines.map(e=>!MARKET.has(e.id)),K=USE.filter(Boolean).length;
+export const MARKET_SCOPES=new Set(['区分','票数']);
+// 初めの重み：市場を使わないエンジンに均等。市場を使うエンジンは0のまま（予想から市場を取り除く、5.14.0）。
+const prior=()=>Float64Array.from(USE,u=>u?1/K:0);
 // 分け方ごとの見出し。tags は予想の時点で分かる値だけ（区分・票数の区分・開催の何日目か）。
 export const scopeKey=(scope,race,tags)=>scope==='全体'?'all':scope==='車立'?String(race.riders.length):scope==='グレード'?race.grade:scope==='種別'?race.div:
   scope==='票数'?tags.vote:scope==='日目'?tags.day:tags.type;
@@ -27,8 +28,8 @@ export class Meta{
   constructor(conf={}){
     const g={...grid,...conf};
     this.g=g;this.n=0;this.learners=[];
-    for(const scope of g.scope)for(const eta of g.eta)for(const sharp of g.sharp)this.learners.push({scope,eta,sharp,w:new Map(),loss:0});
-    // 錨（いかり）：市場そのままの学習者。ほかが崩れても、ここへ戻れる（負のスパイラル対策）。
+    for(const scope of g.scope.filter(s=>!MARKET_SCOPES.has(s)))for(const eta of g.eta)for(const sharp of g.sharp)this.learners.push({scope,eta,sharp,w:new Map(),loss:0});
+    // 錨（いかり）：市場を使わないエンジンを均等に混ぜ、直さない学習者。ほかが崩れても、ここへ戻れる（負のスパイラル対策）。
     this.learners.push({scope:'全体',eta:0,sharp:1,anchor:true,w:new Map(),loss:0});
     this.levels=[];this.loss={top:0,market:0};this.ensure();
   }
@@ -39,11 +40,11 @@ export class Meta{
       this.levels.push(this.g.mix.map(rate=>({rate,v:new Float64Array(inputs).fill(1/inputs),loss:0})));
     }
   }
-  weights(l,key){if(!l.w.has(key))l.w.set(key,l.anchor?prior(1):prior(this.g.prior));return l.w.get(key)}
+  weights(l,key){if(!l.w.has(key))l.w.set(key,prior());return l.w.get(key)}
   predict(logs,race,tags){
     const N=logs[0].length,first=this.learners.map(l=>{
       const w=this.weights(l,scopeKey(l.scope,race,tags)),s=new Float64Array(N);
-      for(let e=0;e<E;e++){const we=w[e],le=logs[e];for(let c=0;c<N;c++)s[c]+=we*le[c]}
+      for(let e=0;e<E;e++){const we=w[e];if(!we)continue;const le=logs[e];for(let c=0;c<N;c++)s[c]+=we*le[c]}
       let m=-Infinity;for(let c=0;c<N;c++){s[c]*=l.sharp;if(s[c]>m)m=s[c]}
       let z=0;for(let c=0;c<N;c++){s[c]=Math.exp(s[c]-m);z+=s[c]}
       for(let c=0;c<N;c++)s[c]/=z;
@@ -64,11 +65,11 @@ export class Meta{
       const q=outs[0][i],w=this.weights(l,scopeKey(l.scope,race,tags));l.loss-=Math.log(q[y]);
       if(l.anchor)return;
       let total=0;
-      for(let e=0;e<E;e++){
+      for(let e=0;e<E;e++){if(!USE[e])continue;
         let ex=0;const le=logs[e];for(let c=0;c<N;c++)ex+=q[c]*le[c];
         w[e]*=Math.exp(l.eta*(le[y]-ex));
       }
-      for(let e=0;e<E;e++){w[e]=Math.max(w[e],this.g.floor);total+=w[e]}
+      for(let e=0;e<E;e++){w[e]=USE[e]?Math.max(w[e],this.g.floor):0;total+=w[e]}
       for(let e=0;e<E;e++)w[e]/=total;
     });
     this.levels.forEach((level,k)=>{

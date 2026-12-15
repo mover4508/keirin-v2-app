@@ -281,11 +281,18 @@ function gakushu(m){
   m.append(el('p','note',S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check||''));
   m.append(el('h2',null,'メタループ（段の数に上限なし）'));
   m.append(el('p','line','いま '+G.meta.levels+'段・1段目の学習者 '+G.meta.learners+'・学習したレース '+G.meta.races+'R'));
-  m.append(el('p','note','1段目は36エンジンの重みを結果から直し、2段目より上は下の段をどれだけ信じるか（直す速さを含む）を直します。データが増えるたびに段が自動で増えます。'));
+  m.append(el('p','note','1段目は'+G.weights.length+'エンジンの重みを結果から直し、2段目より上は下の段をどれだけ信じるか（直す速さを含む）を直します。データが増えるたびに段が自動で増えます。'));
   m.append(barChart(G.meta.perLevel.map(l=>({label:l.level+'段目',value:l.count,note:l.rates?'速さ'+l.rates.join('/'):'学習者'})),{format:v=>v}));
-  m.append(el('h2',null,'36エンジンの重み'));
+  m.append(el('h2',null,G.weights.length+'エンジンの重み'));
+  m.append(el('p','note','市場（オッズ・人気・票数）を使うエンジンは、予想に使いません（重み0）。'));
   m.append(barChart(G.groups.map(g=>({label:g.group,value:g.w,cls:g.group})),{format:v=>pct(v)}));
   m.append(hBars(G.weights.map(w=>({label:w.name,value:w.w,cls:w.group})),{format:v=>(100*v).toFixed(1)+'%'}));
+  // 統計の模型が着順から学んだ重み（＋は強くなる方向、−は弱くなる方向。ばらつきが重みより大きいものは、まだ確かではない）
+  if(G.stat){m.append(el('h2',null,'統計の模型が学んだこと（'+G.stat.n+'R）'));
+    m.append(el('p','note','出走表の項目ごとの重み。＋は上位に来やすい方向、−は来にくい方向。±はばらつき（大きいほど、まだ確かでない）。'));
+    const W=[...G.stat.weights].sort((a,b)=>Math.abs(b.w)-Math.abs(a.w));
+    m.append(hBars(W.map(w=>({label:w.name+(w.w>=0?'（＋）':'（−）'),value:Math.abs(w.w),cls:w.w>=0?'plus':'minus'})),{format:v=>v.toFixed(2)}));
+    m.append(el('p','line','確率の鋭さ '+G.stat.tau.toFixed(2)+'・同じラインの組 '+(G.stat.line>=0?'＋':'')+G.stat.line.toFixed(2)+'・ライン全員 '+(G.stat.lineAll>=0?'＋':'')+G.stat.lineAll.toFixed(2)))}
   m.append(el('h2',null,'探索ループ'));
   m.append(el('p','line','回った回数 '+G.loop.rounds+'（上限なし）・動作 '+S.server.mode));
   const cats=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];
