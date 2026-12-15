@@ -18,6 +18,12 @@ export function proposeModel(cfg,r,step=1,mv={}){
   // 36エンジンそれぞれの確信の強さ（出した確率を何乗するか）
   if(r()<.12){const ids=engines.filter(e=>!MARKET.has(e.id)).map(e=>e.id),id=ids[Math.floor(r()*ids.length)],old=next.sharpen[id]??1,v=r2(Math.max(.05,old*f));next.sharpen={...next.sharpen,[id]:v};
     return {value:next,change:'「'+engines[id-1].name+'」の確信の強さ '+old+'→'+v,scaled:old*f>=.05}}
+  // 統計の模型（5.16.0）：事前の強さ・2段目の強さ・着順をどこまで使うか
+  if(r()<.12){const S={...next.stat},k=r();
+    if(k<.5){const i=Math.floor(r()*S.lams.length),old=S.lams[i],v=r2(Math.max(.1,old*f));S.lams=S.lams.map((x,j)=>j===i?v:x);next.stat=S;return {value:next,change:'統計の模型の事前の強さ（'+['ゆるめ','ふつう','かため'][i]+'） '+old+'→'+v,scaled:old*f>=.1}}
+    if(k<.7){const old=S.lam2,v=r2(Math.max(.1,old*(f>1?2:.5)));S.lam2=v;next.stat=S;return {value:next,change:'統計の模型の2段目（ラインの結びつき）の事前の強さ '+old+'→'+v}}
+    if(k<.85){const old=S.lamT,v=r2(Math.max(.1,old*(f>1?2:.5)));S.lamT=v;next.stat=S;return {value:next,change:'統計の模型の確率の鋭さの事前の強さ '+old+'→'+v}}
+    const old=S.depth,v=old>=9?3:99;S.depth=v;next.stat=S;return {value:next,change:'統計の模型が使う着順 '+(old>=9?'全部':'上位'+old+'着')+'→'+(v>=9?'全部':'上位'+v+'着')}}
   // メタループの学習者の分け方（全体・車立・グレード・種別・区分・票数・日目）：1つ外す／戻す
   if(r()<.06){const m={...grid,...next.meta},cur=[...m.scope],off=SCOPES.filter(x=>!cur.includes(x));
     if(off.length&&(r()<.5||cur.length<=1)){const k=off[Math.floor(r()*off.length)];next.meta.scope=[...cur,k];return {value:next,change:'学習者の分け方に「'+k+'」を戻す'}}

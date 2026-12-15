@@ -29,10 +29,10 @@ test('出走表の項目（①）を全部の車で読める',()=>{
   for(const p of pages){const c=readCard(p.card);assert.ok(c.riders.length>=5);assert.ok(c.groups);
     for(const r of c.riders){assert.ok(r.cls&&r.style&&r.gear>0);assert.ok(r.S!=null&&r.B!=null);assert.ok(r.linePos!=null)}}
 });
-test('36エンジンはどれも全組の確率（合計1・負なし）を出す',()=>{
-  assert.equal(engines.length,36);assert.deepEqual(engines.map(e=>e.id),Array.from({length:36},(_,i)=>i+1));
+test('39エンジン（36＋統計の模型3つ）はどれも全組の確率（合計1・負なし）を出す',()=>{
+  assert.equal(engines.length,39);assert.deepEqual(engines.map(e=>e.id),Array.from({length:39},(_,i)=>i+1));
   for(const p of pages){const r=race(p),ctx=context(r,{sky:'晴',wind:3}),logs=runEngines(ctx,new Memory(),defaults);
-    assert.equal(logs.length,36);
+    assert.equal(logs.length,39);
     for(const l of logs){const s=l.reduce((a,x)=>a+Math.exp(x),0);assert.ok(Math.abs(s-1)<1e-9);assert.ok(l.every(Number.isFinite))}}
 });
 test('メタループの段はデータとともに増え続ける（上限なし）',()=>{
@@ -554,4 +554,18 @@ test('予想から市場を取り除く：オッズ・人気・票数を使う�
   const qa=new Map(a.top.map(x=>[x.k,x.q])),qb=new Map(b.top.map(x=>[x.k,x.q]));
   for(const [k,q] of qa)if(qb.has(k))assert.ok(Math.abs(q-qb.get(k))<1e-12,k);
   for(let i=0;i<300;i++){const m=proposeModel(wd({}),rng(i));const id=/「(.+)」の確信の強さ/.exec(m.change)?.[1];if(id)assert.ok(!engines.filter(e=>MARKET.has(e.id)).some(e=>e.name===id),m.change)}
+});
+
+// ── 5.16.0 統計の模型（市場を使わない。順位ロジット＋ベイズの逐次更新）
+import {StatModel,statFeatures,STAT_FEATURES} from '../core/stat.mjs';
+test('統計の模型：着順から項目の重みを学ぶ（得点の高い選手が上位に来る記録なら、得点の重みが＋になる）。確率の合計は1',()=>{
+  const S=new StatModel({lam:5});
+  for(let i=0;i<40;i++){const r=fake(i,7),ctx=context(r,null);
+    const order=[...r.riders].sort((a,b)=>(b.score??0)-(a.score??0)).map((x,k)=>({rank:String(k+1),n:x.n}));
+    const k=order.slice(0,3).map(x=>x.n).sort((a,b)=>a-b).join('-');S.update(ctx,k,order)}
+  const sum=S.summary();assert.equal(sum.n,40);assert.ok(sum.weights.find(w=>w.name==='得点').w>.3,JSON.stringify(sum.weights[0]));
+  const ctx=context(fake(77,7),null),{q}=S.probs(ctx);assert.ok(Math.abs(q.reduce((a,b)=>a+b,0)-1)<1e-9);
+  const X=statFeatures(fake(5,7),null);assert.equal(X[0].length,STAT_FEATURES.length);
+  // 予想に使うエンジン：市場を使わない27個（統計の模型3つを含む）
+  assert.equal(engines.filter(e=>!MARKET.has(e.id)).length,27);assert.ok(engines.some(e=>e.group==='統計'));
 });

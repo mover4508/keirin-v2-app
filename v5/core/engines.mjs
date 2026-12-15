@@ -5,6 +5,7 @@
 import {combosOf,keyOf,normalize,floor,trioFromStrength,trioFromTop3,zscores,entropyRatio} from './combos.mjs';
 import {venueOf,bankClass,straightClass} from './venues.mjs';
 import {extrasOf,voteClass,dayClass} from './extras.mjs';
+import {StatModel} from './stat.mjs';
 
 export const defaults=Object.freeze({
   // ルールで動くエンジンの効きの強さ（変数。探索ループが試して、良ければ候補に加える）
@@ -14,10 +15,13 @@ export const defaults=Object.freeze({
   pop:.8,        // 市場の順位だけを使うエンジンの減り方（5.14.0から予想に使わない）
   meta:{},       // メタループの変数（空なら meta.mjs の初期値）。探索ループが変えて試す
   gamma:{lo:.8,hi:2,step:.05,min:20}, // 人気薄の過大評価の補正 γ の候補の範囲と刻み、使い始める件数
-  sharpen:{}     // 36エンジンそれぞれの確信の強さ（出した確率を何乗するか。無ければ1）。探索ループが1つずつ試す
+  sharpen:{},    // エンジンそれぞれの確信の強さ（出した確率を何乗するか。無ければ1）。探索ループが1つずつ試す
+  // 統計の模型（5.16.0、stat.mjs）：事前の強さ（重みを0にどれだけ引き寄せるか）を3通り持ち、それぞれを1つのエンジンにする。
+  // 初めの値は12/16朝までの207Rで、それより前の結果だけで予想して比べた時に良かった範囲（10・30・100）。探索ループが新しい結果で直す
+  stat:{lams:[10,30,100],lam2:5,lamT:20,newton:3,depth:99}
 });
 // 以前に採用された値に、新しく増えた変数の初期値を足す（古い記録もそのまま使える）。
-export const withDefaults=cfg=>({...structuredClone(defaults),...structuredClone(cfg||{}),beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},sharpen:{...(cfg?.sharpen||{})}});
+export const withDefaults=cfg=>({...structuredClone(defaults),...structuredClone(cfg||{}),beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},sharpen:{...(cfg?.sharpen||{})}});
 
 // 学習データ（③）：結果が出たレースから、項目ごとに「実際に3着以内に入った数」と「基準の数」をためる。
 export class Memory{
@@ -46,7 +50,7 @@ export function context(race,weather){
   const decile=Array.from(pm,(p,i)=>Math.min(9,Math.floor(10*(cum[i]+p/2))));
   const byRank=(f,desc=true)=>{const s=[...riders].sort((a,b)=>{const x=f(a),y=f(b);if(x==null&&y==null)return a.n-b.n;if(x==null)return 1;if(y==null)return -1;return desc?y-x:x-y});return new Map(s.map((r,i)=>[r.n,i+1]))};
   const venue=venueOf(race.venue),ex=extrasOf(race);
-  return {race,riders,nums,combos,keys,odds,pm,marg,rank,cum,decile,field:nums.length,votes:ex.votes,
+  return {race,weather,riders,nums,combos,keys,odds,pm,marg,rank,cum,decile,field:nums.length,votes:ex.votes,
     tagsBase:{vote:voteClass(ex.votes),day:dayClass(ex.day)},
     marketRank:byRank(r=>marg.get(r.n)),scoreRank:byRank(r=>r.score),venue,
     bank:bankClass(venue),straight:straightClass(venue),
@@ -61,7 +65,8 @@ const learnedRider=(ctx,mem,cfg,keyOf,base=r=>3/ctx.field)=>trioFromTop3(new Map
 const learnedCombo=(ctx,mem,cfg,keyOf,prior=()=>1)=>normalize(Array.from(ctx.pm,(p,i)=>p*mem.ratio(keyOf(i),cfg.smooth,prior(i))));
 
 // 結果が出たレースを学習データに加える（どのエンジンも、予想時点より前の結果しか使わない）。
-export function remember(mem,ctx,winKey){
+export function remember(mem,ctx,winKey,finish){
+  for(const S of mem.stats||[])S.update(ctx,winKey,finish);
   const top=new Set(winKey.split('-').map(Number)),base=3/ctx.field,win=ctx.keys.indexOf(winKey);
   const add=(k,hit,b=base)=>mem.add(k,hit,b);
   for(const r of ctx.riders){
@@ -139,9 +144,15 @@ export const engines=[
   {id:36,group:'独自',name:'エンジンの合意',run:(c,m,cfg,done)=>{
     const count=new Float64Array(c.pm.length);
     for(const [id,p] of done)if(id>=7&&id<=33&&!MARKET.has(id)){const top=[...p.keys()].sort((a,b)=>p[b]-p[a]).slice(0,10);for(const i of top)count[i]++}
-    return normalize(Array.from(count,x=>1+x*x))}}
+    return normalize(Array.from(count,x=>1+x*x))}},
+  // G 統計（5.16.0）：出走表の項目と過去の着順から、順位ロジットとベイズの逐次更新で学ぶ（市場は使わない）
+  {id:37,group:'統計',name:'統計の模型（ゆるめ）',run:(c,m,cfg)=>statOf(m,cfg,0).probs(c).q},
+  {id:38,group:'統計',name:'統計の模型（ふつう）',run:(c,m,cfg)=>statOf(m,cfg,1).probs(c).q},
+  {id:39,group:'統計',name:'統計の模型（かため）',run:(c,m,cfg)=>statOf(m,cfg,2).probs(c).q}
 ];
 
+// 統計の模型は学習データ（Memory）と一緒に持つ。変数（事前の強さなど）は cfg.stat から作る
+function statOf(m,cfg,i){const S={...defaults.stat,...(cfg?.stat||{})};if(!m.stats)m.stats=S.lams.map(lam=>new StatModel({...S,lam}));return m.stats[i]||m.stats[0]}
 // 市場（オッズ・人気・票数）を使うエンジン。予想には使わない（5.14.0）
 export const MARKET=new Set(engines.filter(e=>e.market).map(e=>e.id));
 

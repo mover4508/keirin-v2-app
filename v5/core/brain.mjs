@@ -54,7 +54,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
         d.qY=q[y];d.pmY=ctx.pm[y];d.rankY=ctx.rank[y];
         B.loss.push({id:r.id,model:-Math.log(q[y]),market:-Math.log(ctx.pm[y])});
         B.meta.update(trace,logs,y,ctx.pm[y]);
-        remember(B.mem,ctx,r.result.k);
+        remember(B.mem,ctx,r.result.k,r.result.finish);
         // 区分の荒れ具合の学習：払戻の3等分の材料と、人気薄の過大評価の補正（γ ごとの当てはまり）
         B.kb.pays.push({field:ctx.field,pay:+r.result.pay});B.kb.n++;
         B.kb.G.forEach((g,i)=>{let s=0;for(const p of ctx.pm)s+=p**g;B.kb.ll[i]+=g*Math.log(ctx.pm[y])-Math.log(s)});
