@@ -109,3 +109,19 @@ dl.ooda dt{font-weight:800;color:var(--kin)}dl.ooda dd{margin:0}
 /* 5.6.0 区分の当たり外れ */
 .chip.区分一致{background:var(--wakatake);color:var(--sumi)}.chip.区分外れ{background:var(--sumi3)}
 .chart .bar.s3{fill:var(--ai)}
+
+/* 5.7.2 結果待ちを見やすく：数のまとめ、場ごと、1レース1行 */
+.pendsum{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;margin:8px 0 4px;font-weight:700}
+.pendsum .pnum{font-family:var(--mincho);font-size:1.9em;line-height:1;color:var(--shiro);margin-left:6px}
+.pendsum .pnum.past{color:var(--kin)}.pendsum .pnum.soon{color:var(--wakatake)}
+.pvenue{margin:12px 0 2px;font-weight:800;color:var(--kin);border-bottom:1px solid var(--sumi3);padding-bottom:3px}
+.prow{margin:6px 0}
+.prow>summary{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px 12px;background:var(--sumi2);border:1px solid var(--sumi3);border-left:5px solid var(--edge,var(--nezumi));border-radius:10px;cursor:pointer}
+.prow>summary::-webkit-details-marker{display:none}
+.prow.t-堅め{--edge:var(--ai)}.prow.t-標準{--edge:var(--kin)}.prow.t-荒れ{--edge:var(--shu)}
+.prow .pr{font-weight:800;font-size:1.05em}
+.prow .ptk{font-weight:800;letter-spacing:.03em}
+.prow .ptime{margin-left:auto;font-size:.9em;color:var(--nezumi)}
+.prow .ptime.past{color:var(--kin);font-weight:700}.prow .ptime.soon{color:var(--wakatake)}
+.prow[open]>summary{border-bottom-left-radius:0;border-bottom-right-radius:0}
+.prow>.card{margin-top:0;border-top-left-radius:0;border-top-right-radius:0}

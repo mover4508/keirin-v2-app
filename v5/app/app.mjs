@@ -54,7 +54,7 @@ function raceCard(v,{full=false}={}){
   top.append(el('span','chip '+v.status,v.status));
   c.append(top);
   c.append(el('p','line',[v.grade,v.div,v.field+'車',v.source==='v4'?'Ver.4から引き継ぎ':'締切 '+(v.close?hm(v.close)+(v.closeBasis==='推定'?'（推定）':v.closeBasis==='前日'?'（前日の時刻から推定）':''):'不明'),v.votes!=null&&v.source==='v5'?'票数 '+v.votes.toLocaleString('ja-JP'):null,v.scratched?.length?'欠車 '+v.scratched.map(x=>x.n+'番 '+x.name).join('・'):null].filter(Boolean).join('・')));
-  if(v.source==='v5'&&(v.before!=null||v.repaste))c.append(el('p','line'+(v.repasteNow?' due':''),[v.before!=null?'締切の'+v.before+'分前のオッズで予想':null,v.repaste?'貼り直し'+v.repaste+'回':null,v.lateRepaste?'締切後の貼り直し'+v.lateRepaste+'回は数えていません':null,v.status==='結果待ち'&&v.left>0?'締切まであと'+v.left+'分':null].filter(Boolean).join('・')));
+  if(v.source==='v5'&&(v.before!=null||v.repaste))c.append(el('p','line'+(v.repasteNow?' due':''),[v.before!=null?(v.before>=0?'締切の'+v.before+'分前のオッズで予想':'締切'+(v.closeBasis!=='公式'?'（推定）':'')+'の'+(-v.before)+'分あとに貼った予想'):null,v.repaste?'貼り直し'+v.repaste+'回':null,v.lateRepaste?'締切後の貼り直し'+v.lateRepaste+'回は数えていません':null,v.status==='結果待ち'&&v.left>0?'締切まであと'+v.left+'分':null].filter(Boolean).join('・')));
   if(v.repasteNow)c.append(el('p','msg due','いまが貼り直しどき：オッズ表を貼ると、最新のオッズで予想し直します。'));
   const tk=el('div','tickets');
   const winKeys=v.result?.wins?v.result.wins.map(w=>w.k):v.result?.k?[v.result.k]:[];
@@ -93,6 +93,42 @@ function raceCard(v,{full=false}={}){
   return c;
 }
 // ── 各タブ
+// 結果待ちを3つに分ける：締切を過ぎた（結果を貼れる）・締切前・締切の時刻が分からない
+const ago=min=>min<60?min+'分':Math.floor(min/60)+'時間'+(min%60?min%60+'分':'');
+function pendingGroups(){
+  const now=Date.parse(S.now),at=v=>v.close?Date.parse(v.close):null;
+  const past=S.pending.filter(v=>at(v)!=null&&at(v)<=now),soon=S.pending.filter(v=>at(v)!=null&&at(v)>now),unknown=S.pending.filter(v=>at(v)==null);
+  const byClose=(a,b)=>at(a)-at(b)||a.round-b.round;
+  return {now,past:past.sort(byClose),soon:soon.sort(byClose),unknown:unknown.sort((a,b)=>a.venue.localeCompare(b.venue)||a.round-b.round)};
+}
+// 1レース1行。タップすると、その場で詳しい内容が開く（別の画面には移らない）
+function pendingRow(v,now){
+  const d=el('details','prow t-'+(v.type||'')),s=el('summary');
+  const t=v.close?Date.parse(v.close):null,est=v.closeBasis&&v.closeBasis!=='公式'?'（推定）':'';
+  const time=t==null?el('span','ptime','締切 不明'):t<=now?el('span','ptime past','締切 '+hm(v.close)+est+'・'+ago(Math.round((now-t)/6e4))+'前'):el('span','ptime soon','締切 '+hm(v.close)+est+'・あと'+ago(Math.round((t-now)/6e4)));
+  s.append(el('span','pr',v.venue+' '+v.round+'R'),el('span','chip '+(v.type||''),v.type||'—'),el('span','ptk',v.tickets.map(x=>x.k).join('　')||'—'),time);
+  if(v.repasteNow)s.append(el('span','chip 貼り直し','貼り直しどき'));
+  d.append(s,raceCard(v));return d;
+}
+function pendingBlock(m,{withPaste=true}={}){
+  const G=pendingGroups();
+  const sum=el('div','pendsum');
+  sum.append(el('span','pnum past',String(G.past.length)),el('span',null,'R 結果を貼れる'),el('span','pnum soon',String(G.soon.length)),el('span',null,'R 締切前'),
+    ...(G.unknown.length?[el('span','pnum',String(G.unknown.length)),el('span',null,'R 締切の時刻が不明')]:[]));
+  m.append(sum);
+  if(G.past.length){
+    m.append(el('h3',null,'結果を貼れるレース（締切を過ぎました）'));
+    if(withPaste)m.append(el('p','note','KEIRIN.JPの「結果詳細」を開いて、上の貼り付け欄に貼ってください。何レース分でもまとめて貼れます。'));
+    const venues=[...new Set(G.past.map(v=>v.venue))];
+    for(const ven of venues){const a=G.past.filter(v=>v.venue===ven);
+      m.append(el('p','pvenue',ven+'　'+a.map(v=>v.round+'R').join('・')));
+      for(const v of a)m.append(pendingRow(v,G.now))}
+  }
+  if(G.soon.length){m.append(el('h3',null,'締切前のレース（締切が近い順）'));for(const v of G.soon)m.append(pendingRow(v,G.now))}
+  if(G.unknown.length){m.append(el('h3',null,'締切の時刻が分からないレース'));
+    m.append(el('p','note','その場のほかのレースの結果か、前日の記録が入ると、締切の時刻を推定します。'));for(const v of G.unknown)m.append(pendingRow(v,G.now))}
+  m.append(el('p','note','結果待ちのレースは、結果表を貼るまでここに残ります。1行をタップすると詳しい内容が開きます。'));
+}
 function yoso(m){
   m.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして貼ってください（1枚ずつでも、まとめてでも）。'));
   const lm=lastMessage();if(lm)m.append(lm);
@@ -104,19 +140,18 @@ function yoso(m){
   m.append(el('h2',null,'締切前のおすすめ（自信度の高い順）'));
   if(!S.recommend.length)m.append(el('p','empty','締切前の予想はありません。出走表とオッズ表を貼ると、ここに並びます。'));
   for(const v of S.recommend)m.append(raceCard(v));
-  m.append(el('h2',null,'結果待ち'));
-  const wait=S.pending.filter(v=>!S.recommend.includes(v)&&!S.recommend.some(r=>r.id===v.id));
-  if(!wait.length)m.append(el('p','empty','締切を過ぎて結果待ちのレースはありません。'));
-  for(const v of wait)m.append(raceCard(v));
-  if(S.pending.length)m.append(el('p','note','結果待ちのレースは、結果表を貼るまでここに残ります。'));
+  m.append(el('h2',null,'結果待ち（'+S.pending.length+'R）'));
+  if(!S.pending.length)m.append(el('p','empty','結果待ちはありません。'));
+  else pendingBlock(m,{withPaste:false});
+  if(pendingGroups().past.length)m.append(el('p','note','結果表は「結果」タブに貼ってください。'));
 }
 function kekka(m){
   m.append(pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして貼ってください（何レース分でもまとめて照合できます）。'));
   const lm=lastMessage();if(lm)m.append(lm);
   if(last?.kind==='結果'){m.append(el('h2',null,'いま照合した結果'));for(const it of last.items)if(it.race)m.append(raceCard(it.race,{full:true}))}
-  m.append(el('h2',null,'結果待ち（'+S.pending.length+'）'));
+  m.append(el('h2',null,'結果待ち（'+S.pending.length+'R）'));
   if(!S.pending.length)m.append(el('p','empty','結果待ちはありません。'));
-  for(const v of S.pending)m.append(raceCard(v));
+  else pendingBlock(m);
   m.append(el('h2',null,'これまでの結果'));
   const done=S.races.filter(v=>v.status!=='結果待ち').slice(0,40);
   if(!done.length)m.append(el('p','empty','まだありません。'));
