@@ -123,13 +123,14 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   const strength=h=>h&&!h.few&&h.p<.05?-Math.log10(Math.max(h.p,1e-12)):0;
   const worst=[...typeRows].filter(t=>J('hit:'+t.type)).sort((a,b)=>J('hit:'+a.type).p-J('hit:'+b.type).p)[0];
   const ws=worst?strength(J('hit:'+worst.type)):0;
-  const focus={basis:1,gami:1+strength(J('drop'))+Math.min(gami,3),bands:1+ws,tau:1,pts:1+ws};
+  const focus={basis:1+strength(J('fav')),gami:1+strength(J('drop'))+Math.min(gami,3),bands:1+ws,tau:1,pts:1+ws,rank:1,type:1+strength(J('k_fav'))+strength(J('k_more'))};
   const actions=[];
   const dj=J('drop');
   if(far.length)actions.push({who:'使う人',text:'締切の直前'+(gap?'（あと'+Math.round(gap)+'分以内）':'')+'に、オッズ表を貼り直す。【'+J('repaste').judge.v+'】'+
     (dj&&dj.judge.v!=='追加調査'?'根拠：的中組の払戻は予想時のオッズより下がる傾向（'+dj.n+'、'+pText(dj.p)+'）。':'')+'直前に貼る効果そのものは、貼り直したレースで確かめます。'});
   if(pendingLate)actions.push({who:'使う人',text:'締切を過ぎたレースの結果表を貼る（'+pendingLate+'R）。評価と学習に使います。'});
   if(dj&&dj.p<.05||gami)actions.push({who:'システム',text:'取りガミ防止の見込み（締切までのオッズの下がり）を優先して検証'});
+  {const h=J('k_fav');if(h&&h.p<.05)actions.push({who:'システム',text:'「標準」「荒れ」と分けたレースで、堅め寄りの結果が理論より多い【'+h.judge.v+'】。区分の決め方と帯の決め方の案を優先して検証'})}
   if(worst){const h=J('hit:'+worst.type);
     actions.push(h.p<.05?{who:'システム',text:'「'+worst.type+'」の的中が理論より少ない【'+h.judge.v+'】。帯の境目と、自信度ごとの点数を優先して検証'}
       :{who:'システム',text:'区分ごとの差は偶然と区別できない（最も小さいp：'+worst.type+' '+pText(h.p)+'）。方式は変えず、検証を続ける'})}

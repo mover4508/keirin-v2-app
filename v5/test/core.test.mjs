@@ -317,3 +317,28 @@ test('得点0.00：着外だけの出走（落車など）は正しい行とし�
   const s2=new System(emptyState(clock),{now:()=>clock});
   await assert.rejects(s2.paste(bad),/6番車は競走得点0\.00と直近成績が一致しません/);
 });
+
+// ── 5.6.0 区分の当たり外れと、区分の決め方の変数
+import {payCuts,payClass,outlookP,GAMMAS} from '../core/policy.mjs';
+import {comparePolicy,compareMode,better} from '../core/explore.mjs';
+test('区分：結果の荒れ具合（払戻の3等分）と見込みを、その時点より前の記録だけで出す',()=>{
+  assert.equal(payCuts([{field:7,pay:500}],7),null,'少なければ境目を出さない');
+  const pays=Array.from({length:30},(_,i)=>({field:7,pay:100*(i+1)}));const c=payCuts(pays,7);
+  assert.equal(payClass(200,c),0);assert.equal(payClass(1500,c),1);assert.equal(payClass(2900,c),2);
+  const r=fake(1,7),ctx=context(r,null),P=outlookP(ctx,{gamma:1.2,drift:.9,cuts:c});
+  assert.ok(Math.abs(P.reduce((a,b)=>a+b,0)-1)<1e-9);assert.ok(GAMMAS.includes(1)&&GAMMAS.includes(2));
+  const races=Array.from({length:60},(_,i)=>{const x=fake(i,7);x.result.pay=200+((i*37)%30)*100;return x});
+  const B=replay(races,{pol:{...policyDefaults,typeBasis:'荒れ具合'}});
+  const ds=races.map(x=>B.derived.get(x.id));
+  assert.equal(ds[0].cuts,null,'最初は前の記録が無いので、境目なし');
+  assert.ok(ds.slice(20).every(d=>d.cuts&&d.oP),'前の記録が15R以上で見込みを出す');
+  assert.ok(ds.some(d=>d.by==='荒れ具合')&&ds.slice(0,10).every(d=>d.by==='混戦度'),'見込みの記録が9R以上たまってから、決め方を切り替える');
+});
+test('区分の決め方の比較は、的中ではなく「区分と結果の一致」で行い、収支は下回らないこと',()=>{
+  const base=new Map([['a',{hit:false,agree:false,profit:-100}],['b',{hit:true,agree:true,profit:200}],['c',{hit:false,agree:false,profit:-100}]]);
+  const cand=new Map([['a',{hit:false,agree:true,profit:-100}],['b',{hit:true,agree:true,profit:200}],['c',{hit:false,agree:true,profit:-100}]]);
+  const mode=compareMode(policyDefaults,{...policyDefaults,typeBasis:'荒れ具合'});assert.equal(mode,'agree');
+  const cmp=comparePolicy(base,cand,['a','b','c'],mode);assert.equal(cmp.candOnly,2);assert.equal(cmp.baseOnly,0);assert.ok(better(cmp));
+  assert.equal(compareMode(policyDefaults,{...policyDefaults,tau:1.1}),'hit');
+  const p=proposePolicy(policyDefaults,rng(4),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:0,type:9});assert.match(p.change,/区分の決め方/);
+});

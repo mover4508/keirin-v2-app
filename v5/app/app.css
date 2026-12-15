@@ -105,3 +105,7 @@ dl.ooda dt{font-weight:800;color:var(--kin)}dl.ooda dd{margin:0}
 .chip.v-採用{background:var(--wakatake);color:var(--sumi);font-weight:800}.chip.v-条件付き採用{background:var(--kin);color:var(--sumi)}
 .chip.v-保留{background:var(--sumi3)}.chip.v-棄却{background:var(--shu)}.chip.v-追加調査{background:var(--fuji)}
 .log.hyp small{display:block;color:var(--nezumi);margin-top:2px}
+
+/* 5.6.0 区分の当たり外れ */
+.chip.区分一致{background:var(--wakatake);color:var(--sumi)}.chip.区分外れ{background:var(--sumi3)}
+.chart .bar.s3{fill:var(--ai)}

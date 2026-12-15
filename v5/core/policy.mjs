@@ -8,7 +8,8 @@ export const policyDefaults=Object.freeze({
   gamiQ:.05,       // 取りガミ防止：締切までにオッズが下がる幅の、下から何割の所まで見込むか（5%＝検定と同じ基準）
   ptsMin:[1,1,1,1,1], // ③自信度（★1〜★5）ごとの点数の下限と上限。初めは指針どおり1〜3点で、探索ループが結果で直す
   ptsMax:[3,3,3,3,3],
-  rankBasis:'予想'  // 帯の中で来やすい順に並べる確率：「予想」か「市場」（予想が市場より確かと示せない間は、市場の順も探索ループが試す）
+  rankBasis:'予想', // 帯の中で来やすい順に並べる確率：「予想」か「市場」（予想が市場より確かと示せない間は、市場の順も探索ループが試す）
+  typeBasis:'混戦度' // ①区分の決め方：「混戦度」（市場の確率の散らばり）か「荒れ具合」（結果の荒れ具合の見込み）。探索ループが、区分と結果の一致で比べる
 });
 // 締切までのオッズの動き：的中組の「確定の払戻÷予想時のオッズ」を票数の区分ごとにためる（予想時点より前の結果だけ）。
 export function driftFactor(pools,votes,q){
@@ -31,6 +32,25 @@ export const TYPES=['堅め','標準','荒れ'];
 const quant=(a,p)=>{const x=[...a].sort((a,b)=>a-b);if(!x.length)return null;const i=(x.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return x[lo]+(x[hi]-x[lo])*(i-lo)};
 
 // ①区分：オッズの散らばり（混戦度：0＝1組に集中、1＝全組均等）を、同じ車立ての過去レースの3等分で分ける。
+// ── 区分のもう一つの決め方：「結果の荒れ具合の見込み」
+// 結果の荒れ具合＝3連複の払戻を、それまでの記録で3等分した位置（堅め寄り・標準寄り・荒れ寄り）。
+// 見込み＝各組の確率×その組の払戻の位置。確率は市場の確率を γ 乗して補正（人気薄の過大評価。γ はそれまでの勝った組で最も当てはまる値）、
+// 払戻は予想時のオッズ×締切までの下がり方（それまでの結果の中央）。どの値も、その時点より前の記録だけで決める。
+export const GAMMAS=Array.from({length:25},(_,i)=>+(0.8+0.05*i).toFixed(2));
+export const KUBUN_RESULT=['堅め寄り','標準寄り','荒れ寄り'];
+export function payCuts(pays,field){
+  const same=pays.filter(x=>x.field===field).map(x=>x.pay),pool=same.length>=15?same:pays.length>=15?pays.map(x=>x.pay):null;
+  return pool?[quant(pool,1/3),quant(pool,2/3)]:null;
+}
+export const payClass=(pay,cuts)=>cuts?(pay<cuts[0]?0:pay<cuts[1]?1:2):null;
+export function bestGamma(ll,n){if(n<20)return 1;let b=0;for(let i=1;i<ll.length;i++)if(ll[i]>ll[b])b=i;return GAMMAS[b]}
+export function outlookP(ctx,{gamma=1,drift=1,cuts}){
+  if(!cuts)return null;
+  const w=ctx.pm.map(p=>p**gamma),s=w.reduce((a,b)=>a+b,0),P=[0,0,0];
+  for(let i=0;i<w.length;i++)P[payClass(ctx.odds[i]*100*drift,cuts)]+=w[i]/s;
+  return P;
+}
+export function outlook(ctx,opt){const P=outlookP(ctx,opt);return P?P[1]+2*P[2]:null}
 export function classify(h,history,field,seed){
   const same=history.filter(x=>x.field===field).map(x=>x.h);
   const pool=same.length>=9?same:history.length>=9?history.map(x=>x.h):null;
