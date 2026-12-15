@@ -1,4 +1,5 @@
 import {voteClass} from './extras.mjs';
+import {calProbs} from './money.mjs';
 // 予想の決め方の順番：①区分（堅め・標準・荒れ）→②自信度→③自信度に合わせた点数と買い目。
 // 数値は人が決めない。区分の境目は過去の全レースの割合（3等分）から、帯と買う基準は理論の値から始め、探索ループが結果で直す。
 export const policyDefaults=Object.freeze({
@@ -8,7 +9,7 @@ export const policyDefaults=Object.freeze({
   gamiQ:.05,       // 取りガミ防止：締切までにオッズが下がる幅の、下から何割の所まで見込むか（5%＝検定と同じ基準）
   ptsMin:[1,1,1,1,1], // ③自信度（★1〜★5）ごとの点数の下限と上限。初めは指針どおり1〜3点で、探索ループが結果で直す
   ptsMax:[3,3,3,3,3],
-  rankBasis:'予想', // 帯の中で来やすい順に並べる確率：「予想」か「市場」（予想が市場より確かと示せない間は、市場の順も探索ループが試す）
+  rankBasis:'予想', // 帯の中の並べ方：「予想」「市場」「補正」（補正した確率）「期待値」。探索ループが新しい結果で比べる
   typeBasis:'混戦度', // ①区分の決め方：「混戦度」（市場の確率の散らばり）か「荒れ具合」（結果の荒れ具合の見込み）。探索ループが、区分と結果の一致で比べる
   bandBy:'払戻'      // 買う帯の決め方：「払戻」（払戻の見込み＝オッズ×締切までの下がりが、結果の荒れ具合の3等分のどこに入るか）か「確率」（人気順に確率を3等分）。
                     // 5.7.0で「払戻」に：区分の当たり外れと同じ物差しにそろえる。過去156R（その時点より前の記録だけで計算）で的中20→32・損失−15,280→−7,700円。探索ループが「確率」に戻す案も試し続ける
@@ -70,7 +71,9 @@ export function bandOf(type,cum,bands){
 // 上位3組より下は見ない：確率の低い組の「有利さ」は、ほとんどが推定の誤差のため。オッズ表示の上限（9999.9倍）の組は買わない。
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
-  const by=pol.rankBasis==='市場'?ctx.pm:q;
+  // 帯の中の並べ方：予想の確率／市場の確率／補正した確率（人気薄の過大評価を補正）／期待値（補正した確率×オッズ×締切までの下がり）
+  const pc=pol.rankBasis==='補正'||pol.rankBasis==='期待値'?calProbs(ctx.pm,ctx.gamma||1):null;
+  const by=pol.rankBasis==='市場'?ctx.pm:pol.rankBasis==='補正'?pc:pol.rankBasis==='期待値'?pc.map((p,i)=>p*ctx.odds[i]*(ctx.dmed||1)):q;
   let idx;
   // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組（組ごとに荒れ具合は1つなので、帯は重ならない）。
   // 区分と同じ荒れ具合の組が1つも無いとき（例：堅めなのに払戻の低い組が無い）だけ、人気順の確率の帯で選ぶ。

@@ -43,7 +43,7 @@ export function proposePolicy(pol,r,focus={}){
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+next.bands[i]}}
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
   if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
-  if(kind==='rank'){const old=next.rankBasis||'予想';next.rankBasis=old==='予想'?'市場':'予想';return {value:next,change:'帯の中で来やすい順に並べる確率 「'+old+'」→「'+next.rankBasis+'」'}}
+  if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
   if(kind==='pts'){
     const lo=[...(next.ptsMin||[1,1,1,1,1])],hi=[...(next.ptsMax||[3,3,3,3,3])],s=Math.floor(r()*5),up=r()<.5;
     const was=lo[s]+'〜'+hi[s]+'点';

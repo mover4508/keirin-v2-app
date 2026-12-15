@@ -2,6 +2,7 @@
 // 同じ記録からは必ず同じ状態になる。予想の時点より後の結果は、その予想に使わない。
 import {context,runEngines,Memory,defaults,remember,withDefaults} from './engines.mjs';
 import {Meta} from './meta.mjs';
+import {calProbs} from './money.mjs';
 import {classify,decide,stars,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,bestGamma,outlookP,GAMMAS} from './policy.mjs';
 import {review} from './review.mjs';
 
@@ -17,7 +18,7 @@ function step(r,B){
   // ①区分：混戦度と、結果の荒れ具合の見込みの両方を出し、決め方の変数（typeBasis）で選ぶ
   const all=B.pools.get('all')||[],med=all.length>=10?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;
   const cuts=payCuts(B.kb.pays,ctx.field),gamma=bestGamma(B.kb.ll,B.kb.n),oP=outlookP(ctx,{gamma,drift:med,cuts}),o=oP?oP[1]+2*oP[2]:null;
-  ctx.cuts=cuts;ctx.dmed=med;
+  ctx.cuts=cuts;ctx.dmed=med;ctx.gamma=gamma;
   const histO=B.hist.filter(x=>x.o!=null).map(x=>({field:x.field,h:x.o}));
   const clsH=classify(ctx.h,B.hist,ctx.field,B.seed);
   const cls=B.pol.typeBasis==='荒れ具合'&&o!=null&&histO.length>=9?{...classify(o,histO,ctx.field,null),by:'荒れ具合',value:o}:{...clsH,by:'混戦度',value:ctx.h};
@@ -39,7 +40,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
     let s;
     try{s=step(r,B)}catch(e){B.derived.set(r.id,{error:e.message});continue}
     const {ctx,logs,trace,q,cls,tags,decision,star,edge0,o,oP,cuts}=s;
-    const d={type:cls.type,bounds:cls.bounds,by:cls.by,h:ctx.h,o,oP,cuts,decision,stars:star,field:ctx.field,tags,votes:ctx.votes};
+    const d={type:cls.type,bounds:cls.bounds,by:cls.by,h:ctx.h,o,oP,cuts,gamma:ctx.gamma,dmed:ctx.dmed,decision,stars:star,field:ctx.field,tags,votes:ctx.votes};
     if(settled(r)){
       const y=ctx.keys.indexOf(r.result.k);
       if(y>=0){
@@ -63,7 +64,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
     addDrift(B.pools,ctx.votes,d.samples);
     if(keep)d.top=topOf(ctx,q);
     // 買い方の検証用に、全組の予想と市場の値を残す（探索ループが同じ予想で買い方だけを比べる）
-    if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,result:r.result,cuts:ctx.cuts,dmed:ctx.dmed};
+    if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,result:r.result,cuts:ctx.cuts,dmed:ctx.dmed,gamma:ctx.gamma};
     d.edge0=edge0;
     B.hist.push({field:ctx.field,h:ctx.h,o});B.edges.push(edge0);
     B.derived.set(r.id,d);
@@ -75,7 +76,11 @@ export function predict(B,race){
   const {ctx,logs,q,cls,tags,decision,star,oP}=step(race,B);
   const weights=B.meta.engineWeights(race,tags);
   const lead=[...weights.keys()].sort((a,b)=>weights[b]-weights[a]).slice(0,5).map(i=>({id:i+1,w:weights[i]}));
-  return {type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,by:cls.by,value:cls.value,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
+  // 期待値（補正した確率×予想時のオッズ×締切までの下がり）を買い目ごとに付ける
+  const pc=calProbs(ctx.pm,ctx.gamma||1),dm=ctx.dmed||1;
+  for(const t of decision.tickets){const i=ctx.keys.indexOf(t.k);t.pc=pc[i];t.ev=pc[i]*ctx.odds[i]*dm}
+  const evRace=decision.tickets.reduce((a,t)=>a+t.ev,0)/Math.max(1,decision.tickets.length);
+  return {ev:evRace,pAny:decision.tickets.reduce((a,t)=>a+t.pc,0),gamma:ctx.gamma,dmed:dm,type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,by:cls.by,value:cls.value,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
     tickets:decision.tickets,P:decision.P,edge:decision.edge,stars:star,expected:decision.expected,stake:decision.stake,
     outlook:oP,candidates:decision.candidates,drift:decision.drift,pts:[B.pol.ptsMin?.[star-1]??1,Math.max(B.pol.ptsMin?.[star-1]??1,B.pol.ptsMax?.[star-1]??3)],top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }

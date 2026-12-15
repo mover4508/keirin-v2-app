@@ -279,7 +279,7 @@ test('並べ方の変数：帯の中を市場の確率の順に並べられる',
   for(let i=0;i<20;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
     const d=decide(ctx,q,'標準',{...policyDefaults,rankBasis:'市場',tau:0},1);
     const pms=d.tickets.map(t=>ctx.pm[ctx.keys.indexOf(t.k)]);assert.deepEqual(pms,[...pms].sort((a,b)=>b-a));}
-  const p=proposePolicy(policyDefaults,rng(3),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:9,type:0,bandBy:0});assert.match(p.change,/並べる確率/);
+  const p=proposePolicy(policyDefaults,rng(3),{basis:0,gami:0,bands:0,tau:0,pts:0,rank:9,type:0,bandBy:0});assert.match(p.change,/帯の中の並べ方/);
 });
 test('回収率の検定：理論どおりなら払戻がこれより少なくなる確率を、毎回同じ値で出す',()=>{
   const row=(i,hit)=>({id:'r'+i,date:'2026-12-15',type:'荒れ',stars:3,P:.05,Pq:.06,plan:75,stake:100,hit,back:hit?2000:0,luck:0,drop:0,gami:false,mins:null,repaste:0,sim:[{p:.05,pay:1500}]});
@@ -365,4 +365,22 @@ test('探索ループ：いまの買い方で効かない変数だけを変え�
   sys.exploreOnce();sys.exploreOnce();
   assert.ok(!sys.state.loop.trials.some(t=>t.change==='帯の境目だけ'));assert.ok(sys.state.loop.trials.some(t=>t.change==='基準'));
   assert.ok(sys.state.loop.log.some(e=>e.text.startsWith('見送り：帯の境目だけ')));
+});
+
+// ── 5.8.0 期待値・確率・資金管理
+import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook as moneyOutlook} from '../core/money.mjs';
+test('期待値とケリー基準：期待値が1倍未満ならケリーの割合はマイナス（賭けない方がよい）',()=>{
+  const a=ticketEV(.1,8,1);assert.ok(Math.abs(a.ev-.8)<1e-12);assert.ok(a.kelly<0);
+  const b=ticketEV(.2,8,1);assert.ok(b.ev>1&&b.kelly>0);
+  const p=calProbs([.5,.3,.2],1.5);assert.ok(Math.abs(p.reduce((x,y)=>x+y,0)-1)<1e-12);assert.ok(p[0]>.5,'γ>1は人気の組を高くする');
+});
+test('資金管理：試算は毎回同じ値で、落ち込み・連続不的中・回収率の範囲を正しく出す',()=>{
+  const races=Array.from({length:20},()=>[{p:.3,pay:300},{p:.1,pay:900}]);
+  const a=simulate(races),b=simulate(races);assert.deepEqual(a,b);assert.ok(a.q05<=a.q50&&a.q50<=a.q95);assert.ok(a.pAny>.99);
+  assert.ok(Math.abs(a.mean-(20*(.3*300+.1*900)-4000))<60,'平均は期待値に近い');
+  const d=drawdown([{stake:100,back:0},{stake:100,back:500},{stake:100,back:0},{stake:100,back:0},{stake:100,back:0}]);
+  assert.equal(d.maxDrawdown,300);assert.equal(d.longestMiss,3);assert.equal(d.net,0);
+  const ci=bootstrapROI(Array.from({length:30},(_,i)=>({stake:100,back:i%3?0:240})));assert.ok(ci[0]<.8&&ci[1]>.8);
+  assert.equal(moneyOutlook(races.slice(0,5)),null,'少なければ見通しを出さない');
+  const o=moneyOutlook(races,{n:50});assert.ok(o.dd95>=0&&o.q05<=o.q95);
 });
