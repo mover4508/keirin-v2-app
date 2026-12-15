@@ -7,7 +7,7 @@ import {readCard} from '../core/card.mjs';
 import {context,runEngines,Memory,defaults,engines} from '../core/engines.mjs';
 import {Meta,levelsFor} from '../core/meta.mjs';
 import {decide,bandOf,TYPES,policyDefaults} from '../core/policy.mjs';
-import {replay} from '../core/brain.mjs';
+import {replay,predict} from '../core/brain.mjs';
 import {System,emptyState} from '../core/system.mjs';
 import {forecast} from '../core/weather.mjs';
 import {sha256} from '../core/sha256.mjs';
@@ -504,4 +504,20 @@ test('予想の案：選別での差とばらつきから、見分けるのに�
   assert.equal(racesNeeded(-.00281,.0303,.05,.8),719);
   assert.equal(racesNeeded(.001,.03,.05,.8),Infinity,'良くない方向の案は検証しない');
   assert.ok(racesNeeded(-.05,.03,.05,.8)<10);
+});
+
+// ── 5.13.0 自信度★の元を変数に（初めの値は期待値）
+import {starValues,STAR_BASES} from '../core/policy.mjs';
+test('自信度★の元：期待値・有利さ・当たる確率を出し、元は変数。点数が同じなら買い目は変わらない',()=>{
+  const L={keys:['1-2-3','1-2-4','1-3-4'],pm:[.5,.3,.2],odds:[1.5,2.5,3.8],gamma:1,dmed:1};
+  const v=starValues({tickets:[{k:'1-2-3'},{k:'1-2-4'}],edge:1.1},L);
+  assert.equal(v.有利さ,1.1);assert.ok(Math.abs(v.当たる確率-.8)<1e-9);assert.ok(Math.abs(v.期待値-(.5*1.5+.3*2.5)/2)<1e-9);
+  assert.deepEqual(STAR_BASES,['期待値','有利さ','当たる確率']);
+  assert.equal(stars(.7,[],undefined,10,undefined,'期待値'),3,'記録が少ない間は★3');
+  assert.equal(policyDefaults.starBasis,'期待値');
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const a=replay(races,{pol:{...policyDefaults,starBasis:'有利さ'}}),b=replay(races);
+  for(const r of races){const x=a.derived.get(r.id),y=b.derived.get(r.id);assert.deepEqual(x.decision.tickets.map(t=>t.k),y.decision.tickets.map(t=>t.k))}
+  const f=predict(b,fake(99,7));assert.equal(f.starBasis,'期待値');assert.ok(f.starValue>0&&f.stars>=1&&f.stars<=5);
+  const rr=rng(3),seen=new Set();for(let i=0;i<600;i++)seen.add(proposePolicy(policyDefaults,rr).change.split(' ')[0]);assert.ok(seen.has('②自信度★の元'));
 });
