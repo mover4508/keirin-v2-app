@@ -114,7 +114,8 @@ export function compareModel(baseLoss,candLoss,ids){
   const b=new Map(baseLoss.map(x=>[x.id,x.model])),c=new Map(candLoss.map(x=>[x.id,x.model]));
   const diffs=ids.filter(id=>b.has(id)&&c.has(id)).map(id=>c.get(id)-b.get(id));
   const mean=diffs.length?diffs.reduce((a,x)=>a+x,0)/diffs.length:0;
-  return {n:diffs.length,mean,p:pairedLess(diffs)};
+  const sd=diffs.length>1?Math.sqrt(diffs.reduce((a,x)=>a+(x-mean)**2,0)/(diffs.length-1)):0;
+  return {n:diffs.length,mean,sd,p:pairedLess(diffs)};
 }
 // mode='agree'：区分の決め方の比較。的中ではなく「区分と結果の荒れ具合の一致」で比べる（収支は下回らないこと）
 export function comparePolicy(base,cand,ids,mode='hit'){
@@ -134,4 +135,25 @@ export const better=cmp=>cmp.mode==='rate'?cmp.candOnly>cmp.baseOnly&&cmp.candRO
   :cmp.candOnly>cmp.baseOnly&&(cmp.mode==='agree'?cmp.candProfit>=cmp.baseProfit:cmp.candProfit>cmp.baseProfit);
 // 符号検定で、全部が片方の勝ちでも基準を下回れない件数か
 export const cannotPass=(m,alpha)=>binomUpper(m,m,.5)>=alpha;
+// 採用の余裕（5.12.0）：判定1回にかかる量。
+// 判定は毎回同じ基準 alpha で行い、偶然の確率が free 以下（良くなっていそう）だった判定だけが余裕を使う。
+// 使う量は「偶然の確率が free 以下になる確率」で割って決める。こうすると、間違った採用の回数の見込みは、使った余裕の合計を超えない
+// （予想の案の t 検定は連続なので alpha÷free。買い方の案の符号検定は、違いが m 件のときの実際の確率で割る）。
+// どんな結果でも基準を下回れない判定は、採用しようがないので使わない。
+export function judgeCost(kind,m,alpha,free){
+  if(kind==='model')return alpha/free;
+  if(cannotPass(m,alpha))return 0;
+  let k=0;while(k<=m&&binomUpper(m,k,.5)>free)k++;
+  const p0=k<=m?binomUpper(m,k,.5):0;
+  return p0>0?alpha/p0:Infinity;
+}
+// 余裕の上限と、新しい結果での戻り
+export const wealthMax=P=>P.cap*P.alpha/P.free;
+export function refillWealth(P,settledCount){
+  const max=wealthMax(P);
+  if(P.wealth==null||P.seen==null){P.wealth=max;P.seen=settledCount;return P}
+  if(settledCount>P.seen){P.wealth+=(settledCount-P.seen)*P.alpha/P.refill;P.seen=settledCount}
+  P.wealth=+Math.min(max,P.wealth).toFixed(6);
+  return P;
+}
 export {pText,alphaFor};

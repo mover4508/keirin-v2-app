@@ -25,4 +25,8 @@ export function pairedLess(diffs){
   const z=m/(sd/Math.sqrt(n));
   return .5*(1+erf(z/Math.SQRT2));
 }
+// 標準正規分布の上側の点（片側の確率 a に対する z）。二分法で求める。
+export function zFor(a){let lo=-10,hi=10;for(let i=0;i<100;i++){const m=(lo+hi)/2;(.5*(1-erf(m/Math.SQRT2))>a)?lo=m:hi=m}return (lo+hi)/2}
+// 1Rあたりの差 mean・ばらつき sd を、基準 alpha・見分ける確率 power で確かめるのに要るレース数（差が無い方向なら無限）
+export const racesNeeded=(mean,sd,alpha,power)=>!(mean<0)?Infinity:!(sd>0)?1:Math.ceil(((zFor(alpha)+zFor(1-power))*sd/-mean)**2);
 function erf(x){const t=1/(1+.3275911*Math.abs(x)),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-x*x);return x>=0?y:-y}
