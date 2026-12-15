@@ -11,13 +11,20 @@ export const policyDefaults=Object.freeze({
   ptsMax:[3,3,3,3,3],
   rankBasis:'予想', // 帯の中の並べ方：「予想」「市場」「補正」（補正した確率）「期待値」。探索ループが新しい結果で比べる
   typeBasis:'混戦度', // ①区分の決め方：「混戦度」（市場の確率の散らばり）か「荒れ具合」（結果の荒れ具合の見込み）。探索ループが、区分と結果の一致で比べる
+  // ── 5.10.0：固定は「1点100円」だけ。ほかは変数（初めの値は今までの値、探索ループが結果で直す）
+  ptsCap:3,              // 1レースで買う点数の上限（候補として見る上位の組の数も同じ）
+  typeQ:[1/3,2/3],       // ①区分の境目：レースを混戦度（または荒れ具合の見込み）の順に並べた時の割合
+  payQ:[1/3,2/3],        // 払戻の荒れ具合の境目：それまでの払戻を並べた時の割合（買う帯と、区分の当たり外れの物差し）
+  starQ:[.2,.4,.6,.8],   // ②自信度★の境目：これまでの有利さを並べた時の割合
+  starInit:[.9,1,1.15,1.3], // 記録が少ない間の★の境目（有利さ＝予想÷市場）
+  minN:{hist:9,pay:15,drift:10,star:10}, // 記録の割合を使い始める件数（区分・払戻の境目・オッズの下がり・★）
   bandBy:'払戻'      // 買う帯の決め方：「払戻」（払戻の見込み＝オッズ×締切までの下がりが、結果の荒れ具合の3等分のどこに入るか）か「確率」（人気順に確率を3等分）。
                     // 5.7.0で「払戻」に：区分の当たり外れと同じ物差しにそろえる。過去156R（その時点より前の記録だけで計算）で的中20→32・損失−15,280→−7,700円。探索ループが「確率」に戻す案も試し続ける
 });
 // 締切までのオッズの動き：的中組の「確定の払戻÷予想時のオッズ」を票数の区分ごとにためる（予想時点より前の結果だけ）。
-export function driftFactor(pools,votes,q){
+export function driftFactor(pools,votes,q,min=10){
   const own=pools.get(voteClass(votes)),all=pools.get('all');
-  const a=own&&own.length>=10?own:all&&all.length>=10?all:null;
+  const a=own&&own.length>=min?own:all&&all.length>=min?all:null;
   if(!a)return 1;
   const x=[...a].sort((m,n)=>m-n),i=(x.length-1)*q,lo=Math.floor(i),hi=Math.ceil(i);
   return Math.min(1,x[lo]+(x[hi]-x[lo])*(i-lo));
@@ -39,11 +46,12 @@ const quant=(a,p)=>{const x=[...a].sort((a,b)=>a-b);if(!x.length)return null;con
 // 結果の荒れ具合＝3連複の払戻を、それまでの記録で3等分した位置（堅め寄り・標準寄り・荒れ寄り）。
 // 見込み＝各組の確率×その組の払戻の位置。確率は市場の確率を γ 乗して補正（人気薄の過大評価。γ はそれまでの勝った組で最も当てはまる値）、
 // 払戻は予想時のオッズ×締切までの下がり方（それまでの結果の中央）。どの値も、その時点より前の記録だけで決める。
-export const GAMMAS=Array.from({length:25},(_,i)=>+(0.8+0.05*i).toFixed(2));
+export const gammaGrid=g=>{const lo=g?.lo??.8,hi=g?.hi??2,st=g?.step??.05,n=Math.max(1,Math.round((hi-lo)/st)+1);return Array.from({length:n},(_,i)=>+(lo+st*i).toFixed(4))};
+export const GAMMAS=gammaGrid();
 export const KUBUN_RESULT=['堅め寄り','標準寄り','荒れ寄り'];
-export function payCuts(pays,field){
-  const same=pays.filter(x=>x.field===field).map(x=>x.pay),pool=same.length>=15?same:pays.length>=15?pays.map(x=>x.pay):null;
-  return pool?[quant(pool,1/3),quant(pool,2/3)]:null;
+export function payCuts(pays,field,q=[1/3,2/3],min=15){
+  const same=pays.filter(x=>x.field===field).map(x=>x.pay),pool=same.length>=min?same:pays.length>=min?pays.map(x=>x.pay):null;
+  return pool?[quant(pool,q[0]),quant(pool,q[1])]:null;
 }
 export const payClass=(pay,cuts)=>cuts?(pay<cuts[0]?0:pay<cuts[1]?1:2):null;
 export function bestGamma(ll,n){if(n<20)return 1;let b=0;for(let i=1;i<ll.length;i++)if(ll[i]>ll[b])b=i;return GAMMAS[b]}
@@ -54,21 +62,24 @@ export function outlookP(ctx,{gamma=1,drift=1,cuts}){
   return P;
 }
 export function outlook(ctx,opt){const P=outlookP(ctx,opt);return P?P[1]+2*P[2]:null}
-export function classify(h,history,field,seed){
+// 区分の境目の初めの値（Ver.4の記録87Rの混戦度を3等分した値）。記録がたまれば、その割合（typeQ）で決め直す。
+export const SEED=Object.freeze({all:[.8249,.8625],5:[.8249,.8625],6:[.8249,.8625],7:[.8152,.858],9:[.8621,.8933]});
+export function classify(h,history,field,seed,q=[1/3,2/3],min=9){
   const same=history.filter(x=>x.field===field).map(x=>x.h);
-  const pool=same.length>=9?same:history.length>=9?history.map(x=>x.h):null;
-  const bounds=pool?[quant(pool,1/3),quant(pool,2/3)]:(seed?.[field]||seed?.all||[.8,.88]);
+  const pool=same.length>=min?same:history.length>=min?history.map(x=>x.h):null;
+  const bounds=pool?[quant(pool,q[0]),quant(pool,q[1])]:(seed?.[field]||seed?.all||SEED.all);
   const type=h<bounds[0]?'堅め':h<bounds[1]?'標準':'荒れ';
-  return {type,bounds,basis:pool?(same.length>=9?'同じ車立て'+same.length+'R':'全車立て'+history.length+'R'):'初期値（Ver.4の記録から計算）'};
+  return {type,bounds,basis:pool?(same.length>=min?'同じ車立て'+same.length+'R':'全車立て'+history.length+'R'):'初期値（Ver.4の記録から計算）'};
 }
 // 区分ごとの人気帯（重ならない）。人気順に並べたとき、その組より前にある確率の合計で決める。
 export function bandOf(type,cum,bands){
   const [b1,b2]=bands;
   return type==='堅め'?cum<b1:type==='標準'?cum>=b1&&cum<b2:cum>=b2;
 }
-// ②③自信度と買い目。帯の中で予想の確率が高い上位3組のうち、市場より有利（q/市場 ≥ tau）な組を買う（最大3点）。
-// 有利な組が無いときは、帯の中で最も来やすい1点だけにする（見送りはしない）。どの組も当たれば必ず投資を上回る（取りガミ無し）。
-// 上位3組より下は見ない：確率の低い組の「有利さ」は、ほとんどが推定の誤差のため。オッズ表示の上限（9999.9倍）の組は買わない。
+// ②③自信度と買い目。帯の中で来やすい上位 W 組（W＝点数の上限、初めは3）のうち、市場より有利（q/市場 ≥ tau）な組を買う。
+// 有利な組が無いときは、帯の中で最も来やすい1点だけにする。ただし★ごとの点数の下限が0なら見送る（初めの下限は1＝見送りなし）。
+// どの組も当たれば必ず投資を上回る（取りガミ無し）。オッズ表示の上限（9999.9倍＝発売なし）の組は買わない。
+// 固定は「1点100円」だけ。点数の上限・下限、境目、基準はすべて変数で、探索ループが新しい結果で確かめて決める。
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
   // 帯の中の並べ方：予想の確率／市場の確率／補正した確率（人気薄の過大評価を補正）／期待値（補正した確率×オッズ×締切までの下がり）
@@ -81,13 +92,15 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const own=pol.bandBy==='払戻'&&ctx.cuts?[...q.keys()].filter(i=>ok(i)&&cls(i)===t):[];
   idx=(own.length?own:[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands))).sort((a,b)=>by[b]-by[a]);
   if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>by[b]-by[a])[0]];
-  let pick=idx.slice(0,3).filter(i=>q[i]/ctx.pm[i]>=pol.tau);
-  if(!pick.length)pick=[idx[0]];
-  // ③自信度に合わせた点数：★ごとの上限まで減らし、下限に足りなければ帯の中で次に来やすい組を足す（上位3組まで）
+  const W=Math.max(1,pol.ptsCap??3),top=idx.slice(0,W);
+  let pick=top.filter(i=>q[i]/ctx.pm[i]>=pol.tau);const none=!pick.length;
+  if(none)pick=[idx[0]];
+  // ③自信度に合わせた点数：★ごとの上限まで減らし、下限に足りなければ帯の中で次に来やすい組を足す（上位 W 組まで）。
+  // ★の下限が0で、基準を満たす組が無ければ見送る（0点）。初めの下限は1（見送りなし）で、探索ループが結果で直す。
   if(star){
-    const lo=pol.ptsMin?.[star-1]??1,hi=Math.max(lo,pol.ptsMax?.[star-1]??3);
-    pick=pick.slice(0,hi);
-    for(const i of idx.slice(0,3)){if(pick.length>=lo)break;if(!pick.includes(i))pick.push(i)}
+    const lo=Math.min(W,pol.ptsMin?.[star-1]??1),hi=Math.min(W,Math.max(lo,pol.ptsMax?.[star-1]??W));
+    if(lo===0&&none)pick=[];
+    else{pick=pick.slice(0,hi);for(const i of top){if(pick.length>=lo)break;if(!pick.includes(i))pick.push(i)}}
     pick.sort((a,b)=>by[b]-by[a]);
   }
   // 取りガミ防止：k点買うなら、締切までにオッズが下がっても（drift倍まで）払戻が投資を上回る組だけ。満たせなければ点数を減らす。
@@ -95,13 +108,13 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   // 1点でも下がると割れる組なら、帯の中で次に来やすく、割れない組に替える（無ければそのまま）
   if(pick.length===1&&!(ctx.odds[pick[0]]*drift>1)){const alt=idx.find(i=>ctx.odds[i]*drift>1);if(alt!=null)pick=[alt]}
   const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
-  return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:P/M,
+  return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
     expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,
     candidates:idx.length,drift};
 }
 // 自信度（レース単位）：理論より何倍有利か（edge）を、これまでの全予想の中の順位で5段階にする（割合）。
-export function stars(edge,history){
-  if(history.length<10){return edge>=1.3?5:edge>=1.15?4:edge>=1?3:edge>=.9?2:1}
-  const below=history.filter(x=>x<edge).length+.5*history.filter(x=>x===edge).length;
-  return Math.min(5,1+Math.floor(5*below/history.length));
+export function stars(edge,history,q=[.2,.4,.6,.8],min=10,init=[.9,1,1.15,1.3]){
+  if(history.length<min)return 1+init.filter(x=>edge>=x).length;
+  const below=(history.filter(x=>x<edge).length+.5*history.filter(x=>x===edge).length)/history.length;
+  return 1+q.filter(x=>below>=x).length;
 }

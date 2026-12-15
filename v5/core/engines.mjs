@@ -10,10 +10,11 @@ export const defaults=Object.freeze({
   smooth:4,      // 学習データの補正をどれだけ控えめにするか（件数換算）
   lineBonus:.5,  // 同じラインの2車が組に入るときの上乗せ
   pop:.8,        // 市場の順位だけを使うエンジンの減り方
-  meta:{}        // メタループの変数（空なら meta.mjs の初期値）。探索ループが変えて試す
+  meta:{},       // メタループの変数（空なら meta.mjs の初期値）。探索ループが変えて試す
+  gamma:{lo:.8,hi:2,step:.05,min:20} // 人気薄の過大評価の補正 γ の候補の範囲と刻み、使い始める件数
 });
 // 以前に採用された値に、新しく増えた変数の初期値を足す（古い記録もそのまま使える）。
-export const withDefaults=cfg=>({...structuredClone(defaults),...structuredClone(cfg||{}),beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})}});
+export const withDefaults=cfg=>({...structuredClone(defaults),...structuredClone(cfg||{}),beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})}});
 
 // 学習データ（③）：結果が出たレースから、項目ごとに「実際に3着以内に入った数」と「基準の数」をためる。
 export class Memory{
