@@ -20,7 +20,7 @@ const HOME=process.env.KEIRIN_HOME||path.join(os.homedir(),'keirin-data');
 const SHARED=path.join(os.homedir(),'storage','shared','Documents','競輪予想Ver5');
 const LOOP_MS=+(process.env.KEIRIN_LOOP_MS||15000);
 fs.mkdirSync(HOME,{recursive:true,mode:0o700});
-const STATE=path.join(HOME,'state.json'),TOKEN_FILE=path.join(HOME,'token');
+const STATE=path.join(HOME,'state.json'),LOOP=path.join(HOME,'loop.json'),TOKEN_FILE=path.join(HOME,'token');
 const token=fs.existsSync(TOKEN_FILE)?fs.readFileSync(TOKEN_FILE,'utf8').trim():(()=>{const t=crypto.randomBytes(24).toString('hex');fs.writeFileSync(TOKEN_FILE,t,{mode:0o600});return t})();
 // 試験用：KEIRIN_TEST_NOW を指定すると、その時刻から時計を進める（本番では使わない）。
 const T0=process.env.KEIRIN_TEST_NOW?Date.parse(process.env.KEIRIN_TEST_NOW)-Date.now():0;
@@ -31,10 +31,22 @@ let sys;
 try{sys=fs.existsSync(STATE)?new System(JSON.parse(fs.readFileSync(STATE,'utf8')),{weather:forecast,now}):new System(emptyState(now()),{weather:forecast,now})}
 catch(e){log('記録を読めません：',e.message,'→ 空の記録で始め、元のファイルは state.broken.json に残します');
   if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));sys=new System(emptyState(now()),{weather:forecast,now})}
+// 探索ループの状態は別のファイル（loop.json）に小さく保存している。新しい方を使う。
+try{if(fs.existsSync(LOOP)){const L=JSON.parse(fs.readFileSync(LOOP,'utf8'));if(L&&(L.rounds||0)>=(sys.state.loop?.rounds||0))sys.state.loop=L}}catch(e){log('探索ループの記録を読めません：',e.message)}
 if(!sys.integrity.ok)log('注意：',sys.integrity.message);
 
 // 書き込みは一時ファイル→置き換え（途中で落ちても壊れない）。
-function save(){const tmp=STATE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(sys.state));fs.renameSync(tmp,STATE)}
+// 記録（出来事・貼り付け途中）が変わった時だけ state.json を書き直す。探索ループの状態は loop.json に小さく書く。
+// （以前は1分ごとに記録全体を書き直していた：記録が2.3MBなら1日で約3GB。スマホの電池と記憶装置の負担になる）
+let mainKey='';
+const writeAtomic=(file,text)=>{const tmp=file+'.tmp';fs.writeFileSync(tmp,text);fs.renameSync(tmp,file)};
+function saveLoop(){writeAtomic(LOOP,JSON.stringify(sys.state.loop))}
+function save(){
+  const key=sys.state.events.length+'|'+(sys.state.events.at(-1)?.hash||'')+'|'+JSON.stringify(sys.state.drafts);
+  if(key!==mainKey){writeAtomic(STATE,JSON.stringify(sys.state));mainKey=key}
+  saveLoop();
+}
+save();
 const backup={local:null,drive:null,driveReady:false,folder:null,error:null};
 const DRIVE_FILE=path.join(HOME,'drive.json');
 const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))}catch{return null}};
@@ -63,13 +75,19 @@ async function doBackup(reason){
 let queue=Promise.resolve();
 const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
 
-let lastLoopSave=0,busy=false;
-setInterval(()=>{if(busy)return;busy=true;serial(()=>{
-  try{const before=sys.state.events.length,e=sys.exploreOnce();
-    if(sys.state.events.length>before){save();doBackup('採用').catch(x=>log('保存：',x.message));log('採用：',e.text)}
-    else if(Date.now()-lastLoopSave>60000){save();lastLoopSave=Date.now()}}
-  catch(e){log('探索ループ：',e.message)}
-}).finally(()=>busy=false)},LOOP_MS);
+// 探索ループ：上限なく回し続ける。1周にかかった時間の20倍は休む（スマホの計算の5%以内）。記録が増えて1周が重くなっても、電池を使い切らない。
+let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0};
+function loopTick(){
+  serial(()=>{
+    const t0=Date.now();
+    try{const before=sys.state.events.length,e=sys.exploreOnce();
+      if(sys.state.events.length>before){save();doBackup('採用').catch(x=>log('保存：',x.message));log('採用：',e.text)}
+      else if(Date.now()-lastLoopSave>60000){saveLoop();lastLoopSave=Date.now()}}
+    catch(e){log('探索ループ：',e.message)}
+    loopInfo.last=Date.now()-t0;loopInfo.every=Math.max(LOOP_MS,20*loopInfo.last);
+  }).finally(()=>setTimeout(loopTick,loopInfo.every));
+}
+setTimeout(loopTick,LOOP_MS);
 
 const TYPES={'.gs':'text/plain; charset=utf-8','.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json'};
 const allowedHost=h=>h==='127.0.0.1:'+PORT||h==='localhost:'+PORT;
@@ -84,7 +102,7 @@ const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer
   'Cache-Control':'no-store'};
 function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{...headers,'Content-Type':type,...extra});res.end(typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body))}
 function readBody(req,limit=30e6){return new Promise((ok,ng)=>{let n=0;const parts=[];req.on('data',c=>{n+=c.length;if(n>limit){ng(Error('大きすぎます'));req.destroy()}else parts.push(c)});req.on('end',()=>ok(Buffer.concat(parts).toString('utf8')));req.on('error',ng)})}
-const summary=()=>({...sys.summary(),backup,server:{version:VERSION,loopMs:LOOP_MS,mode:'ターマックス',denied}});
+const summary=()=>({...sys.summary(),backup,server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied}});
 
 http.createServer(async(req,res)=>{
   try{
