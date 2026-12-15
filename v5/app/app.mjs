@@ -290,7 +290,7 @@ function gakushu(m){
   m.append(barChart(cats.map((c,i)=>({label:c.slice(0,1),value:G.loop.counts[c]||0,note:short[i]})),{format:v=>v}));
   m.append(el('h3',null,'検証中の案'));
   if(!G.loop.trials.length)m.append(el('p','empty','いまはありません。'));
-  for(const t of G.loop.trials)m.append(el('p','line',t.change+'　新しい結果 '+(t.progress||0)+'R'));
+  for(const t of G.loop.trials)m.append(el('p','line',t.change+'　新しい結果 '+(t.progress||0)+'R'+(t.wait?'（採用の余裕が戻るのを待っている）':'')));
   m.append(el('h3',null,'採用の記録'));
   if(!G.adoptions.length)m.append(el('p','empty','まだありません（検証で確かめられた案だけが自動で採用されます）。'));
   for(const a of G.adoptions)m.append(el('p','line',hm(a.at)+'　'+a.change));

@@ -455,3 +455,53 @@ test('36エンジンそれぞれの確信の強さと、学習者の分け方も
   const rr=rng(21),seen=new Set();for(let i=0;i<400;i++)seen.add(proposeModel(withDefaults({}),rr).change.replace(/「.*」/,'「」').split(' ')[0]);
   assert.ok([...seen].some(x=>x.includes('確信の強さ')));assert.ok([...seen].some(x=>x.startsWith('学習者の分け方')));
 });
+
+// ── 5.12.0 採用の余裕（基準は検証の回数で小さくしない）
+import {judgeCost,refillWealth,wealthMax} from '../core/explore.mjs';
+import {binomUpper} from '../core/stats.mjs';
+test('採用の余裕：判定の基準は検証の回数で小さくならず、間違った採用の見込みは使った余裕を超えない',()=>{
+  assert.equal(judgeCost('model',0,.05,.5),.1);
+  assert.equal(judgeCost('policy',4,.05,.5),0,'どんな結果でも基準を下回れない判定は使わない');
+  // 符号検定：偶然のとき「余裕を使う確率×使う量」が「間違って採用する確率」以上
+  for(let m=5;m<=80;m++){const c=judgeCost('policy',m,.05,.5);
+    let k=0;while(binomUpper(m,k,.5)>.5)k++;const use=binomUpper(m,k,.5);
+    let a=0;while(binomUpper(m,a,.5)>=.05)a++;const wrong=binomUpper(m,a,.5);
+    assert.ok(use*c>=wrong-1e-12,'m='+m)}
+  const P=loopParams({});refillWealth(P,100);assert.equal(P.wealth,wealthMax(P),'初めは上限から');
+  P.wealth=0;refillWealth(P,125);assert.ok(Math.abs(P.wealth-25*P.alpha/P.refill)<1e-9,'新しい結果で戻る');
+  refillWealth(P,10000);assert.equal(P.wealth,wealthMax(P),'上限あり');
+});
+test('採用の余裕：明らかに良くならなかった判定は使わない。足りなければ判定を待ち、新しい結果で戻ってから判定する',()=>{
+  const races=Array.from({length:40},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  const L=sys.state.loop;L.tests=1000;L.params=loopParams({modelMin:3,refill:2});
+  // 今と同じ値の案（改善なし＝偶然の確率100%）。検証を1000回した後でも、基準は5%のまま判定される
+  L.trials=[{kind:'model',value:sys.cfg,change:'同じ値',since:sys.state.events.length,progress:0,need:3}];
+  sys.append('import',{from:'試験',races:Array.from({length:5},(_,i)=>fake(100+i,7))});sys.rebuild();
+  sys.exploreOnce();
+  assert.equal(L.tests,1001);assert.equal(L.trials.length,0);
+  const e=L.log.at(-1);assert.ok(e.text.startsWith('不採用：同じ値')&&e.text.includes('採用の余裕は使わない'),e.text);
+  assert.equal(L.params.wealth,wealthMax(L.params));
+  // 余裕が0なら判定を待つ（待つ間も新しい結果がたまる）
+  L.params.wealth=0;L.trials=[{kind:'model',value:sys.cfg,change:'待つ案',since:sys.state.events.length,progress:0,need:3}];
+  sys.append('import',{from:'試験',races:Array.from({length:3},(_,i)=>fake(200+i,7))});sys.rebuild();
+  L.rounds=2;sys.exploreOnce();
+  assert.equal(L.trials.length,1);assert.ok(L.trials[0].wait);assert.ok((L.metaLog||[]).some(x=>x.text.startsWith('判定を待つ：待つ案')));
+  // 新しい結果4Rで判定1回分（0.1）戻る → 判定される
+  sys.append('import',{from:'試験',races:Array.from({length:4},(_,i)=>fake(300+i,7))});sys.rebuild();
+  L.rounds=2;sys.exploreOnce();
+  assert.equal(L.trials.length,0);assert.ok(L.log.at(-1).text.startsWith('不採用：待つ案'));
+  const v=sys.summary().learning.vars;assert.ok(v.some(x=>x.name==='採用の余裕'));
+  // 前の版で加えた案（見積もりなし）は、加えた時点までの記録で見積もり直し、見分けられなければ余裕を使わずに見送る
+  const w=L.params.wealth;L.trials=[{kind:'model',value:sys.cfg,change:'前の版の案',since:sys.state.events.length,progress:0}];
+  L.rounds=2;sys.exploreOnce();
+  assert.equal(L.trials.length,0);assert.ok(L.log.at(-1).text.startsWith('見送り：前の版の案'));assert.equal(L.params.wealth,w);
+});
+import {racesNeeded,zFor} from '../core/stats.mjs';
+test('予想の案：選別での差とばらつきから、見分けるのに要る新しい結果の件数を見積もる',()=>{
+  assert.ok(Math.abs(zFor(.05)-1.6449)<1e-3);assert.ok(Math.abs(zFor(.2)-.8416)<1e-3);
+  assert.equal(racesNeeded(-.00281,.0303,.05,.8),719);
+  assert.equal(racesNeeded(.001,.03,.05,.8),Infinity,'良くない方向の案は検証しない');
+  assert.ok(racesNeeded(-.05,.03,.05,.8)<10);
+});
