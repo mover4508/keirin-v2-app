@@ -1,4 +1,6 @@
 // 36のエンジン。どれも「3連複の全組それぞれが来る確率」を出す。どのエンジンをどれだけ信じるかは meta.mjs が結果から決める。
+// 5.14.0：予想から市場を取り除いた（利用者の指示）。オッズ・人気・票数を使うエンジン（market:true）は計算はするが、予想には使わない（重み0）。
+// 市場は、買うかどうかを決める側（区分・帯・買う基準・期待値・取りガミ防止）と、予想の確かさを比べる物差しにだけ使う。
 // 入力項目：①出走表の項目 ②①から派生する項目 ③学習データの項目 ④外部の項目（競輪場・天候・風）。
 import {combosOf,keyOf,normalize,floor,trioFromStrength,trioFromTop3,zscores,entropyRatio} from './combos.mjs';
 import {venueOf,bankClass,straightClass} from './venues.mjs';
@@ -9,7 +11,7 @@ export const defaults=Object.freeze({
   beta:{7:1.2,8:1,9:1,11:.8,12:1,13:1,14:1,16:1,17:.7,18:.5,31:.8,32:.8,33:.5},
   smooth:4,      // 学習データの補正をどれだけ控えめにするか（件数換算）
   lineBonus:.5,  // 同じラインの2車が組に入るときの上乗せ
-  pop:.8,        // 市場の順位だけを使うエンジンの減り方
+  pop:.8,        // 市場の順位だけを使うエンジンの減り方（5.14.0から予想に使わない）
   meta:{},       // メタループの変数（空なら meta.mjs の初期値）。探索ループが変えて試す
   gamma:{lo:.8,hi:2,step:.05,min:20}, // 人気薄の過大評価の補正 γ の候補の範囲と刻み、使い始める件数
   sharpen:{}     // 36エンジンそれぞれの確信の強さ（出した確率を何乗するか。無ければ1）。探索ループが1つずつ試す
@@ -86,14 +88,14 @@ export function remember(mem,ctx,winKey){
 
 export const engines=[
   // A 市場（オッズ）
-  {id:1,group:'市場',name:'市場そのまま',run:c=>c.pm},
-  {id:2,group:'市場',name:'本命寄りの市場',run:c=>normalize(Array.from(c.pm,p=>p**1.3))},
-  {id:3,group:'市場',name:'穴寄りの市場',run:c=>normalize(Array.from(c.pm,p=>p**.7))},
-  {id:4,group:'市場',name:'選手別の市場評価',run:c=>trioFromTop3(new Map(c.nums.map(n=>[n,c.marg.get(n)])),c.combos)},
-  {id:5,group:'市場',name:'2車の結びつき',run:c=>{
+  {id:1,market:true,group:'市場',name:'市場そのまま',run:c=>c.pm},
+  {id:2,market:true,group:'市場',name:'本命寄りの市場',run:c=>normalize(Array.from(c.pm,p=>p**1.3))},
+  {id:3,market:true,group:'市場',name:'穴寄りの市場',run:c=>normalize(Array.from(c.pm,p=>p**.7))},
+  {id:4,market:true,group:'市場',name:'選手別の市場評価',run:c=>trioFromTop3(new Map(c.nums.map(n=>[n,c.marg.get(n)])),c.combos)},
+  {id:5,market:true,group:'市場',name:'2車の結びつき',run:c=>{
     const pair=new Map();c.combos.forEach((x,i)=>{for(const [a,b] of [[x[0],x[1]],[x[0],x[2]],[x[1],x[2]]])pair.set(a+'-'+b,(pair.get(a+'-'+b)||0)+c.pm[i])});
     return normalize(c.combos.map(([a,b,d])=>Math.sqrt(pair.get(a+'-'+b)*pair.get(a+'-'+d)*pair.get(b+'-'+d))))}},
-  {id:6,group:'市場',name:'人気順だけ',run:(c,m,cfg)=>normalize(Array.from(c.rank,r=>cfg.pop**(r-1)))},
+  {id:6,market:true,group:'市場',name:'人気順だけ',run:(c,m,cfg)=>normalize(Array.from(c.rank,r=>cfg.pop**(r-1)))},
   // B 選手の力（①）
   {id:7,group:'選手',name:'競走得点',run:(c,m,cfg)=>pl(c,r=>r.score,cfg.beta[7])},
   {id:8,group:'選手',name:'勝率',run:(c,m,cfg)=>pl(c,r=>r.win,cfg.beta[8])},
@@ -114,8 +116,8 @@ export const engines=[
   {id:17,group:'派生',name:'位置取り（S・B）',run:(c,m,cfg)=>pl(c,r=>r.S==null?null:(r.S+r.B)/(r.starts+1),cfg.beta[17])},
   {id:18,group:'派生',name:'ギア倍数',run:(c,m,cfg)=>pl(c,r=>r.gear,cfg.beta[18])},
   // D 学習データ（③）
-  {id:19,group:'学習',name:'人気帯の当たりやすさ',run:(c,m,cfg)=>learnedCombo(c,m,cfg,i=>'19|'+c.decile[i])},
-  {id:20,group:'学習',name:'選手の人気順位',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'20|'+c.marketRank.get(r.n),r=>c.marg.get(r.n))},
+  {id:19,market:true,group:'学習',name:'人気帯の当たりやすさ',run:(c,m,cfg)=>learnedCombo(c,m,cfg,i=>'19|'+c.decile[i])},
+  {id:20,market:true,group:'学習',name:'選手の人気順位',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'20|'+c.marketRank.get(r.n),r=>c.marg.get(r.n))},
   {id:21,group:'学習',name:'得点順位',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'21|'+c.scoreRank.get(r.n))},
   {id:22,group:'学習',name:'印ごとの成績',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'22|'+r.mark)},
   {id:23,group:'学習',name:'級班と脚質',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'23|'+r.cls+'|'+STYLE(r.style))},
@@ -125,20 +127,23 @@ export const engines=[
   {id:26,group:'外部',name:'直線の長さと脚質',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'26|'+c.straight+'|'+STYLE(r.style))},
   {id:27,group:'外部',name:'風と脚質',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'27|'+c.wind+'|'+STYLE(r.style))},
   {id:28,group:'外部',name:'天候とラインの位置',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'28|'+c.sky+'|'+(r.linePos==null?'不明':Math.min(r.linePos,3)))},
-  {id:29,group:'外部',name:'競輪場ごとの人気帯',run:(c,m,cfg)=>learnedCombo(c,m,cfg,i=>'29|'+c.race.venue+'|'+c.decile[i],i=>m.ratio('19|'+c.decile[i],cfg.smooth))},
-  {id:30,group:'外部',name:'グレード・車立の人気帯',run:(c,m,cfg)=>learnedCombo(c,m,cfg,i=>'30|'+c.race.grade+'|'+c.field+'|'+c.decile[i],i=>m.ratio('19|'+c.decile[i],cfg.smooth))},
+  {id:29,market:true,group:'外部',name:'競輪場ごとの人気帯',run:(c,m,cfg)=>learnedCombo(c,m,cfg,i=>'29|'+c.race.venue+'|'+c.decile[i],i=>m.ratio('19|'+c.decile[i],cfg.smooth))},
+  {id:30,market:true,group:'外部',name:'グレード・車立の人気帯',run:(c,m,cfg)=>learnedCombo(c,m,cfg,i=>'30|'+c.race.grade+'|'+c.field+'|'+c.decile[i],i=>m.ratio('19|'+c.decile[i],cfg.smooth))},
   // F 独自
-  {id:31,group:'独自',name:'力と人気のずれ',run:(c,m,cfg)=>{const zs=zscores(c.riders,r=>r.score),zm=zscores(c.riders,r=>c.marg.get(r.n));
+  {id:31,market:true,group:'独自',name:'力と人気のずれ',run:(c,m,cfg)=>{const zs=zscores(c.riders,r=>r.score),zm=zscores(c.riders,r=>c.marg.get(r.n));
     return trioFromTop3(new Map(c.nums.map(n=>[n,Math.min(.97,c.marg.get(n)*Math.exp(cfg.beta[31]*(zs.get(n)-zm.get(n))))])),c.combos)}},
   {id:32,group:'独自',name:'直近の勢い',run:(c,m,cfg)=>pl(c,r=>r.form==null?null:-r.form,cfg.beta[32])},
   {id:33,group:'独自',name:'若さ',run:(c,m,cfg)=>pl(c,r=>r.age?-r.age:null,cfg.beta[33])},
   {id:34,group:'独自',name:'全組均等',run:c=>normalize(new Float64Array(c.pm.length).fill(1))},
-  {id:35,group:'独自',name:'混戦の度合い',run:c=>normalize(Array.from(c.pm,p=>p**(1-.5*c.h)))},
+  {id:35,market:true,group:'独自',name:'混戦の度合い',run:c=>normalize(Array.from(c.pm,p=>p**(1-.5*c.h)))},
   {id:36,group:'独自',name:'エンジンの合意',run:(c,m,cfg,done)=>{
     const count=new Float64Array(c.pm.length);
-    for(const [id,p] of done)if(id>=7&&id<=33){const top=[...p.keys()].sort((a,b)=>p[b]-p[a]).slice(0,10);for(const i of top)count[i]++}
+    for(const [id,p] of done)if(id>=7&&id<=33&&!MARKET.has(id)){const top=[...p.keys()].sort((a,b)=>p[b]-p[a]).slice(0,10);for(const i of top)count[i]++}
     return normalize(Array.from(count,x=>1+x*x))}}
 ];
+
+// 市場（オッズ・人気・票数）を使うエンジン。予想には使わない（5.14.0）
+export const MARKET=new Set(engines.filter(e=>e.market).map(e=>e.id));
 
 // すべてのエンジンを動かし、対数の確率（エンジン×組）を返す。
 export function runEngines(ctx,mem,cfg=defaults){

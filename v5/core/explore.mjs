@@ -4,7 +4,7 @@
 // 3) 採用：検証で、何回試しても誤採用が全体で5%を超えない基準を下回ったときだけ、自動で切り替える。
 import {replay,settled} from './brain.mjs';
 import {decide,driftFactor,addDrift,stars,starValues,STAR_BASES,classify,payCuts,payClass,policyDefaults,SEED} from './policy.mjs';
-import {engines,withDefaults} from './engines.mjs';
+import {engines,withDefaults,MARKET} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {pairedLess,signTest,alphaFor,pText,binomUpper} from './stats.mjs';
 
@@ -12,11 +12,11 @@ export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a
 const pick=(r,a)=>a[Math.floor(r()*a.length)];
 const r2=x=>Math.round(x*1000)/1000;
 
-export const SCOPES=['全体','車立','グレード','種別','区分','票数','日目'];
+export const SCOPES=['全体','車立','グレード','種別','日目']; // 5.14.0：区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 export function proposeModel(cfg,r,step=1,mv={}){
   const next=withDefaults(cfg),base=mv.model??1.3,f=(r()<.5?base:1/base)**step,what=r();
   // 36エンジンそれぞれの確信の強さ（出した確率を何乗するか）
-  if(r()<.12){const id=1+Math.floor(r()*engines.length),old=next.sharpen[id]??1,v=r2(Math.max(.05,old*f));next.sharpen={...next.sharpen,[id]:v};
+  if(r()<.12){const ids=engines.filter(e=>!MARKET.has(e.id)).map(e=>e.id),id=ids[Math.floor(r()*ids.length)],old=next.sharpen[id]??1,v=r2(Math.max(.05,old*f));next.sharpen={...next.sharpen,[id]:v};
     return {value:next,change:'「'+engines[id-1].name+'」の確信の強さ '+old+'→'+v,scaled:old*f>=.05}}
   // メタループの学習者の分け方（全体・車立・グレード・種別・区分・票数・日目）：1つ外す／戻す
   if(r()<.06){const m={...grid,...next.meta},cur=[...m.scope],off=SCOPES.filter(x=>!cur.includes(x));
@@ -33,16 +33,15 @@ export function proposeModel(cfg,r,step=1,mv={}){
     if(k<.03){const old=m.levelEvery??10,v=Math.max(1,Math.round(old*(f>1?2:.5)));if(v!==old){next.meta.levelEvery=v;return {value:next,change:'メタループの段を増やす間隔 '+old+'R→'+v+'R'}}}
     if(k<.08){const old=[...m.mix],v=f>1?[...old,r2(Math.max(...old)*3)]:old.length>2?old.slice(0,-1):[r2(Math.min(...old)/3),...old];next.meta.mix=v;return {value:next,change:'まとめ役の直す速さの候補 '+old.join('/')+'→'+v.join('/')}}
     if(k<.14){const old=m.floor,v=Math.round(Math.min(.01,Math.max(1e-6,old*(f>1?2:.5)))*1e6)/1e6;next.meta.floor=v;return {value:next,change:'確率の下限 '+old+'→'+v}}
-    if(k<.3){const raw=m.prior+(f>1?.05:-.05)*step,old=m.prior,v=r2(Math.min(.99,Math.max(.01,raw)));next.meta.prior=v;return {value:next,change:'初めに市場へ置く重み '+old+'→'+v,scaled:raw>=.01&&raw<=.99}}
     if(k<.5){const old=m.share,v=r2(Math.min(.05,Math.max(.0005,old*(f>1?2:.5))));next.meta.share=v;return {value:next,change:'信じなくなった学習者へ戻す割合 '+old+'→'+v}}
     if(k<.8){const old=[...m.sharp],v=f>1?[...old,r2(Math.max(...old)*1.25)]:old.length>2?old.slice(0,-1):[...old,r2(Math.min(...old)*.8)];next.meta.sharp=v;return {value:next,change:'確信の強さの候補 '+old.join('/')+'→'+v.join('/')}}
     const old=[...m.eta],v=f>1?[...old,r2(Math.max(...old)*2)]:[r2(Math.min(...old)/2),...old];next.meta.eta=v;return {value:next,change:'直す速さの候補 '+old.join('/')+'→'+v.join('/')};
   }
-  if(what<.6){const id=pick(r,Object.keys(next.beta));const old=next.beta[id];next.beta[id]=r2(old*f);
+  if(what<.6){const id=pick(r,Object.keys(next.beta).filter(k=>!MARKET.has(+k)));const old=next.beta[id];next.beta[id]=r2(old*f);
     return {value:next,change:'「'+engines[id-1].name+'」の効き '+old+'→'+next.beta[id],scaled:old>0}}
   if(what<.8){const old=next.smooth;next.smooth=r2(Math.min(50,Math.max(.5,old*(f>1?2:.5))));return {value:next,change:'学習データの控えめさ '+old+'→'+next.smooth}}
-  if(what<.9){const old=next.lineBonus;next.lineBonus=r2(Math.min(3,old*f));return {value:next,change:'同じラインの上乗せ '+old+'→'+next.lineBonus,scaled:old>0&&old*f<=3}}
-  const old=next.pop;next.pop=r2(Math.min(.97,Math.max(.3,old*(f>1?1.05:.95))));return {value:next,change:'人気順の減り方 '+old+'→'+next.pop};
+  // 人気順の減り方（市場のエンジンの変数）は、予想に市場を使わないので試さない（5.14.0）
+  const old=next.lineBonus;next.lineBonus=r2(Math.min(3,old*f));return {value:next,change:'同じラインの上乗せ '+old+'→'+next.lineBonus,scaled:old>0&&old*f<=3};
 }
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。

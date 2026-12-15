@@ -110,13 +110,14 @@ test('以前に採用された値にも、新しい変数の初期値が足さ�
   const c=withDefaults(old);assert.equal(c.beta[7],2);assert.equal(c.beta[8],1);assert.equal(c.smooth,9);assert.deepEqual(c.meta,{});
   assert.equal(withPolicyDefaults({bands:[.3,.6],tau:1}).bandBasis,'市場');
   assert.equal(new Meta({}).learners.length,grid.scope.length*grid.eta.length*grid.sharp.length+1);
-  assert.ok(grid.scope.includes('票数')&&grid.scope.includes('日目'));
+  assert.ok(grid.scope.includes('日目')&&!grid.scope.includes('票数')&&!grid.scope.includes('区分'),'5.14.0：区分・票数（オッズ・票数から決まる）は予想の分け方に使わない');
 });
 test('探索ループは、メタループの変数と帯の決め方も試す',()=>{
   const r=rng(7),seen=new Set();
   for(let i=0;i<300;i++){const m=proposeModel(withDefaults({}),r);seen.add(m.change.split(' ')[0]);
     for(const bandBy of ['払戻','確率']){const p=proposePolicy(withPolicyDefaults({bandBy}),r);seen.add(bandBy+':'+p.change.split(' ')[0]);assert.ok(p.value.bands[0]<p.value.bands[1])}}
-  for(const k of ['初めに市場へ置く重み','確信の強さの候補','直す速さの候補','確率:帯を3等分する確率','払戻:買う帯の決め方','確率:買う帯の決め方'])assert.ok([...seen].some(x=>x.startsWith(k.split(' ')[0])),k);
+  assert.ok(![...seen].some(x=>x.startsWith('初めに市場へ置く重み')||x.startsWith('人気順の減り方')),'5.14.0：市場の変数は試さない');
+  for(const k of ['確信の強さの候補','直す速さの候補','確率:帯を3等分する確率','払戻:買う帯の決め方','確率:買う帯の決め方'])assert.ok([...seen].some(x=>x.startsWith(k.split(' ')[0])),k);
   assert.ok(![...seen].some(x=>x.startsWith('払戻:帯を3等分')||x.startsWith('払戻:標準と荒れの帯の境目')||x.startsWith('払戻:堅めと標準の帯の境目')),'払戻の帯では、確率の帯の変数を試さない');
 });
 test('帯を「予想」の確率で3等分しても、人気順のまま重ならない',()=>{
@@ -540,3 +541,17 @@ test('案を動かす幅：幅で大きさが変わらない案は数えない�
   for(const k of ['model','policy'])assert.ok(P.steps[k]>=P.stepMin&&P.steps[k]<=P.stepMax,k+' '+P.steps[k]);
 });
 
+// ── 5.14.0 予想から市場を取り除く（利用者の指示）
+import {MARKET} from '../core/engines.mjs';
+test('予想から市場を取り除く：オッズ・人気・票数を使うエンジンの重みは0。オッズだけを変えても予想の確率は変わらない',()=>{
+  assert.deepEqual([...MARKET].sort((a,b)=>a-b),[1,2,3,4,5,6,19,20,29,30,31,35]);
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const B=replay(races);const r=fake(99,7);
+  const w=B.meta.engineWeights(r,{type:'荒れ',vote:'多',day:'1'});for(const id of MARKET)assert.equal(w[id-1],0,'エンジン'+id);
+  // オッズを入れ替えても（市場が変わっても）、予想の確率は同じ
+  const r2=structuredClone(r),ks=r2.odds.map(o=>o.odds);r2.odds=r2.odds.map((o,i)=>({...o,odds:ks[(i+5)%ks.length]}));
+  const a=predict(B,r),b=predict(B,r2);
+  const qa=new Map(a.top.map(x=>[x.k,x.q])),qb=new Map(b.top.map(x=>[x.k,x.q]));
+  for(const [k,q] of qa)if(qb.has(k))assert.ok(Math.abs(q-qb.get(k))<1e-12,k);
+  for(let i=0;i<300;i++){const m=proposeModel(wd({}),rng(i));const id=/「(.+)」の確信の強さ/.exec(m.change)?.[1];if(id)assert.ok(!engines.filter(e=>MARKET.has(e.id)).some(e=>e.name===id),m.change)}
+});
