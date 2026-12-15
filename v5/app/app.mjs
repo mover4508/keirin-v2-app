@@ -62,6 +62,7 @@ function raceCard(v,{full=false}={}){
   c.append(tk);
   if(v.P!=null)c.append(el('p','line','当たる見込み '+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake)));
   if(v.weather?.sky)c.append(el('p','line','天候 '+v.weather.sky+'・風 '+(v.weather.wind??'—')+'m（予報）'));
+  if(v.ev!=null&&v.source==='v5')c.append(el('p','line','期待値（補正つき）100円あたり'+Math.round(100*v.ev)+'円・1つ以上当たる確率'+pct(v.pAny)));
   // ①区分の見込み（結果の荒れ具合）と、結果が出た後の当たり外れ
   if(v.outlook&&v.status==='結果待ち')c.append(el('p','line','結果の見込み　堅め寄り'+v.outlook[0]+'%・標準寄り'+v.outlook[1]+'%・荒れ寄り'+v.outlook[2]+'%'));
   if(v.resultClass){const k=el('p','line');k.append(document.createTextNode('結果は「'+v.resultClass+'」（払戻 '+yen(v.result.pay)+'）　'),el('span','chip '+(v.kubunHit?'区分一致':'区分外れ'),v.kubunHit?'区分どおり':'区分と違う'));c.append(k)}
@@ -159,6 +160,23 @@ function kekka(m){
 }
 function seiseki(m){
   const L=S.stats.live;
+  if(S.money){const M=S.money,Y=x=>(x<0?'−':'+')+Math.abs(Math.round(x)).toLocaleString('ja-JP')+'円';
+    m.append(el('h2',null,'資金管理（期待値と確率から）'));
+    m.append(el('p','note','1点100円・1〜3点・見送りなしの決まりの中で、収支がどれだけ散らばり、どれだけ減りうるかを確率で示します（その時点より前の記録だけで計算）。'));
+    if(M.plan){const P=M.plan;m.append(el('h3',null,'今日の結果待ち（'+P.races+'R・投資'+P.stake.toLocaleString('ja-JP')+'円）'));
+      m.append(el('p','line','1つ以上当たる確率 '+pct(P.pAny)+'・プラスになる確率 '+pct(P.pPlus)));
+      m.append(el('p','line','収支の見込み 平均'+Y(P.mean)+'（90%の範囲 '+Y(P.q05)+'〜'+Y(P.q95)+'）'))}
+    if(M.ahead){const A=M.ahead;m.append(el('h3',null,'今の買い方を'+A.n+'R続けた場合'));
+      m.append(hBars([{label:'悪い時（下から5%）',value:Math.abs(A.q05),cls:A.q05<0?'minus':'plus'},{label:'平均',value:Math.abs(A.mean),cls:A.mean<0?'minus':'plus'},{label:'良い時（上から5%）',value:Math.abs(A.q95),cls:A.q95<0?'minus':'plus'}],{format:v=>Math.round(v).toLocaleString('ja-JP')+'円'}));
+      m.append(el('p','line','プラスになる確率 '+pct(A.pPlus)+'・途中の落ち込みは95%の確率で'+Math.round(A.dd95).toLocaleString('ja-JP')+'円以内（資金の目安）'))}
+    const L=M.live,R=M.recalc;
+    m.append(el('h3',null,'これまで'));
+    m.append(el('p','line','実際の予想 '+L.n+'R：収支'+Y(L.net)+'・最大の落ち込み'+Math.round(L.maxDrawdown).toLocaleString('ja-JP')+'円・最長の連続不的中'+L.longestMiss+'R'+(L.ci?'・回収率の95%の範囲 '+pct(L.ci[0])+'〜'+pct(L.ci[1]):'')));
+    m.append(el('p','line','今の買い方で予想し直すと '+R.n+'R：回収率'+pct(R.stake?R.back/R.stake:0)+(R.ci?'（95%の範囲 '+pct(R.ci[0])+'〜'+pct(R.ci[1])+'）':'')+'・最大の落ち込み'+Math.round(R.maxDrawdown).toLocaleString('ja-JP')+'円'));
+    if(M.kelly?.tickets){const K=M.kelly;m.append(el('h3',null,'ケリー基準（賭け金の決め方）'));
+      m.append(el('p','line','直近の買い目'+K.tickets+'点のうち、期待値が1倍を超えるのは'+K.plus+'点（平均'+K.mean.toFixed(2)+'倍）。'));
+      m.append(el('p','note',K.plus?'期待値が1倍を超える買い目があります。決まり（1点100円）の中で、その買い目を選ぶ案を探索ループが確かめます。':'期待値が1倍を超える買い目が無いため、ケリー基準では賭け金を増やす根拠はありません。点数を増やすと的中率は上がりますが、損失も増えます。'))}
+  }
   if(S.kubun?.n){const K=S.kubun,T3=['堅め','標準','荒れ'];
     m.append(el('h2',null,'①区分の当たり外れ'));
     m.append(el('p','note','結果の荒れ具合＝3連複の払戻を、それまでの記録で3等分した位置（堅め寄り・標準寄り・荒れ寄り）。区分と同じなら「一致」。'));
@@ -235,6 +253,14 @@ function seiseki(m){
 function gakushu(m){
   const G=S.learning;
   if(S.ooda){m.append(el('h2',null,'観察→状況判断→意思決定→実行'));const dl=el('dl','ooda');for(const [k,t] of Object.entries(S.ooda))dl.append(el('dt',null,k),el('dd',null,t));m.append(dl)}
+  if(S.money?.calib?.length){const M=S.money;
+    m.append(el('h2',null,'期待値と確率の確かさ'));
+    m.append(el('p','note','全部の組を、期待値の見込みの低い順に3つに分け、見込みと実際の回収率を比べます（見込み＝補正した確率×オッズ×締切までの下がり）。'));
+    m.append(barChart(M.calib.map(c=>({label:c.label,values:[{v:100*c.pred,cls:'s2'},{v:100*c.actual,cls:'s1'}],note:'的中'+c.hits})),{format:v=>Math.round(v)+'%'}));
+    const k1=el('div','legend');k1.append(el('span','key s2','見込み'),el('span','key s1','実際'));m.append(k1);
+    m.append(el('p','note','オッズの高さで4つに分けた実際の回収率（境目は記録から）。理論は市場の確率どおりなら約75%。'));
+    m.append(barChart(M.byOdds.map(c=>({label:c.lo+'〜'+c.hi+'倍',value:100*c.actual,cls:'s3',note:'的中'+c.hits})),{format:v=>Math.round(v)+'%'}));
+  }
   m.append(el('h2',null,'自己分析'));
   for(const d of G.diag){const p=el('div','log');p.append(el('span','cat',d.cat),document.createTextNode(d.text));m.append(p)}
   if(G.bands.n){
