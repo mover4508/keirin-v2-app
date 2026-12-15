@@ -62,6 +62,9 @@ function raceCard(v,{full=false}={}){
   c.append(tk);
   if(v.P!=null)c.append(el('p','line','当たる見込み '+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake)));
   if(v.weather?.sky)c.append(el('p','line','天候 '+v.weather.sky+'・風 '+(v.weather.wind??'—')+'m（予報）'));
+  // ①区分の見込み（結果の荒れ具合）と、結果が出た後の当たり外れ
+  if(v.outlook&&v.status==='結果待ち')c.append(el('p','line','結果の見込み　堅め寄り'+v.outlook[0]+'%・標準寄り'+v.outlook[1]+'%・荒れ寄り'+v.outlook[2]+'%'));
+  if(v.resultClass){const k=el('p','line');k.append(document.createTextNode('結果は「'+v.resultClass+'」（払戻 '+yen(v.result.pay)+'）　'),el('span','chip '+(v.kubunHit?'区分一致':'区分外れ'),v.kubunHit?'区分どおり':'区分と違う'));c.append(k)}
   if(v.result){
     const net=v.back-v.stake;
     const rs=v.result.wins?v.result.wins.map(w=>w.k+'（'+yen(w.pay)+'）').join('・')+'　同着':(v.result.k||'—')+(v.result.pay?'　払戻 '+yen(v.result.pay):'');
@@ -121,6 +124,14 @@ function kekka(m){
 }
 function seiseki(m){
   const L=S.stats.live;
+  if(S.kubun?.n){const K=S.kubun,T3=['堅め','標準','荒れ'];
+    m.append(el('h2',null,'①区分の当たり外れ'));
+    m.append(el('p','note','結果の荒れ具合＝3連複の払戻を、それまでの記録で3等分した位置（堅め寄り・標準寄り・荒れ寄り）。区分と同じなら「一致」。'));
+    m.append(el('p','line','一致：全記録 '+K.ok+'/'+K.n+'R（'+pct(K.ok/K.n)+'）・実際の予想 '+K.live.ok+'/'+K.live.n+'R（'+pct(K.live.n?K.live.ok/K.live.n:0)+'）　見込み '+pct(K.exp/K.n)+'・でたらめに分けた場合 33.3%'));
+    m.append(barChart(T3.map((t,i)=>({label:t,values:[0,1,2].map(j=>({v:K.M[i][j],cls:['s3','s2','s1'][j]})),note:K.M[i][i]+'/'+K.M[i].reduce((a,b)=>a+b,0)})),{format:v=>String(Math.round(v))}));
+    const lg=el('div','legend');lg.append(el('span','key s3','堅め寄り'),el('span','key s2','標準寄り'),el('span','key s1','荒れ寄り'));m.append(lg);
+    m.append(el('p','note','オッズから考えても、一致は半分前後が上限です（堅めのレースでも荒れることがあるため）。判定は下の「検証の判定」に出ます。'));
+  }
   const PD=S.pdca,C=PD.check;
   m.append(el('h2',null,'計画・実行・評価・改善'));
   m.append(el('h3',null,'計画（目標とKPI）'));

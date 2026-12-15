@@ -3,7 +3,7 @@
 // 2) 検証：選別で良かった案だけを「検証中」に加え、その後に結果が出たレースだけで、今の方式と比べる（後から選んだ有利を消す）。
 // 3) 採用：検証で、何回試しても誤採用が全体で5%を超えない基準を下回ったときだけ、自動で切り替える。
 import {replay,settled} from './brain.mjs';
-import {decide,driftFactor,addDrift,stars} from './policy.mjs';
+import {decide,driftFactor,addDrift,stars,classify,payCuts,payClass} from './policy.mjs';
 import {engines,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {pairedLess,signTest,alphaFor,pText,binomUpper} from './stats.mjs';
@@ -29,7 +29,7 @@ export function proposeModel(cfg,r){
   const old=next.pop;next.pop=r2(Math.min(.97,Math.max(.3,old*(f>1?1.05:.95))));return {value:next,change:'人気順の減り方 '+old+'→'+next.pop};
 }
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
-export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank'];
+export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type'];
 export function proposePolicy(pol,r,focus={}){
   const next={bandBasis:'市場',...structuredClone(pol)},w=POLICY_KINDS.map(k=>Math.max(.01,focus[k]??1)),tot=w.reduce((a,b)=>a+b,0);
   let x=r()*tot,kind=POLICY_KINDS.at(-1);for(const [i,k] of POLICY_KINDS.entries()){if(x<w[i]){kind=k;break}x-=w[i]}
@@ -38,6 +38,7 @@ export function proposePolicy(pol,r,focus={}){
   if(kind==='bands'){const i=r()<.5?0:1,old=next.bands[i],d=(r()<.5?-1:1)*.05;
     next.bands[i]=r2(Math.min(.9,Math.max(.1,old+d)));if(next.bands[0]>=next.bands[1])return proposePolicy(pol,r,focus);
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+next.bands[i]}}
+  if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想';next.rankBasis=old==='予想'?'市場':'予想';return {value:next,change:'帯の中で来やすい順に並べる確率 「'+old+'」→「'+next.rankBasis+'」'}}
   if(kind==='pts'){
     const lo=[...(next.ptsMin||[1,1,1,1,1])],hi=[...(next.ptsMax||[3,3,3,3,3])],s=Math.floor(r()*5),up=r()<.5;
@@ -52,16 +53,22 @@ export function proposePolicy(pol,r,focus={}){
 }
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 export function policyOutcome(derived,pol,ids){
-  const out=new Map(),want=new Set(ids),pools=new Map(),edges=[];
-  // 記録の順（予想した順）にたどり、オッズの動きと自信度も、その時点までの記録だけで決める
+  const out=new Map(),want=new Set(ids),pools=new Map(),edges=[],histO=[],pays=[];
+  const T=['堅め','標準','荒れ'];
+  // 記録の順（予想した順）にたどり、区分・オッズの動き・自信度・払戻の3等分も、その時点までの記録だけで決める
   for(const [id,d] of derived){
     if(!d||d.error)continue;
+    // ①区分：決め方が「荒れ具合」なら見込みの値で分け直す（見込みの値そのものは買い方によらない）
+    const type=pol.typeBasis==='荒れ具合'&&d.o!=null&&histO.length>=9?classify(d.o,histO,d.field,null).type:pol.typeBasis==='荒れ具合'||d.by!=='荒れ具合'?d.type:null;
     let e0=d.edge0??d.decision?.edge;
-    if(d.lite){
-      const L=d.lite,drift=driftFactor(pools,d.votes,pol.gamiQ??.05),first=decide(L,L.q,d.type,pol,drift);e0=first.edge;
-      if(want.has(id)){const dec=decide(L,L.q,d.type,pol,drift,stars(first.edge,edges)),hit=dec.tickets.some(t=>t.k===L.result.k);
-        out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake})}
+    if(d.lite&&type){
+      const L=d.lite,drift=driftFactor(pools,d.votes,pol.gamiQ??.05),first=decide(L,L.q,type,pol,drift);e0=first.edge;
+      if(want.has(id)){const dec=decide(L,L.q,type,pol,drift,stars(first.edge,edges)),hit=dec.tickets.some(t=>t.k===L.result.k);
+        const c=payClass(+L.result.pay,payCuts(pays,d.field));
+        out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,agree:c==null?null:T.indexOf(type)===c})}
     }
+    if(d.lite)pays.push({field:d.field,pay:+d.lite.result.pay});
+    if(d.o!=null)histO.push({field:d.field,h:d.o});
     if(d.samples)addDrift(pools,d.votes,d.samples);
     if(e0!=null)edges.push(e0);
   }
@@ -73,12 +80,17 @@ export function compareModel(baseLoss,candLoss,ids){
   const mean=diffs.length?diffs.reduce((a,x)=>a+x,0)/diffs.length:0;
   return {n:diffs.length,mean,p:pairedLess(diffs)};
 }
-export function comparePolicy(base,cand,ids){
+// mode='agree'：区分の決め方の比較。的中ではなく「区分と結果の荒れ具合の一致」で比べる（収支は下回らないこと）
+export function comparePolicy(base,cand,ids,mode='hit'){
   let a=0,b=0,pa=0,pb=0,n=0;
-  for(const id of ids){const x=base.get(id),y=cand.get(id);if(!x||!y)continue;n++;
-    if(y.hit&&!x.hit)a++;if(x.hit&&!y.hit)b++;pa+=y.profit;pb+=x.profit}
-  return {n,candOnly:a,baseOnly:b,candProfit:pa,baseProfit:pb,p:signTest(a,b)};
+  for(const id of ids){const x=base.get(id),y=cand.get(id);if(!x||!y)continue;
+    if(mode==='agree'&&(x.agree==null||y.agree==null))continue;n++;
+    const X=mode==='agree'?x.agree:x.hit,Y=mode==='agree'?y.agree:y.hit;
+    if(Y&&!X)a++;if(X&&!Y)b++;pa+=y.profit;pb+=x.profit}
+  return {n,mode,candOnly:a,baseOnly:b,candProfit:pa,baseProfit:pb,p:signTest(a,b)};
 }
+export const compareMode=(base,cand)=>(cand.typeBasis||'混戦度')!==(base.typeBasis||'混戦度')?'agree':'hit';
+export const better=cmp=>cmp.candOnly>cmp.baseOnly&&(cmp.mode==='agree'?cmp.candProfit>=cmp.baseProfit:cmp.candProfit>cmp.baseProfit);
 // 符号検定で、全部が片方の勝ちでも基準を下回れない件数か
 export const cannotPass=(m,alpha)=>binomUpper(m,m,.5)>=alpha;
 export {pText,alphaFor};

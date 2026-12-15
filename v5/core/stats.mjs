@@ -11,7 +11,7 @@ export function poissonBinomLower(ps,k){
 }
 // 片方だけ当たった件数の符号検定（a が b より良い方向）
 export const signTest=(a,b)=>a+b===0?1:binomUpper(a+b,a,.5);
-export const pText=p=>'p='+(Math.floor(p*1000)/10).toFixed(1)+'%';
+export const pText=p=>p<.001?'p<0.1%':'p='+(Math.floor(p*1000)/10).toFixed(1)+'%';
 // 何回試しても「全体で誤って採用する確率」が5%を超えないよう、j回目の検定の基準を小さくしていく。
 export const alphaFor=(j,alpha=.05)=>alpha/(j*(j+1));
 // どんな結果でも5%を下回れない件数か（＝データ不足）
