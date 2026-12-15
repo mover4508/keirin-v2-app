@@ -351,9 +351,18 @@ test('払戻の帯：区分と同じ荒れ具合の払戻の組から買い、�
     const cls=k=>payClass(ctx.odds[ctx.keys.indexOf(k)]*100*.9,cuts);
     const seen=new Map();
     for(const [t,type] of ['堅め','標準','荒れ'].entries()){const d=decide(ctx,q,type,{...policyDefaults,bandBy:'払戻',tau:0},1);
-      const all=[0,1,2].every(c=>ctx.keys.some((k,j)=>ctx.odds[j]<9999&&cls(k)===c));
-      if(all)assert.ok(d.tickets.every(x=>cls(x.k)===t),type);
-      if(type==='荒れ'&&all)assert.ok(d.tickets.every(x=>x.odds*100*.9>=1500));
-      for(const x of d.tickets){assert.ok(!seen.has(x.k)||seen.get(x.k)===type,'帯が重ならない');seen.set(x.k,type)}}
+      const own=ctx.keys.some((k,j)=>ctx.odds[j]<9999&&cls(k)===t);
+      if(own)assert.ok(d.tickets.every(x=>cls(x.k)===t),type+'：区分と同じ荒れ具合の組だけ');
+      if(type==='荒れ'&&own)assert.ok(d.tickets.every(x=>x.odds*100*.9>=1500),'荒れで低い払戻の組は買わない');
+      if(own)for(const x of d.tickets){assert.ok(!seen.has(x.k)||seen.get(x.k)===type,'帯が重ならない');seen.set(x.k,type)}}
   }
+});
+test('探索ループ：いまの買い方で効かない変数だけを変える検証は見送る',()=>{
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  sys.append('import',{from:'試験',races});sys.rebuild();
+  sys.state.loop.trials.push({kind:'policy',value:{...sys.pol,bands:[.3,.6]},change:'帯の境目だけ',since:0,progress:0},{kind:'policy',value:{...sys.pol,tau:1.1},change:'基準',since:0,progress:0});
+  sys.exploreOnce();sys.exploreOnce();
+  assert.ok(!sys.state.loop.trials.some(t=>t.change==='帯の境目だけ'));assert.ok(sys.state.loop.trials.some(t=>t.change==='基準'));
+  assert.ok(sys.state.loop.log.some(e=>e.text.startsWith('見送り：帯の境目だけ')));
 });

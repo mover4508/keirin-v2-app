@@ -72,12 +72,11 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
   const by=pol.rankBasis==='市場'?ctx.pm:q;
   let idx;
-  // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組。
-  // そのレースで3つの荒れ具合のどれかに組が1つも無いときは、帯が重ならないよう、そのレースは確率の帯で分ける。
-  const cls=i=>payClass(ctx.odds[i]*100*(ctx.dmed||1),ctx.cuts);
-  const usePay=pol.bandBy==='払戻'&&ctx.cuts&&[0,1,2].every(c=>[...q.keys()].some(i=>ok(i)&&cls(i)===c));
-  if(usePay){const t=TYPES.indexOf(type);idx=[...q.keys()].filter(i=>ok(i)&&cls(i)===t).sort((a,b)=>by[b]-by[a])}
-  else idx=[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands)).sort((a,b)=>by[b]-by[a]);
+  // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組（組ごとに荒れ具合は1つなので、帯は重ならない）。
+  // 区分と同じ荒れ具合の組が1つも無いとき（例：堅めなのに払戻の低い組が無い）だけ、人気順の確率の帯で選ぶ。
+  const cls=i=>payClass(ctx.odds[i]*100*(ctx.dmed||1),ctx.cuts),t=TYPES.indexOf(type);
+  const own=pol.bandBy==='払戻'&&ctx.cuts?[...q.keys()].filter(i=>ok(i)&&cls(i)===t):[];
+  idx=(own.length?own:[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands))).sort((a,b)=>by[b]-by[a]);
   if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>by[b]-by[a])[0]];
   let pick=idx.slice(0,3).filter(i=>q[i]/ctx.pm[i]>=pol.tau);
   if(!pick.length)pick=[idx[0]];
