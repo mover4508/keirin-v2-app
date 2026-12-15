@@ -3,7 +3,7 @@
 // 2) 検証：選別で良かった案だけを「検証中」に加え、その後に結果が出たレースだけで、今の方式と比べる（後から選んだ有利を消す）。
 // 3) 採用：検証で、何回試しても誤採用が全体で5%を超えない基準を下回ったときだけ、自動で切り替える。
 import {replay,settled} from './brain.mjs';
-import {decide,driftFactor,addDrift,stars,classify,payCuts,payClass,policyDefaults,SEED} from './policy.mjs';
+import {decide,driftFactor,addDrift,stars,starValues,STAR_BASES,classify,payCuts,payClass,policyDefaults,SEED} from './policy.mjs';
 import {engines,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {pairedLess,signTest,alphaFor,pText,binomUpper} from './stats.mjs';
@@ -46,7 +46,7 @@ export function proposeModel(cfg,r,step=1,mv={}){
 }
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
-export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','payQ','starQ','minN'];
+export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','payQ','starQ','minN','star'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
 export function proposePolicy(pol,r,focus={},step=1,mv={}){
   const E=mv.edge??.05,TF=mv.tau??1.1,GF=mv.gami??2;
@@ -62,6 +62,7 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+v[i]}}
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
   if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
+  if(kind==='star'){const old=next.starBasis||'期待値',opts=STAR_BASES.filter(x=>x!==old);next.starBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'②自信度★の元 「'+old+'」→「'+next.starBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
   if(kind==='cap'){const old=next.ptsCap??3,v=Math.max(1,old+sign*Math.max(1,Math.round(step)));if(v===old)return again();next.ptsCap=v;
     return {value:next,change:'1レースの点数の上限 '+old+'点→'+v+'点'}}
@@ -93,12 +94,12 @@ export function policyOutcome(derived,pol,ids){
     if(!d||d.error)continue;
     const o=d.o!=null&&pol.typeBasis==='荒れ具合'&&histO.length>=N.hist?classify(d.o,histO,d.field,null,tq,N.hist).type:null;
     const type=o||classify(d.h,histH,d.field,SEED,tq,N.hist).type;
-    let e0=d.edge0??d.decision?.edge;
+    const sb=pol.starBasis||'期待値';let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;
     if(d.lite&&type){
       const all=pools.get('all')||[],dmed=all.length>=N.drift?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;
       const cuts=payCuts(pays,d.field,pq,N.pay),L={...d.lite,cuts,dmed};
-      const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,L.q,type,pol,drift);e0=first.edge;
-      if(want.has(id)){const dec=decide(L,L.q,type,pol,drift,stars(first.edge,edges,pol.starQ,N.star,pol.starInit)),hit=dec.tickets.some(t=>t.k===L.result.k);
+      const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,L.q,type,pol,drift);e0=starValues(first,L)[sb];
+      if(want.has(id)){const dec=decide(L,L.q,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),hit=dec.tickets.some(t=>t.k===L.result.k);
         const c=payClass(+L.result.pay,cuts);
         out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c})}
     }
@@ -129,7 +130,8 @@ export function comparePolicy(base,cand,ids,mode='hit'){
     candROI:sa?(pa+sa)/sa:0,baseROI:sb?(pb+sb)/sb:0,candHitRate:ra?ha/ra:0,baseHitRate:rb?hb/rb:0};
 }
 // 比べ方：区分の決め方は「区分と結果の一致」、点数（上限・★ごとの範囲。見送りを含む）は「率」（的中率と回収率）、ほかは的中の数と収支
-const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3]]);
+// 点数が変わる案（点数の上限・下限、★の元）は「率」で比べる
+const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値']);
 export const compareMode=(base,cand)=>(cand.typeBasis||'混戦度')!==(base.typeBasis||'混戦度')?'agree':ptsKey(cand)!==ptsKey(base)?'rate':'hit';
 export const better=cmp=>cmp.mode==='rate'?cmp.candOnly>cmp.baseOnly&&cmp.candROI>cmp.baseROI&&cmp.candHitRate>=cmp.baseHitRate
   :cmp.candOnly>cmp.baseOnly&&(cmp.mode==='agree'?cmp.candProfit>=cmp.baseProfit:cmp.candProfit>cmp.baseProfit);

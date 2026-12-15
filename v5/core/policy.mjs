@@ -15,8 +15,12 @@ export const policyDefaults=Object.freeze({
   ptsCap:3,              // 1レースで買う点数の上限（候補として見る上位の組の数も同じ）
   typeQ:[1/3,2/3],       // ①区分の境目：レースを混戦度（または荒れ具合の見込み）の順に並べた時の割合
   payQ:[1/3,2/3],        // 払戻の荒れ具合の境目：それまでの払戻を並べた時の割合（買う帯と、区分の当たり外れの物差し）
-  starQ:[.2,.4,.6,.8],   // ②自信度★の境目：これまでの有利さを並べた時の割合
-  starInit:[.9,1,1.15,1.3], // 記録が少ない間の★の境目（有利さ＝予想÷市場）
+  starQ:[.2,.4,.6,.8],   // ②自信度★の境目：これまでの★の元の値（期待値など）を並べた時の割合
+  starInit:[.9,1,1.15,1.3], // 記録が少ない間の★の境目（★の元が有利さ＝予想÷市場のとき。ほかの元では★3）
+  // ②自信度★の元：「期待値」（補正した確率×オッズ×締切までの下がり、買い目の平均）・「有利さ」（予想÷市場）・「当たる確率」（補正した確率の合計）。
+  // 5.13.0で「有利さ」→「期待値」：有利さの★は結果と関係が見られなかった（189R、それまでの記録だけで★にして、的中との順位相関0.08・回収との相関0.09）。
+  // 期待値は理論の値（市場の確率を、それまでの結果で補正）から出す回収の見込みで、★と回収の相関0.24（z=3.3）。探索ループがほかの元に替える案も試し続ける
+  starBasis:'期待値',
   minN:{hist:9,pay:15,drift:10,star:10}, // 記録の割合を使い始める件数（区分・払戻の境目・オッズの下がり・★）
   bandBy:'払戻'      // 買う帯の決め方：「払戻」（払戻の見込み＝オッズ×締切までの下がりが、結果の荒れ具合の3等分のどこに入るか）か「確率」（人気順に確率を3等分）。
                     // 5.7.0で「払戻」に：区分の当たり外れと同じ物差しにそろえる。過去156R（その時点より前の記録だけで計算）で的中20→32・損失−15,280→−7,700円。探索ループが「確率」に戻す案も試し続ける
@@ -113,8 +117,16 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
     candidates:idx.length,drift};
 }
 // 自信度（レース単位）：理論より何倍有利か（edge）を、これまでの全予想の中の順位で5段階にする（割合）。
-export function stars(edge,history,q=[.2,.4,.6,.8],min=10,init=[.9,1,1.15,1.3]){
-  if(history.length<min)return 1+init.filter(x=>edge>=x).length;
+export const STAR_BASES=['期待値','有利さ','当たる確率'];
+// ★の元の値（3つとも出す）。L は keys・pm（市場の確率）・odds・gamma（人気薄の補正）・dmed（締切までの下がり）
+export function starValues(dec,L){
+  const idx=(dec.tickets||[]).map(t=>L.keys.indexOf(t.k)).filter(i=>i>=0);
+  if(!idx.length)return {有利さ:dec.edge||0,期待値:0,当たる確率:0};
+  const pc=calProbs(L.pm,L.gamma||1),dm=L.dmed||1;
+  return {有利さ:dec.edge,期待値:idx.reduce((a,i)=>a+pc[i]*L.odds[i]*dm,0)/idx.length,当たる確率:idx.reduce((a,i)=>a+pc[i],0)};
+}
+export function stars(edge,history,q=[.2,.4,.6,.8],min=10,init=[.9,1,1.15,1.3],basis='有利さ'){
+  if(history.length<min)return basis==='有利さ'?1+init.filter(x=>edge>=x).length:3;
   const below=(history.filter(x=>x<edge).length+.5*history.filter(x=>x===edge).length)/history.length;
   return 1+q.filter(x=>below>=x).length;
 }

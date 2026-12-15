@@ -238,6 +238,9 @@ function seiseki(m){
   m.append(el('h3',null,'自信度別の的中率'));
   m.append(barChart(S.stats.byStar.map((x,i)=>({label:'★'+x.s,values:two(x,RS[i],g=>g.hit/g.n),note:x.hit+'/'+x.n+'・'+RS[i].hit+'/'+RS[i].n})),{format:v=>pct(v)}));
   m.append(keyNote.cloneNode(true));
+  m.append(el('h3',null,'自信度別の回収率'));
+  m.append(barChart(S.stats.byStar.map((x,i)=>({label:'★'+x.s,values:two(x,RS[i],g=>g.stake?g.back/g.stake:0),note:'投資'+yen(x.stake)+'・'+yen(RS[i].stake)})),{format:v=>pct(v)}));
+  m.append(el('p','note','自信度★の元は「'+(S.learning?.pol?.starBasis||'期待値')+'」（5.13.0から。それより前に記録した予想の★は「有利さ」）。予想し直しの棒は、今の元で★を付け直した成績です。'));
   if(!anyLive)m.append(el('p','note','Ver.5の予想の結果が入ると、朱色の棒が埋まっていきます。'));
   m.append(el('h3',null,'日別の回収率と収支'));
   const D=S.stats.daily.slice(-10);

@@ -3,7 +3,7 @@
 import {context,runEngines,Memory,defaults,remember,withDefaults} from './engines.mjs';
 import {Meta} from './meta.mjs';
 import {calProbs} from './money.mjs';
-import {classify,decide,stars,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,outlookP,SEED,gammaGrid} from './policy.mjs';
+import {classify,decide,stars,starValues,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,outlookP,SEED,gammaGrid} from './policy.mjs';
 import {review} from './review.mjs';
 
 // 区分の境目の初期値（Ver.4の記録87件の混戦度を、車立てごとに3等分して計算した値）。過去のレースが9件たまれば、その実データに切り替わる。
@@ -25,9 +25,10 @@ function step(r,B){
   const tags={...ctx.tagsBase,type:cls.type};
   const trace=B.meta.predict(logs,r,tags),q=trace.q;
   // ②自信度は、まず指針どおり（1〜3点）に選んだときの有利さで決め、③その自信度に合わせて点数と買い目を決める
-  const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ,N.drift),first=decide(ctx,q,cls.type,B.pol,drift),star=stars(first.edge,B.edges,B.pol.starQ,N.star,B.pol.starInit);
+  const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ,N.drift),first=decide(ctx,q,cls.type,B.pol,drift);
+  const basis=B.pol.starBasis||'期待値',sv=starValues(first,{keys:ctx.keys,pm:ctx.pm,odds:ctx.odds,gamma,dmed:med}),star=stars(sv[basis],B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
   const decision=decide(ctx,q,cls.type,B.pol,drift,star);
-  return {ctx,logs,trace,q,cls,tags,decision,star,edge0:first.edge,o,oP,cuts,gamma};
+  return {ctx,logs,trace,q,cls,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts,gamma};
 }
 const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=>({k:ctx.keys[i],q:q[i],pm:ctx.pm[i],odds:ctx.odds[i]}));
 
@@ -40,7 +41,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
   for(const r of list){
     let s;
     try{s=step(r,B)}catch(e){B.derived.set(r.id,{error:e.message});continue}
-    const {ctx,logs,trace,q,cls,tags,decision,star,edge0,o,oP,cuts}=s;
+    const {ctx,logs,trace,q,cls,tags,decision,star,edge0,sv,basis,o,oP,cuts}=s;
     const d={type:cls.type,bounds:cls.bounds,by:cls.by,h:ctx.h,o,oP,cuts,gamma:ctx.gamma,dmed:ctx.dmed,decision,stars:star,field:ctx.field,tags,votes:ctx.votes};
     if(settled(r)){
       const y=ctx.keys.indexOf(r.result.k);
@@ -66,15 +67,15 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
     if(keep)d.top=topOf(ctx,q);
     // 買い方の検証用に、全組の予想と市場の値を残す（探索ループが同じ予想で買い方だけを比べる）
     if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,result:r.result,cuts:ctx.cuts,dmed:ctx.dmed,gamma:ctx.gamma};
-    d.edge0=edge0;
-    B.hist.push({field:ctx.field,h:ctx.h,o});B.edges.push(edge0);
+    d.edge0=edge0;d.sv=sv;
+    B.hist.push({field:ctx.field,h:ctx.h,o});B.edges.push(sv[basis]);
     B.derived.set(r.id,d);
   }
   return B;
 }
 // 新しいレースの予想（学習はしない）。返す値はそのまま「予想時の記録（凍結）」になる。
 export function predict(B,race){
-  const {ctx,logs,q,cls,tags,decision,star,oP}=step(race,B);
+  const {ctx,logs,q,cls,tags,decision,star,oP,sv,basis}=step(race,B);
   const weights=B.meta.engineWeights(race,tags);
   const lead=[...weights.keys()].sort((a,b)=>weights[b]-weights[a]).slice(0,5).map(i=>({id:i+1,w:weights[i]}));
   // 期待値（補正した確率×予想時のオッズ×締切までの下がり）を買い目ごとに付ける
@@ -82,6 +83,6 @@ export function predict(B,race){
   for(const t of decision.tickets){const i=ctx.keys.indexOf(t.k);t.pc=pc[i];t.ev=pc[i]*ctx.odds[i]*dm}
   const evRace=decision.tickets.reduce((a,t)=>a+t.ev,0)/Math.max(1,decision.tickets.length);
   return {ev:evRace,pAny:decision.tickets.reduce((a,t)=>a+t.pc,0),gamma:ctx.gamma,dmed:dm,type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,by:cls.by,value:cls.value,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
-    tickets:decision.tickets,P:decision.P,edge:decision.edge,stars:star,expected:decision.expected,stake:decision.stake,
+    tickets:decision.tickets,P:decision.P,edge:decision.edge,stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
     outlook:oP,candidates:decision.candidates,drift:decision.drift,pts:[B.pol.ptsMin?.[star-1]??1,Math.max(B.pol.ptsMin?.[star-1]??1,B.pol.ptsMax?.[star-1]??3)],top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }
