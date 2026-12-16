@@ -328,7 +328,7 @@ function hozon(m){
     m.append(el('p','note','スマホ内に、今とは別の記録の控えがあります。押すと、その控えに今の記録を足し合わせて戻します（どちらのレースも消えません。今の記録はターマックスの中にも残します）。'));
     for(const f of files){
       const kb=f.size>=1e6?(f.size/1e6).toFixed(1)+'MB':Math.max(1,Math.round(f.size/1e3))+'KB';
-      const d=new Date(Date.parse(f.at)+9*3600e3),btn=el('button','btn ghost',(d.getUTCMonth()+1)+'/'+d.getUTCDate()+' '+hm(f.at)+' の控え（'+kb+'）から戻す');
+      const d=new Date(Date.parse(f.at)+9*3600e3),btn=el('button','btn ghost',(d.getUTCMonth()+1)+'/'+d.getUTCDate()+' '+hm(f.at)+' の控え（'+(f.count!=null?'出来事'+f.count+'件・':'')+kb+'）から戻す');
       btn.onclick=async()=>{btn.disabled=true;toast('戻しています。画面を切り替えずにお待ちください…');
         try{const r=await api.restoreLocal(f.where,f.name);S=r.summary;render();const a=r.out.added||{};toast('戻しました（今の記録から足したレース '+(a.races||0)+'・結果 '+(a.results||0)+'）')}catch(e){toast(e.message)}finally{btn.disabled=false}};
       m.append(btn,el('p','note',f.label));
