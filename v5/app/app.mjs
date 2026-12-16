@@ -321,6 +321,19 @@ function gakushu(m){
   m.append(el('p','note','区分の境目：人気順の確率の合計で '+G.pol.bands.map(x=>pct(x)).join('・')+'　買う帯：'+(G.pol.bandBy==='払戻'?'払戻の荒れ具合（区分と同じ物差し）':'人気順の確率の3等分')+'　買う基準：市場の'+G.pol.tau+'倍以上　点数：'+[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(G.pol.ptsMin?.[i]??1)+'〜'+(G.pol.ptsMax?.[i]??3)).join('・')+'　取りガミ防止：オッズの下がり方を下から'+pct(G.pol.gamiQ??.05)+'まで見込む　学習データの控えめさ：'+G.cfg.smooth));
 }
 function hozon(m){
+  // スマホ内の控えから戻す（ファイルを選ばずに）。入れ直した後など、別の記録の控えがあるときに出る
+  const files=S.backup?.files||[];
+  if(files.length){
+    m.append(el('h2',null,'控えから戻す'));
+    m.append(el('p','note','スマホ内に、今とは別の記録の控えがあります。押すと、その控えに今の記録を足し合わせて戻します（どちらのレースも消えません。今の記録はターマックスの中にも残します）。'));
+    for(const f of files){
+      const kb=f.size>=1e6?(f.size/1e6).toFixed(1)+'MB':Math.max(1,Math.round(f.size/1e3))+'KB';
+      const d=new Date(Date.parse(f.at)+9*3600e3),btn=el('button','btn ghost',(d.getUTCMonth()+1)+'/'+d.getUTCDate()+' '+hm(f.at)+' の控え（'+kb+'）から戻す');
+      btn.onclick=async()=>{btn.disabled=true;toast('戻しています。画面を切り替えずにお待ちください…');
+        try{const r=await api.restoreLocal(f.where,f.name);S=r.summary;render();const a=r.out.added||{};toast('戻しました（今の記録から足したレース '+(a.races||0)+'・結果 '+(a.results||0)+'）')}catch(e){toast(e.message)}finally{btn.disabled=false}};
+      m.append(btn,el('p','note',f.label));
+    }
+  }
   m.append(el('h2',null,'記録の改ざん検査'));
   m.append(el('p','line '+(S.integrity.ok?'ok':'ng'),S.integrity.ok?'異常なし（出来事'+S.integrity.count+'件・最新の印 '+S.integrity.head+'）':S.integrity.message));
   m.append(el('h2',null,'グーグルドライブへの保存'));
@@ -329,6 +342,8 @@ function hozon(m){
     m.append(el('p','line',b.driveReady?'有効：記録のたびに「'+(b.folder||'')+'」フォルダへ保存します（1日1つのファイルにまとめ、最新版も残します）。':'未設定：下の手順で、自分のグーグルに受け口を作ってつなぎます（初回だけ）。'));
     if(b.drive)m.append(el('p','note','最後のドライブ保存 '+hm(b.drive.at)));
     if(b.local)m.append(el('p','note','スマホ内の控え '+hm(b.local.at)+'（'+b.local.dir+'）'));
+    if(b.skipped)m.append(el('p','note',b.skipped));
+    if(!b.shared)m.append(el('p','msg ng','スマホの「ドキュメント」に控えを作れていません（ターマックスに保存の許可がありません）。ターマックスで  termux-setup-storage  と入力し、出た画面で「許可」を押してください。ターマックスを入れ直しても、記録を戻せるようになります。'));
     if(b.error)m.append(el('p','msg ng',b.error));
     const go=el('button','btn','今すぐ保存する');go.onclick=async()=>{go.disabled=true;try{await api.backup();S=await api.summary();render();toast('保存しました')}catch(e){toast(e.message)}finally{go.disabled=false}};
     m.append(go);
@@ -351,11 +366,11 @@ function hozon(m){
   m.append(el('p','note','この端末の中（127.0.0.1）からだけ受け付け、操作にも読み取りにも、この端末だけの合言葉が要ります。記録は1件ごとに前の記録の指紋（ハッシュ）を含み、書き換えると止まります。'));
   m.append(el('p','note',dn?'断ったアクセス：'+dn.count+'回'+(dn.last?'（最後 '+hm(dn.last)+'・'+dn.reason+'）':''):'断ったアクセス：—'));
   m.append(el('h2',null,'取り込む'));
-  m.append(el('p','note','Ver.4（競輪予想ノート）の記録JSON、またはVer.5・Ver.6の書き出しJSONを選んでください。すでにある記録は変えず、新しいレースだけを加えます。'));
+  m.append(el('p','note','Ver.4（競輪予想ノート）の記録JSON、またはVer.5・Ver.6の書き出しJSONを選んでください。すでにある記録は変えず、新しいレースだけを加えます。書き出しJSONは、今の記録があっても、その控えに今の記録を足し合わせて戻します。'));
   const f=el('input');f.type='file';f.accept='application/json,.json';f.hidden=true;
   const pickBtn=el('button','btn ghost','ファイルを選ぶ');pickBtn.onclick=()=>f.click();m.append(pickBtn);
   f.onchange=async()=>{const file=f.files[0];if(!file)return;toast('取り込み中です。画面を切り替えずにお待ちください…');try{const r=await api.importJSON(JSON.parse(await file.text()));S=r.summary;render();
-    toast(r.out.restored!=null?'これまでの記録を復元しました':'取り込み '+r.out.added+'R（重複 '+r.out.same+'R・読めない '+r.out.skipped.length+'R）')}catch(e){toast(e.message)}};
+    toast(r.out.restored!=null?'これまでの記録を復元しました'+(r.out.added?.races||r.out.added?.results?'（今の記録から足したレース '+r.out.added.races+'・結果 '+r.out.added.results+'）':''):'取り込み '+r.out.added+'R（重複 '+r.out.same+'R・読めない '+r.out.skipped.length+'R）')}catch(e){toast(e.message)}};
   m.append(f);
   m.append(el('h2',null,'動作'));
   m.append(el('p','note','Ver.'+S.version+'・'+S.server.mode+'・探索ループ '+Math.round(S.server.loopMs/1000)+'秒ごと（1周'+((S.server.loopLast||0)/1000).toFixed(1)+'秒・計算は5%以内）・出来事 '+S.counts.events+'件'));

@@ -622,3 +622,33 @@ test('36エンジン：新しい9つを使うと学習データがたまり、�
   const seen=new Set();for(let i=0;i<600;i++){const m=proposeModel(withDefaults({}),rng(i)).change;if(/を予想に使い始める$/.test(m))seen.add(m.match(/「(.+)」/)[1]);if(/を予想に使うのをやめる$/.test(m))seen.add('やめる')}
   assert.ok(seen.has('やめる'));assert.ok(engines.filter(e=>NEW_IDS.includes(e.id)).some(e=>seen.has(e.name)));
 });
+
+// ── 6.1.0 記録を失わない：記録があっても控えから戻せる（控えを土台に、今の記録にしかないレース・結果を足す）
+test('復元：別の記録（入れ直した後）があっても、控えに今の記録を足し合わせて戻す。採用は控えの側を使う',async()=>{
+  const A=pages[0],B=pages[1],at=(p,m)=>new Date(Date.parse(p.close)+m*60e3).toISOString();
+  // 控え：前の記録（レースA・結果あり）
+  let clock=at(A,-60);const old=new System(emptyState(clock),{now:()=>clock});
+  await old.paste(A.card+'\n'+A.odds);clock=at(A,40);old.append('result',{id:A.id,result:{kind:'normal',k:A.k,pay:A.pay,at:clock,officialClose:A.close,finish:[]}});old.rebuild();
+  const backup=old.exportJSON();
+  // 入れ直した後の記録（レースB・結果あり・採用1件）
+  clock=at(B,-60);const cur=new System(emptyState(clock),{now:()=>clock});
+  await cur.paste(B.card+'\n'+B.odds);clock=at(B,40);cur.append('result',{id:B.id,result:{kind:'normal',k:B.k,pay:B.pay,at:clock,officialClose:B.close,finish:[]}});
+  cur.append('adopt',{kind:'model',value:{...cur.cfg,smooth:99},change:'今の記録だけで決めた案'});cur.rebuild();
+  assert.notEqual(cur.chain,old.chain,'記録の目印は別');
+  const {sys,added}=System.merge(backup,cur.state,{now:()=>clock});
+  assert.deepEqual(added,{races:1,updates:0,results:1});
+  assert.ok(sys.races.get(A.id).result&&sys.races.get(B.id).result,'どちらのレースも結果つきで残る');
+  assert.equal(sys.races.get(B.id).frozen.tickets.length,cur.races.get(B.id).frozen.tickets.length,'予想（凍結）はそのまま');
+  assert.equal(sys.integrity.ok,true);assert.equal(sys.chain,old.chain,'戻した記録の目印は控えと同じ');
+  assert.notEqual(sys.cfg.smooth,99,'今の記録の採用は足さない');
+  // 同じ記録の控え（古い）から戻しても、重ならない
+  const mid=structuredClone(backup);mid.events=backup.events.slice(0,1);
+  const again=System.merge(mid,sys.state,{now:()=>clock});
+  assert.equal(again.sys.races.size,2);assert.equal(again.sys.state.events.filter(e=>e.type==='result').length,2);
+  // 今の記録が控えの一部（控えの方が新しい）なら、何も足さない
+  const none=System.merge(sys.exportJSON(),{events:sys.state.events.slice(0,2)},{now:()=>clock});
+  assert.deepEqual(none.added,{races:0,updates:0,results:0});
+  // 書き換えられた控えは使わない
+  const bad=structuredClone(backup);bad.events[0].data.race.venue='別';
+  assert.throws(()=>System.merge(bad,cur.state,{now:()=>clock}),/書き換えられています/);
+});

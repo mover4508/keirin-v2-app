@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='6.0.0';
+export const VERSION='6.1.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -549,7 +549,29 @@ export class System{
         reviews:sum.races.filter(v=>v.review).map(v=>({id:v.id,status:v.status,review:v.review}))}};
   }
   static restore(json,opts){
-    if(json?.format!==FORMAT||!Array.isArray(json.events))throw Error('Ver.5の書き出しJSONではありません。');
+    if(json?.format!==FORMAT||!Array.isArray(json.events))throw Error('Ver.5・Ver.6の書き出しJSONではありません。');
     return new System({format:FORMAT,version:VERSION,created:json.events[0]?.at||json.exportedAt,events:json.events,drafts:json.drafts||{},loop:json.loop||undefined},opts);
   }
+  // 復元（6.1.0）：今の記録があっても復元できる。控えの記録を土台にし、今の記録にしかないレース・予想・結果を後ろに足す（どちらも消さない）。
+  // 同じ記録の続き（先頭からの指紋が同じ部分）は足さない。学習の採用（adopt）は控えの側を使い、今の記録の採用は足さない（少ない記録で決めたため。探索ループが改めて確かめる）。
+  static merge(json,current,opts){
+    const sys=System.restore(json,opts);
+    if(!sys.integrity.ok)throw Error('選んだ控えは書き換えられています（'+sys.integrity.message+'）。別の控えを選んでください。');
+    const cur=current?.events||[],base=json.events;
+    let k=0;while(k<cur.length&&k<base.length&&cur[k].hash===base[k].hash)k++;
+    const added={races:0,updates:0,results:0};
+    for(const ev of cur.slice(k)){
+      const d=ev.data;
+      if(ev.type==='import'){const fresh=(d.races||[]).filter(r=>!sys.races.has(r.id));if(fresh.length){sys.append('import',{...d,races:fresh});added.races+=fresh.length}}
+      else if(ev.type==='predict'){if(!sys.races.has(d.race.id)){sys.append('predict',d);added.races++}}
+      else if(ev.type==='update'){const r=sys.races.get(d.race.id);if(r&&!r.result){sys.append('update',d);added.updates++}}
+      else if(ev.type==='result'){const r=sys.races.get(d.id);if(r&&!r.result){sys.append('result',d);added.results++}}
+      else if(ev.type==='result-fix'){if(sys.races.has(d.id)){sys.append('result-fix',d);added.results++}}
+    }
+    sys.state.drafts={...(json.drafts||{}),...(current?.drafts||{})};
+    if(added.races||added.updates||added.results)sys.rebuild();
+    return {sys,added};
+  }
+  // 記録の目印：最初の出来事の指紋の先頭8文字（同じ記録から復元すれば同じ目印になる）。控えのファイル名に付け、別の記録で上書きしないようにする
+  get chain(){return this.state.events[0]?.hash.slice(0,8)||null}
 }
