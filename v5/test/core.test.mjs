@@ -161,6 +161,9 @@ test('同着：払戻が2組あれば、どちらを買っていても的中。�
   b.append('result',{id:race.id,result:{kind:'excluded',reason:'同着・返還等',at:clock,finish:[]}});b.rebuild();
   const f=await b.paste(page);assert.equal(f.items[0].state,'訂正');assert.equal(f.items[0].race.status,'的中');
   const again=await b.paste(page);assert.equal(again.items[0].state,'照合済み');assert.ok(/^\d\d\/\d\d .+ \d+R$/.test(again.items[0].race.label),'照合済みのときも、どのレースかを伝える');assert.equal(b.integrity.ok,true);
+  // 同じ場・同じレース番号の別の日が結果待ちなら、そちらを伝える（前日の結果詳細を貼ってしまったとき）
+  b.append('predict',{race:{...race,id:'2026-12-15|松戸|7|t',date:'2026-12-15',frozen:{...race.frozen}}});b.rebuild();
+  const twice=await b.paste(page);assert.equal(twice.items[0].state,'照合済み');assert.equal(twice.items[0].other,'12/15 松戸 7R');
   assert.ok(b.state.events.some(e=>e.type==='result'&&e.data.result.kind==='excluded'),'前の記録も残る');
 });
 

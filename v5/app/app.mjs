@@ -43,6 +43,8 @@ function lastMessage(){
     else if(it.state==='更新')wrap.append(el('p','msg '+(it.maybeLate?'due':'ok'),it.race.label+'：最新のオッズで予想し直しました（前の予想も記録に残っています）。'+
       (it.maybeLate?(it.closeGuess?'締切（'+hm(it.closeGuess.at)+'ごろ・'+it.closeGuess.basis+'）を過ぎているかもしれません。':'締切の時刻がまだ分かりません。')+'締切後に貼った予想は、成績に数えません（結果が出た時に公式の締切で決めます）。':'')));
     else if(it.state==='照合')wrap.append(el('p','msg ok',it.race.label+'：結果を記録しました（'+it.race.status+(it.race.status==='的中'?'・払戻'+yen(it.race.back):'')+'）。'));
+    else if(it.state==='照合済み'&&it.other)wrap.append(el('p','msg due','貼ったのは'+it.race.label+'（'+it.race.date.slice(5).replace('-','/')+'）の結果詳細で、すでに照合済みです。'+
+      it.other+'の結果なら、KEIRIN.JPで日付が'+it.other.slice(0,5)+'の結果詳細を開いてコピーしてください（ページの「払戻金」の横の日付で分かります）。'));
     else if(it.state==='照合済み')wrap.append(el('p','msg due',it.race.label+'：この結果はすでに照合済みです。新しく記録した結果はありません。'+
       (S?.pending?.length?'結果待ちのレース（'+S.pending.slice(0,3).map(v=>v.label).join('・')+(S.pending.length>3?'など':'')+'）の結果なら、そのレースの結果詳細のページを貼ってください。':'')));
     else if(it.state==='訂正')wrap.append(el('p','msg',it.race.label+'：前は「同着・返還等」で対象外にしていた結果を、同着の払戻で訂正しました（前の記録も残っています）。'));

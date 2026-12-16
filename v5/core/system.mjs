@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='5.17.1';
+export const VERSION='5.17.2';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -183,7 +183,9 @@ export class System{
         if(race.result){
           const o=race.result;
           const same=o.kind===result.kind&&o.k===result.k&&o.pay===result.pay&&JSON.stringify(o.wins||null)===JSON.stringify(result.wins||null);
-          if(same){items.push({id:race.id,state:'照合済み',race:this.view(race)});continue}
+          // 同じ場・同じレース番号で、別の日のレースが結果待ちなら、そちらを伝える（前日の結果詳細をコピーしてしまったとき）
+          if(same){const other=hist.find(r=>!r.result&&r.venue===race.venue&&r.round===race.round&&r.date!==race.date);
+            items.push({id:race.id,state:'照合済み',race:this.view(race),other:other?label(other):null});continue}
           // 前の版で「同着・返還等」として対象外にしたものを、同着の払戻で読み直したときだけ訂正する（記録は追記で残る）
           if(o.kind==='excluded'&&o.reason==='同着・返還等'&&result.kind!=='excluded'){fixes.push({race,result});continue}
           throw Error(label(race)+'：登録済みの結果と異なるため保留しました。');
