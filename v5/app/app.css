@@ -73,7 +73,7 @@ th{color:var(--kin);font-weight:700;white-space:nowrap}
 .chart .s3,.legend .s3::before{stroke:var(--ai);fill:var(--ai);background:var(--ai)}
 .chart polyline.s1,.chart polyline.s2,.chart polyline.s3{fill:none}
 .chart .bar{fill:var(--kin)}.chart .bar.堅め,.chart .bar.市場{fill:var(--ai)}.chart .bar.荒れ,.chart .bar.外部{fill:var(--shu)}
-.chart .bar.選手{fill:var(--wakatake)}.chart .bar.派生{fill:var(--fuji)}.chart .bar.学習{fill:var(--kin)}.chart .bar.独自{fill:#c9c0b4}.chart .bar.統計{fill:var(--wakatake)}
+.chart .bar.選手{fill:var(--wakatake)}.chart .bar.派生{fill:var(--fuji)}.chart .bar.学習{fill:var(--kin)}.chart .bar.独自{fill:#c9c0b4}.chart .bar.統計{fill:var(--wakatake)}.chart .bar.較正{fill:var(--ai)}.chart .bar.展開{fill:#e07a5f}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-top:6px;color:var(--nezumi)}
 .legend .key::before{content:"";display:inline-block;width:12px;height:4px;margin-right:5px;vertical-align:middle}
 .log{font-size:12.5px;line-height:1.5;padding:6px 0;border-bottom:1px solid var(--sumi3)}

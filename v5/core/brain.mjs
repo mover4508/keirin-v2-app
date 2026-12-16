@@ -1,6 +1,6 @@
 // 予想の頭脳：記録をレース順に「予想→結果で学習」とたどり直して（再現）、今の状態を作る。
 // 同じ記録からは必ず同じ状態になる。予想の時点より後の結果は、その予想に使わない。
-import {context,runEngines,Memory,defaults,remember,withDefaults} from './engines.mjs';
+import {context,runEngines,Memory,defaults,remember,withDefaults,useMask} from './engines.mjs';
 import {Combiner} from './stat.mjs';
 import {Meta} from './meta.mjs';
 import {calProbs} from './money.mjs';
@@ -40,7 +40,7 @@ const newKb=cfg=>{const G=gammaGrid(cfg?.gamma);return {pays:[],G,ll:G.map(()=>0
 export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=true}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
   const list=[...races].sort((a,b)=>timeOf(a)-timeOf(b)||a.id.localeCompare(b.id));
-  const B={mem:new Memory(),comb:new Combiner(cfg.comb),meta:new Meta(cfg.meta),hist:[],edges:[],cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),kb:newKb(cfg)};
+  const B={mem:new Memory(),comb:new Combiner(cfg.comb),meta:new Meta(cfg.meta,useMask(cfg)),hist:[],edges:[],cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),kb:newKb(cfg)};
   for(const r of list){
     let s;
     try{s=step(r,B)}catch(e){B.derived.set(r.id,{error:e.message});continue}
