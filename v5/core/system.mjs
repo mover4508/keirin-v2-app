@@ -1,4 +1,4 @@
-// 競輪予想 Ver.5 のシステム本体。ブラウザでもターマックスでも、同じこの部品が動く。
+// 競輪予想 Ver.6 のシステム本体（記録の形はVer.5と同じ keirin-v5）。ブラウザでもターマックスでも、同じこの部品が動く。
 // 記録は「出来事（取り込み・予想・結果・採用）」を追記するだけ。各出来事は前の出来事のハッシュを含み、
 // 1文字でも書き換えると検出できる（システムが出した値は、利用者も含め誰も手で変えられない）。
 import {norm} from './text.mjs';
@@ -6,7 +6,7 @@ import {splitPages,readRace,officialResult,resultPages} from './paste.mjs';
 import {readCard} from './card.mjs';
 import {fromV4} from './import.mjs';
 import {replay,predict,settled,timeOf} from './brain.mjs';
-import {defaults,engines,withDefaults,MARKET} from './engines.mjs';
+import {defaults,engines,withDefaults,engineName} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults} from './policy.mjs';
 import {sha256,canonical} from './sha256.mjs';
@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='5.17.1';
+export const VERSION='6.0.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -226,7 +226,7 @@ export class System{
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade,div:r.div,field:r.riders.length,source:r.source,
       close:this.closeOf(r)?.at||null,closeBasis:this.closeOf(r)?.basis||null,at:r.at,weather:r.weather,votes:d?.votes??null,
       type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
-      top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engines[x.id-1].name,w:x.w}))||[],
+      top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engineName(x.id,f.version),w:x.w}))||[],
       status:!res?'結果待ち':paid(r)?(hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
       result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
       review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[]};
@@ -279,8 +279,8 @@ export class System{
     const L='探索ループ',R='記録から',S='ループ自身';
     return [
       {name:'1点の金額',value:'100円',how:'固定'},
-      {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点',how:L},
-      {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限0＝見送りあり）',how:L},
+      {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（指針Ver.6：3点まで）',how:L},
+      {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（1〜3点の中で動く）',how:L},
       {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の境目（レースの割合）',value:f(P.typeQ),how:L},
       {name:'買う帯の決め方',value:P.bandBy,how:L},{name:'払戻の荒れ具合の境目（割合）',value:f(P.payQ),how:L},
       {name:'確率の帯の境目',value:f(P.bands)+'（'+P.bandBasis+'）',how:L},
@@ -291,12 +291,13 @@ export class System{
       {name:'記録の割合を使い始める件数',value:'区分'+P.minN.hist+'R・払戻'+P.minN.pay+'R・下がり'+P.minN.drift+'R・★'+P.minN.star+'R',how:L},
       {name:'人気薄の補正 γ',value:'候補 '+C.gamma.lo+'〜'+C.gamma.hi+'（刻み'+C.gamma.step+'）・'+C.gamma.min+'Rから',how:L},
       {name:'エンジンの効き（'+engines.length+'個のうち変えたもの）',value:Object.entries(C.beta).filter(([k,v])=>v!==defaults.beta[k]).map(([k,v])=>k+'番'+v).join('・')||'初めの値のまま',how:L},
-      {name:'予想に使う情報',value:'出走表・学習・外部（競輪場・天候・風）だけ。市場（オッズ・人気・票数）を使う'+[...MARKET].length+'エンジンと、区分・票数での分け方は使わない（5.14.0）',how:'利用者の決まり'},
+      {name:'予想に使う情報',value:'出走表・学習・外部（競輪場・天候・風）だけ。'+engines.length+'エンジンはどれも市場（オッズ・人気・票数）を使わない。区分・票数での分け方も使わない',how:'利用者の決まり'},
+      {name:'予想に使うエンジン',value:engines.length+'のうち'+C.use.length+'（まだ使っていない：'+(engines.filter(e=>!C.use.includes(e.id)).map(e=>e.id+'番 '+e.name).join('・')||'なし')+'）',how:L},
       {name:'学習の控えめさ・ラインの上乗せ',value:f([C.smooth,C.lineBonus]),how:L},
       {name:'統計の模型（順位ロジット・ベイズの逐次更新）',value:'事前の強さ'+f(C.stat.lams)+'・2段目'+C.stat.lam2+'・鋭さ'+C.stat.lamT+'・着順'+(C.stat.depth>=9?'全部':'上位'+C.stat.depth+'着')+'・ニュートン法'+C.stat.newton+'回',how:L},
       {name:'統計の模型が学んだ重み',value:'その時点までの着順から計算（学習タブのグラフ）',how:R},
       {name:'買うための確率',value:(P.buyProb||'組み合わせ')+(this.brain.comb?'（予想の重み '+this.brain.comb.mu[0].toFixed(2)+'・市場の重み '+this.brain.comb.mu[1].toFixed(2)+'、'+this.brain.comb.n+'Rから計算。事前の強さ'+C.comb.lam+'）':''),how:R+'・'+L},
-      {name:'メタループ（直す速さ・確信の強さ・戻す割合・まとめ役・確率の下限）',value:'速さ'+f(M.eta)+' 強さ'+f(M.sharp)+' 戻す'+M.share+' まとめ'+f(M.mix)+' 下限'+M.floor+'（初めの重みは、市場を使わないエンジンに均等）',how:L},
+      {name:'メタループ（直す速さ・確信の強さ・戻す割合・まとめ役・確率の下限）',value:'速さ'+f(M.eta)+' 強さ'+f(M.sharp)+' 戻す'+M.share+' まとめ'+f(M.mix)+' 下限'+M.floor+'（初めの重みは、予想に使うエンジンに均等）',how:L},
       {name:'メタループの段を増やす間隔',value:(M.levelEvery??10)+'Rごとに倍（段の数は上限なし）',how:L},
       {name:'区分の境目・払戻の境目・オッズの下がり・γの値そのもの',value:'その時点の記録から計算',how:R},
       {name:engines.length+'エンジンの確信の強さ（変えたもの）',value:Object.entries(C.sharpen||{}).map(([k,v])=>k+'番'+v).join('・')||'初めの値（1）のまま',how:L},
@@ -365,7 +366,7 @@ export class System{
       bandCount[TYPES.find(t=>bandOf(t,L.cum[y],this.pol.bands))]++;modelCount[TYPES.find(t=>bandOf(t,cumFor(L,L.q,{bandBasis:'予想'})[y],this.pol.bands))]++}
     const favP=bn?binomUpper(bn,bandCount['堅め'],1/3):1;
     const bands={n:bn,market:bandCount,model:modelCount,favP};
-    const engineLow=weights.filter(x=>x.w<.002).map(x=>x.name);
+    const inUse=new Set(withDefaults(this.cfg).use),engineLow=weights.filter(x=>inUse.has(x.id)&&x.w<.002).map(x=>x.name),engineOff=engines.filter(e=>!inUse.has(e.id)).map(e=>e.name);
     const staleDays=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&v.date<today).length;
     const noWeather=all.filter(r=>r.source==='v5'&&!r.weather?.sky).length;
     const drift=this.brain.pools.get('all')||[];
@@ -379,6 +380,7 @@ export class System{
       ...(this.integrity.ok?[]:[{cat:'③直すべきもの',text:this.integrity.message}]),
       ...[...this.brain.derived.values()].filter(d=>d.error).length?[{cat:'③直すべきもの',text:'予想を作り直せないレースが'+[...this.brain.derived.values()].filter(d=>d.error).length+'Rあります。'}]:[],
       ...this.state.loop.trials.map(t=>({cat:'④調整すべきもの',text:'検証中：'+t.change+'（新しい結果 '+(t.progress||0)+'R'+(t.wait?'・採用の余裕が戻るのを待っている':'')+'）'})),
+      ...(engineOff.length?[{cat:'②増やすべきもの',text:'まだ予想に使っていないエンジン'+engineOff.length+'個（'+engineOff.slice(0,3).join('・')+(engineOff.length>3?'など':'')+'）。探索ループが、これまでの記録で選別し、その後の新しい結果で確かめてから使い始めます。'}]:[]),
       ...(engineLow.length?[{cat:'⑤削除すべきもの',text:'ほとんど効いていないエンジン'+engineLow.length+'個（'+engineLow.slice(0,5).join('・')+(engineLow.length>5?'など':'')+'）。結果で戻ることがあるため、消さずに下限の重みで残しています。'}]:[]),
       {cat:'⑥メタループ',text:'メタループ'+meta.levels+'段・探索ループ'+this.state.loop.rounds+'周（上限なし）'}
     ];

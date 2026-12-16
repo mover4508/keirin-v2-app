@@ -1,12 +1,13 @@
 // 各買い目の勝因・敗因（必ず両方を書く）。学習データとして、押し上げた・押し下げたエンジンも残す。
 import {engines} from './engines.mjs';
+import {floor} from './combos.mjs';
 import {TYPES,bandOf,cumFor,payClass} from './policy.mjs';
 const pct=x=>(100*x).toFixed(1)+'%';
 const name=id=>engines[id-1].name;
 
-function pushes(logs,w,i){
-  // 市場そのまま（エンジン1）と比べて、各エンジンがその組をどれだけ上げ下げしたか（重みつき）
-  return engines.map((e,k)=>({id:e.id,v:w[k]*(logs[k][i]-logs[0][i])})).filter(x=>x.id!==1);
+// 市場そのもの（オッズから出した確率。5.17.1まではエンジン1）と比べて、各エンジンがその組をどれだけ上げ下げしたか（重みつき）
+function pushes(logs,w,i,base){
+  return engines.map((e,k)=>({id:e.id,v:w[k]*(logs[k][i]-base[i])}));
 }
 export function bandName(cum,bands){return TYPES.find(t=>bandOf(t,cum,bands))}
 
@@ -16,8 +17,9 @@ export function review({ctx,logs,weights,q,tickets,type,bands,result,pol}){
   // 区分の当たり外れは、画面の「区分どおり」と同じ物差し（結果の払戻を、それまでの記録で3等分した位置）で言う
   const probBand=bandName(cumFor(ctx,q,pol)[win],bands),payBand=ctx.cuts?TYPES[payClass(+result.pay,ctx.cuts)]:null;
   const winBand=payBand??probBand,byPay=pol?.bandBy==='払戻'&&!!ctx.cuts;
+  const base=Float64Array.from(floor(ctx.pm),Math.log);
   return tickets.map(t=>{
-    const i=ctx.keys.indexOf(t.k),hit=t.k===result.k,p=pushes(logs,weights,i);
+    const i=ctx.keys.indexOf(t.k),hit=t.k===result.k,p=pushes(logs,weights,i,base);
     const up=p.filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2),down=p.filter(x=>x.v<0).sort((a,b)=>a.v-b.v).slice(0,2);
     const same=t.k.split('-').map(Number).filter(n=>top.has(n));
     let plus,minus;
@@ -25,7 +27,7 @@ export function review({ctx,logs,weights,q,tickets,type,bands,result,pol}){
       plus='予想'+pct(q[i])+'（市場'+pct(ctx.pm[i])+'）で的中。押し上げたエンジン：'+(up.map(x=>name(x.id)).join('・')||'なし')+'。';
       minus='危うかった点：'+(down.length?down.map(x=>name(x.id)).join('・')+'は低く見ていた。':'下げたエンジンなし。')+'配当'+t.odds+'倍（取りガミなし）。';
     }else{
-      const wp=pushes(logs,weights,win).filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2);
+      const wp=pushes(logs,weights,win,base).filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2);
       plus=(same.length?'3着内と'+same.length+'車一致（'+same.join('・')+'番）。':'3着内との一致なし。')+(winBand===type?'区分「'+type+'」は合っていた。':'');
       minus='実際は'+result.k+'（人気'+ctx.rank[win]+'位・予想'+qRank+'位'+(payBand?'・払戻は「'+payBand+'」の範囲':'・'+winBand+'の帯')+'）。'+
         (winBand!==type?'区分を「'+type+'」と見たが、結果は「'+winBand+'」の範囲。':'')+

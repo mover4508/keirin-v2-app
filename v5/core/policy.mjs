@@ -1,6 +1,9 @@
 import {voteClass} from './extras.mjs';
 import {calProbs} from './money.mjs';
 // 予想の決め方の順番：①区分（堅め・標準・荒れ）→②自信度→③自信度に合わせた点数と買い目。
+// 指針Ver.6：1点100円、1レース3点まで（1点・2点も可）。点数の変数（上限・★ごとの下限と上限）は、この1〜3点の中だけで動く。
+export const PTS_MIN=1,PTS_MAX=3;
+export const clampPts=x=>Math.min(PTS_MAX,Math.max(PTS_MIN,Math.round(+x||PTS_MIN)));
 // 数値は人が決めない。区分の境目は過去の全レースの割合（3等分）から、帯と買う基準は理論の値から始め、探索ループが結果で直す。
 export const policyDefaults=Object.freeze({
   bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
@@ -37,7 +40,9 @@ export function driftFactor(pools,votes,q,min=10){
   return Math.min(1,x[lo]+(x[hi]-x[lo])*(i-lo));
 }
 export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,[]);pools.get(k).push(v)}}
-export const withPolicyDefaults=p=>({...structuredClone(policyDefaults),...structuredClone(p||{})});
+// 以前に採用された点数（上限が3点を超える・下限0＝見送り）も、指針Ver.6の1〜3点に収めて読む
+export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
+  x.ptsCap=clampPts(x.ptsCap);x.ptsMin=x.ptsMin.map(v=>Math.min(x.ptsCap,clampPts(v)));x.ptsMax=x.ptsMax.map((v,i)=>Math.max(x.ptsMin[i],Math.min(x.ptsCap,clampPts(v))));return x};
 // 帯を決める累積の確率。人気順（オッズの順）に並べ、市場または予想の確率を足していく。
 export function cumFor(ctx,q,pol){
   if((pol?.bandBasis||'市場')!=='予想')return ctx.cum;
@@ -99,15 +104,14 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const own=pol.bandBy==='払戻'&&ctx.cuts?[...q.keys()].filter(i=>ok(i)&&cls(i)===t):[];
   idx=(own.length?own:[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands))).sort((a,b)=>by[b]-by[a]);
   if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>by[b]-by[a])[0]];
-  const W=Math.max(1,pol.ptsCap??3),top=idx.slice(0,W);
+  const W=clampPts(pol.ptsCap??PTS_MAX),top=idx.slice(0,W);
   let pick=top.filter(i=>q[i]/ctx.pm[i]>=pol.tau);const none=!pick.length;
   if(none)pick=[idx[0]];
   // ③自信度に合わせた点数：★ごとの上限まで減らし、下限に足りなければ帯の中で次に来やすい組を足す（上位 W 組まで）。
-  // ★の下限が0で、基準を満たす組が無ければ見送る（0点）。初めの下限は1（見送りなし）で、探索ループが結果で直す。
+  // 点数は指針Ver.6の1〜3点の中（見送り＝0点はしない）。
   if(star){
-    const lo=Math.min(W,pol.ptsMin?.[star-1]??1),hi=Math.min(W,Math.max(lo,pol.ptsMax?.[star-1]??W));
-    if(lo===0&&none)pick=[];
-    else{pick=pick.slice(0,hi);for(const i of top){if(pick.length>=lo)break;if(!pick.includes(i))pick.push(i)}}
+    const lo=Math.min(W,clampPts(pol.ptsMin?.[star-1]??1)),hi=Math.min(W,Math.max(lo,clampPts(pol.ptsMax?.[star-1]??W)));
+    pick=pick.slice(0,hi);for(const i of top){if(pick.length>=lo)break;if(!pick.includes(i))pick.push(i)}
     pick.sort((a,b)=>by[b]-by[a]);
   }
   // 取りガミ防止：k点買うなら、締切までにオッズが下がっても（drift倍まで）払戻が投資を上回る組だけ。満たせなければ点数を減らす。

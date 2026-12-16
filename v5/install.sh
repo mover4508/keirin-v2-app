@@ -1,7 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 競輪予想 Ver.5 をターマックスに入れる（2回目以降は更新になる）。
+# 競輪予想 Ver.6 をターマックスに入れる（2回目以降は更新になる）。
 set -e
-echo "競輪予想 Ver.5 を入れます。"
+echo "競輪予想 Ver.6 を入れます。"
 pkg install -y nodejs git >/dev/null
 DIR="$HOME/keirin-app"
 if [ -d "$DIR/.git" ]; then

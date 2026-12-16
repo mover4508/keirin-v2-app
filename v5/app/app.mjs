@@ -1,4 +1,4 @@
-// 競輪予想 Ver.5 の画面。利用者がすることは「表を貼る」だけ。ほかの値はすべてシステムが決め、画面からは変えられない。
+// 競輪予想 Ver.6 の画面。利用者がすることは「表を貼る」だけ。ほかの値はすべてシステムが決め、画面からは変えられない。
 import {connect} from './backend.mjs';
 import {lineChart,barChart,hBars} from './charts.mjs';
 
@@ -77,7 +77,7 @@ function raceCard(v,{full=false}={}){
     const rs=v.result.wins?v.result.wins.map(w=>w.k+'（'+yen(w.pay)+'）').join('・')+'　同着':(v.result.k||'—')+(v.result.pay?'　払戻 '+yen(v.result.pay):'');
     c.append(el('p','line','結果 '+rs+(v.status==='対象外'?'　'+(v.reason||''):'　収支 '+signed(net))));
   }
-  if(v.recalc)c.append(el('p','line','Ver.5で再現した場合：'+v.recalc.type+'・'+v.recalc.tickets.map(t=>t.k).join(' ')+(v.recalc.hit?'（的中）':'')));
+  if(v.recalc)c.append(el('p','line','今の方式で再現した場合：'+v.recalc.type+'・'+v.recalc.tickets.map(t=>t.k).join(' ')+(v.recalc.hit?'（的中）':'')));
   if(v.review&&(full||v.status!=='結果待ち')){
     const d=el('details');d.open=full;d.append(el('summary',null,'勝因・敗因'));
     for(const r of v.review){const x=el('div','review');x.append(el('b',null,r.k+(r.hit?'　的中':'　不的中')));
@@ -221,19 +221,19 @@ function seiseki(m){
   const F=PD.focus,names={basis:'帯の確率',gami:'取りガミ防止',bands:'帯の境目',tau:'買う基準',pts:'★ごとの点数'};
   m.append(el('p','note','探索ループの重点（証拠が強い原因ほど多く試す）'));
   m.append(barChart(Object.entries(F).map(([k,v])=>({label:names[k],value:v})),{format:v=>v.toFixed(1)}));
-  m.append(el('h2',null,'Ver.5の予想の成績'));
+  m.append(el('h2',null,'Ver.5以降の予想の成績'));
   const nums=el('div','nums');
   for(const [label,val,cls] of [['的中',L.hit+'／'+L.n+'R',''],['回収率',L.stake?pct(L.roi):'—',''],['投資',yen(L.stake),''],['収支',signed(L.net),L.net>=0?'plus':'minus']]){const b=el('div','num '+cls);b.append(el('b',null,val),el('span',null,label));nums.append(b)}
   m.append(nums);
   m.append(el('h3',null,'収支の推移'));
   const cv=S.stats.curve;
   const first=cv.findIndex(x=>x.live!==0);
-  m.append(lineChart([{name:'Ver.5の予想',cls:'s1',start:first<0?0:Math.max(0,first-1),values:first<0?[]:cv.slice(Math.max(0,first-1)).map(x=>x.live)},
-    {name:'Ver.5で再現（参考）',cls:'s2',values:cv.map(x=>x.recalc)},{name:'Ver.4の実績',cls:'s3',values:cv.map(x=>x.v4)}]));
-  m.append(el('p','note','「再現（参考）」は、引き継いだ記録もVer.5の方式で予想時点から作り直した試算です（実際に買った成績ではありません）。'));
+  m.append(lineChart([{name:'Ver.5以降の予想',cls:'s1',start:first<0?0:Math.max(0,first-1),values:first<0?[]:cv.slice(Math.max(0,first-1)).map(x=>x.live)},
+    {name:'今の方式で再現（参考）',cls:'s2',values:cv.map(x=>x.recalc)},{name:'Ver.4の実績',cls:'s3',values:cv.map(x=>x.v4)}]));
+  m.append(el('p','note','「再現（参考）」は、引き継いだ記録も今の方式で予想時点から作り直した試算です（実際に買った成績ではありません）。'));
   const by=S.stats.byType,anyLive=Object.values(by).some(x=>x.n);
   const RT=S.stats.recType,RS=S.stats.recStar,two=(a,b,f)=>[{v:a.n?f(a):0,cls:'s1'},{v:b.n?f(b):0,cls:'s2'}];
-  const keyNote=el('div','legend');for(const [c,t] of [['s1','Ver.5の予想'],['s2','Ver.5で再現（参考）']]){keyNote.append(el('span','key '+c,t))}
+  const keyNote=el('div','legend');for(const [c,t] of [['s1','Ver.5以降の予想'],['s2','今の方式で再現（参考）']]){keyNote.append(el('span','key '+c,t))}
   m.append(el('h3',null,'区分別の的中率'));
   m.append(barChart(Object.entries(by).map(([k,x])=>({label:k,values:two(x,RT[k],g=>g.hit/g.n),note:x.hit+'/'+x.n+'R・'+RT[k].hit+'/'+RT[k].n+'R'})),{format:v=>pct(v)}));
   m.append(keyNote.cloneNode(true));
@@ -246,17 +246,17 @@ function seiseki(m){
   m.append(el('h3',null,'自信度別の回収率'));
   m.append(barChart(S.stats.byStar.map((x,i)=>({label:'★'+x.s,values:two(x,RS[i],g=>g.stake?g.back/g.stake:0),note:'投資'+yen(x.stake)+'・'+yen(RS[i].stake)})),{format:v=>pct(v)}));
   m.append(el('p','note','自信度★の元は「'+(S.learning?.pol?.starBasis||'期待値')+'」（5.13.0から。それより前に記録した予想の★は「有利さ」）。予想し直しの棒は、今の元で★を付け直した成績です。'));
-  if(!anyLive)m.append(el('p','note','Ver.5の予想の結果が入ると、朱色の棒が埋まっていきます。'));
+  if(!anyLive)m.append(el('p','note','予想の結果が入ると、朱色の棒が埋まっていきます。'));
   m.append(el('h3',null,'日別の回収率と収支'));
   const D=S.stats.daily.slice(-10);
   if(D.length){m.append(barChart(D.map(x=>({label:x.date.slice(5).replace('-','/'),values:[{v:x.stake?x.back/x.stake:0,cls:'s1'},{v:x.rstake?x.rback/x.rstake:0,cls:'s2'}],note:x.n?signed(x.net):'—'})),{format:v=>pct(v)}));
-    const t=el('table');t.innerHTML='<tr><th>日</th><th>Ver.5の予想</th><th>再現（参考）</th></tr>';
+    const t=el('table');t.innerHTML='<tr><th>日</th><th>Ver.5以降の予想</th><th>再現（参考）</th></tr>';
     for(const x of [...D].reverse()){const r=el('tr');for(const z of [x.date.slice(5).replace('-','/'),x.n?x.hit+'/'+x.n+'R・'+signed(x.net):'—',x.rhit+'/'+x.rn+'R・'+signed(x.rnet)])r.append(el('td',null,z));t.append(r)}
     m.append(t);m.append(keyNote.cloneNode(true))}
   m.append(el('h2',null,'比べる'));
   const R=S.stats.recalc,V=S.stats.v4,tt=el('table');
   tt.innerHTML='<tr><th></th><th>的中</th><th>投資</th><th>払戻</th><th>回収率</th></tr>';
-  for(const [name,x] of [['Ver.5の予想',L],['Ver.5で再現（参考）',R],['Ver.4の実績',V]]){const r=el('tr');for(const s of [name,x.hit+'/'+x.n+'R',yen(x.stake),yen(x.back),x.stake?pct(x.back/x.stake):'—'])r.append(el('td',null,s));tt.append(r)}
+  for(const [name,x] of [['Ver.5以降の予想',L],['今の方式で再現（参考）',R],['Ver.4の実績',V]]){const r=el('tr');for(const s of [name,x.hit+'/'+x.n+'R',yen(x.stake),yen(x.back),x.stake?pct(x.back/x.stake):'—'])r.append(el('td',null,s));tt.append(r)}
   m.append(tt);
 }
 function gakushu(m){
@@ -289,7 +289,7 @@ function gakushu(m){
   m.append(el('p','note','1段目は'+G.weights.length+'エンジンの重みを結果から直し、2段目より上は下の段をどれだけ信じるか（直す速さを含む）を直します。データが増えるたびに段が自動で増えます。'));
   m.append(barChart(G.meta.perLevel.map(l=>({label:l.level+'段目',value:l.count,note:l.rates?'速さ'+l.rates.join('/'):'学習者'})),{format:v=>v}));
   m.append(el('h2',null,G.weights.length+'エンジンの重み'));
-  m.append(el('p','note','市場（オッズ・人気・票数）を使うエンジンは、予想に使いません（重み0）。'));
+  m.append(el('p','note','どのエンジンも市場（オッズ・人気・票数）を使いません。重み0は、まだ予想に使っていないエンジン（探索ループが確かめてから使い始めます）。'));
   m.append(barChart(G.groups.map(g=>({label:g.group,value:g.w,cls:g.group})),{format:v=>pct(v)}));
   m.append(hBars(G.weights.map(w=>({label:w.name,value:w.w,cls:w.group})),{format:v=>(100*v).toFixed(1)+'%'}));
   // 統計の模型が着順から学んだ重み（＋は強くなる方向、−は弱くなる方向。ばらつきが重みより大きいものは、まだ確かではない）
@@ -349,11 +349,11 @@ function hozon(m){
   m.append(el('p','note','この端末の中（127.0.0.1）からだけ受け付け、操作にも読み取りにも、この端末だけの合言葉が要ります。記録は1件ごとに前の記録の指紋（ハッシュ）を含み、書き換えると止まります。'));
   m.append(el('p','note',dn?'断ったアクセス：'+dn.count+'回'+(dn.last?'（最後 '+hm(dn.last)+'・'+dn.reason+'）':''):'断ったアクセス：—'));
   m.append(el('h2',null,'取り込む'));
-  m.append(el('p','note','Ver.4（競輪予想ノート）の記録JSON、またはVer.5の書き出しJSONを選んでください。すでにある記録は変えず、新しいレースだけを加えます。'));
+  m.append(el('p','note','Ver.4（競輪予想ノート）の記録JSON、またはVer.5・Ver.6の書き出しJSONを選んでください。すでにある記録は変えず、新しいレースだけを加えます。'));
   const f=el('input');f.type='file';f.accept='application/json,.json';f.hidden=true;
   const pickBtn=el('button','btn ghost','ファイルを選ぶ');pickBtn.onclick=()=>f.click();m.append(pickBtn);
   f.onchange=async()=>{const file=f.files[0];if(!file)return;toast('取り込み中です。画面を切り替えずにお待ちください…');try{const r=await api.importJSON(JSON.parse(await file.text()));S=r.summary;render();
-    toast(r.out.restored!=null?'Ver.5の記録を復元しました':'取り込み '+r.out.added+'R（重複 '+r.out.same+'R・読めない '+r.out.skipped.length+'R）')}catch(e){toast(e.message)}};
+    toast(r.out.restored!=null?'これまでの記録を復元しました':'取り込み '+r.out.added+'R（重複 '+r.out.same+'R・読めない '+r.out.skipped.length+'R）')}catch(e){toast(e.message)}};
   m.append(f);
   m.append(el('h2',null,'動作'));
   m.append(el('p','note','Ver.'+S.version+'・'+S.server.mode+'・探索ループ '+Math.round(S.server.loopMs/1000)+'秒ごと（1周'+((S.server.loopLast||0)/1000).toFixed(1)+'秒・計算は5%以内）・出来事 '+S.counts.events+'件'));
