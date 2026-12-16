@@ -21,7 +21,10 @@ function pasteBox(hint){
   const run=async text=>{
     out.replaceChildren();if(!text.trim()){out.append(el('p','msg ng','貼り付け欄が空です。'));return}
     go.disabled=clip.disabled=true;go.textContent='読み取り中…';
-    try{const r=await api.paste(text);S=r.summary;ta.value='';draft='';last=r.out;render();toast(r.out.kind==='結果'?'結果を照合しました':'読み取りました')}
+    try{const r=await api.paste(text);S=r.summary;ta.value='';draft='';last=r.out;render();
+      // 結果を貼ったとき：新しく記録した件数をそのまま伝える（すでに照合済みのページだけなら、記録したとは言わない）
+      const fresh=r.out.kind==='結果'?r.out.items.filter(i=>i.state==='照合'||i.state==='訂正').length:0;
+      toast(r.out.kind==='結果'?(fresh?'結果を'+fresh+'件記録しました':'新しく記録した結果はありません（すでに照合済み）'):'読み取りました')}
     catch(e){out.append(el('p','msg ng',e.message))}
     finally{go.disabled=clip.disabled=false;go.textContent='読み取る'}
   };
@@ -39,7 +42,9 @@ function lastMessage(){
     else if(it.state==='締切後')wrap.append(el('p','msg',it.race.label+'：締切を過ぎたため、前の予想のままです。'));
     else if(it.state==='更新')wrap.append(el('p','msg '+(it.maybeLate?'due':'ok'),it.race.label+'：最新のオッズで予想し直しました（前の予想も記録に残っています）。'+
       (it.maybeLate?(it.closeGuess?'締切（'+hm(it.closeGuess.at)+'ごろ・'+it.closeGuess.basis+'）を過ぎているかもしれません。':'締切の時刻がまだ分かりません。')+'締切後に貼った予想は、成績に数えません（結果が出た時に公式の締切で決めます）。':'')));
-    else if(it.state==='照合済み')wrap.append(el('p','msg','この結果はすでに照合済みです。'));
+    else if(it.state==='照合')wrap.append(el('p','msg ok',it.race.label+'：結果を記録しました（'+it.race.status+(it.race.status==='的中'?'・払戻'+yen(it.race.back):'')+'）。'));
+    else if(it.state==='照合済み')wrap.append(el('p','msg due',it.race.label+'：この結果はすでに照合済みです。新しく記録した結果はありません。'+
+      (S?.pending?.length?'結果待ちのレース（'+S.pending.slice(0,3).map(v=>v.label).join('・')+(S.pending.length>3?'など':'')+'）の結果なら、そのレースの結果詳細のページを貼ってください。':'')));
     else if(it.state==='訂正')wrap.append(el('p','msg',it.race.label+'：前は「同着・返還等」で対象外にしていた結果を、同着の払戻で訂正しました（前の記録も残っています）。'));
   }
   return wrap.childNodes.length?wrap:null;

@@ -160,7 +160,7 @@ test('同着：払戻が2組あれば、どちらを買っていても的中。�
   const b=new System(emptyState(clock),{now:()=>clock});b.append('predict',{race});
   b.append('result',{id:race.id,result:{kind:'excluded',reason:'同着・返還等',at:clock,finish:[]}});b.rebuild();
   const f=await b.paste(page);assert.equal(f.items[0].state,'訂正');assert.equal(f.items[0].race.status,'的中');
-  assert.equal((await b.paste(page)).items[0].state,'照合済み');assert.equal(b.integrity.ok,true);
+  const again=await b.paste(page);assert.equal(again.items[0].state,'照合済み');assert.ok(/^\d\d\/\d\d .+ \d+R$/.test(again.items[0].race.label),'照合済みのときも、どのレースかを伝える');assert.equal(b.integrity.ok,true);
   assert.ok(b.state.events.some(e=>e.type==='result'&&e.data.result.kind==='excluded'),'前の記録も残る');
 });
 
