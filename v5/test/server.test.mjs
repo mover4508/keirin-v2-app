@@ -45,6 +45,8 @@ test('サーバー',async t=>{
   assert.equal(dr.status,200);assert.equal((await dr.json()).folder,'10_Ver5_自動保存');
   assert.equal((fs.statSync(path.join(home,'drive.json')).mode&0o777).toString(8),'600');
   assert.equal((await fetch(base+'/app/drive-uketuke.gs')).headers.get('content-type'),'text/plain; charset=utf-8');
+  await new Promise(r=>setTimeout(r,300));
+  assert.equal(got.length,0,'記録が空のうちは、ドライブにも保存しない（入れ直した直後に控えを上書きしない）');
   const res=await post({text:p.card+'\n'+p.odds},{'X-Keirin':token,Origin:base});
   const j=await res.json();assert.equal(res.status,200,j.error);assert.equal(j.out.items[0].state,'予想');
   await new Promise(r=>setTimeout(r,1500));
@@ -53,10 +55,30 @@ test('サーバー',async t=>{
   const s=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
   assert.ok(s.server.denied.count>=2,'断った回数を記録する');
   assert.equal(s.counts.events,1);assert.ok(s.learning.loop.rounds>=1);assert.equal(s.backup.driveReady,true);
-  assert.ok(got.some(x=>/^keirin-v5_\d{4}-\d{2}-\d{2}\.json$/.test(x)),'ドライブの受け口に届く');
+  assert.ok(got.some(x=>/^keirin-v5_\d{4}-\d{2}-\d{2}_c[0-9a-f]{8}\.json$/.test(x)),'ドライブの受け口に届く（記録の目印つき）');
   assert.ok(fs.existsSync(path.join(home,'state.json')));
   assert.ok(fs.readdirSync(path.join(home,'backups')).some(f=>f.startsWith('keirin-v5_')));
   assert.equal((await fetch(base+'/api/export')).status,403,'合言葉なしでは書き出せない');
   const exp=await fetch(base+'/api/export',{headers:{'X-Keirin':token}});assert.match(exp.headers.get('content-disposition'),/attachment/);
   assert.equal((await exp.json()).format,'keirin-v5');
+  // 6.1.0：別の記録の控え（入れ直す前の記録）を、ファイルを選ばずにボタンだけで戻す。今の記録は足し合わせ、脇にも残す
+  const q=pages[1];let clock=new Date(Date.parse(q.close)-3600e3).toISOString();
+  const {System,emptyState}=await import('../core/system.mjs');
+  const other=new System(emptyState(clock),{now:()=>clock});await other.paste(q.card+'\n'+q.odds);
+  const bname='keirin-v5_2026-12-01T00-00-00-000Z_c'+other.chain+'.json';
+  const before0=fs.readdirSync(path.join(home,'backups'));
+  fs.writeFileSync(path.join(home,'backups',bname),JSON.stringify(other.exportJSON()));
+  const s2=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
+  assert.ok(s2.backup.files.some(f=>f.name===bname&&f.where==='termux'),'戻せる控えとして出る');
+  assert.ok(s2.backup.files.every(f=>f.name===bname||!before0.includes(f.name)),'今の記録の控えは出さない');
+  assert.equal((await api('/api/restore-local',{where:'termux',name:'../token'})).status,400,'控え以外のファイルは読まない');
+  assert.equal((await api('/api/restore-local',{where:'termux',name:bname},{})).status,403,'合言葉なしでは戻せない');
+  const before=fs.readdirSync(path.join(home,'backups')).filter(f=>f!==bname&&/_c[0-9a-f]{8}\.json$/.test(f));assert.ok(before.length>0);
+  const rr=await api('/api/restore-local',{where:'termux',name:bname});const rj=await rr.json();
+  assert.equal(rr.status,200,rj.error);assert.equal(rj.out.added.races,1);assert.equal(rj.summary.counts.races,2,'控えのレースと今のレースの両方');
+  assert.ok(fs.readdirSync(home).some(f=>f.startsWith('state.before-restore-')),'戻す前の記録を残す');
+  // 古い控えを消すのは同じ記録の控えだけ（戻す前の記録の控えは消さない）。同じ記録の控えは新しい30個を残す
+  for(let i=0;i<35;i++)await api('/api/backup',{});
+  for(const f of before)assert.ok(fs.existsSync(path.join(home,'backups',f)),'別の記録の控えは消さない：'+f);
+  assert.equal(fs.readdirSync(path.join(home,'backups')).filter(f=>f.endsWith('_c'+other.chain+'.json')).length,30);
 });

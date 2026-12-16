@@ -9,7 +9,10 @@ async function post(url,body,timeout=90000){
   finally{clearTimeout(t)}
 }
 export const pingDrive=({url,token})=>post(url,{token,ping:true},30000);
-export const sendDrive=({url,token},name,content)=>post(url,{token,name,content});
+// 鍵が違う：ターマックスを入れ直すと、この端末の鍵が新しくなる。受け口は最初に届いた鍵だけを受け付けるため、どうすればよいかも返す
+const KEY_HELP='鍵が違います。ターマックスを入れ直すと鍵が変わります。受け口を新しく作ってつなぎ直すか、受け口のエディタで resetKey を1回実行してから「つなぐ」を押してください。';
+const help=r=>r&&!r.ok&&r.error==='鍵が違います'?{...r,error:KEY_HELP}:r;
+export const sendDrive=async({url,token},name,content)=>help(await post(url,{token,name,content}));
 
 // 受け口の設定（画面からでもターマックスからでも同じ処理）。鍵はスマホの中だけ（drive.json）に保存する。
 import fs from 'node:fs';
@@ -23,7 +26,7 @@ export async function setupDrive(home,url,{allow=DRIVE_URL}={}){
   fs.mkdirSync(home,{recursive:true,mode:0o700});
   let old=null;try{old=JSON.parse(fs.readFileSync(file,'utf8'))}catch{}
   const token=old?.token||crypto.randomBytes(32).toString('hex');
-  const r=await pingDrive({url,token});
+  const r=help(await pingDrive({url,token}));
   if(!r.ok)return {ok:false,error:r.error};
   fs.writeFileSync(file,JSON.stringify({url,token,folder:r.folder,at:new Date().toISOString()}),{mode:0o600});
   return {ok:true,folder:r.folder};

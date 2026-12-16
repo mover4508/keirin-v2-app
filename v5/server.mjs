@@ -47,16 +47,42 @@ function save(){
   saveLoop();
 }
 save();
-const backup={local:null,drive:null,driveReady:false,folder:null,error:null};
+const backup={local:null,drive:null,driveReady:false,folder:null,error:null,shared:false,files:[]};
+// 控えのファイル名には記録の目印（_c＋8文字）を付ける。古い控えを消すのは同じ目印のものだけ（入れ直した後の新しい記録で、前の記録の控えを消さない・上書きしない）。
+const BACKUP_NAME=/^keirin-v5_[\w.\-]+\.json$/;
+const backupDirs=()=>[{key:'termux',label:'ターマックスの中',dir:path.join(HOME,'backups')},...(fs.existsSync(path.dirname(SHARED))?[{key:'shared',label:'スマホの「ドキュメント／競輪予想Ver5」',dir:SHARED}]:[])];
+// 復元に使える控え：記録の目印ごとに新しいものを1つずつ（今の記録のものは除く）。新しい順に5つまで
+function localBackups(){
+  const all=[],cur=sys.chain;
+  for(const d of backupDirs()){try{for(const name of fs.readdirSync(d.dir)){if(!BACKUP_NAME.test(name))continue;const st=fs.statSync(path.join(d.dir,name));
+    all.push({where:d.key,label:d.label,name,at:st.mtime.toISOString(),size:st.size,chain:/_c([0-9a-f]{8})\.json$/.exec(name)?.[1]||'古い形式'})}}catch{}}
+  all.sort((a,b)=>b.at.localeCompare(a.at));
+  const seen=new Set(),out=[];
+  for(const f of all){if(f.chain===cur||seen.has(f.chain))continue;seen.add(f.chain);out.push(f);if(out.length>=5)break}
+  return out;
+}
+// 復元：記録が空なら控えをそのまま使い、記録があれば今の記録を脇に残してから、控えに今の記録を足し合わせる（System.merge）
+function restoreFrom(json){
+  if(!sys.state.events.length){sys=System.restore(json,{weather:forecast,now});save();return {restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}
+  const aside=path.join(HOME,'state.before-restore-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
+  writeAtomic(aside,JSON.stringify(sys.state));
+  const r=System.merge(json,sys.state,{weather:forecast,now});sys=r.sys;save();
+  log('復元：控えに今の記録を足しました（レース'+r.added.races+'・結果'+r.added.results+'）。前の記録は '+aside+' に残しました');
+  return {restored:sys.state.events.length,added:r.added,aside};
+}
 const DRIVE_FILE=path.join(HOME,'drive.json');
 const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))}catch{return null}};
 const jstDay=()=>new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
 let uploading=false,again=false;
 async function doBackup(reason){
-  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name='keirin-v5_'+stamp+'.json',body=JSON.stringify(sys.exportJSON());
-  for(const dir of [path.join(HOME,'backups'),...(fs.existsSync(path.dirname(SHARED))?[SHARED]:[])]){
+  backup.shared=fs.existsSync(path.dirname(SHARED));
+  // 記録が空のときは保存しない（入れ直した直後などに、空の記録で控えを上書きしない）
+  if(!sys.state.events.length){backup.skipped='記録が空のため、保存していません';return}
+  backup.skipped=null;
+  const c=sys.chain,stamp=new Date().toISOString().replace(/[:.]/g,'-'),name='keirin-v5_'+stamp+'_c'+c+'.json',body=JSON.stringify(sys.exportJSON());
+  for(const {dir} of backupDirs()){
     try{fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,name),body);
-      const old=fs.readdirSync(dir).filter(f=>f.startsWith('keirin-v5_')).sort();for(const f of old.slice(0,-30))fs.unlinkSync(path.join(dir,f));
+      const old=fs.readdirSync(dir).filter(f=>f.startsWith('keirin-v5_')&&f.endsWith('_c'+c+'.json')).sort();for(const f of old.slice(0,-30))fs.unlinkSync(path.join(dir,f));
       backup.local={at:new Date().toISOString(),dir}}catch(e){backup.error='スマホ内の控え：'+e.message}
   }
   const cfg=driveConfig();backup.driveReady=!!cfg;backup.folder=cfg?.folder||null;
@@ -66,7 +92,7 @@ async function doBackup(reason){
   uploading=true;
   try{
     do{again=false;
-      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'.json',JSON.stringify(sys.exportJSON()));
+      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'_c'+sys.chain+'.json',JSON.stringify(sys.exportJSON()));
       if(r.ok){backup.drive={at:new Date().toISOString(),reason};backup.error=null}else{backup.error='ドライブ：'+r.error;log('ドライブ保存：',r.error)}
     }while(again);
   }finally{uploading=false}
@@ -102,7 +128,7 @@ const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer
   'Cache-Control':'no-store'};
 function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{...headers,'Content-Type':type,...extra});res.end(typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body))}
 function readBody(req,limit=30e6){return new Promise((ok,ng)=>{let n=0;const parts=[];req.on('data',c=>{n+=c.length;if(n>limit){ng(Error('大きすぎます'));req.destroy()}else parts.push(c)});req.on('end',()=>ok(Buffer.concat(parts).toString('utf8')));req.on('error',ng)})}
-const summary=()=>({...sys.summary(),backup,server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied}});
+const summary=()=>({...sys.summary(),backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied}});
 
 http.createServer(async(req,res)=>{
   try{
@@ -126,10 +152,7 @@ http.createServer(async(req,res)=>{
         const json=JSON.parse(await readBody(req));
         log('取り込みを始めます（'+(Array.isArray(json?.races)?json.races.length+'R':Array.isArray(json?.events)?json.events.length+'件':'形式不明')+'）');
         const out=await serial(()=>{
-          if(json?.format==='keirin-v5'){
-            if(sys.state.events.length)throw Error('Ver.5の記録がすでにあります。復元は記録が空のときだけ行えます。');
-            sys=System.restore(json,{weather:forecast,now});save();return {restored:sys.state.events.length};
-          }
+          if(json?.format==='keirin-v5')return restoreFrom(json);
           const r=sys.importV4(json);save();log('取り込み：'+r.added+'R（重複'+r.same+'R・読めない'+r.skipped.length+'R）');return r;
         });
         doBackup('取り込み').catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
@@ -142,6 +165,16 @@ http.createServer(async(req,res)=>{
         return send(res,200,{folder:r.folder,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/backup'){await doBackup('手動');return send(res,200,{backup})}
+      // スマホ内の控えから戻す（ファイルを選ばずに、画面のボタンだけで）
+      if(req.method==='POST'&&url.pathname==='/api/restore-local'){
+        const {where,name}=JSON.parse(await readBody(req,1e4));
+        const d=backupDirs().find(x=>x.key===where);
+        if(!d||!BACKUP_NAME.test(String(name||'')))return send(res,400,{error:'その控えはありません'});
+        const file=path.join(d.dir,name);if(!fs.existsSync(file))return send(res,400,{error:'その控えはありません'});
+        log('控えから戻します：'+name);
+        const out=await serial(()=>restoreFrom(JSON.parse(fs.readFileSync(file,'utf8'))));
+        doBackup('復元').catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
+      }
       return send(res,404,{error:'ありません'});
     }
     // 画面のファイル（app と core だけを配る）
