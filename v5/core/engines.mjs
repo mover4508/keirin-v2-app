@@ -18,10 +18,11 @@ export const defaults=Object.freeze({
   sharpen:{},    // エンジンそれぞれの確信の強さ（出した確率を何乗するか。無ければ1）。探索ループが1つずつ試す
   // 統計の模型（5.16.0、stat.mjs）：事前の強さ（重みを0にどれだけ引き寄せるか）を3通り持ち、それぞれを1つのエンジンにする。
   // 初めの値は12/16朝までの207Rで、それより前の結果だけで予想して比べた時に良かった範囲（10・30・100）。探索ループが新しい結果で直す
-  stat:{lams:[10,30,100],lam2:5,lamT:20,newton:3,depth:99}
+  stat:{lams:[10,30,100],lam2:5,lamT:20,newton:3,depth:99},
+  comb:{lam:10}  // 買うための確率の組み合わせ（stat.mjs の Combiner）の事前の強さ
 });
 // 以前に採用された値に、新しく増えた変数の初期値を足す（古い記録もそのまま使える）。
-export const withDefaults=cfg=>({...structuredClone(defaults),...structuredClone(cfg||{}),beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},sharpen:{...(cfg?.sharpen||{})}});
+export const withDefaults=cfg=>({...structuredClone(defaults),...structuredClone(cfg||{}),beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:{...defaults.comb,...(cfg?.comb||{})},sharpen:{...(cfg?.sharpen||{})}});
 
 // 学習データ（③）：結果が出たレースから、項目ごとに「実際に3着以内に入った数」と「基準の数」をためる。
 export class Memory{

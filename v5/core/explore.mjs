@@ -20,6 +20,7 @@ export function proposeModel(cfg,r,step=1,mv={}){
     return {value:next,change:'「'+engines[id-1].name+'」の確信の強さ '+old+'→'+v,scaled:old*f>=.05}}
   // 統計の模型（5.16.0）：事前の強さ・2段目の強さ・着順をどこまで使うか
   if(r()<.12){const S={...next.stat},k=r();
+    if(k>=.72&&k<.86){const C={...next.comb},old=C.lam,v=r2(Math.max(.1,old*(f>1?2:.5)));C.lam=v;next.comb=C;return {value:next,change:'買うための確率（予想と市場の組み合わせ）の事前の強さ '+old+'→'+v}}
     if(k<.5){const i=Math.floor(r()*S.lams.length),old=S.lams[i],v=r2(Math.max(.1,old*f));S.lams=S.lams.map((x,j)=>j===i?v:x);next.stat=S;return {value:next,change:'統計の模型の事前の強さ（'+['ゆるめ','ふつう','かため'][i]+'） '+old+'→'+v,scaled:old*f>=.1}}
     if(k<.7){const old=S.lam2,v=r2(Math.max(.1,old*(f>1?2:.5)));S.lam2=v;next.stat=S;return {value:next,change:'統計の模型の2段目（ラインの結びつき）の事前の強さ '+old+'→'+v}}
     if(k<.85){const old=S.lamT,v=r2(Math.max(.1,old*(f>1?2:.5)));S.lamT=v;next.stat=S;return {value:next,change:'統計の模型の確率の鋭さの事前の強さ '+old+'→'+v}}
@@ -52,7 +53,7 @@ export function proposeModel(cfg,r,step=1,mv={}){
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
 // scaled：その案の大きさが step で決まったか（切り替えの案・決まった倍率の案・端で止まった案は false）。幅を直すときは scaled の案だけを数える（5.14.0）。
-export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','payQ','starQ','minN','star'];
+export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','payQ','starQ','minN','star','buy'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
 export function proposePolicy(pol,r,focus={},step=1,mv={}){
   const E=mv.edge??.05,TF=mv.tau??1.1,GF=mv.gami??2;
@@ -68,6 +69,7 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+v[i],scaled:true}}
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
   if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
+  if(kind==='buy'){const old=next.buyProb||'組み合わせ';next.buyProb=old==='組み合わせ'?'予想':'組み合わせ';return {value:next,change:'買うための確率 「'+old+'」→「'+next.buyProb+'」'}}
   if(kind==='star'){const old=next.starBasis||'期待値',opts=STAR_BASES.filter(x=>x!==old);next.starBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'②自信度★の元 「'+old+'」→「'+next.starBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
   if(kind==='cap'){const old=next.ptsCap??3,d=sign*Math.max(1,Math.round(step)),v=Math.max(1,old+d);if(v===old)return again();next.ptsCap=v;
@@ -104,8 +106,9 @@ export function policyOutcome(derived,pol,ids){
     if(d.lite&&type){
       const all=pools.get('all')||[],dmed=all.length>=N.drift?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;
       const cuts=payCuts(pays,d.field,pq,N.pay),L={...d.lite,cuts,dmed};
-      const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,L.q,type,pol,drift);e0=starValues(first,L)[sb];
-      if(want.has(id)){const dec=decide(L,L.q,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),hit=dec.tickets.some(t=>t.k===L.result.k);
+      const qb=pol.buyProb==='予想'||!L.qc?L.q:L.qc;
+      const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,qb,type,pol,drift);e0=starValues(first,L)[sb];
+      if(want.has(id)){const dec=decide(L,qb,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),hit=dec.tickets.some(t=>t.k===L.result.k);
         const c=payClass(+L.result.pay,cuts);
         out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c})}
     }
@@ -137,7 +140,7 @@ export function comparePolicy(base,cand,ids,mode='hit'){
 }
 // 比べ方：区分の決め方は「区分と結果の一致」、点数（上限・★ごとの範囲。見送りを含む）は「率」（的中率と回収率）、ほかは的中の数と収支
 // 点数が変わる案（点数の上限・下限、★の元）は「率」で比べる
-const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値']);
+const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値',p.buyProb||'組み合わせ']);
 export const compareMode=(base,cand)=>(cand.typeBasis||'混戦度')!==(base.typeBasis||'混戦度')?'agree':ptsKey(cand)!==ptsKey(base)?'rate':'hit';
 export const better=cmp=>cmp.mode==='rate'?cmp.candOnly>cmp.baseOnly&&cmp.candROI>cmp.baseROI&&cmp.candHitRate>=cmp.baseHitRate
   :cmp.candOnly>cmp.baseOnly&&(cmp.mode==='agree'?cmp.candProfit>=cmp.baseProfit:cmp.candProfit>cmp.baseProfit);

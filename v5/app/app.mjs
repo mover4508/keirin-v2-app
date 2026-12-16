@@ -61,7 +61,7 @@ function raceCard(v,{full=false}={}){
   for(const t of v.tickets){const b=el('span','ticket'+(winKeys.includes(t.k)?' hit':''),t.k);b.append(el('small',null,t.odds+'倍'));tk.append(b)}
   if(!v.tickets.length)tk.append(el('span','ticket skip','見送り'));
   c.append(tk);
-  if(v.P!=null)c.append(el('p','line',(v.tickets.length?'当たる見込み '+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake):'見送り（この自信度の点数の下限が0で、基準を満たす組が無いため）')));
+  if(v.P!=null)c.append(el('p','line',(v.tickets.length?(v.buyProb==='組み合わせ'?'買い目の当たる見込み（予想と市場の組み合わせ） ':'当たる見込み ')+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake):'見送り（この自信度の点数の下限が0で、基準を満たす組が無いため）')));
   if(v.weather?.sky)c.append(el('p','line','天候 '+v.weather.sky+'・風 '+(v.weather.wind??'—')+'m（予報）'));
   if(v.ev!=null&&v.source==='v5')c.append(el('p','line','期待値（補正つき）100円あたり'+Math.round(100*v.ev)+'円・1つ以上当たる確率'+pct(v.pAny)));
   // ①区分の見込み（結果の荒れ具合）と、結果が出た後の当たり外れ
@@ -293,6 +293,10 @@ function gakushu(m){
     const W=[...G.stat.weights].sort((a,b)=>Math.abs(b.w)-Math.abs(a.w));
     m.append(hBars(W.map(w=>({label:w.name+(w.w>=0?'（＋）':'（−）'),value:Math.abs(w.w),cls:w.w>=0?'plus':'minus'})),{format:v=>v.toFixed(2)}));
     m.append(el('p','line','確率の鋭さ '+G.stat.tau.toFixed(2)+'・同じラインの組 '+(G.stat.line>=0?'＋':'')+G.stat.line.toFixed(2)+'・ライン全員 '+(G.stat.lineAll>=0?'＋':'')+G.stat.lineAll.toFixed(2)))}
+  // 買うための確率：予想（市場なし）と市場の組み合わせ。予想の重みが0より大きいほど、予想に市場に無い情報がある
+  if(G.comb){m.append(el('h2',null,'買うための確率（'+G.comb.n+'R）'));
+    m.append(hBars([{label:'予想（市場なし）の重み',value:Math.max(0,G.comb.a),cls:'plus'},{label:'市場の重み',value:Math.max(0,G.comb.b),cls:'plus'}],{format:v=>v.toFixed(2)}));
+    m.append(el('p','note','予想の画面の確率には市場を入れません。どれを買うかだけ、予想と市場を、来た組の記録から統計的に組み合わせた確率で決めます。予想の重み '+G.comb.a.toFixed(2)+'±'+G.comb.sa.toFixed(2)+'（0より大きいほど、予想に市場に無い情報がある）。'))}
   m.append(el('h2',null,'探索ループ'));
   m.append(el('p','line','回った回数 '+G.loop.rounds+'（上限なし）・動作 '+S.server.mode));
   const cats=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];

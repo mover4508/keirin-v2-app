@@ -569,3 +569,20 @@ test('統計の模型：着順から項目の重みを学ぶ（得点の高い�
   // 予想に使うエンジン：市場を使わない27個（統計の模型3つを含む）
   assert.equal(engines.filter(e=>!MARKET.has(e.id)).length,27);assert.ok(engines.some(e=>e.group==='統計'));
 });
+
+// ── 5.17.0 買うための確率（予想と市場の統計的な組み合わせ）
+import {Combiner} from '../core/stat.mjs';
+test('買うための確率：予想（市場なし）と市場を組み合わせる重みを学ぶ。予想の確率そのものには市場を入れない',()=>{
+  const C=new Combiner({lam:1});
+  // 予想が当たりを知っている記録なら、予想の重みが育つ
+  for(let i=0;i<60;i++){const pm=Float64Array.from([.4,.3,.2,.1]),y=i%4,q=Float64Array.from([.1,.1,.1,.1].map((v,k)=>k===y?.7:v));C.update(q,pm,y)}
+  assert.ok(C.summary().a>.5,JSON.stringify(C.summary()));
+  const p=C.probs(Float64Array.from([.25,.25,.25,.25]),Float64Array.from([.4,.3,.2,.1]));assert.ok(Math.abs(p.reduce((a,b)=>a+b,0)-1)<1e-9);
+  assert.equal(policyDefaults.buyProb,'組み合わせ');
+  const races=Array.from({length:30},(_,i)=>fake(i,7)),B=replay(races),f=predict(B,fake(99,7));
+  assert.equal(f.buyProb,'組み合わせ');
+  // 予想の上位（市場なし）は、オッズを入れ替えても変わらない
+  const r2=structuredClone(fake(99,7)),ks=r2.odds.map(o=>o.odds);r2.odds=r2.odds.map((o,i)=>({...o,odds:ks[(i+3)%ks.length]}));
+  const g=predict(B,r2),qa=new Map(f.top.map(x=>[x.k,x.q]));for(const x of g.top)if(qa.has(x.k))assert.ok(Math.abs(qa.get(x.k)-x.q)<1e-12);
+  const rr=rng(4),seen=new Set();for(let i=0;i<800;i++)seen.add(proposePolicy(policyDefaults,rr).change.split(' ')[0]);assert.ok(seen.has('買うための確率'));
+});
