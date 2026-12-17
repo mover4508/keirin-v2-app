@@ -1,4 +1,4 @@
-import {norm,ridersFrom,oddsFrom,key} from './text.mjs';
+import {norm,ridersFrom,oddsFrom,key,lineupGroups} from './text.mjs';
 const title=/^\s*([^\s()]+?)競輪\s+(出走表|オッズ表)詳細\s*\(\s*(\d{1,2})R\s*[-－]?\s*(\d{4})年(\d{1,2})月(\d{1,2})日/gm;
 const pad=n=>String(n).padStart(2,'0');
 const compact=s=>s.replace(/\s/g,'');
@@ -56,7 +56,7 @@ export function parseCard(body){
     }))throw Error('出走表の'+n+'番車の着数と勝率・連対率が一致しません。成績欄の欠落や列ずれを確認してください。');
     roster.push({n,name,category:m[3],score:m[4],rates,scratched});
   }
-  const groups=body.match(/周回予想[^\n]*\n([^\n]+)/)?.[1].trim().split(/\t{2,}| {2,}/).map(g=>g.trim().split(/\s+/));
+  const groups=lineupGroups(body);
   if(groups&&groups.flat().every(n=>/^[1-9]$/.test(n))){
     const missing=groups.flat().filter(n=>!roster.some(r=>r.n===+n));
     if(missing.length)throw Error('周回予想にある'+missing.join('・')+'番車を出走表から読み取れません。出走表を確認してください。');

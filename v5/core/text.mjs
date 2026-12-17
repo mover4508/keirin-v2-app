@@ -41,3 +41,16 @@ export function oddsFrom(text,riders){
   if(odds.length!==need)throw Error('全組のオッズが必要です。現在 '+odds.length+' / '+need+' 組');
   return odds.sort((a,b)=>a.k.localeCompare(b.k));
 }
+// 周回予想の並び（ライン）。1行目は、空いた欄（タブ2つ以上・空白2つ以上）で区切ったまとまりがライン。
+// 2行目以降（競りなどで下の段に並ぶ車）は、まとまりごとに別のラインとして加える（6.5.1：12/17 四日市4Rで2段だった）。
+// 数字（1〜9）とタブ・空白だけの行が続く間を読む。
+export function lineupGroups(body){
+  const lines=String(body).split('\n'),i=lines.findIndex(l=>/^\s*周回予想/.test(l));
+  if(i<0)return null;
+  const rows=[];
+  for(let k=i+1;k<lines.length;k++){const l=lines[k];if(!/\d/.test(l)||!/^[\s1-9]+$/.test(l))break;rows.push(l)}
+  if(!rows.length)return null;
+  const groups=[];
+  for(const row of rows)for(const g of row.trim().split(/\t{2,}| {2,}/)){const x=g.trim().split(/\s+/).filter(Boolean);if(x.length)groups.push(x)}
+  return groups.length?groups:null;
+}

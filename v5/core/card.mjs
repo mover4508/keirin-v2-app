@@ -1,6 +1,6 @@
 // 出走表から、予想に使う項目を読み取る（入力項目①：出走表の項目）。
 // 読み取れない項目は null にし、エンジン側では「中立（どちらにも動かさない）」として扱う。
-import {norm} from './text.mjs';
+import {norm,lineupGroups} from './text.mjs';
 
 const MARKS={'◎':5,'○':4,'▲':3,'△':2,'×':1,'注':1,'☆':1,'★':1};
 const CLASS={SS:6,S1:5,S2:4,A1:3,A2:2,A3:1,L1:3};
@@ -27,10 +27,10 @@ export function readCard(body){
     if(/^周回予想/.test(line)){cur=null;continue}
     if(/^[初予準決特般選一二優][1-9]/.test(line.replace(/\s/g,'')))cur.recent.push(...placings(line.replace(/\s/g,'')));
   }
-  const lineText=norm(body).match(/周回予想[^\n]*\n([^\n]+)/)?.[1];
   let groups=null;
-  if(lineText){
-    const g=lineText.trim().split(/\t{2,}| {2,}/).map(x=>x.trim().split(/\s+/).map(Number)).filter(x=>x.every(n=>n>=1&&n<=9));
+  const lg=lineupGroups(norm(body));
+  if(lg){
+    const g=lg.map(x=>x.map(Number)).filter(x=>x.every(n=>n>=1&&n<=9));
     if(g.length&&g.flat().length===riders.length&&new Set(g.flat()).size===riders.length)groups=g;
   }
   for(const r of riders){
