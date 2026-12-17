@@ -695,3 +695,20 @@ test('貼り付け：オッズ表が読み取れないときは理由を出し�
   const C=pages[2];const r3=await s2.paste(C.card);
   assert.equal(r3.items.find(x=>x.id===B.id)?.state,'予想','止まっていたレースも予想になる');assert.equal(r3.items.find(x=>x.id===C.id)?.state,'待ち');
 });
+
+// ── 6.3.2 同着で着順が空欄（12/17 防府3R：3着同着、ページの着順表がコピーに入らなかった）
+test('同着で着順が空欄でも、3連単の払戻の組と3連複の払戻の組が一致すれば照合する',async()=>{
+  const names=['谷元','小浦','小竹','近藤','伊藤','内村','一ノ瀬'];
+  const odds=[];for(let a=1;a<=7;a++)for(let b=a+1;b<=7;b++)for(let c=b+1;c<=7;c++)odds.push({k:a+'-'+b+'-'+c,odds:10});
+  const race={id:'2026-12-17|防府|3',source:'v5',venue:'防府',date:'2026-12-17',round:3,grade:'FII',div:'男子',riders:names.map((n,i)=>({n:i+1,name:n+'選手',score:50})),odds,
+    at:'2026-12-16T23:00:00Z',close:null,frozen:{type:'荒れ',stars:3,stake:100,tickets:[{k:'3-5-7',odds:7.8,q:.1}]}};
+  const page=fs.readFileSync(new URL('./fixtures/deadheat-hofu3-empty.txt',import.meta.url),'utf8');
+  const clock='2026-12-17T00:40:00Z',sys=new System(emptyState(clock),{now:()=>clock});sys.append('predict',{race});sys.rebuild();
+  const r=await sys.paste(page),it=r.items[0];
+  assert.equal(it.state,'照合',it.error);assert.equal(it.race.status,'的中');assert.equal(it.race.back,780);
+  assert.deepEqual(it.race.result.wins,[{k:'2-3-5',pay:320},{k:'3-5-7',pay:780}]);
+  // 3連単の組と合わないときは止める
+  const bad=page.replace('5-3-7\t3,890円','5-3-6\t3,890円');assert.notEqual(bad,page);
+  const s2=new System(emptyState(clock),{now:()=>clock});s2.append('predict',{race});s2.rebuild();
+  await assert.rejects(s2.paste(bad),/3連単の払戻と照合できません/);assert.equal(s2.races.get(race.id).result,undefined);
+});
