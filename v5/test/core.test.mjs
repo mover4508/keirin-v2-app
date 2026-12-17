@@ -749,3 +749,18 @@ test('周回予想が2段でも読み取り、2段目のまとまりは別のラ
   assert.equal(L(5).linePos,1);assert.equal(L(4).linePos,2);assert.equal(L(6).linePos,1);assert.equal(L(1).linePos,2);assert.equal(L(6).line,L(1).line);assert.notEqual(L(6).line,L(5).line);
   assert.equal(L(2).linePos,0,'単騎');assert.equal(race.frozen.tickets.length>0,true);
 });
+
+// ── 6.5.2 夜のレースの結果：払戻金の更新が翌日（0:08）でも、前日のレースとして照合する（12/17 四日市4R）
+test('夜のレースの結果：払戻金の更新日が翌日でも前日のレースと照合する。昼のレースは今までどおり',async()=>{
+  const pre=fs.readFileSync(new URL('./fixtures/yokkaichi4-2026-12-17-twolines.txt',import.meta.url),'utf8');
+  const page=fs.readFileSync(new URL('./fixtures/yokkaichi4-2026-12-17-result-night.txt',import.meta.url),'utf8');
+  let clock='2026-12-17T12:30:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  assert.equal((await sys.paste(pre)).items[0].state,'予想');
+  clock='2026-12-17T23:19:00Z';
+  const it=(await sys.paste(page)).items[0];
+  assert.equal(it.state,'照合',it.error);assert.equal(it.race.id,'2026-12-17|四日市|4');
+  assert.equal(it.race.result.k,'1-5-6');assert.equal(it.race.result.pay,460);
+  // 予想していない夜のレースは、レースの日（12/17）で伝える
+  const s3=new System(emptyState(clock),{now:()=>clock});
+  await assert.rejects(s3.paste(page),/12\/17 四日市 4Rは予想の記録がない/);
+});

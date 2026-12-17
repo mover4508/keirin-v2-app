@@ -133,18 +133,24 @@ export function readRace(card,market,at){
 export function officialResult(raw,history,at){
   const s=norm(raw).replace(/\r/g,''),head=s.match(/^\s*([^\s]+?)競輪場\s+(GP|G(?:III|II|I|[123])|F(?:II|I|[12]))\b/m);
   const races=[...s.matchAll(/^\s*(\d{1,2})R\s+[^\n]*?発売締切\s+(\d{1,2}:\d\d)\s+発走予定/gm)];
-  const block=s.match(/(?:■\s*)?払戻金\s*(\d{4})\/(\d{1,2})\/(\d{1,2})[^\n]*\n([\s\S]*?)(?=■\s*着順|$)/);
+  const block=s.match(/(?:■\s*)?払戻金\s*(\d{4})\/(\d{1,2})\/(\d{1,2})[^\n]*\n([\s\S]*?)(?=■\s*着順|$)/),stamp=s.match(/払戻金\s*\d{4}\/\d{1,2}\/\d{1,2}\s+(\d{1,2}):(\d{2})/);
   if(!head||races.length!==1||!block||[...s.matchAll(/払戻金\s*\d{4}\//g)].length!==1)throw Error('KEIRIN.JPの対象レースの結果詳細を全コピーしてください。');
   const standings=s.split(/■\s*着順/)[1]||'';
   const placed=[...standings.matchAll(/^\s*(\d|失|棄|欠)\s+(\d)\s+([^\d\t\n]+?)\s+\d{2}\s/gm)];
   const updated=block[1]+'-'+pad(block[2])+'-'+pad(block[3]);
   const grade=head[2].replace(/\d/,d=>['','I','II','III'][+d]);
-  const candidates=history.filter(r=>r.grade===grade&&r.venue===head[1]&&r.round===+races[0][1]&&r.date===updated&&
-    placed.every(m=>[...r.riders,...(r.scratched||[])].some(p=>p.n===+m[2]&&sameName(p.name,m[3]))));
+  // 夜のレースは払戻金の更新が日付をまたぐ（21:50発走 → 翌0:08更新）。更新の時刻が締切の時刻より前なら、レースは前日（6.5.2）
+  const prev=new Date(Date.parse(updated+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+  const night=stamp&&pad(stamp[1])+':'+stamp[2]<races[0][2].padStart(5,'0');
+  const dates=night?[prev,updated]:[updated,prev];
+  const fits=(r,d)=>r.grade===grade&&r.venue===head[1]&&r.round===+races[0][1]&&r.date===d&&
+    placed.every(m=>[...r.riders,...(r.scratched||[])].some(p=>p.n===+m[2]&&sameName(p.name,m[3])));
+  const candidates=history.filter(r=>fits(r,dates[0])).length?history.filter(r=>fits(r,dates[0])):history.filter(r=>fits(r,dates[1]));
   if(candidates.length!==1){
     // どこが合わないかを伝える（予想していないレースか、選手名が合わないか）
-    const same=history.filter(r=>r.venue===head[1]&&r.round===+races[0][1]&&r.date===updated);
-    const label=updated.slice(5).replace('-','/')+' '+head[1]+' '+races[0][1]+'R';
+    const near=d=>history.filter(r=>r.venue===head[1]&&r.round===+races[0][1]&&r.date===d);
+    const day=near(dates[0]).length||!near(dates[1]).length?dates[0]:dates[1],same=near(day);
+    const label=day.slice(5).replace('-','/')+' '+head[1]+' '+races[0][1]+'R';
     if(!same.length)throw Error(label+'は予想の記録がないため、照合できません（出走表とオッズ表を貼ったレースだけ照合できます）。');
     if(candidates.length>1)throw Error(label+'に合う記録が複数あるため、照合できません。');
     const bad=placed.filter(m=>![...same[0].riders,...(same[0].scratched||[])].some(p=>p.n===+m[2]&&sameName(p.name,m[3]))).map(m=>m[2]+'番 '+compact(m[3]));
