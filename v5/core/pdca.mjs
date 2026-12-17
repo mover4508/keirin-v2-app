@@ -123,7 +123,7 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   const strength=h=>h&&!h.few&&h.p<level?-Math.log10(Math.max(h.p,1e-12)):0;
   const worst=[...typeRows].filter(t=>J('hit:'+t.type)).sort((a,b)=>J('hit:'+a.type).p-J('hit:'+b.type).p)[0];
   const ws=worst?strength(J('hit:'+worst.type)):0;
-  const focus={basis:1+strength(J('fav')),gami:1+strength(J('drop'))+Math.min(gami,3),bands:1+ws,tau:1,pts:1+ws,rank:1+strength(J('long')),type:1+strength(J('k_fav'))+strength(J('k_more')),bandBy:1+strength(J('k_fav'))};
+  const focus={basis:1+strength(J('fav')),gami:1+strength(J('drop'))+Math.min(gami,3),bands:1+ws,tau:1,pts:1+ws,rank:1+strength(J('long')),type:1+strength(J('k_fav'))+strength(J('k_more')),bandBy:1+strength(J('k_fav')),buyBand:1+strength(J('fav'))+ws};
   const actions=[];
   const dj=J('drop');
   if(far.length)actions.push({who:'使う人',text:'締切の直前'+(gap?'（あと'+Math.round(gap)+'分以内）':'')+'に、オッズ表を貼り直す。【'+J('repaste').judge.v+'】'+
