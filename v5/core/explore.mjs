@@ -82,7 +82,7 @@ const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率�
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
 // scaled：その案の大きさが step で決まったか（切り替えの案・決まった倍率の案・端で止まった案は false）。幅を直すときは scaled の案だけを数える（5.14.0）。
-export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','payQ','starQ','minN','star','buy'];
+export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','payQ','starQ','minN','star','buy','buyBand'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
 export function proposePolicy(pol,r,focus={},step=1,mv={}){
   const E=mv.edge??.05,TF=mv.tau??1.1,GF=mv.gami??2;
@@ -98,6 +98,9 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+v[i],scaled:true}}
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
   if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
+  // 区分ごとに買う帯（6.5.0）：1つの区分の帯を、ほかの帯か「見送り」に替える
+  if(kind==='buyBand'){const T=['堅め','標準','荒れ'],ty=T[Math.floor(r()*3)],B={堅め:'堅め',標準:'標準',荒れ:'荒れ',...(next.buyBand||{})},old=B[ty],opts=[...T,'見送り'].filter(x=>x!==old),v=opts[Math.floor(r()*opts.length)];
+    next.buyBand={...B,[ty]:v};return {value:next,change:'「'+ty+'」の区分で買う帯 「'+old+'」→「'+v+'」'}}
   if(kind==='buy'){const old=next.buyProb||'組み合わせ';next.buyProb=old==='組み合わせ'?'予想':'組み合わせ';return {value:next,change:'買うための確率 「'+old+'」→「'+next.buyProb+'」'}}
   if(kind==='star'){const old=next.starBasis||'期待値',opts=STAR_BASES.filter(x=>x!==old);next.starBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'②自信度★の元 「'+old+'」→「'+next.starBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}

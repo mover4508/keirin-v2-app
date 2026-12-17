@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='6.4.0';
+export const VERSION='6.5.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -290,6 +290,7 @@ export class System{
     const L='探索ループ',R='記録から',S='ループ自身';
     return [
       {name:'1点の金額',value:'100円',how:'固定'},
+      {name:'区分ごとに買う帯',value:Object.entries({堅め:'堅め',標準:'標準',荒れ:'荒れ',...(P.buyBand||{})}).map(([k,v])=>k+'→'+v).join('・'),how:L},
       {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
       {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限0＝見送りあり）',how:L},
       {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の境目（レースの割合）',value:f(P.typeQ),how:L},
@@ -572,7 +573,7 @@ export class System{
       エンジン:{使う数:L.cfg?.use?.length,重みの上位:(L.weights||[]).slice(0,8).map(x=>x.id+' '+x.name+' '+r3(x.w))},
       探索ループ:{周:Lp.rounds,数:Lp.counts,検証中:(Lp.trials||[]).map(t=>t.change),最近:(Lp.log||[]).slice(-8).map(x=>x.text),案の種類:Lp.params?.kinds,
         エンジンの使い方の試し:(Lp.log||[]).filter(x=>/使い始める|使うのをやめる/.test(x.text)).slice(-10).map(x=>x.text)},
-      買い方の変数:{点数の上限:L.pol?.ptsCap,点数の下限:L.pol?.ptsMin,点数の上限_星:L.pol?.ptsMax,基準:L.pol?.tau,帯の決め方:L.pol?.bandBy,区分の決め方:L.pol?.typeBasis,自信度の元:L.pol?.starBasis}};
+      買い方の変数:{区分ごとに買う帯:L.pol?.buyBand,点数の上限:L.pol?.ptsCap,点数の下限:L.pol?.ptsMin,点数の上限_星:L.pol?.ptsMax,基準:L.pol?.tau,帯の決め方:L.pol?.bandBy,区分の決め方:L.pol?.typeBasis,自信度の元:L.pol?.starBasis}};
   }
   exportJSON(){
     const sum=this.summary();

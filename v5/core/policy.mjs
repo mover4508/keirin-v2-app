@@ -17,6 +17,9 @@ export const policyDefaults=Object.freeze({
   typeBasis:'混戦度', // ①区分の決め方：「混戦度」（市場の確率の散らばり）か「荒れ具合」（結果の荒れ具合の見込み）。探索ループが、区分と結果の一致で比べる
   // ── 5.10.0：固定は「1点100円」だけ。ほかは変数（初めの値は今までの値、探索ループが結果で直す）
   ptsCap:3,              // 1レースで買う点数の上限（候補として見る上位の組の数も同じ）
+  // 区分ごとに買う帯（6.5.0で変数にした）：初めは区分と同じ帯（荒れの区分は荒れの帯）。「見送り」も選べる。
+  // 記録（228R）では、勝った組が荒れの帯から来た割合が理論の0.62倍だったため、探索ループが結果で確かめて直す（利用者の了承：2026-12-17）
+  buyBand:{堅め:'堅め',標準:'標準',荒れ:'荒れ'},
   typeQ:[1/3,2/3],       // ①区分の境目：レースを混戦度（または荒れ具合の見込み）の順に並べた時の割合
   payQ:[1/3,2/3],        // 払戻の荒れ具合の境目：それまでの払戻を並べた時の割合（買う帯と、区分の当たり外れの物差し）
   starQ:[.2,.4,.6,.8],   // ②自信度★の境目：これまでの★の元の値（期待値など）を並べた時の割合
@@ -99,9 +102,12 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   let idx;
   // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組（組ごとに荒れ具合は1つなので、帯は重ならない）。
   // 区分と同じ荒れ具合の組が1つも無いとき（例：堅めなのに払戻の低い組が無い）だけ、人気順の確率の帯で選ぶ。
-  const cls=i=>payClass(ctx.odds[i]*100*(ctx.dmed||1),ctx.cuts),t=TYPES.indexOf(type);
+  // 区分ごとに買う帯（変数 buyBand）。「見送り」なら買わない
+  const band=pol.buyBand?.[type]??type;
+  if(band==='見送り')return {tickets:[],P:0,edge:0,skip:true,expected:0,stake:0,candidates:0,drift,band};
+  const cls=i=>payClass(ctx.odds[i]*100*(ctx.dmed||1),ctx.cuts),t=TYPES.indexOf(band);
   const own=pol.bandBy==='払戻'&&ctx.cuts?[...q.keys()].filter(i=>ok(i)&&cls(i)===t):[];
-  idx=(own.length?own:[...q.keys()].filter(i=>ok(i)&&bandOf(type,cum[i],pol.bands))).sort((a,b)=>by[b]-by[a]);
+  idx=(own.length?own:[...q.keys()].filter(i=>ok(i)&&bandOf(band,cum[i],pol.bands))).sort((a,b)=>by[b]-by[a]);
   if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>by[b]-by[a])[0]];
   const W=Math.max(1,toPts(pol.ptsCap,3)),top=idx.slice(0,W);
   let pick=top.filter(i=>q[i]/ctx.pm[i]>=pol.tau);const none=!pick.length;
@@ -121,7 +127,7 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
   return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
     expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,
-    candidates:idx.length,drift};
+    candidates:idx.length,drift,band};
 }
 // 自信度（レース単位）：理論より何倍有利か（edge）を、これまでの全予想の中の順位で5段階にする（割合）。
 export const STAR_BASES=['期待値','有利さ','当たる確率'];

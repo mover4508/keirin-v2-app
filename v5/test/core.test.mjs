@@ -723,3 +723,19 @@ test('自己分析：書き出しの先頭（events より前）に短い要約�
   assert.equal(ex.自己分析.再現.n,30);assert.ok(ex.自己分析.再現.回収率>=0);
   assert.equal(System.restore(JSON.parse(t),{now:()=>'2026-12-01T00:00:00Z'}).integrity.ok,true);
 });
+
+// ── 6.5.0 区分ごとに買う帯も変数（初めは区分と同じ帯）。探索ループが結果で確かめて直す
+test('区分ごとに買う帯：初めは区分と同じ。替えればその帯から買い、「見送り」なら買わない。探索ループの案にも出る',()=>{
+  let moved=0;
+  for(let i=0;i<30;i++){const r=fake(i,9),ctx=context(r,null);ctx.cuts=null;const q=ctx.pm;
+    const base=decide(ctx,q,'荒れ',policyDefaults,1,3),same=decide(ctx,q,'荒れ',{...policyDefaults,buyBand:{堅め:'堅め',標準:'標準',荒れ:'荒れ'}},1,3);
+    assert.deepEqual(same.tickets,base.tickets,'初めの値は前と同じ');assert.equal(base.band,'荒れ');
+    const alt=decide(ctx,q,'荒れ',{...policyDefaults,buyBand:{荒れ:'堅め'}},1,3),hard=decide(ctx,q,'堅め',policyDefaults,1,3);
+    assert.equal(alt.band,'堅め');assert.deepEqual(alt.tickets.map(t=>t.k),hard.tickets.map(t=>t.k),'荒れの区分でも堅めの帯から買う');
+    if(alt.tickets[0].k!==base.tickets[0].k)moved++;
+    const skip=decide(ctx,q,'荒れ',{...policyDefaults,buyBand:{荒れ:'見送り'}},1,3);assert.ok(skip.skip&&skip.stake===0&&!skip.tickets.length);}
+  assert.ok(moved>0);
+  assert.deepEqual(withPolicyDefaults({ptsCap:3}).buyBand,{堅め:'堅め',標準:'標準',荒れ:'荒れ'},'前の版で採用された買い方にも初めの値が入る');
+  let n=0;for(let i=0;i<800;i++){const c=proposePolicy(policyDefaults,rng(i),{buyBand:5});if(/の区分で買う帯/.test(c.change)){n++;assert.ok(Object.values(c.value.buyBand).every(v=>['堅め','標準','荒れ','見送り'].includes(v)))}}
+  assert.ok(n>50,String(n));
+});
