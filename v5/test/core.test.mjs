@@ -628,7 +628,8 @@ test('復元：別の記録（入れ直した後）があっても、控えに�
   const A=pages[0],B=pages[1],at=(p,m)=>new Date(Date.parse(p.close)+m*60e3).toISOString();
   // 控え：前の記録（レースA・結果あり）
   let clock=at(A,-60);const old=new System(emptyState(clock),{now:()=>clock});
-  await old.paste(A.card+'\n'+A.odds);clock=at(A,40);old.append('result',{id:A.id,result:{kind:'normal',k:A.k,pay:A.pay,at:clock,officialClose:A.close,finish:[]}});old.rebuild();
+  await old.paste(A.card+'\n'+A.odds);clock=at(A,40);old.append('result',{id:A.id,result:{kind:'normal',k:A.k,pay:A.pay,at:clock,officialClose:A.close,finish:[]}});
+  const D=pages[3];clock=at(D,-60);await old.paste(D.card+'\n'+D.odds);clock=at(D,40);old.append('result',{id:D.id,result:{kind:'normal',k:D.k,pay:D.pay,at:clock,officialClose:D.close,finish:[]}});old.rebuild();
   const backup=old.exportJSON();
   // 入れ直した後の記録（レースB・結果あり・採用1件）
   clock=at(B,-60);const cur=new System(emptyState(clock),{now:()=>clock});
@@ -644,10 +645,17 @@ test('復元：別の記録（入れ直した後）があっても、控えに�
   // 同じ記録の控え（古い）から戻しても、重ならない
   const mid=structuredClone(backup);mid.events=backup.events.slice(0,1);
   const again=System.merge(mid,sys.state,{now:()=>clock});
-  assert.equal(again.sys.races.size,2);assert.equal(again.sys.state.events.filter(e=>e.type==='result').length,2);
+  assert.equal(again.sys.races.size,3);assert.equal(again.sys.state.events.filter(e=>e.type==='result').length,3);
   // 今の記録が控えの一部（控えの方が新しい）なら、何も足さない
   const none=System.merge(sys.exportJSON(),{events:sys.state.events.slice(0,2)},{now:()=>clock});
   assert.deepEqual(none.added,{races:0,updates:0,results:0});
+  // 6.1.2：小さい控え（出来事の少ない方）を選んでも、土台は大きい記録のまま。小さい方のレースだけを足し、大きい記録の採用は捨てない
+  clock=at(B,50);const big=new System(structuredClone(sys.state),{now:()=>clock});
+  big.append('adopt',{kind:'model',value:{...big.cfg,smooth:7},change:'大きい記録の採用'});big.rebuild();
+  const C=pages[2];clock=at(C,-60);const small=new System(emptyState(clock),{now:()=>clock});await small.paste(C.card+'\n'+C.odds);
+  const sm=System.merge(small.exportJSON(),big.state,{now:()=>clock});
+  assert.equal(sm.sys.chain,big.chain,'土台は大きい記録');assert.equal(sm.sys.cfg.smooth,7,'大きい記録の採用は残る');
+  assert.deepEqual(sm.added,{races:1,updates:0,results:0});assert.equal(sm.sys.races.size,4);
   // 書き換えられた控えは使わない
   const bad=structuredClone(backup);bad.events[0].data.race.venue='別';
   assert.throws(()=>System.merge(bad,cur.state,{now:()=>clock}),/書き換えられています/);

@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='6.1.1';
+export const VERSION='6.2.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -554,7 +554,14 @@ export class System{
   }
   // 復元（6.1.0）：今の記録があっても復元できる。控えの記録を土台にし、今の記録にしかないレース・予想・結果を後ろに足す（どちらも消さない）。
   // 同じ記録の続き（先頭からの指紋が同じ部分）は足さない。学習の採用（adopt）は控えの側を使い、今の記録の採用は足さない（少ない記録で決めたため。探索ループが改めて確かめる）。
+  // 土台にするのは出来事の多い方（小さい控えを押しても、大きい記録の採用・学習を捨てない）。少ない方のレース・結果を足す
   static merge(json,current,opts){
+    if((current?.events?.length||0)>(json?.events?.length||0)){
+      if(json?.format!==FORMAT||!Array.isArray(json.events))throw Error('Ver.5・Ver.6の書き出しJSONではありません。');
+      const chk=System.prototype.verify.call({state:{events:json.events}});
+      if(!chk.ok)throw Error('選んだ控えは書き換えられています（'+chk.message+'）。別の控えを選んでください。');
+      return System.merge({format:FORMAT,events:current.events,drafts:current.drafts,loop:current.loop},{events:json.events,drafts:json.drafts},opts);
+    }
     const sys=System.restore(json,opts);
     if(!sys.integrity.ok)throw Error('選んだ控えは書き換えられています（'+sys.integrity.message+'）。別の控えを選んでください。');
     const cur=current?.events||[],base=json.events;
