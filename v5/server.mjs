@@ -138,7 +138,35 @@ const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer
   'Cache-Control':'no-store'};
 function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{...headers,'Content-Type':type,...extra});res.end(typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body))}
 function readBody(req,limit=30e6){return new Promise((ok,ng)=>{let n=0;const parts=[];req.on('data',c=>{n+=c.length;if(n>limit){ng(Error('大きすぎます'));req.destroy()}else parts.push(c)});req.on('end',()=>ok(Buffer.concat(parts).toString('utf8')));req.on('error',ng)})}
-const summary=()=>({...sys.summary(),backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied}});
+// 新しい版の確認と更新（6.2.0）：ギットハブの公開リポジトリ（決まった1か所）だけを見る。更新は「早送りだけ」（手元を書き換えない）。
+// 更新したらサーバーを終え、見張り役（supervise.sh）が新しい版で起動し直す。記録（keirin-data）には触れない。
+const REPO=path.dirname(ROOT);
+const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false};
+const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
+const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
+async function checkUpdate(){
+  if(process.env.KEIRIN_NO_UPDATE||!fs.existsSync(path.join(REPO,'.git')))return;
+  const f=await git(['fetch','-q','origin','main']);
+  if(!f.ok){update.error='新しい版を確かめられません（通信を確かめてください）';return}
+  const s=await git(['show','origin/main:v5/core/system.mjs']);
+  const v=/export const VERSION='([\d.]+)'/.exec(s.out)?.[1]||null;
+  Object.assign(update,{latest:v,available:!!v&&verNum(v)>verNum(VERSION),checked:new Date().toISOString(),error:null});
+}
+setTimeout(()=>checkUpdate().catch(()=>{}),5000);setInterval(()=>checkUpdate().catch(()=>{}),3*3600e3).unref();
+async function doUpdate(){
+  if(update.busy)throw Error('更新中です');
+  update.busy=true;
+  try{
+    const p=await git(['pull','-q','--ff-only','origin','main'],120000);
+    if(!p.ok)throw Error('更新できませんでした（'+p.err.trim().split('\n').pop()+'）');
+    // 命令（keirin）も新しくする。入れ場所はターマックスの決まった場所
+    const bin=process.env.PREFIX?path.join(process.env.PREFIX,'bin','keirin'):null;
+    if(bin)try{fs.copyFileSync(path.join(ROOT,'keirin'),bin);fs.chmodSync(bin,0o755)}catch{}
+    save();log('更新しました。新しい版で起動し直します');
+    setTimeout(()=>process.exit(0),800);
+  }finally{update.busy=false}
+}
+const summary=()=>({...sys.summary(),update,backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied}});
 
 http.createServer(async(req,res)=>{
   try{
@@ -175,6 +203,8 @@ http.createServer(async(req,res)=>{
         return send(res,200,{folder:r.folder,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/backup'){await doBackup('手動');return send(res,200,{backup})}
+      if(req.method==='POST'&&url.pathname==='/api/update-check'){await checkUpdate();return send(res,200,{update})}
+      if(req.method==='POST'&&url.pathname==='/api/update'){await serial(()=>doUpdate());return send(res,200,{ok:true})}
       // スマホ内の控えから戻す（ファイルを選ばずに、画面のボタンだけで）
       if(req.method==='POST'&&url.pathname==='/api/restore-local'){
         const {where,name}=JSON.parse(await readBody(req,1e4));

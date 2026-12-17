@@ -375,12 +375,30 @@ function hozon(m){
   m.append(el('h2',null,'動作'));
   m.append(el('p','note','Ver.'+S.version+'・'+S.server.mode+'・探索ループ '+Math.round(S.server.loopMs/1000)+'秒ごと（1周'+((S.server.loopLast||0)/1000).toFixed(1)+'秒・計算は5%以内）・出来事 '+S.counts.events+'件'));
 }
+// どのタブでも上に出す知らせ（6.2.0）：新しい版がある／前の記録の控えがある
+function notices(m){
+  const U=S.update;
+  if(U?.available){
+    const c=el('div','card notice');c.append(el('b',null,'新しい版（Ver.'+U.latest+'）があります'),el('p','note','押すと更新して、新しい版で起動し直します（記録はそのまま）。'));
+    const b=el('button','btn shu','更新する');
+    b.onclick=async()=>{b.disabled=true;b.textContent='更新しています…';const old=S.version;
+      try{await api.update();for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,1500));try{const x=await api.summary();if(x.version!==old){location.reload();return}}catch{}}toast('更新に時間がかかっています。少ししてから開き直してください')}
+      catch(e){toast(e.message);b.disabled=false;b.textContent='更新する'}};
+    c.append(b);m.append(c);
+  }
+  const big=(S.backup?.files||[]).filter(f=>f.count!=null&&f.count>S.counts.events).sort((a,b)=>b.count-a.count)[0];
+  if(big&&tab!=='hozon'){
+    const c=el('div','card notice');c.append(el('b',null,'前の記録の控え（出来事'+big.count+'件）があります'),el('p','note','今の記録（出来事'+S.counts.events+'件）より多い控えです。戻すと、今の記録も足し合わせて戻ります。'));
+    const b=el('button','btn','保存タブで戻す');b.onclick=()=>{tab='hozon';last=null;render();scrollTo(0,0)};c.append(b);m.append(c);
+  }
+}
 function render(){
   const st=$('#status');st.replaceChildren();
   st.append(document.createTextNode((S.server.mode)+'・記録 '+S.counts.races+'R・ループ '+S.learning.loop.rounds+'周・'));
   st.append(el('b',S.integrity.ok?'':'ng',S.integrity.ok?'改ざんなし':'要確認'));
   for(const b of $('#tabs').children)b.classList.toggle('on',b.dataset.tab===tab);
   const m=$('#main');m.replaceChildren();
+  notices(m);
   ({yoso,kekka,seiseki,gakushu,hozon})[tab](m);
 }
 async function start(){

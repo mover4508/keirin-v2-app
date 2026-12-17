@@ -54,6 +54,7 @@ test('サーバー',async t=>{
   assert.equal((await fetch(base+'/api/summary',{headers:{'X-Keirin':token.slice(0,-1)+'x'}})).status,403,'違う合言葉では読めない');
   const s=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
   assert.ok(s.server.denied.count>=2,'断った回数を記録する');
+  assert.equal(s.update.available,false,'新しい版を確かめられないときは、更新を出さない');
   assert.equal(s.counts.events,1);assert.ok(s.learning.loop.rounds>=1);assert.equal(s.backup.driveReady,true);
   assert.ok(got.some(x=>/^keirin-v5_\d{4}-\d{2}-\d{2}_c[0-9a-f]{8}\.json$/.test(x)),'ドライブの受け口に届く（記録の目印つき）');
   assert.ok(fs.existsSync(path.join(home,'state.json')));
