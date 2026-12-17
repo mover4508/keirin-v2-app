@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='6.3.0';
+export const VERSION='6.3.1';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -142,9 +142,13 @@ export class System{
     const now=this.now(),today=jst(now).slice(0,10);
     for(const [id] of Object.entries(this.state.drafts))if(id.slice(0,10)<today)delete this.state.drafts[id];
     const pages=splitPages(s),touched=new Set(),items=[];
-    for(const p of pages){(this.state.drafts[p.id]??={})[p.kind]=p;touched.add(p.id)}
+    for(const p of pages){const d=(this.state.drafts[p.id]??={});d[p.kind]=p;delete d._error;touched.add(p.id)}
+    // 6.3.1：出走表とオッズ表がそろっているのに予想になっていない受け取り途中（前に読み取りで止まったもの）も、ここでもう一度試す
+    for(const [id,d] of Object.entries(this.state.drafts))if(d['出走表']&&d['オッズ表']&&!d._error)touched.add(id);
     for(const id of touched){
       const dr=this.state.drafts[id];
+      // 1レースずつ試す（1つのレースで読み取れなくても、ほかのレースは止めない）。読み取れなかったページは受け取り途中から外し、理由を残す
+      try{
       const old=this.races.get(id);
       if(old){
         // 締切前の貼り直し：オッズ表が新しければ、最新のオッズで予想し直す（前の予想も記録に残る）
@@ -170,6 +174,11 @@ export class System{
       this.append(old?'update':'predict',{race});delete this.state.drafts[id];this.rebuild();
       const after=this.races.get(id),cc=this.closeOf(after),maybeLate=old&&(!cc||Date.parse(now)>=Date.parse(cc.at));
       items.push({id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after)});
+      }catch(e){
+        const d=this.state.drafts[id],msg=e.message,bad=/オッズ/.test(msg)?'オッズ表':/出走表|周回予想/.test(msg)?'出走表':null;
+        if(d){if(bad)delete d[bad];if(!d['出走表']&&!d['オッズ表'])delete this.state.drafts[id];else d._error=msg}
+        items.push({id,state:'読み取れない',error:msg,need:bad,label:id.replace(/\|/g,' ')});
+      }
     }
     return {kind:'予想',items};
   }
@@ -432,7 +441,7 @@ export class System{
       pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},ooda,
       kubun:{M:kub.M,n:kub.n,ok:kub.ok,exp:kub.exp,live:kub.live},
       money:(({longPs,...x})=>x)(M),
-      drafts:Object.entries(this.state.drafts).map(([id,d])=>({id,has:Object.keys(d)}))};
+      drafts:Object.entries(this.state.drafts).map(([id,d])=>({id,has:Object.keys(d).filter(k=>!k.startsWith('_')),error:d._error||null}))};
   }
 
   // 探索ループの1周。何周でも回せる（上限なし）。
