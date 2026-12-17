@@ -23,6 +23,16 @@ export const defaults=Object.freeze({
   comb:{lam:10}, // 買うための確率の組み合わせ（stat.mjs の Combiner）の事前の強さ
   // 予想に使うエンジンの番号（変数）。初めは5.17.1で使っていた27（6.0.0の新しい9つは入れない）。探索ループが1つずつ「使い始める／やめる」を試す
   use:null,
+  // エンジンの中の数（6.3.0で変数にした。初めの値は前と同じなので、予想は変わらない）。探索ループが1つずつ試す
+  k:{floor:.01,       // どのエンジンも、全組にこれだけは確率を残す（均等に混ぜる割合）
+     capTop3:.97,     // 学習で出す「3着内の確率」の上限
+     top3Floor10:.02, // 3連対率が0の選手に残す3着内の確率（エンジン10）
+     lineSize13:1.5,  // ラインの人数1人ぶんの上乗せ（エンジン13）
+     solo14:3,notNige14:2,     // 単騎・先頭が自力でないときの差し引き（エンジン14）
+     jiriki16:5,prior16:.5,    // 自力の度合いの効きと、件数が少ないときの控えめさ（エンジン16）
+     prior17:1,       // 位置取り（S・B）の件数が少ないときの控えめさ（エンジン17）
+     consTop36:10,consPow36:2, // 合意を数える上位の組の数と、合意の強め方（エンジン36）
+     selfBands:10},   // 予想の自己較正の帯の数（エンジン1〜3・5）
   engineSet:6    // エンジンの番号の並び（6＝6.0.0の36エンジン）。古い記録の値を読むときの目印
 });
 // 5.17.1まで市場を使っていた番号と、統計の模型の番号の移り先（古い記録の「確信の強さ」「効き」を、6.0.0の番号に読み替える）
@@ -38,7 +48,7 @@ export function migrate(cfg){
   return c;
 }
 // 以前に採用された値に、新しく増えた変数の初期値を足す（古い記録もそのまま使える）。
-export const withDefaults=raw=>{const cfg=migrate(raw);return {...structuredClone(defaults),...structuredClone(cfg||{}),beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:{...defaults.comb,...(cfg?.comb||{})},sharpen:{...(cfg?.sharpen||{})},use:useOf(cfg),engineSet:ENGINE_SET}};
+export const withDefaults=raw=>{const cfg=migrate(raw);return {...structuredClone(defaults),...structuredClone(cfg||{}),k:{...defaults.k,...(cfg?.k||{})},beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:{...defaults.comb,...(cfg?.comb||{})},sharpen:{...(cfg?.sharpen||{})},use:useOf(cfg),engineSet:ENGINE_SET}};
 
 // 学習データ（③）：結果が出たレースから、項目ごとに「実際に3着以内に入った数」と「基準の数」をためる。
 export class Memory{
@@ -78,7 +88,7 @@ const strengthFrom=(ctx,f,beta)=>{const z=zscores(ctx.riders,f);return new Map(c
 const pl=(ctx,f,beta)=>trioFromStrength(strengthFrom(ctx,f,beta),ctx.combos);
 const sameLine=(ctx,c)=>{const by=new Map(ctx.riders.map(r=>[r.n,r.line]));let k=0;for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)if(by.get(c[i])!=null&&by.get(c[i])===by.get(c[j]))k++;return k};
 // 選手ごとの学習済みの比 → 3着内の見込み → 組の確率
-const learnedRider=(ctx,mem,cfg,keyOf,base=r=>3/ctx.field,prior=()=>1)=>trioFromTop3(new Map(ctx.riders.map(r=>[r.n,Math.min(.97,base(r)*mem.ratio(keyOf(r),cfg.smooth,prior(r)))])),ctx.combos);
+const learnedRider=(ctx,mem,cfg,keyOf,base=r=>3/ctx.field,prior=()=>1)=>trioFromTop3(new Map(ctx.riders.map(r=>[r.n,Math.min(cfg.k.capTop3,base(r)*mem.ratio(keyOf(r),cfg.smooth,prior(r)))])),ctx.combos);
 
 // 結果が出たレースを学習データに加える（どのエンジンも、予想時点より前の結果しか使わない）。
 export function remember(mem,ctx,winKey,finish){
@@ -120,8 +130,8 @@ export function remember(mem,ctx,winKey,finish){
 const statQ=(c,m,cfg,i)=>{c.sq||(c.sq=[]);return c.sq[i]||(c.sq[i]=statOf(m,cfg,i).probs(c).q)};
 function baseOf(c,m,cfg){
   if(c.base)return c.base;
-  const q=statQ(c,m,cfg,1),order=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),dec=new Int32Array(q.length);
-  let acc=0;for(const i of order){dec[i]=Math.min(9,Math.floor(10*(acc+q[i]/2)));acc+=q[i]}
+  const q=statQ(c,m,cfg,1),order=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),dec=new Int32Array(q.length),N=Math.max(1,Math.round(cfg.k.selfBands));
+  let acc=0;for(const i of order){dec[i]=Math.min(N-1,Math.floor(N*(acc+q[i]/2)));acc+=q[i]}
   return c.base={q,dec};
 }
 // 展開の読み：主導ライン＝2車以上のラインの先頭のうち、逃げとBの回数の合計が最も多い車（同じなら得点の高い車）のライン
@@ -175,20 +185,20 @@ export const engines=[
   {id:7,group:'選手',name:'競走得点',run:(c,m,cfg)=>pl(c,r=>r.score,cfg.beta[7])},
   {id:8,group:'選手',name:'勝率',run:(c,m,cfg)=>pl(c,r=>r.win,cfg.beta[8])},
   {id:9,group:'選手',name:'2連対率',run:(c,m,cfg)=>pl(c,r=>r.top2,cfg.beta[9])},
-  {id:10,group:'選手',name:'3連対率',run:c=>trioFromTop3(new Map(c.riders.map(r=>[r.n,r.top3==null?3/c.field:Math.max(.02,r.top3/100)])),c.combos)},
+  {id:10,group:'選手',name:'3連対率',run:(c,m,cfg)=>trioFromTop3(new Map(c.riders.map(r=>[r.n,r.top3==null?3/c.field:Math.max(cfg.k.top3Floor10,r.top3/100)])),c.combos)},
   {id:11,group:'選手',name:'級班',run:(c,m,cfg)=>pl(c,r=>r.clsRank,cfg.beta[11])},
   {id:12,group:'選手',name:'予想の印',run:(c,m,cfg)=>pl(c,r=>r.mark,cfg.beta[12])},
   // D 出走表から派生（②）
   {id:13,group:'派生',name:'ラインの総合力',run:(c,m,cfg)=>{
     const by=new Map();for(const r of c.riders){const k=r.line??'単'+r.n;by.set(k,[...(by.get(k)||[]),r])}
     const mean=a=>{const v=a.map(r=>r.score).filter(x=>x!=null);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};
-    return pl(c,r=>{const g=by.get(r.line??'単'+r.n),v=mean(g);return v==null?null:v+1.5*(g.length-1)},cfg.beta[13])}},
+    return pl(c,r=>{const g=by.get(r.line??'単'+r.n),v=mean(g);return v==null?null:v+cfg.k.lineSize13*(g.length-1)},cfg.beta[13])}},
   {id:14,group:'派生',name:'ライン先頭の自力',run:(c,m,cfg)=>{
     const head=new Map(c.riders.filter(r=>r.linePos===1).map(r=>[r.line,r]));
-    return pl(c,r=>{const h=head.get(r.line);if(!h||r.lineSize<2)return r.score==null?null:r.score-3;return /逃|両/.test(h.style)?h.score:h.score-2},cfg.beta[14])}},
+    return pl(c,r=>{const h=head.get(r.line);if(!h||r.lineSize<2)return r.score==null?null:r.score-cfg.k.solo14;return /逃|両/.test(h.style)?h.score:h.score-cfg.k.notNige14},cfg.beta[14])}},
   {id:15,group:'派生',name:'ライン内の組',run:(c,m,cfg)=>{const b=pl(c,r=>r.score,cfg.beta[7]);return normalize(c.combos.map((x,i)=>b[i]*(1+cfg.lineBonus*sameLine(c,x))))}},
-  {id:16,group:'派生',name:'自力の度合い',run:(c,m,cfg)=>pl(c,r=>{const t=(r.nige??0)+(r.makuri??0),a=t+(r.sashi??0)+(r.marker??0);return r.score==null?null:r.score+5*((t+.5)/(a+1)-.5)},cfg.beta[16])},
-  {id:17,group:'派生',name:'位置取り（S・B）',run:(c,m,cfg)=>pl(c,r=>r.S==null?null:(r.S+r.B)/(r.starts+1),cfg.beta[17])},
+  {id:16,group:'派生',name:'自力の度合い',run:(c,m,cfg)=>pl(c,r=>{const t=(r.nige??0)+(r.makuri??0),a=t+(r.sashi??0)+(r.marker??0),p=cfg.k.prior16;return r.score==null?null:r.score+cfg.k.jiriki16*((t+p)/(a+2*p)-.5)},cfg.beta[16])},
+  {id:17,group:'派生',name:'位置取り（S・B）',run:(c,m,cfg)=>pl(c,r=>r.S==null?null:(r.S+r.B)/(r.starts+cfg.k.prior17),cfg.beta[17])},
   {id:18,group:'派生',name:'ギア倍数',run:(c,m,cfg)=>pl(c,r=>r.gear,cfg.beta[18])},
   // E 学習データ（③）
   {id:19,group:'学習',name:'グレード・車立ごとの得点順位',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'S|'+c.race.grade+'|'+c.field+'|'+c.scoreRank.get(r.n),undefined,r=>m.ratio('21|'+c.scoreRank.get(r.n),cfg.smooth))},
@@ -213,8 +223,9 @@ export const engines=[
   {id:35,group:'統計',name:'統計の模型（かため）',run:(c,m,cfg)=>statQ(c,m,cfg,2)},
   {id:36,group:'独自',name:'エンジンの合意',run:(c,m,cfg,done)=>{
     const count=new Float64Array(c.combos.length);
-    for(const [id,p] of done)if(CONSENSUS.has(id)){const top=[...p.keys()].sort((a,b)=>p[b]-p[a]).slice(0,10);for(const i of top)count[i]++}
-    return normalize(Array.from(count,x=>1+x*x))}}
+    const T=Math.max(1,Math.round(cfg.k.consTop36));
+    for(const [id,p] of done)if(CONSENSUS.has(id)){const top=[...p.keys()].sort((a,b)=>p[b]-p[a]).slice(0,T);for(const i of top)count[i]++}
+    return normalize(Array.from(count,x=>1+x**cfg.k.consPow36))}}
 ];
 
 // 統計の模型は学習データ（Memory）と一緒に持つ。変数（事前の強さなど）は cfg.stat から作る
@@ -234,7 +245,7 @@ export function engineName(id,version){const old=version&&parseInt(String(versio
 export function runEngines(ctx,mem,cfg=defaults){
   const done=new Map(),logs=[];
   for(const e of engines){
-    const p=floor(e.run(ctx,mem,cfg,done));
+    const p=floor(e.run(ctx,mem,cfg,done),cfg.k.floor);
     done.set(e.id,p);const l=Float64Array.from(p,Math.log),k=cfg.sharpen?.[e.id]??1;
     if(k!==1){let m=-Infinity;for(let i=0;i<l.length;i++){l[i]*=k;if(l[i]>m)m=l[i]}let z=0;for(let i=0;i<l.length;i++)z+=Math.exp(l[i]-m);z=m+Math.log(z);for(let i=0;i<l.length;i++)l[i]-=z}
     logs.push(l);

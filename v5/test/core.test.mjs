@@ -391,19 +391,20 @@ test('資金管理：試算は毎回同じ値で、落ち込み・連続不的�
 });
 
 // ── 5.10.0 固定は1点100円だけ
-test('点数は指針Ver.6の1〜3点：上限4点・下限0（見送り）の値が来ても、1〜3点に収める',()=>{
-  let three=0;
+test('点数の上限と見送りも変数（固定は1点100円だけ）：上限4点まで買え、下限0なら基準を満たす組が無い時に見送る',()=>{
+  let four=0,skip=0;
   for(let i=0;i<40;i++){const r=fake(i,9),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.6*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
     const d4=decide(ctx,q,'荒れ',{...policyDefaults,bandBy:'確率',ptsCap:4,ptsMin:[4,4,4,4,4],ptsMax:[4,4,4,4,4],tau:0},1,3);
-    assert.ok(d4.tickets.length>=1&&d4.tickets.length<=3);if(d4.tickets.length===3)three++;
+    assert.ok(d4.tickets.length<=4);if(d4.tickets.length===4)four++;
     const d0=decide(ctx,q,'堅め',{...policyDefaults,ptsMin:[0,0,0,0,0],tau:99},1,2);
-    assert.ok(d0.tickets.length===1&&!d0.skip&&d0.stake===100,'見送りはしない');}
-  assert.ok(three>0);
-  // 以前に採用された値（上限5点・下限0）も、読むときに1〜3点へ
-  const p=withPolicyDefaults({ptsCap:5,ptsMin:[0,0,1,2,5],ptsMax:[5,5,5,5,5]});
-  assert.equal(p.ptsCap,3);assert.deepEqual(p.ptsMin,[1,1,1,2,3]);assert.deepEqual(p.ptsMax,[3,3,3,3,3]);
-  // 探索ループの案も1〜3点の中だけ
-  for(let i=0;i<400;i++){const c=proposePolicy(p,rng(i),{cap:5,pts:5}).value;assert.ok(c.ptsCap>=1&&c.ptsCap<=3,c.ptsCap);for(const v of [...c.ptsMin,...c.ptsMax])assert.ok(v>=1&&v<=3,String(v))}
+    assert.ok(d0.tickets.length===0&&d0.skip&&d0.stake===0);skip++;
+    const d1=decide(ctx,q,'堅め',{...policyDefaults,tau:99},1,2);assert.equal(d1.tickets.length,1,'初めの値（下限1）では見送らない');}
+  assert.ok(four>0&&skip===40);
+  // 採用された値は、そのまま使う（1〜3点に収めない）
+  const p=withPolicyDefaults({ptsCap:5,ptsMin:[0,0,1,2,5],ptsMax:[5,5,5,5,5]});assert.equal(p.ptsCap,5);assert.deepEqual(p.ptsMin,[0,0,1,2,5]);
+  // 探索ループの案：上限は1点以上で天井なし、下限は0（見送り）まで
+  let up=0;for(let i=0;i<600;i++){const c=proposePolicy({...policyDefaults,ptsCap:3},rng(i),{cap:5,pts:5}).value;assert.ok(c.ptsCap>=1);if(c.ptsCap>3)up++;for(const v of c.ptsMin)assert.ok(v>=0)}
+  assert.ok(up>0,'3点を超える案も試す');
 });
 test('境目も変数：区分・払戻・自信度の割合を変えると境目が動く。メタループの段の間隔も変数',()=>{
   const pays=Array.from({length:40},(_,i)=>({field:7,pay:100*(i+1)}));
@@ -659,4 +660,19 @@ test('復元：別の記録（入れ直した後）があっても、控えに�
   // 書き換えられた控えは使わない
   const bad=structuredClone(backup);bad.events[0].data.race.venue='別';
   assert.throws(()=>System.merge(bad,cur.state,{now:()=>clock}),/書き換えられています/);
+});
+
+// ── 6.3.0 固定は1点100円だけ：エンジンの中の数も変数。初めの値では予想は前と同じ。探索ループが試す
+test('エンジンの中の数（cfg.k）も変数：初めの値では前と同じ確率、変えると変わる。探索ループの案にも出る',()=>{
+  const r=fake(4,8);r.riders.forEach((x,k)=>{x.line=1+(k%3);x.style=k%2?'追':'逃'});
+  const by=new Map();r.riders.forEach(x=>by.set(x.line,[...(by.get(x.line)||[]),x]));for(const g of by.values())g.forEach((x,j)=>{x.lineSize=g.length;x.linePos=j+1});
+  const a=runEngines(context(r,null),new Memory(),wd({}));
+  const b=runEngines(context(r,null),new Memory(),wd({k:{lineSize13:3,solo14:6,notNige14:5,jiriki16:9,consTop36:5}}));
+  assert.notDeepEqual(Array.from(b[12]),Array.from(a[12]));assert.notDeepEqual(Array.from(b[13]),Array.from(a[13]));assert.notDeepEqual(Array.from(b[35]),Array.from(a[35]));
+  assert.deepEqual(Array.from(b[6]),Array.from(a[6]),'関係ないエンジンは変わらない');
+  const seen=new Set();for(let i=0;i<2000;i++){const c=proposeModel(wd({}),rng(i));if(c.kind==='k')seen.add(c.change.match(/「(.+)」/)[1]);assert.ok(c.kind,'案の種類が付く')}
+  assert.ok(seen.size>=5,[...seen].join('・'));
+  // 種類の重み：通りやすい種類ほど多く選ぶ
+  let n=0;for(let i=0;i<1000;i++)if(proposeModel(wd({}),rng(i),1,{kindW:{k:20}}).kind==='k')n++;
+  assert.ok(n>500,String(n));
 });

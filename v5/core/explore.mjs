@@ -3,7 +3,7 @@
 // 2) 検証：選別で良かった案だけを「検証中」に加え、その後に結果が出たレースだけで、今の方式と比べる（後から選んだ有利を消す）。
 // 3) 採用：検証で、何回試しても誤採用が全体で5%を超えない基準を下回ったときだけ、自動で切り替える。
 import {replay,settled} from './brain.mjs';
-import {decide,driftFactor,addDrift,stars,starValues,STAR_BASES,classify,payCuts,payClass,policyDefaults,SEED,PTS_MIN,PTS_MAX} from './policy.mjs';
+import {decide,driftFactor,addDrift,stars,starValues,STAR_BASES,classify,payCuts,payClass,policyDefaults,SEED,PTS_MIN} from './policy.mjs';
 import {engines,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {pairedLess,signTest,alphaFor,pText,binomUpper} from './stats.mjs';
@@ -13,47 +13,72 @@ const pick=(r,a)=>a[Math.floor(r()*a.length)];
 const r2=x=>Math.round(x*1000)/1000;
 
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 5.14.0：区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
+// 予想の案の種類。どれを選ぶかの重み（初めの値）は前の版の選び方とほぼ同じで、選別を通った割合で探索ループが直す（mv.kindW）。
+export const MODEL_KINDS=Object.freeze({use:.10,sharpen:.11,stat:.09,scope:.04,gamma:.07,meta:.16,beta:.26,smooth:.08,lineBonus:.04,k:.05});
+// エンジンの中の数（cfg.k）のうち、整数のもの
+const K_INT=new Set(['consTop36','selfBands']);
+const K_ENGINE={top3Floor10:10,lineSize13:13,solo14:14,notNige14:14,jiriki16:16,prior16:16,prior17:17,consTop36:36,consPow36:36,selfBands:[1,2,3,5]};
+// 固定は「1点100円」だけ。ここで動かす数には、値として意味がある範囲（正の数・割合は0〜1・整数は1以上）のほかに、上限・下限を置かない
 export function proposeModel(cfg,r,step=1,mv={}){
-  const next=withDefaults(cfg),base=mv.model??1.3,f=(r()<.5?base:1/base)**step,what=r();
+  const next=withDefaults(cfg),base=mv.model??1.3,f=(r()<.5?base:1/base)**step,what=r(),W=mv.kindW||{};
+  const ks=Object.keys(MODEL_KINDS),w=ks.map(k=>MODEL_KINDS[k]*(W[k]??1)),tot=w.reduce((a,b)=>a+b,0);
+  let x=r()*tot,kind=ks.at(-1);for(const [i,k] of ks.entries()){if(x<w[i]){kind=k;break}x-=w[i]}
+  const out=o=>o&&{...o,kind};
   // 予想に使うエンジン（6.0.0）：36のうち1つを「使い始める」か「やめる」（①必要なもの②増やすべきもの⑤削除すべきもの）
-  if(r()<.1){const e=engines[Math.floor(r()*engines.length)],on=next.use.includes(e.id);
-    if(!on){next.use=[...next.use,e.id].sort((a,b)=>a-b);return {value:next,change:'「'+e.name+'」を予想に使い始める'}}
-    if(next.use.length>1){next.use=next.use.filter(x=>x!==e.id);return {value:next,change:'「'+e.name+'」を予想に使うのをやめる'}}}
+  if(kind==='use'){const e=engines[Math.floor(r()*engines.length)],on=next.use.includes(e.id);
+    if(!on){next.use=[...next.use,e.id].sort((a,b)=>a-b);return out({value:next,change:'「'+e.name+'」を予想に使い始める'})}
+    if(next.use.length>1){next.use=next.use.filter(x=>x!==e.id);return out({value:next,change:'「'+e.name+'」を予想に使うのをやめる'})}
+    return proposeModel(cfg,r,step,mv)}
   // 予想に使うエンジンそれぞれの確信の強さ（出した確率を何乗するか）
-  if(r()<.12){const ids=next.use,id=ids[Math.floor(r()*ids.length)],old=next.sharpen[id]??1,v=r2(Math.max(.05,old*f));next.sharpen={...next.sharpen,[id]:v};
-    return {value:next,change:'「'+engines[id-1].name+'」の確信の強さ '+old+'→'+v,scaled:old*f>=.05}}
+  if(kind==='sharpen'){const ids=next.use,id=ids[Math.floor(r()*ids.length)],old=next.sharpen[id]??1,v=r2(old*f);if(!(v>0))return proposeModel(cfg,r,step,mv);next.sharpen={...next.sharpen,[id]:v};
+    return out({value:next,change:'「'+engines[id-1].name+'」の確信の強さ '+old+'→'+v,scaled:true})}
   // 統計の模型（5.16.0）：事前の強さ・2段目の強さ・着順をどこまで使うか
-  if(r()<.12){const S={...next.stat},k=r();
-    if(k>=.72&&k<.86){const C={...next.comb},old=C.lam,v=r2(Math.max(.1,old*(f>1?2:.5)));C.lam=v;next.comb=C;return {value:next,change:'買うための確率（予想と市場の組み合わせ）の事前の強さ '+old+'→'+v}}
-    if(k<.5){const i=Math.floor(r()*S.lams.length),old=S.lams[i],v=r2(Math.max(.1,old*f));S.lams=S.lams.map((x,j)=>j===i?v:x);next.stat=S;return {value:next,change:'統計の模型の事前の強さ（'+['ゆるめ','ふつう','かため'][i]+'） '+old+'→'+v,scaled:old*f>=.1}}
-    if(k<.7){const old=S.lam2,v=r2(Math.max(.1,old*(f>1?2:.5)));S.lam2=v;next.stat=S;return {value:next,change:'統計の模型の2段目（ラインの結びつき）の事前の強さ '+old+'→'+v}}
-    if(k<.85){const old=S.lamT,v=r2(Math.max(.1,old*(f>1?2:.5)));S.lamT=v;next.stat=S;return {value:next,change:'統計の模型の確率の鋭さの事前の強さ '+old+'→'+v}}
-    const old=S.depth,v=old>=9?3:99;S.depth=v;next.stat=S;return {value:next,change:'統計の模型が使う着順 '+(old>=9?'全部':'上位'+old+'着')+'→'+(v>=9?'全部':'上位'+v+'着')}}
-  // メタループの学習者の分け方（全体・車立・グレード・種別・区分・票数・日目）：1つ外す／戻す
-  if(r()<.06){const m={...grid,...next.meta},cur=[...m.scope],off=SCOPES.filter(x=>!cur.includes(x));
-    if(off.length&&(r()<.5||cur.length<=1)){const k=off[Math.floor(r()*off.length)];next.meta.scope=[...cur,k];return {value:next,change:'学習者の分け方に「'+k+'」を戻す'}}
-    if(cur.length>1){const k=cur[Math.floor(r()*cur.length)];next.meta.scope=cur.filter(x=>x!==k);return {value:next,change:'学習者の分け方から「'+k+'」を外す'}}}
+  if(kind==='stat'){const S={...next.stat},k=r();
+    if(k>=.72&&k<.86){const C={...next.comb},old=C.lam,v=r2(old*(f>1?2:.5));C.lam=v;next.comb=C;return out({value:next,change:'買うための確率（予想と市場の組み合わせ）の事前の強さ '+old+'→'+v})}
+    if(k<.5){const i=Math.floor(r()*S.lams.length),old=S.lams[i],v=r2(old*f);S.lams=S.lams.map((x,j)=>j===i?v:x);next.stat=S;return out({value:next,change:'統計の模型の事前の強さ（'+['ゆるめ','ふつう','かため'][i]+'） '+old+'→'+v,scaled:true})}
+    if(k<.7){const old=S.lam2,v=r2(old*(f>1?2:.5));S.lam2=v;next.stat=S;return out({value:next,change:'統計の模型の2段目（ラインの結びつき）の事前の強さ '+old+'→'+v})}
+    if(k<.85){const old=S.lamT,v=r2(old*(f>1?2:.5));S.lamT=v;next.stat=S;return out({value:next,change:'統計の模型の確率の鋭さの事前の強さ '+old+'→'+v})}
+    const old=S.depth,v=old>=9?3:99;S.depth=v;next.stat=S;return out({value:next,change:'統計の模型が使う着順 '+(old>=9?'全部':'上位'+old+'着')+'→'+(v>=9?'全部':'上位'+v+'着')})}
+  // メタループの学習者の分け方（全体・車立・グレード・種別・日目）：1つ外す／戻す
+  if(kind==='scope'){const m={...grid,...next.meta},cur=[...m.scope],off=SCOPES.filter(x=>!cur.includes(x));
+    if(off.length&&(r()<.5||cur.length<=1)){const k=off[Math.floor(r()*off.length)];next.meta.scope=[...cur,k];return out({value:next,change:'学習者の分け方に「'+k+'」を戻す'})}
+    if(cur.length>1){const k=cur[Math.floor(r()*cur.length)];next.meta.scope=cur.filter(x=>x!==k);return out({value:next,change:'学習者の分け方から「'+k+'」を外す'})}
+    return proposeModel(cfg,r,step,mv)}
   // 人気薄の過大評価の補正 γ：候補の範囲（端を外へ／内へ）と、使い始める件数
-  if(r()<.1){const g={...next.gamma},k=r();
-    if(k<.4){const old=g.hi,v=r2(f>1?old+.25*step:Math.max(g.lo+.1,old-.25*step));g.hi=v;next.gamma=g;return {value:next,change:'人気薄の補正 γ の候補の上の端 '+old+'→'+v,scaled:f>1||old-.25*step>=g.lo+.1}}
-    if(k<.8){const old=g.lo,v=r2(f>1?Math.min(g.hi-.1,old+.1*step):Math.max(.05,old-.1*step));g.lo=v;next.gamma=g;return {value:next,change:'人気薄の補正 γ の候補の下の端 '+old+'→'+v,scaled:f>1?old+.1*step<=g.hi-.1:old-.1*step>=.05}}
-    const old=g.min,v=Math.max(2,Math.round(old*(f>1?2:.5)));g.min=v;next.gamma=g;return {value:next,change:'人気薄の補正を使い始める件数 '+old+'R→'+v+'R'}}
+  if(kind==='gamma'){const g={...next.gamma},k=r();
+    if(k<.4){const old=g.hi,v=r2(Math.max(g.lo*1.001,old*f));g.hi=v;next.gamma=g;return out({value:next,change:'人気薄の補正 γ の候補の上の端 '+old+'→'+v,scaled:true})}
+    if(k<.8){const old=g.lo,v=r2(Math.min(g.hi/1.001,old*f));if(!(v>0))return proposeModel(cfg,r,step,mv);g.lo=v;next.gamma=g;return out({value:next,change:'人気薄の補正 γ の候補の下の端 '+old+'→'+v,scaled:true})}
+    const old=g.min,v=Math.max(1,Math.round(old*(f>1?2:.5)));if(v===old)return proposeModel(cfg,r,step,mv);g.min=v;next.gamma=g;return out({value:next,change:'人気薄の補正を使い始める件数 '+old+'R→'+v+'R'})}
   // メタループそのものの変数（初めの重み・戻り・確信の強さ・直す速さ）も試す（すべての変数化）
-  if(r()<.25){
-    const m={...grid,...next.meta},k=r();
-    if(k<.03){const old=m.levelEvery??10,v=Math.max(1,Math.round(old*(f>1?2:.5)));if(v!==old){next.meta.levelEvery=v;return {value:next,change:'メタループの段を増やす間隔 '+old+'R→'+v+'R'}}}
-    if(k<.08){const old=[...m.mix],v=f>1?[...old,r2(Math.max(...old)*3)]:old.length>2?old.slice(0,-1):[r2(Math.min(...old)/3),...old];next.meta.mix=v;return {value:next,change:'まとめ役の直す速さの候補 '+old.join('/')+'→'+v.join('/')}}
-    if(k<.14){const old=m.floor,v=Math.round(Math.min(.01,Math.max(1e-6,old*(f>1?2:.5)))*1e6)/1e6;next.meta.floor=v;return {value:next,change:'確率の下限 '+old+'→'+v}}
-    if(k<.5){const old=m.share,v=r2(Math.min(.05,Math.max(.0005,old*(f>1?2:.5))));next.meta.share=v;return {value:next,change:'信じなくなった学習者へ戻す割合 '+old+'→'+v}}
-    if(k<.8){const old=[...m.sharp],v=f>1?[...old,r2(Math.max(...old)*1.25)]:old.length>2?old.slice(0,-1):[...old,r2(Math.min(...old)*.8)];next.meta.sharp=v;return {value:next,change:'確信の強さの候補 '+old.join('/')+'→'+v.join('/')}}
-    const old=[...m.eta],v=f>1?[...old,r2(Math.max(...old)*2)]:[r2(Math.min(...old)/2),...old];next.meta.eta=v;return {value:next,change:'直す速さの候補 '+old.join('/')+'→'+v.join('/')};
+  if(kind==='meta'){
+    const m={...grid,...next.meta},k=r(),E=engines.length;
+    if(k<.03){const old=m.levelEvery??10,v=Math.max(1,Math.round(old*(f>1?2:.5)));if(v!==old){next.meta.levelEvery=v;return out({value:next,change:'メタループの段を増やす間隔 '+old+'R→'+v+'R'})}}
+    if(k<.08){const old=[...m.mix],v=f>1?[...old,r2(Math.max(...old)*3)]:old.length>2?old.slice(0,-1):[r2(Math.min(...old)/3),...old];next.meta.mix=v;return out({value:next,change:'まとめ役の直す速さの候補 '+old.join('/')+'→'+v.join('/')})}
+    // 確率の下限：1つのエンジンの重みの下限なので、均等（1/エンジン数）より小さい正の数
+    if(k<.14){const old=m.floor,v=Math.round(Math.min(.999/E,old*(f>1?2:.5))*1e9)/1e9;if(v===old||!(v>0))return proposeModel(cfg,r,step,mv);next.meta.floor=v;return out({value:next,change:'確率の下限 '+old+'→'+v})}
+    // 戻す割合：割合なので0〜1
+    if(k<.5){const old=m.share,v=Math.round((f>1?1-(1-old)/2:old/2)*1e6)/1e6;next.meta.share=v;return out({value:next,change:'信じなくなった学習者へ戻す割合 '+old+'→'+v})}
+    if(k<.8){const old=[...m.sharp],v=f>1?[...old,r2(Math.max(...old)*1.25)]:old.length>2?old.slice(0,-1):[...old,r2(Math.min(...old)*.8)];next.meta.sharp=v;return out({value:next,change:'確信の強さの候補 '+old.join('/')+'→'+v.join('/')})}
+    const old=[...m.eta],v=f>1?[...old,r2(Math.max(...old)*2)]:[r2(Math.min(...old)/2),...old];next.meta.eta=v;return out({value:next,change:'直す速さの候補 '+old.join('/')+'→'+v.join('/')});
   }
-  if(what<.6&&Object.keys(next.beta).some(k=>next.use.includes(+k))){const id=pick(r,Object.keys(next.beta).filter(k=>next.use.includes(+k)));const old=next.beta[id];next.beta[id]=r2(old*f);
-    return {value:next,change:'「'+engines[id-1].name+'」の効き '+old+'→'+next.beta[id],scaled:old>0}}
-  if(what<.8){const old=next.smooth;next.smooth=r2(Math.min(50,Math.max(.5,old*(f>1?2:.5))));return {value:next,change:'学習データの控えめさ '+old+'→'+next.smooth}}
-  // 人気順の減り方（市場のエンジンの変数）は、予想に市場を使わないので試さない（5.14.0）
-  const old=next.lineBonus;next.lineBonus=r2(Math.min(3,old*f));return {value:next,change:'同じラインの上乗せ '+old+'→'+next.lineBonus,scaled:old>0&&old*f<=3};
+  // エンジンの中の数（6.3.0）：予想に使っているエンジンのものだけを試す
+  if(kind==='k'){
+    const keys=Object.keys(next.k).filter(k=>{const e=K_ENGINE[k];return e==null||[].concat(e).some(id=>next.use.includes(id))}),key=pick(r,keys),old=next.k[key];
+    let v;
+    if(K_INT.has(key)){v=Math.max(1,old+(f>1?1:-1)*Math.max(1,Math.round(step)));if(v===old)return proposeModel(cfg,r,step,mv)}
+    else if(key==='floor'){v=Math.round((f>1?Math.min((1+old)/2,old*f):old*f)*1e9)/1e9;if(!(v>0&&v<1))return proposeModel(cfg,r,step,mv)}
+    else if(key==='capTop3'){v=Math.round((f>1?1-(1-old)/f:old*f)*1e6)/1e6;if(!(v>0&&v<1))return proposeModel(cfg,r,step,mv)}
+    else{v=r2(old*f);if(!(v>0))return proposeModel(cfg,r,step,mv)}
+    next.k={...next.k,[key]:v};
+    return out({value:next,change:'エンジンの中の数「'+K_NAMES[key]+'」 '+old+'→'+v,scaled:!K_INT.has(key)});
+  }
+  if(kind==='beta'&&Object.keys(next.beta).some(k=>next.use.includes(+k))){const id=pick(r,Object.keys(next.beta).filter(k=>next.use.includes(+k)));const old=next.beta[id];next.beta[id]=r2(old*f);
+    return out({value:next,change:'「'+engines[id-1].name+'」の効き '+old+'→'+next.beta[id],scaled:old>0})}
+  if(kind==='smooth'||kind==='beta'){const old=next.smooth,v=r2(old*(f>1?2:.5));if(!(v>0))return proposeModel(cfg,r,step,mv);next.smooth=v;return out({value:next,change:'学習データの控えめさ '+old+'→'+next.smooth})}
+  const old=next.lineBonus;next.lineBonus=r2(old*f);return out({value:next,change:'同じラインの上乗せ '+old+'→'+next.lineBonus,scaled:old>0});
 }
+const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率の上限',top3Floor10:'3連対率0の選手に残す確率',lineSize13:'ラインの人数の上乗せ',solo14:'単騎の差し引き',notNige14:'先頭が自力でないときの差し引き',
+  jiriki16:'自力の度合いの効き',prior16:'自力の度合いの事前の件数',prior17:'位置取りの事前の件数',consTop36:'合意を数える上位の組の数',consPow36:'合意の強め方',selfBands:'自己較正の帯の数'};
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
 // scaled：その案の大きさが step で決まったか（切り替えの案・決まった倍率の案・端で止まった案は false）。幅を直すときは scaled の案だけを数える（5.14.0）。
@@ -76,25 +101,25 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   if(kind==='buy'){const old=next.buyProb||'組み合わせ';next.buyProb=old==='組み合わせ'?'予想':'組み合わせ';return {value:next,change:'買うための確率 「'+old+'」→「'+next.buyProb+'」'}}
   if(kind==='star'){const old=next.starBasis||'期待値',opts=STAR_BASES.filter(x=>x!==old);next.starBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'②自信度★の元 「'+old+'」→「'+next.starBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
-  // 点数の上限は、指針Ver.6の1〜3点の中で動かす
-  if(kind==='cap'){const old=next.ptsCap??3,d=sign*Math.max(1,Math.round(step)),v=Math.min(PTS_MAX,Math.max(PTS_MIN,old+d));if(v===old)return again();next.ptsCap=v;
+  // 点数の上限：初めの値3点（指針Ver.6）。天井なし（1点以上）
+  if(kind==='cap'){const old=next.ptsCap??3,d=sign*Math.max(1,Math.round(step)),v=Math.max(1,old+d);if(v===old)return again();next.ptsCap=v;
     next.ptsMin=(next.ptsMin||[1,1,1,1,1]).map(x=>Math.min(v,x));next.ptsMax=(next.ptsMax||[3,3,3,3,3]).map(x=>Math.min(v,x));
     return {value:next,change:'1レースの点数の上限 '+old+'点→'+v+'点',scaled:Math.round(step)>=1&&v===old+d}}
   if(kind==='typeQ'||kind==='payQ'){const k=kind,i=r()<.5?0:1,arr=next[k]||[1/3,2/3],v=edgeMove(arr,i,sign*E*step);if(!v)return again();next[k]=v;
     return {value:next,change:(k==='typeQ'?'①区分の境目（レースの割合）':'払戻の荒れ具合の境目（払戻の割合）')+(i?' 標準｜荒れ ':' 堅め｜標準 ')+r2(arr[i])+'→'+v[i],scaled:true}}
   if(kind==='starQ'){const arr=next.starQ||[.2,.4,.6,.8],i=Math.floor(r()*arr.length),v=edgeMove(arr,i,sign*E*step);if(!v)return again();next.starQ=v;
     return {value:next,change:'自信度★'+(i+1)+'と★'+(i+2)+'の境目（割合） '+r2(arr[i])+'→'+v[i],scaled:true}}
-  if(kind==='minN'){const N={...(next.minN||{hist:9,pay:15,drift:10,star:10})},ks=Object.keys(N),k=ks[Math.floor(r()*ks.length)],old=N[k],raw=old*2**(sign*Math.max(.5,step)*.5),v=Math.max(2,Math.round(raw));
+  if(kind==='minN'){const N={...(next.minN||{hist:9,pay:15,drift:10,star:10})},ks=Object.keys(N),k=ks[Math.floor(r()*ks.length)],old=N[k],raw=old*2**(sign*Math.max(.5,step)*.5),v=Math.max(1,Math.round(raw));
     if(v===old)return again();N[k]=v;next.minN=N;const nm={hist:'区分',pay:'払戻の境目',drift:'オッズの下がり',star:'自信度'}[k];
-    return {value:next,change:nm+'を記録の割合で決め始める件数 '+old+'R→'+v+'R',scaled:step>=.5&&raw>=2}}
+    return {value:next,change:nm+'を記録の割合で決め始める件数 '+old+'R→'+v+'R',scaled:step>=.5&&raw>=1}}
   if(kind==='pts'){
     const cap=next.ptsCap??3,lo=[...(next.ptsMin||[1,1,1,1,1])],hi=[...(next.ptsMax||[cap,cap,cap,cap,cap])],s=Math.floor(r()*lo.length);
     const was=lo[s]+'〜'+hi[s]+'点';
-    // 下限は1点まで（指針Ver.6：1点・2点も可、見送りはしない）、上限は点数の上限まで
+    // 下限は0（見送り）まで、上限は点数の上限まで
     if(sign>0){if(hi[s]<cap)hi[s]++;else if(lo[s]<hi[s])lo[s]++;else return again()}
     else{if(lo[s]>PTS_MIN)lo[s]--;else if(hi[s]>lo[s])hi[s]--;else return again()}
     next.ptsMin=lo;next.ptsMax=hi;
-    return {value:next,change:'自信度★'+(s+1)+'の点数 '+was+'→'+lo[s]+'〜'+hi[s]+'点'};
+    return {value:next,change:'自信度★'+(s+1)+'の点数 '+was+'→'+lo[s]+'〜'+hi[s]+'点'+(lo[s]===0?'（基準を満たす組が無ければ見送り）':'')};
   }
   const old=next.tau,raw=old*TF**(sign*step);next.tau=r2(Math.max(.01,raw));if(next.tau===old)return again();
   return {value:next,change:'買う基準（市場の何倍以上） '+old+'→'+next.tau,scaled:raw>=.01};
