@@ -163,14 +163,20 @@ export function officialResult(raw,history,at){
   const deadheat=!refund&&pays.length>1;
   // 2着や3着の同着でも、3着内がちょうど3車で払戻が1つなら、ふつうの的中と同じ
   const tieButOne=!refund&&tie&&pays.length===1&&top3.length===3&&top3.join('-')===key(pays[0][1]);
+  const empty=/■\s*着順/.test(s)&&/^(?:着\s+車番\s+選手名[^\n]*)?$/.test(standings.split('操作ガイド')[0].trim());
+  // 3連単の払戻（着順が空欄のときの照合に使う）
+  const orderedTri=[...((block[4].match(/(?:^|\n)\s*3連単\s*([\s\S]*?)(?=\n\s*(?:[23](?:枠|車|連)|ワイド|■)|$)/)?.[1])||'').matchAll(/([1-9]\s*[-ー]\s*[1-9]\s*[-ー]\s*[1-9])\s+[\d,]+\s*円/g)];
   if(deadheat){
+    // 着順が空欄（ページの着順表がまだ出ていない・コピーに入らなかった）のときは、3連単の払戻の組と3連複の払戻の組が一致するかで照合する（6.3.2）
+    const triKeys=new Set(orderedTri.map(m=>key(m[1])));
     for(const p of pays){const k=key(p[1]),nums=k.split('-').map(Number);
-      if(!race.odds.some(o=>o.k===k)||!Number.isSafeInteger(+p[2])||+p[2]<100||!nums.every(n=>top3.includes(n)))
-        throw Error('同着の3連複（'+k+'）を着順と照合できません。結果表全体を貼り付けてください。');}
+      const okOrder=empty?triKeys.has(k):nums.every(n=>top3.includes(n));
+      if(!race.odds.some(o=>o.k===k)||!Number.isSafeInteger(+p[2])||+p[2]<100||!okOrder)
+        throw Error('同着の3連複（'+k+'）を'+(empty?'3連単の払戻':'着順')+'と照合できません。結果表全体を貼り付けてください。');}
+    if(empty&&triKeys.size!==new Set(pays.map(p=>key(p[1]))).size)throw Error('着順が空欄で、同着の3連複と3連単の払戻の組が一致しません。払戻金の掲載内容を確認してください。');
   }
   const special=refund||(!deadheat&&!tieButOne&&(tie||/同着/.test(text)));
   if(!special&&!deadheat&&pays.length!==1)throw Error('3連複の確定払戻を確認できません。');
-  const empty=/■\s*着順/.test(s)&&/^(?:着\s+車番\s+選手名[^\n]*)?$/.test(standings.split('操作ガイド')[0].trim());
   if(!special&&!deadheat){
     const winning=key(pays[0][1]);
     if(!race.odds.some(o=>o.k===winning)||!Number.isSafeInteger(+pays[0][2])||+pays[0][2]<100)
@@ -196,7 +202,7 @@ export function officialResult(raw,history,at){
     observedWeather:weather?{sky:weather[1],wind:+weather[2]}:null,raw:s.slice(block.index).split('操作ガイド/ヘルプ')[0].trim(),
     kind:late||special?'excluded':deadheat?'deadheat':'normal',reason:late?'締切後の取込':special?(refund?'返還・中止等':'同着・返還等'):deadheat?'同着':null};
   if(result.kind==='normal'){result.k=key(pays[0][1]);result.pay=+pays[0][2];if(empty)result.basis='payouts'}
-  if(result.kind==='deadheat')result.wins=pays.map(p=>({k:key(p[1]),pay:+p[2]}));
+  if(result.kind==='deadheat'){result.wins=pays.map(p=>({k:key(p[1]),pay:+p[2]}));if(empty)result.basis='payouts'}
   return {race,close,result};
 }
 
