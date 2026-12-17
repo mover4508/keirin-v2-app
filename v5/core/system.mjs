@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='6.3.3';
+export const VERSION='6.4.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -555,9 +555,29 @@ export class System{
     return log('⑥メタループ','選別：'+c.change+'（比較案だけ'+W(cmp)+cmp.candOnly+'件、現行だけ'+W(cmp)+cmp.baseOnly+'件）');
   }
   // 書き出し（AIが読める形）。出来事の記録と、その時点の成績・学習の要約を一緒に入れる。
+  // 自己分析（6.4.0）：AIや人が最初に読む短い要約。書き出しの先頭に置くので、ファイル全体を読まなくても（ドライブの一覧の抜き書きでも）成績と学習の状態が分かる
+  analysis(sum=this.summary()){
+    const st=sum.stats,L=sum.learning,r3=x=>Math.round(x*1000)/1000;
+    const f=x=>x&&{n:x.n,的中:x.hit,投資:x.stake,払戻:x.back,回収率:x.stake?r3(x.back/x.stake):0,...(x.gami!=null?{取りガミ:x.gami}:{})};
+    const live=sum.races.filter(v=>v.source==='v5'&&v.result&&v.stake>0);
+    const by=key=>{const m={};for(const v of live){const k=String(v[key]);const o=m[k]||(m[k]={n:0,的中:0,投資:0,払戻:0});o.n++;if(v.status==='的中')o.的中++;o.投資+=v.stake;o.払戻+=v.back||0}
+      for(const o of Object.values(m))o.回収率=o.投資?r3(o.払戻/o.投資):0;return m};
+    const Lp=this.state.loop||{};
+    return {説明:'自己分析（書き出し時点）。成績＝実際に予想した分（Ver.5以降）、再現＝引き継いだ記録も今の方式で予想時点から作り直した試算。予想の確かさ＝予想と市場の外れ具合の差（負なら予想の方が良い）。',
+      件数:sum.counts,成績:f(st.live),区分別:Object.fromEntries(Object.entries(st.byType||{}).map(([k,x])=>[k,f(x)])),自信度別:(st.byStar||[]).map(x=>({星:x.s,...f(x)})),
+      グレード別:by('grade'),車立別:by('field'),再現:f(st.recalc),再現の区分別:Object.fromEntries(Object.entries(st.recType||{}).map(([k,x])=>[k,f(x)])),
+      日別:(st.daily||[]).slice(-10),予想の確かさ:L.loss,勝った組の帯:L.bands,
+      診断:(L.diag||[]).map(d=>d.cat+'：'+String(d.text).slice(0,140)),
+      メタループ:{段:L.meta?.levels,学習者:L.meta?.learners,上位:(L.meta?.best||[]).slice(0,3)},
+      エンジン:{使う数:L.cfg?.use?.length,重みの上位:(L.weights||[]).slice(0,8).map(x=>x.id+' '+x.name+' '+r3(x.w))},
+      探索ループ:{周:Lp.rounds,数:Lp.counts,検証中:(Lp.trials||[]).map(t=>t.change),最近:(Lp.log||[]).slice(-8).map(x=>x.text),案の種類:Lp.params?.kinds,
+        エンジンの使い方の試し:(Lp.log||[]).filter(x=>/使い始める|使うのをやめる/.test(x.text)).slice(-10).map(x=>x.text)},
+      買い方の変数:{点数の上限:L.pol?.ptsCap,点数の下限:L.pol?.ptsMin,点数の上限_星:L.pol?.ptsMax,基準:L.pol?.tau,帯の決め方:L.pol?.bandBy,区分の決め方:L.pol?.typeBasis,自信度の元:L.pol?.starBasis}};
+  }
   exportJSON(){
     const sum=this.summary();
     return {format:FORMAT,version:VERSION,exportedAt:this.now(),integrity:this.integrity,
+      自己分析:this.analysis(sum),
       説明:'競輪予想Ver.5の記録。events は追記だけの出来事（取り込み・予想・結果・採用）で、各 hash は前の hash を含む。summary は書き出し時点の成績と学習の要約。',
       events:this.state.events,loop:this.state.loop,drafts:this.state.drafts,
       summary:{stats:sum.stats,learning:{...sum.learning,loop:undefined},pdca:sum.pdca,counts:sum.counts,
