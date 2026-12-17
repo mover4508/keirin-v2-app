@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='6.2.0';
+export const VERSION='6.3.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -281,8 +281,8 @@ export class System{
     const L='探索ループ',R='記録から',S='ループ自身';
     return [
       {name:'1点の金額',value:'100円',how:'固定'},
-      {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（指針Ver.6：3点まで）',how:L},
-      {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（1〜3点の中で動く）',how:L},
+      {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
+      {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限0＝見送りあり）',how:L},
       {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の境目（レースの割合）',value:f(P.typeQ),how:L},
       {name:'買う帯の決め方',value:P.bandBy,how:L},{name:'払戻の荒れ具合の境目（割合）',value:f(P.payQ),how:L},
       {name:'確率の帯の境目',value:f(P.bands)+'（'+P.bandBasis+'）',how:L},
@@ -307,6 +307,8 @@ export class System{
       {name:'検証の枠の数',value:Lp.slots+'（待つ良い案'+Lp.wait+'件で増・空き'+Lp.idleMax+'周で減）',how:S},
       {name:'案を動かす幅',value:'予想 '+f(Lp.steps.model)+'・買い方 '+f(Lp.steps.policy)+'（範囲'+Lp.stepMin+'〜'+Lp.stepMax+'。幅で大きさが決まる案だけを数え、選別を通る目安'+Math.round(100*Lp.target)+'%・直す倍率'+Lp.stepFactor+'・見る件数'+Lp.window+'・'+Lp.every+'件ごと）',how:S},
       {name:'案を動かす元の幅',value:'予想×'+Lp.mv.model+'・境目±'+Lp.mv.edge+'・基準×'+Lp.mv.tau+'・取りガミ×'+Lp.mv.gami,how:S},
+      {name:'予想の案の種類の選び方',value:Object.entries(Lp.kinds||{}).map(([k,x])=>({use:'エンジンの使い方',sharpen:'確信の強さ',stat:'統計の模型',scope:'学習者の分け方',gamma:'人気薄の補正',meta:'メタループ',beta:'効き',smooth:'控えめさ',lineBonus:'ライン',k:'エンジンの中の数'}[k]||k)+' '+x.ok+'/'+x.n).join('・')||'まだ試していません',how:'選別を通った割合で直す（6.3.0）'},
+      {name:'エンジンの中の数',value:Object.entries(C.k).map(([k,v])=>k+'='+v).join('・'),how:L},
       {name:'採用の基準',value:'判定1回ごとに'+f(Lp.alpha)+'（検証の回数では小さくしない。これまで'+(this.state.loop.tests||0)+'回）。後検証の外れが'+Math.round(100*Lp.fdr)+'%を超えたら厳しく、半分未満なら緩める（上は'+Lp.alphaMax+'、後検証'+Lp.postMin+'件から）',how:S+'（後検証）'},
       {name:'採用の余裕',value:(Lp.wealth==null?'まだ数えていない':f(Lp.wealth))+'（上限'+f(wealthMax(Lp))+'＝判定'+Lp.cap+'回分。新しい結果'+Lp.refill+'Rで基準1回分戻る。偶然の確率が'+Math.round(100*Lp.free)+'%を超えた判定は使わない）',how:S},
       {name:'長引く検証の見送り',value:'新しい'+Lp.rel.minFresh+'R以上・違いなし'+Lp.rel.zeroFresh+'R・判断まで記録の'+Lp.rel.factor+'倍超で見送り。予想の案は'+Lp.modelMin+'Rから・最長'+Lp.maxFresh+'R',how:S},
@@ -519,7 +521,11 @@ export class System{
     }
     // 選別：新しい案を全レースで試す（ここでは採用しない）
     if(kind==='model'){
-      const c=proposeModel(this.cfg,r,Pm.steps.model,Pm.mv),B=replay(races,{cfg:c.value,pol:this.pol,keep:false}),cmp=compareModel(this.brain.loss,B.loss,ids);
+      // 案の種類の選び方も結果で直す（6.3.0）：種類ごとに選別を通った割合（件数が少ないうちは控えめ）を、全体の割合と比べた倍率で重みを掛ける
+      const KS=Pm.kinds||(Pm.kinds={}),vals=Object.values(KS),N=vals.reduce((a,x)=>a+x.n,0),O=vals.reduce((a,x)=>a+x.ok,0),avg=(O+1)/(N+2);
+      const kindW=Object.fromEntries(Object.entries(KS).map(([k,x])=>[k,((x.ok+1)/(x.n+2))/avg]));
+      const c=proposeModel(this.cfg,r,Pm.steps.model,{...Pm.mv,kindW}),B=replay(races,{cfg:c.value,pol:this.pol,keep:false}),cmp=compareModel(this.brain.loss,B.loss,ids);
+      if(c.kind){const x=KS[c.kind]||(KS[c.kind]={n:0,ok:0});x.n++;if(cmp.mean<0)x.ok++}
       const dup=L.trials.some(t=>t.kind==='model'&&canonical(withDefaults(t.value))===canonical(withDefaults(c.value)));
       screened('model',cmp.mean<0,c.scaled);
       // 選別での差とばらつきから、新しい結果で見分けるのに要るレース数を見積もる（これまでの記録だけで決める）。多すぎる案は検証しない（余裕も枠も使わない）
