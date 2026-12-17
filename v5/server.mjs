@@ -144,6 +144,9 @@ const REPO=path.dirname(ROOT);
 const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false};
 const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
 const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
+let checking=null,lastTry=0;
+// 画面を開いたときにも確かめる（前に確かめてから10分たっていれば。通信できなかったときも10分は待つ）。合流してすぐに「更新する」が出るように（6.3.3）
+const checkSoon=()=>{if(checking||process.env.KEIRIN_NO_UPDATE||Date.now()-lastTry<10*60e3)return;lastTry=Date.now();checking=checkUpdate().catch(()=>{}).finally(()=>{checking=null})};
 async function checkUpdate(){
   if(process.env.KEIRIN_NO_UPDATE||!fs.existsSync(path.join(REPO,'.git')))return;
   const f=await git(['fetch','-q','origin','main']);
@@ -152,7 +155,7 @@ async function checkUpdate(){
   const v=/export const VERSION='([\d.]+)'/.exec(s.out)?.[1]||null;
   Object.assign(update,{latest:v,available:!!v&&verNum(v)>verNum(VERSION),checked:new Date().toISOString(),error:null});
 }
-setTimeout(()=>checkUpdate().catch(()=>{}),5000);setInterval(()=>checkUpdate().catch(()=>{}),3*3600e3).unref();
+setTimeout(checkSoon,5000);setInterval(checkSoon,30*60e3).unref();
 async function doUpdate(){
   if(update.busy)throw Error('更新中です');
   update.busy=true;
@@ -178,7 +181,7 @@ http.createServer(async(req,res)=>{
       const origin=req.headers.origin;
       if(origin&&!allowedHost(origin.replace(/^https?:\/\//,'')))return deny(res,'別のサイトからの操作です');
       if(!tokenOK(req.headers['x-keirin']))return deny(res,'許可されていない操作です');
-      if(req.method==='GET'&&url.pathname==='/api/summary')return send(res,200,summary());
+      if(req.method==='GET'&&url.pathname==='/api/summary'){checkSoon();return send(res,200,summary())}
       if(req.method==='GET'&&url.pathname==='/api/export')
         return send(res,200,JSON.stringify(sys.exportJSON()),'application/json; charset=utf-8',{'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('keirin-v5_'+new Date().toISOString().slice(0,10)+'.json')});
       if(req.method==='POST'&&url.pathname==='/api/paste'){
