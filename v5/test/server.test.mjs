@@ -69,7 +69,18 @@ test('サーバー',async t=>{
   const before0=fs.readdirSync(path.join(home,'backups'));
   fs.writeFileSync(path.join(home,'backups',bname),JSON.stringify(other.exportJSON()));
   const s2=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
-  assert.ok(s2.backup.files.some(f=>f.name===bname&&f.where==='termux'),'戻せる控えとして出る');
+  assert.ok(s2.backup.files.some(f=>f.name===bname&&f.where==='termux'&&f.count===1),'戻せる控えとして出る（出来事の数つき）');
+  // 6.1.1：名前に目印の無い古い形式の控えも、中身で記録を見分ける（今の記録の控えは出さない・別の記録の控えは隠さない）
+  const curExport=await (await fetch(base+'/api/export',{headers:{'X-Keirin':token}})).text();
+  fs.writeFileSync(path.join(home,'backups','keirin-v5_2026-12-17T08-38-00-000Z.json'),curExport);
+  const olderOther=new System(emptyState(clock),{now:()=>clock});await olderOther.paste(pages[2].card+'\n'+pages[2].odds);
+  fs.writeFileSync(path.join(home,'backups','keirin-v5_2026-12-15T08-00-00-000Z.json'),JSON.stringify(olderOther.exportJSON()));
+  fs.writeFileSync(path.join(home,'backups','keirin-v5_2026-12-16T10-00-00-000Z.json'),JSON.stringify(new System(emptyState(clock),{now:()=>clock}).exportJSON()));
+  const s3=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
+  assert.ok(!s3.backup.files.some(f=>f.name==='keirin-v5_2026-12-17T08-38-00-000Z.json'),'今の記録の古い形式の控えは出さない');
+  assert.ok(s3.backup.files.some(f=>f.name==='keirin-v5_2026-12-15T08-00-00-000Z.json'&&f.chain===olderOther.chain),'別の記録の古い形式の控えは出す');
+  assert.ok(!s3.backup.files.some(f=>f.name==='keirin-v5_2026-12-16T10-00-00-000Z.json'),'中身が空の控えは出さない');
+  for(const f of ['keirin-v5_2026-12-17T08-38-00-000Z.json','keirin-v5_2026-12-15T08-00-00-000Z.json','keirin-v5_2026-12-16T10-00-00-000Z.json'])fs.unlinkSync(path.join(home,'backups',f));
   assert.ok(s2.backup.files.every(f=>f.name===bname||!before0.includes(f.name)),'今の記録の控えは出さない');
   assert.equal((await api('/api/restore-local',{where:'termux',name:'../token'})).status,400,'控え以外のファイルは読まない');
   assert.equal((await api('/api/restore-local',{where:'termux',name:bname},{})).status,403,'合言葉なしでは戻せない');

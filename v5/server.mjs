@@ -51,11 +51,21 @@ const backup={local:null,drive:null,driveReady:false,folder:null,error:null,shar
 // 控えのファイル名には記録の目印（_c＋8文字）を付ける。古い控えを消すのは同じ目印のものだけ（入れ直した後の新しい記録で、前の記録の控えを消さない・上書きしない）。
 const BACKUP_NAME=/^keirin-v5_[\w.\-]+\.json$/;
 const backupDirs=()=>[{key:'termux',label:'ターマックスの中',dir:path.join(HOME,'backups')},...(fs.existsSync(path.dirname(SHARED))?[{key:'shared',label:'スマホの「ドキュメント／競輪予想Ver5」',dir:SHARED}]:[])];
-// 復元に使える控え：記録の目印ごとに新しいものを1つずつ（今の記録のものは除く）。新しい順に5つまで
+// 控えの中身の目印（最初の出来事の指紋の先頭8文字）と出来事の数。名前に目印が無い古い形式の控えは、中身を読んで調べる（1回読んだら覚えておく）
+const fileInfo=new Map();
+function infoOf(file,name,st){
+  const key=file+'|'+st.mtimeMs+'|'+st.size;if(fileInfo.has(key))return fileInfo.get(key);
+  let chain=/_c([0-9a-f]{8})\.json$/.exec(name)?.[1]||null,count=null;
+  try{const fd=fs.openSync(file,'r'),buf=Buffer.alloc(600);fs.readSync(fd,buf,0,600,0);fs.closeSync(fd);count=+(/"integrity":\{"ok":(?:true|false),"count":(\d+)/.exec(buf.toString('utf8'))?.[1]??NaN)}catch{}
+  if(!chain){try{chain=/"hash":"([0-9a-f]{8})[0-9a-f]{56}"/.exec(fs.readFileSync(file,'utf8'))?.[1]||null}catch{}}
+  const v={chain,count:Number.isFinite(count)?count:null};fileInfo.set(key,v);return v;
+}
+// 復元に使える控え：記録の目印ごとに新しいものを1つずつ（今の記録のもの・中身が空のものは除く）。新しい順に5つまで
 function localBackups(){
   const all=[],cur=sys.chain;
-  for(const d of backupDirs()){try{for(const name of fs.readdirSync(d.dir)){if(!BACKUP_NAME.test(name))continue;const st=fs.statSync(path.join(d.dir,name));
-    all.push({where:d.key,label:d.label,name,at:st.mtime.toISOString(),size:st.size,chain:/_c([0-9a-f]{8})\.json$/.exec(name)?.[1]||'古い形式'})}}catch{}}
+  for(const d of backupDirs()){try{for(const name of fs.readdirSync(d.dir)){if(!BACKUP_NAME.test(name))continue;const file=path.join(d.dir,name),st=fs.statSync(file),i=infoOf(file,name,st);
+    if(!i.chain||i.count===0)continue;
+    all.push({where:d.key,label:d.label,name,at:st.mtime.toISOString(),size:st.size,chain:i.chain,count:i.count})}}catch{}}
   all.sort((a,b)=>b.at.localeCompare(a.at));
   const seen=new Set(),out=[];
   for(const f of all){if(f.chain===cur||seen.has(f.chain))continue;seen.add(f.chain);out.push(f);if(out.length>=5)break}
