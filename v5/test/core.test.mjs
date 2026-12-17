@@ -712,3 +712,14 @@ test('同着で着順が空欄でも、3連単の払戻の組と3連複の払戻
   const s2=new System(emptyState(clock),{now:()=>clock});s2.append('predict',{race});s2.rebuild();
   await assert.rejects(s2.paste(bad),/3連単の払戻と照合できません/);assert.equal(s2.races.get(race.id).result,undefined);
 });
+
+// ── 6.4.0 自己分析：書き出しの先頭に短い要約を置く（ファイル全体を読まなくても成績と学習の状態が分かる）
+test('自己分析：書き出しの先頭（events より前）に短い要約がある。復元にも差し支えない',()=>{
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});sys.append('import',{from:'試験',races});sys.rebuild();
+  const ex=sys.exportJSON(),t=JSON.stringify(ex);
+  assert.ok(t.indexOf('"自己分析"')>0&&t.indexOf('"自己分析"')<t.indexOf('"events"'),'events より前');
+  assert.ok(JSON.stringify(ex.自己分析).length<6000,'短い');
+  assert.equal(ex.自己分析.再現.n,30);assert.ok(ex.自己分析.再現.回収率>=0);
+  assert.equal(System.restore(JSON.parse(t),{now:()=>'2026-12-01T00:00:00Z'}).integrity.ok,true);
+});
