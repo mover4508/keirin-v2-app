@@ -739,3 +739,13 @@ test('区分ごとに買う帯：初めは区分と同じ。替えればその�
   let n=0;for(let i=0;i<800;i++){const c=proposePolicy(policyDefaults,rng(i),{buyBand:5});if(/の区分で買う帯/.test(c.change)){n++;assert.ok(Object.values(c.value.buyBand).every(v=>['堅め','標準','荒れ','見送り'].includes(v)))}}
   assert.ok(n>50,String(n));
 });
+
+// ── 6.5.1 周回予想が2段（競り）でも読む（12/17 四日市4R：1段目 5 4｜2｜3｜7、2段目 6 1）
+test('周回予想が2段でも読み取り、2段目のまとまりは別のラインとして扱う',async()=>{
+  const s=fs.readFileSync(new URL('./fixtures/yokkaichi4-2026-12-17-twolines.txt',import.meta.url),'utf8');
+  const clock='2026-12-17T12:30:00Z',sys=new System(emptyState(clock),{now:()=>clock});
+  const r=await sys.paste(s);assert.equal(r.items[0].state,'予想',r.items[0].error);
+  const race=sys.races.get('2026-12-17|四日市|4'),L=n=>race.riders.find(x=>x.n===n);
+  assert.equal(L(5).linePos,1);assert.equal(L(4).linePos,2);assert.equal(L(6).linePos,1);assert.equal(L(1).linePos,2);assert.equal(L(6).line,L(1).line);assert.notEqual(L(6).line,L(5).line);
+  assert.equal(L(2).linePos,0,'単騎');assert.equal(race.frozen.tickets.length>0,true);
+});
