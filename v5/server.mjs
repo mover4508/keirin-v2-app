@@ -184,6 +184,7 @@ http.createServer(async(req,res)=>{
       if(req.method==='POST'&&url.pathname==='/api/paste'){
         const {text}=JSON.parse(await readBody(req,5e6));
         const out=await serial(async()=>{const r=await sys.paste(text);save();return r});
+        for(const it of out.items||[])if(it.state==='読み取れない')log('読み取れない：'+it.label+'　'+it.error);
         doBackup(out.kind).catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/import'){

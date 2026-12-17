@@ -320,7 +320,8 @@ test('得点0.00：着外だけの出走（落車など）は正しい行とし�
   const m=sys.races.get('2026-12-15|防府|2').riders.find(x=>x.n===6);assert.equal(m.score,null,'0.00は「得点なし」として扱う');
   const bad=t.replace('3.86\t0.00\t0\t0\t0\t1','3.86\t0.00\t1\t0\t0\t0');assert.notEqual(bad,t);
   const s2=new System(emptyState(clock),{now:()=>clock});
-  await assert.rejects(s2.paste(bad),/6番車は競走得点0\.00と直近成績が一致しません/);
+  // 6.3.1から：止めずに理由を出す（読み取れなかった出走表は受け取り途中から外す）
+  const rb=await s2.paste(bad);assert.equal(rb.items[0].state,'読み取れない');assert.match(rb.items[0].error,/6番車は競走得点0\.00と直近成績が一致しません/);assert.equal(s2.races.size,0);
 });
 
 // ── 5.6.0 区分の当たり外れと、区分の決め方の変数
@@ -675,4 +676,22 @@ test('エンジンの中の数（cfg.k）も変数：初めの値では前と同
   // 種類の重み：通りやすい種類ほど多く選ぶ
   let n=0;for(let i=0;i<1000;i++)if(proposeModel(wd({}),rng(i),1,{kindW:{k:20}}).kind==='k')n++;
   assert.ok(n>500,String(n));
+});
+
+// ── 6.3.1 読み取れないページで止まらない：理由を出し、読み取れなかったページだけを外す。そろっているのに止まっていた受け取り途中は、次に貼った時にもう一度試す
+test('貼り付け：オッズ表が読み取れないときは理由を出してオッズ表だけ外す。ほかのレースは止めない。止まっていた受け取り途中も試し直す',async()=>{
+  const A=pages[0],B=pages[1];let clock=new Date(Date.parse(A.close)-3*3600e3).toISOString();
+  const sys=new System(emptyState(clock),{now:()=>clock});
+  const badOdds=A.odds.replace('発売票数:','').replace(/\n3連複\n/,'\n2車複\n');
+  const r1=await sys.paste(A.card+'\n'+badOdds);
+  const it=r1.items.find(x=>x.id===A.id);assert.equal(it.state,'読み取れない',JSON.stringify(it));assert.equal(it.need,'オッズ表');
+  const d=sys.summary().drafts.find(x=>x.id===A.id);assert.deepEqual(d.has,['出走表']);assert.ok(d.error);
+  // 正しいオッズ表を貼れば予想になる
+  const r2=await sys.paste(A.odds);assert.equal(r2.items.find(x=>x.id===A.id).state,'予想');assert.ok(!sys.summary().drafts.some(x=>x.id===A.id));
+  // 出走表とオッズ表がそろったまま止まっていた受け取り途中は、別のレースを貼った時に試し直す
+  clock=new Date(Date.parse(B.close)-3*3600e3).toISOString();
+  const s2=new System(emptyState(clock),{now:()=>clock});
+  const pg=splitPages(B.card+'\n'+B.odds);for(const p of pg)(s2.state.drafts[p.id]??={})[p.kind]=p;
+  const C=pages[2];const r3=await s2.paste(C.card);
+  assert.equal(r3.items.find(x=>x.id===B.id)?.state,'予想','止まっていたレースも予想になる');assert.equal(r3.items.find(x=>x.id===C.id)?.state,'待ち');
 });

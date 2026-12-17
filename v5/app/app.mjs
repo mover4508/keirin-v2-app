@@ -37,7 +37,8 @@ function lastMessage(){
   if(!last)return null;
   const wrap=el('div');
   for(const it of last.items){
-    if(it.state==='待ち')wrap.append(el('p','msg',it.label+' の'+(it.need==='オッズ表'?'出走表':'オッズ表')+'を受け取りました。次に同じレースの'+it.need+'を貼ってください。'));
+    if(it.state==='読み取れない')wrap.append(el('p','msg due',it.label+'：'+it.error+(it.need?'（'+it.need+'をもう一度貼ってください）':'')));
+    else if(it.state==='待ち')wrap.append(el('p','msg',it.label+' の'+(it.need==='オッズ表'?'出走表':'オッズ表')+'を受け取りました。次に同じレースの'+it.need+'を貼ってください。'));
     else if(it.state==='記録済み')wrap.append(el('p','msg',it.race.label+'：すでに予想済みです（オッズが変わっていない、または結果が出ています）。締切前なら、新しいオッズ表を貼ると予想し直します。'));
     else if(it.state==='締切後')wrap.append(el('p','msg',it.race.label+'：締切を過ぎたため、前の予想のままです。'));
     else if(it.state==='更新')wrap.append(el('p','msg '+(it.maybeLate?'due':'ok'),it.race.label+'：最新のオッズで予想し直しました（前の予想も記録に残っています）。'+
@@ -145,7 +146,8 @@ function yoso(m){
   const due=S.pending.filter(v=>v.repasteNow);
   if(due.length){m.append(el('h2',null,'貼り直しどき（締切が近い順）'));m.append(el('p','note','早い時刻のオッズのままの予想です。いまのオッズ表を貼ると、締切直前のオッズで予想し直します。'));
     for(const v of [...due].sort((a,b)=>a.left-b.left))m.append(raceCard(v))}
-  if(S.drafts.length){m.append(el('p','note','受け取り途中：'+S.drafts.map(d=>d.id.replace(/\|/g,' ')+'（'+d.has.join('・')+'）').join('、')))}
+  if(S.drafts.length){m.append(el('p','note','受け取り途中：'+S.drafts.map(d=>d.id.replace(/\|/g,' ')+'（'+(d.has.join('・')||'なし')+'を受け取り済み）').join('、')));
+    for(const d of S.drafts.filter(x=>x.error))m.append(el('p','msg due',d.id.replace(/\|/g,' ')+'：読み取れませんでした（'+d.error+'）'))}
   m.append(el('h2',null,'締切前のおすすめ（自信度の高い順）'));
   if(!S.recommend.length)m.append(el('p','empty','締切前の予想はありません。出走表とオッズ表を貼ると、ここに並びます。'));
   for(const v of S.recommend)m.append(raceCard(v));
