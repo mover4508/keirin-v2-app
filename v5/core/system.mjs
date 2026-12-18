@@ -6,6 +6,7 @@ import {splitPages,readRace,officialResult,resultPages} from './paste.mjs';
 import {readCard} from './card.mjs';
 import {fromV4} from './import.mjs';
 import {replay,predict,settled,timeOf,relTable} from './brain.mjs';
+import {VT_SETTINGS,YARDSTICK,CAL_BINS,poolFor,cutsOf,labelOf,vtSettle,LABELS} from './anaband.mjs';
 import {defaults,engines,withDefaults,engineName} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults} from './policy.mjs';
@@ -17,7 +18,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.7.3';
+export const VERSION='6.8.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -87,6 +88,29 @@ export class System{
     if((L.trials||[]).some(same))return null;
     const t={kind:a.kind,value,change,since:this.state.events.length,progress:0,revert:true,...(a.kind==='model'?{need:Number.isFinite(est.need)?Math.min(est.need,loopParams(L.params).maxFresh):loopParams(L.params).maxFresh}:{needM:est.needM??0})};
     L.trials=[t,...(L.trials||[])];return t;
+  }
+  // 区分→人気帯の並行記録（検証用・6.8.0）の集計。購入候補とは別。
+  //  再現：記録全体を、各レースより前の結果だけで作り直した試算。実際：予想の時に固定した並行記録（6.8.0から）
+  vtSummary(){
+    const B=this.brain,keys=[...new Set(B.vt.hist.map(x=>x.key))].sort();
+    // 結果の物差し（固定）：組ごとの今の境界（円）と、各レースの時点の物差しで分けた実際の割合
+    const lab=new Map();for(const [id,d] of B.derived)if(d.vtRes)lab.set(id,{key:d.vt.key,label:d.vtRes.label});
+    const yard=keys.map(key=>{const h=B.vt.hist.find(x=>x.key===key),p=poolFor(B.vt.hist,key,h.field),c=p?cutsOf(p.pays,YARDSTICK):null,ls=[...lab.values()].filter(x=>x.key===key);
+      return {key,n:B.vt.hist.filter(x=>x.key===key).length,basis:p?.basis||null,cuts:c&&{k:Math.round(c.k),a:Math.round(c.a),o:Math.round(c.o)},share:LABELS.map(l=>ls.filter(x=>x.label===l).length),labeled:ls.length}});
+    // 荒れ見込みの確かさ（較正後の見込みの幅ごと）
+    const rows=[...B.derived.values()].filter(d=>d.vtRes&&d.vt?.state==='判定');
+    const cal=CAL_BINS.slice(0,-1).map((lo,i)=>{const r=rows.filter(d=>d.vt.are>=lo&&d.vt.are<CAL_BINS[i+1]);return {lo,hi:CAL_BINS[i+1],n:r.length,pred:r.length?r.reduce((a,d)=>a+d.vt.are,0)/r.length:null,real:r.length?r.filter(d=>d.vtRes.are).length/r.length:null}});
+    const base=rows.length?rows.filter(d=>d.vtRes.are).length/rows.length:null,brier=a=>rows.reduce((s,d)=>s+(a(d)-(d.vtRes.are?1:0))**2,0)/Math.max(1,rows.length);
+    // 設定ごと・帯ごと：候補を出したレースの割合・点数・的中・払戻・回収率。現行の買い目（同じレース）も並べる
+    const agg=(list)=>VT_SETTINGS.map((s,si)=>{const byBand={};let races=0,cand=0;
+      for(const x of list){races++;const S=x.sets[si];if(S.tickets.length)cand++;
+        for(const t of S.tickets){const b=byBand[t.band]||(byBand[t.band]={pts:0,hit:0,back:0,races:new Set()});b.pts++;b.races.add(x.id);if(t.k===x.k){b.hit++;b.back+=x.pay}}}
+      return {name:s.name,are:s.are,oana:s.oana,races,cand,bands:Object.fromEntries(['上位','中位','穴','大穴'].filter(b=>byBand[b]).map(b=>[b,{pts:byBand[b].pts,races:byBand[b].races.size,hit:byBand[b].hit,back:byBand[b].back,roi:byBand[b].back/(100*byBand[b].pts),hold:byBand[b].races.size<30}]))}});
+    const rec=[...this.races.values()].filter(r=>r.result?.kind==='normal').map(r=>{const d=B.derived.get(r.id);return d?.vt?.state==='判定'?{id:r.id,k:r.result.k,pay:+r.result.pay,type:d.vt.type,sets:d.vt.sets,cur:d.decision}:null}).filter(Boolean);
+    const live=[...this.races.values()].filter(r=>r.result?.kind==='normal'&&r.frozen?.vt?.state==='判定').map(r=>({id:r.id,k:r.result.k,pay:+r.result.pay,type:r.frozen.vt.type,sets:r.frozen.vt.sets,cur:r.frozen}));
+    const byType=list=>Object.fromEntries(['堅め','標準','荒れ'].map(t=>{const l=list.filter(x=>x.type===t),st=l.reduce((a,x)=>a+(x.cur?.tickets?.length||0)*100,0),bk=l.reduce((a,x)=>a+((x.cur?.tickets||[]).some(k=>k.k===x.k)?x.pay:0),0);
+      return [t,{n:l.length,sets:agg(l),current:{stake:st,back:bk,hit:l.filter(x=>(x.cur?.tickets||[]).some(k=>k.k===x.k)).length,roi:st?bk/st:null}}]}));
+    return {yard,settings:VT_SETTINGS,cal,base,brier:{model:brier(d=>d.vt.are),base:brier(()=>base??0)},recalc:byType(rec),live:byType(live),liveN:live.length};
   }
   // 版ごとの成績（6.7.1）：実際の予想を、予想した版（6.6・6.7など）ごとに。買い方や区分を変えた効果を実際のお金で見る
   byVersion(){
@@ -305,6 +329,10 @@ export class System{
     // 関係表（6.7.0）：この区分のそれまでの結果の割合と払戻の中央（予想の時点）
     // 前の版の予想は、そのときの区分（f.type）の関係表を出す（今の方式で作り直した区分とは違うことがある：6.7.1で直した）
     const rel=f?.rel||d?.relAll?.[v.type]||(d?.type===v.type?d?.rel:null);if(rel)v.rel=rel;
+    // 区分→人気帯の並行記録（検証用・6.8.0）：予想の時に固定したもの（無ければ今の方式の再現）
+    const vt=f?.vt||d?.vt;if(vt?.state==='判定'){const st=res?.kind==='normal'?vtSettle(vt,res):null;
+      v.vt={live:!!f?.vt,are:vt.are,oana:vt.oana,top3:vt.top3,yard:vt.yard,key:vt.key,basis:vt.basis,set:vt.sets[0]?{name:vt.sets[0].name,tickets:vt.sets[0].tickets,cuts:vt.sets[0].cuts}:null,label:st?.label||null,hit:st?st.sets[0]?.hit:null}}
+    else if(vt)v.vt={state:vt.state,why:vt.why};
     if(!v.cuts&&(f?.cuts||d?.cuts))v.cuts=f?.cuts||d?.cuts;
     if(f?.ev!=null){v.ev=f.ev;v.pAny=f.pAny}
     else if(d&&tickets.length&&r.odds?.length){const inv=r.odds.reduce((a,o)=>a+1/o.odds,0),pc=calProbs(r.odds.map(o=>(1/o.odds)/inv),d.gamma||1);
@@ -499,7 +527,7 @@ export class System{
         (strong.length?'根拠のある所見：'+strong.map(h=>h.text+'【'+h.v+'】').join('／'):'根拠のある所見はまだありません'),
       意思決定:P.actions.filter(a=>a.who==='システム').map(a=>a.text).join('／')||'いまの方式を続ける',
       実行:'探索ループ'+this.state.loop.rounds+'周・検証中'+this.state.loop.trials.length+'件・採用'+this.adoptions.length+'件'};
-    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),postChecks:this.postChecks(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
+    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,comb:this.brain.comb?.summary()||null,cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
@@ -642,6 +670,7 @@ export class System{
     return {説明:'自己分析（書き出し時点）。成績＝実際に予想した分（Ver.5以降）、再現＝引き継いだ記録も今の方式で予想時点から作り直した試算。予想の確かさ＝予想と市場の外れ具合の差（負なら予想の方が良い）。',
       件数:sum.counts,成績:f(st.live),区分別:Object.fromEntries(Object.entries(st.byType||{}).map(([k,x])=>[k,f(x)])),自信度別:(st.byStar||[]).map(x=>({星:x.s,...f(x)})),
       グレード別:by('grade'),車立別:by('field'),再現:f(st.recalc),再現の区分別:Object.fromEntries(Object.entries(st.recType||{}).map(([k,x])=>[k,f(x)])),
+      並行記録:(()=>{const V=this.vtSummary(),r3=x=>x==null?null:Math.round(1000*x)/1000;return {説明:'区分→人気帯の並行記録（検証用、購入とは別）。結果の物差しは固定（下位25％堅め・中央50％標準・上位25％荒れ、うち上位5％大穴）。再現＝各レースより前の結果だけで作り直した試算、実際＝予想の時に固定した記録（6.8.0から）',結果の物差し:V.yard,荒れ見込みの確かさ:{幅:V.cal.map(c=>({幅:c.lo+'〜'+c.hi,R:c.n,見込み:r3(c.pred),実際:r3(c.real)})),荒れの割合:r3(V.base),外れ具合:{見込み:r3(V.brier.model),いつも同じ割合:r3(V.brier.base)}},再現:V.recalc,実際:V.live,実際のR:V.liveN}})(),
       区分と配当の関係:{説明:'区分ごとの、レースの割合・結果（払戻の3等分）の割合・払戻の中央・買う帯。結果は予想の時点の境目で分けた位置',表:relTable(this.brain.rel).map(x=>({区分:x.type,レース数:x.n,レースの割合:r3(x.ratio),結果の割合:x.share&&{堅め寄り:r3(x.share[0]),標準寄り:r3(x.share[1]),荒れ寄り:r3(x.share[2])},払戻の中央:x.payMed,買う帯:this.pol.buyBand?.[x.type]||x.type}))},
       区分と配当の物差し:{説明:'区分は区分の決め方の値（1番人気の配当＝いちばん低いオッズ×100円など）、結果は払戻。どちらも同じ車立ての過去レースを3等分した境目（円）',...this.kubunScale()},
       日別:(st.daily||[]).slice(-10),予想の確かさ:L.loss,勝った組の帯:L.bands,

@@ -881,3 +881,33 @@ test('戻す案：後検証で前より悪かった変更の前の値を、検�
   const P={alpha:.05,cap:2,free:.5,wealth:.01};rewardWealth(P);assert.equal(P.wealth,.06);
   P.wealth=wealthMax(P);rewardWealth(P);assert.equal(P.wealth,wealthMax(P),'上限は超えない');
 });
+
+// ── 6.8.0 区分→人気帯の並行記録（検証用・購入とは別）
+test('並行記録：同じオッズは同じ帯、合う組がなければ候補なし、物差しは下位25％・上位25％・上位5％',async()=>{
+  const A=await import('../core/anaband.mjs');
+  const pays=Array.from({length:100},(_,i)=>100*(i+1));const y=A.cutsOf(pays,A.YARDSTICK);
+  assert.ok(Math.abs(y.k-2575)<1e-9&&Math.abs(y.a-7525)<1e-9&&Math.abs(y.o-9505)<1e-9);
+  assert.equal(A.labelOf(2000,y),'堅め');assert.equal(A.labelOf(5000,y),'標準');assert.equal(A.labelOf(8000,y),'穴');assert.equal(A.labelOf(9600,y),'大穴');
+  // 同じオッズの組は同じ帯（境界の近くでも二分しない）
+  const L={keys:['a','b','c','d'],odds:[75.3,75.3,75.3,3],pm:[.1,.1,.1,.7],dmed:1,gamma:1};
+  const bands=L.odds.map(o=>A.bandOfCombo(o*100,y));assert.equal(new Set(bands.slice(0,3)).size,1);
+  // 合う組がなければ候補なし（上位人気で穴埋めしない）
+  assert.deepEqual(A.picks({...L,odds:[2,2,2,2]},[.25,.25,.25,.25],'荒れ',y),[]);
+  assert.equal(A.groupKey('ガールズ',7),'ガールズ7車');assert.equal(A.groupKey(undefined,9),'男子9車');
+  assert.equal(A.poolFor([{key:'男子7車',field:7,pay:1}],'男子7車',7),null,'記録が足りなければ未判定');
+});
+test('並行記録：人気帯や穴の条件を変えても、区分と購入の買い目は動かない。物差しはそのレースより前の結果だけ',async()=>{
+  const A=await import('../core/anaband.mjs');
+  const races=Array.from({length:70},(_,i)=>{const r=fake(i,7);r.result.pay=200+((i*37)%50)*90;return r});
+  const B1=replay(races);const keep=structuredClone(A.VT_SETTINGS);
+  A.VT_SETTINGS[0].are=.4;A.VT_SETTINGS[0].oana=.2;A.VT_SETTINGS[0].katame=.1;
+  let B2;try{B2=replay(races)}finally{A.VT_SETTINGS.splice(0,A.VT_SETTINGS.length,...keep)}
+  let judged=0,diff=0;
+  for(const r of races){const a=B1.derived.get(r.id),b=B2.derived.get(r.id);
+    assert.equal(a.type,b.type,'区分は動かない');assert.deepEqual(a.decision.tickets.map(t=>t.k),b.decision.tickets.map(t=>t.k),'購入の買い目は動かない');
+    if(a.vt?.state==='判定'){judged++;if(JSON.stringify(a.vt.sets[0].tickets)!==JSON.stringify(b.vt.sets[0].tickets))diff++}}
+  assert.ok(judged>20,String(judged));assert.ok(diff>0,'検証用の予想目は設定で変わる');
+  // 物差しはそれより前の結果だけ（件数がそのレースより前の確定数と同じ）
+  const list=[...races].sort((a,b)=>Date.parse(a.close||a.at)-Date.parse(b.close||b.at)||a.id.localeCompare(b.id));let before=0;
+  for(const r of list){const d=B1.derived.get(r.id);if(d.vt?.state==='判定')assert.equal(d.vt.yard.n,before);if(r.result?.kind==='normal')before++}
+});
