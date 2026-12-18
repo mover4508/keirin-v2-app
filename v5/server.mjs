@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
@@ -168,6 +168,11 @@ async function doUpdate(){
     const bin=process.env.PREFIX?path.join(process.env.PREFIX,'bin','keirin'):null;
     if(bin)try{fs.copyFileSync(path.join(ROOT,'keirin'),bin);fs.chmodSync(bin,0o755)}catch{}
     save();log('更新しました。新しい版で起動し直します');
+    // 見張り役（supervise.sh）なしで動いていたとき（6.7.2）：終わる前に見張り役を起動しておく（3秒待ってから。前の版が番号を空けるのを待つ）。
+    // 前は、見張り役がアンドロイドに止められていると、更新のあと起動し直されず「接続が拒否されました」になっていた
+    if(!process.env.KEIRIN_SUPERVISED&&!process.env.KEIRIN_NO_RESPAWN)try{const out=fs.openSync(path.join(HOME,'server.log'),'a');
+      spawn('bash',['-c','sleep 3; exec bash "$0"',path.join(ROOT,'supervise.sh')],{detached:true,stdio:['ignore',out,out],env:process.env}).unref();log('見張り役を起動しました')}
+      catch(e){log('見張り役を起動できません：',e.message)}
     setTimeout(()=>process.exit(0),800);
   }finally{update.busy=false}
 }

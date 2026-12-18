@@ -35,4 +35,8 @@ test('画面からの更新：新しい版を知らせ、早送りで更新し�
   assert.equal(await exited,0,'更新したら終える（見張り役が起動し直す）');
   assert.match(fs.readFileSync(path.join(app,'v5/core/system.mjs'),'utf8'),/VERSION='99\.0\.0'/,'新しい版になる');
   assert.equal(JSON.parse(fs.readFileSync(path.join(home,'state.json'),'utf8')).events.length,JSON.parse(before).events.length,'記録はそのまま');
+  // 6.7.2：見張り役なしで動いていても、更新のあと新しい版で起動し直す（見張り役を自分で起動してから終える）
+  t.after(()=>{for(const f of ['v5/supervise.sh','v5/server.mjs'])try{execFileSync('pkill',['-f',path.join(app,f)])}catch{}});
+  let ver=null;for(let i=0;i<60&&ver!=='99.0.0';i++){await new Promise(r=>setTimeout(r,500));try{ver=(await (await fetch(base+'/api/summary',{headers:H})).json()).version}catch{}}
+  assert.equal(ver,'99.0.0','見張り役が新しい版で起動し直す');
 });
