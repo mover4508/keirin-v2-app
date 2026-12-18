@@ -12,12 +12,12 @@ import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults} from './policy.mj
 import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomUpper,signNeed} from './stats.mjs';
 import {racesNeeded} from './stats.mjs';
-import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,compareMode,better,cannotPass,judgeCost,wealthMax,refillWealth} from './explore.mjs';
+import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,compareMode,better,cannotPass,judgeCost,wealthMax,refillWealth,rewardWealth} from './explore.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.7.2';
+export const VERSION='6.7.3';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -79,6 +79,15 @@ export class System{
   }
   // 版の更新で買い方の既定を変えたとき（6.6.0）：探索ループが採用した案と同じく、変えた後の新しい結果で前の既定と比べる（後検証）。
   // 検証中の買い方の案は新しい既定に合わせ直し、同じ変数を動かす案は外す。探索ループが採用した値があるときは、そちらを優先して何もしない。
+  // 後検証で前より悪かった変更を戻す案（6.7.3）：前の値を、検証の先頭に入れる（ほかの案と同じく、この後の新しい結果だけで確かめて採用する）。
+  // 前は「戻す案を試します」と書くだけで、戻す案はたまたま出るのを待っていた
+  revertTrial(a,est={}){
+    const L=this.state.loop,value=structuredClone(a.prev),change='戻す：'+a.change.replace(/^戻す：/,'');
+    const same=t=>t.kind===a.kind&&canonical(a.kind==='model'?withDefaults(t.value):withPolicyDefaults(t.value))===canonical(a.kind==='model'?withDefaults(value):withPolicyDefaults(value));
+    if((L.trials||[]).some(same))return null;
+    const t={kind:a.kind,value,change,since:this.state.events.length,progress:0,revert:true,...(a.kind==='model'?{need:Number.isFinite(est.need)?Math.min(est.need,loopParams(L.params).maxFresh):loopParams(L.params).maxFresh}:{needM:est.needM??0})};
+    L.trials=[t,...(L.trials||[])];return t;
+  }
   // 版ごとの成績（6.7.1）：実際の予想を、予想した版（6.6・6.7など）ごとに。買い方や区分を変えた効果を実際のお金で見る
   byVersion(){
     const g=new Map();
@@ -541,14 +550,17 @@ export class System{
     // 後検証：採用した案が、採用した後の新しい結果でも前の値より悪くないか。外れが多ければ採用の基準を厳しく、少なければ少し緩める（採用の基準も変数）。
     for(const a of (L.post||[]).filter(a=>!a.done&&a.kind===kind)){
       const fresh=ids.filter(id=>(this.resultSeq.get(id)||0)>a.since);if(fresh.length<Pm.rel.minFresh)continue;
-      let ok;
-      if(kind==='model'){const B=replay(races,{cfg:a.prev,pol:this.pol,keep:false}),cmp=compareModel(B.loss,this.brain.loss,fresh);ok=cmp.mean<=0}
-      else{const base=policyOutcome(this.brain.derived,withPolicyDefaults(a.prev),fresh),cur=policyOutcome(this.brain.derived,this.pol,fresh),cmp=comparePolicy(base,cur,fresh,compareMode(withPolicyDefaults(a.prev),this.pol));ok=cmp.candOnly>=cmp.baseOnly&&cmp.candProfit>=cmp.baseProfit}
+      let ok,est;
+      // 戻す案の見積もり（6.7.3）：後検証の新しい結果での差から、判定に要る件数を出しておく（それより前の記録は、変えた時に良く見えた記録なので使わない）
+      if(kind==='model'){const B=replay(races,{cfg:a.prev,pol:this.pol,keep:false}),cmp=compareModel(B.loss,this.brain.loss,fresh);ok=cmp.mean<=0;est={need:racesNeeded(-cmp.mean,cmp.sd,Pm.alpha,Pm.power)}}
+      else{const base=policyOutcome(this.brain.derived,withPolicyDefaults(a.prev),fresh),cur=policyOutcome(this.brain.derived,this.pol,fresh),cmp=comparePolicy(base,cur,fresh,compareMode(withPolicyDefaults(a.prev),this.pol));ok=cmp.candOnly>=cmp.baseOnly&&cmp.candProfit>=cmp.baseProfit;
+        const nm=signNeed(cmp.baseOnly/Math.max(1,cmp.baseOnly+cmp.candOnly),Pm.alpha,Pm.power);est={needM:Number.isFinite(nm)?nm:0}}
       a.done=true;a.ok=ok;a.n=fresh.length;
       const D=(L.post||[]).filter(x=>x.done),bad=D.filter(x=>!x.ok).length,old=Pm.alpha;
       if(D.length>=Pm.postMin){const rate=bad/D.length;Pm.alpha=+(rate>Pm.fdr?old/2:rate<Pm.fdr/2?Math.min(Pm.alphaMax,old*1.5):old).toPrecision(4);
         if(Pm.alpha!==old)L.metaLog=(L.metaLog||[]).concat({round,text:'採用の基準 '+old+'→'+Pm.alpha+'（後検証'+D.length+'件のうち外れ'+bad+'件、目安'+Math.round(100*Pm.fdr)+'%）'}).slice(-50)}
-      return log(ok?'④調整すべきもの':'③直すべきもの','後検証：'+a.change+'は、採用後の新しい'+fresh.length+'Rで'+(ok?'前の値より悪くない':'前の値より悪い（戻す案を探索ループが試します）'));
+      if(!ok)this.revertTrial(a,est);
+      return log(ok?'④調整すべきもの':'③直すべきもの','後検証：'+a.change+'は、採用後の新しい'+fresh.length+'Rで'+(ok?'前の値より悪くない':'前の値より悪い（戻す案を検証の先頭に入れました）'));
     }
     // 検証中の案を、加えた後に出た結果だけで確かめる
     for(const t of [...L.trials].filter(t=>t.kind===kind)){
@@ -564,7 +576,7 @@ export class System{
         const cost=judgeCost('model',0,alpha,Pm.free);if(waitFor(t,cost))continue;
         const B=replay(races,{cfg:t.value,pol:this.pol,keep:false}),cmp=compareModel(this.brain.loss,B.loss,fresh);
         L.tests++;L.trials=L.trials.filter(x=>x!==t);const spent=spend(cost,cmp.p);
-        if(cmp.mean<0&&cmp.p<alpha){const prev=this.cfg;this.append('adopt',{kind:'model',value:t.value,change:t.change,evidence:{n:cmp.n,mean:cmp.mean,p:cmp.p,alpha,wealth:Pm.wealth}});this.rebuild();
+        if(cmp.mean<0&&cmp.p<alpha){const prev=this.cfg;this.append('adopt',{kind:'model',value:t.value,change:t.change,evidence:{n:cmp.n,mean:cmp.mean,p:cmp.p,alpha,wealth:Pm.wealth}});this.rebuild();rewardWealth(Pm);
           L.post=(L.post||[]).concat({kind:'model',prev,value:t.value,change:t.change,since:this.state.events.length,done:false}).slice(-50);
           return log('④調整すべきもの','採用：'+t.change+'（新しい'+cmp.n+'Rで市場との差が改善、'+pText(cmp.p)+'、基準'+pText(alpha)+spent+'）')}
         return log('⑤削除すべきもの','不採用：'+t.change+'（新しい'+cmp.n+'Rで改善を示せず、'+pText(cmp.p)+spent+'）');
@@ -584,7 +596,7 @@ export class System{
         if((cannotPass(m,alpha)||(Number.isFinite(t.needM)&&m<t.needM))&&fresh.length<Pm.maxFresh)continue;
         const cost=judgeCost('policy',m,alpha,Pm.free);if(waitFor(t,cost))continue;
         L.tests++;L.trials=L.trials.filter(x=>x!==t);const spent=spend(cost,cmp.p);
-        if(better(cmp)&&cmp.p<alpha){const prev=this.pol;this.append('adopt',{kind:'policy',value:t.value,change:t.change,evidence:{...cmp,alpha,wealth:Pm.wealth}});this.rebuild();
+        if(better(cmp)&&cmp.p<alpha){const prev=this.pol;this.append('adopt',{kind:'policy',value:t.value,change:t.change,evidence:{...cmp,alpha,wealth:Pm.wealth}});this.rebuild();rewardWealth(Pm);
           L.post=(L.post||[]).concat({kind:'policy',prev,value:withPolicyDefaults(t.value),change:t.change,since:this.state.events.length,done:false}).slice(-50);
           return log('④調整すべきもの','採用：'+t.change+'（比較案だけ'+W(cmp)+cmp.candOnly+'件、現行だけ'+W(cmp)+cmp.baseOnly+'件、片側検定 '+pText(cmp.p)+spent+'）')}
         return log('⑤削除すべきもの','不採用：'+t.change+'（比較案だけ'+W(cmp)+cmp.candOnly+'件、現行だけ'+W(cmp)+cmp.baseOnly+'件、片側検定 '+pText(cmp.p)+spent+'）');

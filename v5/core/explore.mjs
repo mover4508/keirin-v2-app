@@ -205,6 +205,9 @@ export function judgeCost(kind,m,alpha,free){
 }
 // 余裕の上限と、新しい結果での戻り
 export const wealthMax=P=>P.cap*P.alpha/P.free;
+// 採用できたときの戻り（6.7.3）：アルファ投資（Foster・Stine）と同じく、採用1件ごとに基準1回分（α）を戻す。
+// この仕組みは判定のたびに α/（偶然で良く見える確率）を払う（外れの時の α/(1−α) より多い）ので、戻りを足しても誤った採用の割合の抑えは保たれる
+export function rewardWealth(P){P.wealth=+Math.min(wealthMax(P),(P.wealth||0)+P.alpha).toFixed(6);return P}
 export function refillWealth(P,settledCount){
   const max=wealthMax(P);
   if(P.wealth==null||P.seen==null){P.wealth=max;P.seen=settledCount;return P}

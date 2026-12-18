@@ -868,3 +868,16 @@ test('画面の数字（6.7.1）：前の版の予想は、そのときの区分
   assert.ok(checked>=1);
   assert.ok(Array.isArray(s.byVersion())&&Array.isArray(s.postChecks()));
 });
+
+// ── 6.7.3 後検証で悪かった変更は、戻す案を検証の先頭に入れる。採用できたら採用の余裕を基準1回分戻す
+test('戻す案：後検証で前より悪かった変更の前の値を、検証の先頭に入れる（同じ案は重ねない）。採用で余裕が戻る',async()=>{
+  const {rewardWealth,wealthMax}=await import('../core/explore.mjs');
+  const s=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
+  const a={kind:'policy',prev:{...policyDefaults,ptsCap:2},change:'1レースの点数の上限 2点→3点'};
+  const t=s.revertTrial(a,{needM:12});assert.equal(s.state.loop.trials[0],t);assert.equal(t.change,'戻す：1レースの点数の上限 2点→3点');
+  assert.equal(t.value.ptsCap,2);assert.equal(t.needM,12);assert.equal(t.revert,true);
+  assert.equal(s.revertTrial(a,{needM:12}),null,'同じ戻す案は重ねない');
+  const m=s.revertTrial({kind:'model',prev:{x:1},change:'案'},{need:Infinity});assert.ok(Number.isFinite(m.need),'判定に要る件数は上限まで');
+  const P={alpha:.05,cap:2,free:.5,wealth:.01};rewardWealth(P);assert.equal(P.wealth,.06);
+  P.wealth=wealthMax(P);rewardWealth(P);assert.equal(P.wealth,wealthMax(P),'上限は超えない');
+});
