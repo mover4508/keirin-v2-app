@@ -69,9 +69,9 @@ function raceCard(v,{full=false}={}){
   for(const t of v.tickets){const b=el('span','ticket'+(winKeys.includes(t.k)?' hit':''),t.k);b.append(el('small',null,t.odds+'倍'));tk.append(b)}
   if(!v.tickets.length)tk.append(el('span','ticket skip','見送り'));
   c.append(tk);
-  if(v.P!=null)c.append(el('p','line',(v.tickets.length?(v.buyProb==='組み合わせ'?'買い目の当たる見込み（予想と市場の組み合わせ） ':'当たる見込み ')+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake):'見送り（この自信度の点数の下限が0で、基準を満たす組が無いため）')));
+  if(v.P!=null)c.append(el('p','line',(v.tickets.length?(v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う・':'')+(v.buyProb==='組み合わせ'?'買い目の当たる見込み（予想と市場の組み合わせ） ':'当たる見込み ')+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake):'見送り（前の版の予想）')));
   if(v.weather?.sky)c.append(el('p','line','天候 '+v.weather.sky+'・風 '+(v.weather.wind??'—')+'m（予報）'));
-  if(v.ev!=null&&v.source==='v5')c.append(el('p','line','期待値（補正つき）100円あたり'+Math.round(100*v.ev)+'円・1つ以上当たる確率'+pct(v.pAny)));
+  if(v.ev!=null&&v.source==='v5'&&v.tickets.length)c.append(el('p','line','期待値（補正つき）100円あたり'+Math.round(100*v.ev)+'円・1つ以上当たる確率'+pct(v.pAny)));
   // ①区分の見込み（結果の荒れ具合）と、結果が出た後の当たり外れ
   if(v.outlook&&v.status==='結果待ち')c.append(el('p','line','結果の見込み　堅め寄り'+v.outlook[0]+'%・標準寄り'+v.outlook[1]+'%・荒れ寄り'+v.outlook[2]+'%'));
   if(v.resultClass){const k=el('p','line');k.append(document.createTextNode('結果は「'+v.resultClass+'」（払戻 '+yen(v.result.pay)+'）　'),el('span','chip '+(v.kubunHit?'区分一致':'区分外れ'),v.kubunHit?'区分どおり':'区分と違う'));c.append(k)}
@@ -83,7 +83,7 @@ function raceCard(v,{full=false}={}){
   if(v.recalc)c.append(el('p','line','今の方式で再現した場合：'+v.recalc.type+'・'+v.recalc.tickets.map(t=>t.k).join(' ')+(v.recalc.hit?'（的中）':'')));
   if(v.review&&(full||v.status!=='結果待ち')){
     const d=el('details');d.open=full;d.append(el('summary',null,'勝因・敗因'));
-    for(const r of v.review){const x=el('div','review');x.append(el('b',null,r.k+(r.hit?'　的中':'　不的中')));
+    for(const r of v.review){const x=el('div','review');x.append(el('b',null,r.skip?'見送り':r.k+(r.hit?'　的中':'　不的中')));
       x.append(el('div',null,'勝因：'+r.plus));const m=el('div');m.append(el('em',null,'敗因：'),document.createTextNode(r.minus));x.append(m);d.append(x)}
     if(v.next)d.append(el('p','note',v.next));
     c.append(d);
@@ -172,7 +172,7 @@ function seiseki(m){
   const L=S.stats.live;
   if(S.money){const M=S.money,Y=x=>(x<0?'−':'+')+Math.abs(Math.round(x)).toLocaleString('ja-JP')+'円';
     m.append(el('h2',null,'資金管理（期待値と確率から）'));
-    m.append(el('p','note','固定は1点100円だけ。点数や見送りも変数で、探索ループが決めます。ここでは、収支がどれだけ散らばり、どれだけ減りうるかを確率で示します（その時点より前の記録だけで計算）。'));
+    m.append(el('p','note','固定は1点100円と見送りなし（1レース1点以上）。点数は変数で、探索ループが決めます。ここでは、収支がどれだけ散らばり、どれだけ減りうるかを確率で示します（その時点より前の記録だけで計算）。'));
     if(M.plan){const P=M.plan;m.append(el('h3',null,'今日の結果待ち（'+P.races+'R・投資'+P.stake.toLocaleString('ja-JP')+'円）'));
       m.append(el('p','line','1つ以上当たる確率 '+pct(P.pAny)+'・プラスになる確率 '+pct(P.pPlus)));
       m.append(el('p','line','収支の見込み 平均'+Y(P.mean)+'（90%の範囲 '+Y(P.q05)+'〜'+Y(P.q95)+'）'))}
@@ -229,6 +229,7 @@ function seiseki(m){
   const nums=el('div','nums');
   for(const [label,val,cls] of [['的中',L.hit+'／'+L.n+'R',''],['回収率',L.stake?pct(L.roi):'—',''],['投資',yen(L.stake),''],['収支',signed(L.net),L.net>=0?'plus':'minus']]){const b=el('div','num '+cls);b.append(el('b',null,val),el('span',null,label));nums.append(b)}
   m.append(nums);
+  if(L.skip)m.append(el('p','note','見送り '+L.skip+'R（買っていないので、的中・回収率には入れていません）'));
   m.append(el('h3',null,'収支の推移'));
   const cv=S.stats.curve;
   const first=cv.findIndex(x=>x.live!==0);
@@ -274,7 +275,7 @@ function gakushu(m){
     m.append(el('p','note','オッズの高さで4つに分けた実際の回収率（境目は記録から）。理論は市場の確率どおりなら約75%。'));
     m.append(barChart(M.byOdds.map(c=>({label:c.lo+'〜'+c.hi+'倍',value:100*c.actual,cls:'s3',note:'的中'+c.hits})),{format:v=>Math.round(v)+'%'}));
   }
-  if(S.learning.vars?.length){m.append(el('h2',null,'変数の一覧（固定は1点100円だけ）'));
+  if(S.learning.vars?.length){m.append(el('h2',null,'変数の一覧（固定は1点100円と見送りなし）'));
     m.append(el('p','note','値はすべて、記録から計算するか、探索ループが新しい結果で確かめて決めます。手では変えられません。'));
     for(const x of S.learning.vars){const d=el('div','log hyp');d.append(el('span','cat',x.how),document.createTextNode(' '+x.name+'：'+x.value));m.append(d)}
     const ml=S.learning.metaLog||[];if(ml.length){m.append(el('p','note','探索ループが自分の変数を直した記録（新しい順）'));for(const e of [...ml].reverse().slice(0,6))m.append(el('p','note','・'+e.text))}}
@@ -375,6 +376,11 @@ function hozon(m){
     toast(r.out.restored!=null?'これまでの記録を復元しました'+(r.out.added?.races||r.out.added?.results?'（今の記録から足したレース '+r.out.added.races+'・結果 '+r.out.added.results+'）':''):'取り込み '+r.out.added+'R（重複 '+r.out.same+'R・読めない '+r.out.skipped.length+'R）')}catch(e){toast(e.message)}};
   m.append(f);
   m.append(el('h2',null,'動作'));
+  // 6.6.0：新しい版をすぐ確かめる（合流した直後でも、知らせを待たずに更新できる）
+  if(S.server.mode==='ターマックス'){const b=el('button','btn','新しい版を確かめる');
+    b.onclick=async()=>{b.disabled=true;b.textContent='確かめています…';
+      try{const r=await api.updateCheck();S.update=r.update;if(r.update?.available){render();scrollTo(0,0)}else{toast(r.update?.error?'確かめられませんでした：'+r.update.error:'今の版（Ver.'+S.version+'）が最新です')}}
+      catch(e){toast(e.message)}b.disabled=false;b.textContent='新しい版を確かめる'};m.append(b)}
   m.append(el('p','note','Ver.'+S.version+'・'+S.server.mode+'・探索ループ '+Math.round(S.server.loopMs/1000)+'秒ごと（1周'+((S.server.loopLast||0)/1000).toFixed(1)+'秒・計算は5%以内）・出来事 '+S.counts.events+'件'));
 }
 // どのタブでも上に出す知らせ（6.2.0）：新しい版がある／前の記録の控えがある

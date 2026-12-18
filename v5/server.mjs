@@ -145,8 +145,8 @@ const update={current:VERSION,latest:null,available:false,checked:null,error:nul
 const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
 const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
 let checking=null,lastTry=0;
-// 画面を開いたときにも確かめる（前に確かめてから10分たっていれば。通信できなかったときも10分は待つ）。合流してすぐに「更新する」が出るように（6.3.3）
-const checkSoon=()=>{if(checking||process.env.KEIRIN_NO_UPDATE||Date.now()-lastTry<10*60e3)return;lastTry=Date.now();checking=checkUpdate().catch(()=>{}).finally(()=>{checking=null})};
+// 画面を開いたときにも確かめる（前に確かめてから3分たっていれば。通信できなかったときも3分は待つ）。合流してすぐに「更新する」が出るように（6.3.3、6.6.0で10分→3分。保存タブの「新しい版を確かめる」ですぐにも確かめられる）
+const checkSoon=()=>{if(checking||process.env.KEIRIN_NO_UPDATE||Date.now()-lastTry<3*60e3)return;lastTry=Date.now();checking=checkUpdate().catch(()=>{}).finally(()=>{checking=null})};
 async function checkUpdate(){
   if(process.env.KEIRIN_NO_UPDATE||!fs.existsSync(path.join(REPO,'.git')))return;
   const f=await git(['fetch','-q','origin','main']);

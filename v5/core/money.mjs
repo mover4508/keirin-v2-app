@@ -1,7 +1,7 @@
 // 期待値・確率・資金管理。
 // 確率は「補正した確率」＝市場の確率を γ 乗して正規化（人気薄の過大評価の補正。γ はそれまでの勝った組で最も当てはまる値）。
 // 払戻の見込みは、予想時のオッズ×締切までの下がり（それまでの結果の中央）。どれも、その時点より前の記録だけで決める。
-// 固定は1点100円だけ（点数・見送りは変数で、探索ループが決める）。資金管理は「どれだけ減りうるか」を確率で示し、投資を増やさない判断に使う。
+// 固定は1点100円と見送りなし（点数は変数で、探索ループが決める）。資金管理は「どれだけ減りうるか」を確率で示し、投資を増やさない判断に使う。
 import {rng} from './explore.mjs';
 
 export function calProbs(pm,gamma=1){const w=pm.map(p=>p**gamma),z=w.reduce((a,b)=>a+b,0);return w.map(x=>x/z)}
@@ -31,7 +31,7 @@ export function bootstrapROI(rows,{n=5000,seed=2}={}){
 // これまでの収支の流れ：最大の落ち込み、最長の連続不的中
 export function drawdown(rows){
   let net=0,peak=0,dd=0,streak=0,longest=0;
-  for(const x of rows){net+=x.back-x.stake;peak=Math.max(peak,net);dd=Math.max(dd,peak-net);if(x.back>0)streak=0;else longest=Math.max(longest,++streak)}
+  for(const x of rows){if(!x.stake)continue;net+=x.back-x.stake;peak=Math.max(peak,net);dd=Math.max(dd,peak-net);if(x.back>0)streak=0;else longest=Math.max(longest,++streak)}
   return {maxDrawdown:dd,longestMiss:longest,net};
 }
 // 今の買い方を続けた場合の見通し：直近のレース（その時点の買い目）を選び直して n レース分を何度も試し、収支と最大の落ち込みを出す

@@ -45,7 +45,7 @@ textarea{width:100%;min-height:96px;resize:vertical;background:var(--sumi);color
 .race{font:800 17px var(--mincho)}
 .chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:2px;background:var(--sumi3);color:var(--shiro)}
 .chip.堅め{background:var(--ai)}.chip.標準{background:var(--kin);color:var(--sumi)}.chip.荒れ{background:var(--shu)}
-.chip.的中{background:var(--wakatake);color:var(--sumi);font-weight:800}.chip.不的中{background:#4a3f36}.chip.結果待ち{background:var(--fuji)}
+.chip.的中{background:var(--wakatake);color:var(--sumi);font-weight:800}.chip.不的中{background:#4a3f36}.chip.見送り{background:#3a3530;color:#cfc6bb}.chip.結果待ち{background:var(--fuji)}
 .stars{color:var(--kin);letter-spacing:1px;font-size:15px}.stars i{color:#4a3f36;font-style:normal}
 .tickets{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 6px}
 .ticket{font:800 19px var(--gothic);padding:6px 10px;border:2px solid var(--shiro);border-radius:3px;background:var(--sumi)}

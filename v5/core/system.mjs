@@ -10,14 +10,14 @@ import {defaults,engines,withDefaults,engineName} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults} from './policy.mjs';
 import {sha256,canonical} from './sha256.mjs';
-import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomUpper} from './stats.mjs';
+import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,signTest,binomUpper,signNeed} from './stats.mjs';
 import {racesNeeded} from './stats.mjs';
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,compareMode,better,cannotPass,judgeCost,wealthMax,refillWealth} from './explore.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT} from './policy.mjs';
 
-export const VERSION='6.5.2';
+export const VERSION='6.6.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -62,13 +62,29 @@ export function emptyState(now=new Date().toISOString()){
 }
 const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data:ev.data}));
 
+// 版の更新で変えた既定（後検証に登録する）
+const DEFAULT_CHANGES=[{id:'6.6.0',key:'buyBand',prev:{堅め:'堅め',標準:'標準',荒れ:'荒れ'},
+  change:'買い方の既定の変更（Ver.6.6.0）：区分より1段人気寄りの帯から買う（標準の区分は「堅め」、荒れの区分は「標準」の帯。記録239Rの再現で回収率62%→89%）'}];
 export class System{
   constructor(state,{now=()=>new Date().toISOString(),weather=async()=>null}={}){
     if(state?.format!==FORMAT)throw Error('Ver.5の記録ではありません。');
     state.loop??={rounds:0,log:[],counts:{},trials:[],tests:0};state.drafts??={};
     this.state=state;this.now=now;this.weather=weather;
     this.integrity=this.verify();
-    this.materialize();this.rebuild();
+    this.materialize();this.rebuild();this.defaultChanges();
+  }
+  // 版の更新で買い方の既定を変えたとき（6.6.0）：探索ループが採用した案と同じく、変えた後の新しい結果で前の既定と比べる（後検証）。
+  // 検証中の買い方の案は新しい既定に合わせ直し、同じ変数を動かす案は外す。探索ループが採用した値があるときは、そちらを優先して何もしない。
+  defaultChanges(){
+    const L=this.state.loop,done=L.applied||(L.applied=[]);
+    for(const c of DEFAULT_CHANGES){
+      if(done.includes(c.id))continue;done.push(c.id);
+      if(!this.state.events.length||canonical(this.pol[c.key])!==canonical(policyDefaults[c.key]))continue;
+      L.trials=(L.trials||[]).filter(t=>{if(t.kind!=='policy')return true;const raw=t.value?.[c.key];if(raw==null)return true;
+        if(canonical(raw)!==canonical(c.prev))return false;t.value={...t.value,[c.key]:structuredClone(policyDefaults[c.key])};return true});
+      L.post=(L.post||[]).concat({kind:'policy',prev:withPolicyDefaults({...this.pol,[c.key]:structuredClone(c.prev)}),value:structuredClone(this.pol),change:c.change,since:this.state.events.length,done:false}).slice(-50);
+      L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,text:c.change+'。変えた後の新しい結果で前の既定と比べます（後検証）'}).slice(-50);
+    }
   }
   verify(){
     let prev=GENESIS;
@@ -236,9 +252,9 @@ export class System{
     const {hit,back}=payOf(res,tickets);
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade,div:r.div,field:r.riders.length,source:r.source,
       close:this.closeOf(r)?.at||null,closeBasis:this.closeOf(r)?.basis||null,at:r.at,weather:r.weather,votes:d?.votes??null,
-      type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
+      type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,band:f?.band??null,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
       top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engineName(x.id,f.version),w:x.w}))||[],
-      status:!res?'結果待ち':paid(r)?(hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
+      status:!res?'結果待ち':paid(r)?(!tickets.length?'見送り':hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
       result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
       review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[]};
     const c=this.closeOf(r);if(c&&r.source==='v5')v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
@@ -253,7 +269,7 @@ export class System{
     if(r.source==='v4'&&d?.decision)v.recalc={type:d.type,tickets:d.decision.tickets.map(t=>({k:t.k,odds:t.odds})),hit:d.hit};
     return v;
   }
-  // 期待値・確率・資金管理（固定は1点100円だけ。収支の散らばりと落ち込みを確率で示す）
+  // 期待値・確率・資金管理（固定は1点100円と見送りなし。収支の散らばりと落ち込みを確率で示す）
   money(){
     const Ms=loopParams(this.state.loop.params).measure,key=this.state.events.length+'|'+jst(this.now()).slice(0,10)+'|'+JSON.stringify(Ms);
     if(this._money?.key===key)return this._money.v;
@@ -284,7 +300,7 @@ export class System{
     const v={plan,live,recalc,ahead,kelly,calib,byOdds:byOdds.map(({ps,...x})=>x),longPs:byOdds.at(-1)?.ps||[],longHits:byOdds.at(-1)?.hits??0};
     this._money={key,v};return v;
   }
-  // 変数の一覧（固定は1点100円だけ）。how：探索ループ＝新しい結果で確かめて決める／記録から＝その時点の記録から計算／ループ自身＝探索ループが自分で直す
+  // 変数の一覧（固定は1点100円と見送りなし）。how：探索ループ＝新しい結果で確かめて決める／記録から＝その時点の記録から計算／ループ自身＝探索ループが自分で直す
   varsList(){
     const P=this.pol,C=withDefaults(this.cfg),Lp=loopParams(this.state.loop.params),M={...grid,...C.meta},f=x=>Array.isArray(x)?x.map(v=>+(+v).toFixed(3)).join('・'):String(x);
     const L='探索ループ',R='記録から',S='ループ自身';
@@ -292,7 +308,7 @@ export class System{
       {name:'1点の金額',value:'100円',how:'固定'},
       {name:'区分ごとに買う帯',value:Object.entries({堅め:'堅め',標準:'標準',荒れ:'荒れ',...(P.buyBand||{})}).map(([k,v])=>k+'→'+v).join('・'),how:L},
       {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
-      {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限0＝見送りあり）',how:L},
+      {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限は1点＝見送りなし。利用者の決まり）',how:L},
       {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の境目（レースの割合）',value:f(P.typeQ),how:L},
       {name:'買う帯の決め方',value:P.bandBy,how:L},{name:'払戻の荒れ具合の境目（割合）',value:f(P.payQ),how:L},
       {name:'確率の帯の境目',value:f(P.bands)+'（'+P.bandBasis+'）',how:L},
@@ -329,26 +345,26 @@ export class System{
     ];
   }
   // PDCAの評価に使う、確定したVer.5の予想ごとの計画と実績
-  ledger(){return [...this.races.values()].filter(r=>r.frozen&&paid(r)).sort((a,b)=>timeOf(a)-timeOf(b)).map(r=>raceLedger(r,winsOf,this.closeOf(r)?.at))}
+  ledger(){return [...this.races.values()].filter(r=>r.frozen&&paid(r)&&r.frozen.tickets?.length).sort((a,b)=>timeOf(a)-timeOf(b)).map(r=>raceLedger(r,winsOf,this.closeOf(r)?.at))}
   // 成績・学習・計画〜改善の集計（画面と書き出しで共通）
   summary(){
     const all=[...this.races.values()].sort((a,b)=>timeOf(b)-timeOf(a)),now=Date.parse(this.now());
     const views=all.map(r=>this.view(r));
     const live=all.filter(r=>r.frozen&&paid(r)),pending=all.filter(r=>r.frozen&&!r.result);
-    const agg=(rows,tk=r=>r.frozen.tickets)=>{let n=0,hit=0,stake=0,back=0,theory=[],expect=0,gami=0;
-      for(const r of rows){const t=tk(r);if(!t?.length)continue;n++;stake+=100*t.length;const p=payOf(r.result,t);
+    const agg=(rows,tk=r=>r.frozen.tickets)=>{let n=0,hit=0,stake=0,back=0,theory=[],expect=0,gami=0,skip=0;
+      for(const r of rows){const t=tk(r);if(!t?.length){skip++;continue}n++;stake+=100*t.length;const p=payOf(r.result,t);
         if(p.hit){hit++;back+=p.back;if(p.back<=100*t.length)gami++}
         theory.push(Math.min(1,t.reduce((s,x)=>s+(x.pm??0),0)));expect+=t.reduce((s,x)=>s+(x.q??0),0)}
-      return {n,hit,stake,back,net:back-stake,roi:stake?back/stake:0,theoryHits:theory.reduce((a,b)=>a+b,0),theory,modelHits:expect,gami}};
+      return {n,skip,hit,stake,back,net:back-stake,roi:stake?back/stake:0,theoryHits:theory.reduce((a,b)=>a+b,0),theory,modelHits:expect,gami}};
     const L=agg(live);
     const hitTest=L.n?(tooFewHits(L.theory)?'データ不足：現時点では理論より悪いか判断できません':'理論より少ない方向の片側検定 '+pText(poissonBinomLower(L.theory,L.hit))):'まだ確定した予想がありません';
     const byType=Object.fromEntries(TYPES.map(t=>[t,agg(live.filter(r=>r.frozen.type===t))]));
     const byStar=[1,2,3,4,5].map(s=>({s,...agg(live.filter(r=>r.frozen.stars===s))}));
     // 参考：引き継いだ記録を含む全確定レースを、Ver.5の方式で予想時点から再現した成績（実際の購入ではない）
     const rec=all.filter(settled).map(r=>({r,d:this.brain.derived.get(r.id)})).filter(x=>x.d?.decision);
-    const recBy=f=>{const g={n:rec.filter(f).length,hit:0,stake:0,back:0};for(const x of rec.filter(f)){g.hit+=x.d.hit?1:0;g.stake+=x.d.stake;g.back+=x.d.back}g.net=g.back-g.stake;return g};
+    const recBy=f=>{const g={n:rec.filter(f).length,hit:0,stake:0,back:0,skip:0};for(const x of rec.filter(f)){g.hit+=x.d.hit?1:0;g.stake+=x.d.stake;g.back+=x.d.back;if(!x.d.stake)g.skip++}g.net=g.back-g.stake;return g};
     const recType=Object.fromEntries(TYPES.map(t=>[t,recBy(x=>x.d.type===t)])),recStar=[1,2,3,4,5].map(s=>({s,...recBy(x=>x.d.stars===s)}));
-    const recAgg={n:rec.length,hit:rec.filter(x=>x.d.hit).length,stake:rec.reduce((s,x)=>s+x.d.stake,0),back:rec.reduce((s,x)=>s+x.d.back,0)};
+    const recAgg={n:rec.length,skip:rec.filter(x=>!x.d.stake).length,hit:rec.filter(x=>x.d.hit).length,stake:rec.reduce((s,x)=>s+x.d.stake,0),back:rec.reduce((s,x)=>s+x.d.back,0)};
     const v4=all.filter(r=>r.source==='v4'&&settled(r));
     const v4Agg={n:v4.length,hit:v4.filter(r=>r.v4.tickets.some(t=>t.k===r.result.k)).length,stake:v4.reduce((s,r)=>s+100*r.v4.tickets.length,0),back:v4.reduce((s,r)=>s+(r.v4.tickets.some(t=>t.k===r.result.k)?r.result.pay:0),0)};
     const ordered=[...all].reverse(),curve=[];let a=0,b=0,c=0;
@@ -394,6 +410,9 @@ export class System{
       ...(this.integrity.ok?[]:[{cat:'③直すべきもの',text:this.integrity.message}]),
       ...[...this.brain.derived.values()].filter(d=>d.error).length?[{cat:'③直すべきもの',text:'予想を作り直せないレースが'+[...this.brain.derived.values()].filter(d=>d.error).length+'Rあります。'}]:[],
       ...this.state.loop.trials.map(t=>({cat:'④調整すべきもの',text:'検証中：'+t.change+'（新しい結果 '+(t.progress||0)+'R'+(t.wait?'・採用の余裕が戻るのを待っている':'')+'）'})),
+      // 後検証の待ち（6.6.0）：採用した案と、版の更新で変えた既定が、変えた後の新しい結果で前より悪くないか
+      ...(this.state.loop.post||[]).filter(a=>!a.done).map(a=>{const fresh=[...this.races.values()].filter(r=>settled(r)&&(this.resultSeq.get(r.id)||0)>a.since).length,min=loopParams(this.state.loop.params).rel.minFresh;
+        return {cat:'④調整すべきもの',text:'後検証中：'+a.change+'（変えた後の新しい結果 '+fresh+'R・'+min+'Rで前と比べる）'}}),
       ...(engineOff.length?[{cat:'②増やすべきもの',text:'まだ予想に使っていないエンジン'+engineOff.length+'個（'+engineOff.slice(0,3).join('・')+(engineOff.length>3?'など':'')+'）。探索ループが、これまでの記録で選別し、その後の新しい結果で確かめてから使い始めます。'}]:[]),
       ...(engineLow.length?[{cat:'⑤削除すべきもの',text:'ほとんど効いていないエンジン'+engineLow.length+'個（'+engineLow.slice(0,5).join('・')+(engineLow.length>5?'など':'')+'）。結果で戻ることがあるため、消さずに下限の重みで残しています。'}]:[]),
       {cat:'⑥メタループ',text:'メタループ'+meta.levels+'段・探索ループ'+this.state.loop.rounds+'周（上限なし）'}
@@ -515,12 +534,17 @@ export class System{
       }else{
         const base=policyOutcome(this.brain.derived,this.pol,fresh),cand=policyOutcome(this.brain.derived,withPolicyDefaults(t.value),fresh),cmp=comparePolicy(base,cand,fresh,compareMode(this.pol,withPolicyDefaults(t.value)));
         const m=cmp.candOnly+cmp.baseOnly,need=Math.ceil(Math.log2(1/alpha));
+        // 判定に要る違いの件数（6.6.0）：選別での勝つ割合から、見分けられる確率が power 以上になる件数を見積もる（前の版で加えた案は、加えた時点までの記録で見積もり直す）
+        if(t.needM==null){const past=ids.filter(id=>(this.resultSeq.get(id)||0)<=t.since),c0=comparePolicy(policyOutcome(this.brain.derived,this.pol,past),policyOutcome(this.brain.derived,withPolicyDefaults(t.value),past),past,cmp.mode);
+          t.needM=signNeed(c0.candOnly/Math.max(1,c0.candOnly+c0.baseOnly),Pm.alpha,Pm.power)}
+        if(!Number.isFinite(t.needM)){L.trials=L.trials.filter(x=>x!==t);
+          return log('⑤削除すべきもの','見送り：'+t.change+'（今の買い方と、加えた時点までの記録で比べ直すと、見分けるのに要る件数が多すぎる。採用の余裕も枠も使わずに見送ります）')}
         // 差がほとんど出ない案は、判断までに長くかかりすぎるので見送る（ほかの案を検証できるように枠を空ける）
         if(fresh.length>=Pm.rel.minFresh&&(m===0?fresh.length>=Pm.rel.zeroFresh:need/(m/fresh.length)>Pm.rel.factor*ids.length)){
           L.trials=L.trials.filter(x=>x!==t);
           return log('⑤削除すべきもの','見送り：'+t.change+'（新しい'+fresh.length+'Rで違いが出たのは'+m+'件。判断までに長くかかりすぎるため、枠を空けます）');
         }
-        if(cannotPass(m,alpha)&&fresh.length<Pm.maxFresh)continue;
+        if((cannotPass(m,alpha)||(Number.isFinite(t.needM)&&m<t.needM))&&fresh.length<Pm.maxFresh)continue;
         const cost=judgeCost('policy',m,alpha,Pm.free);if(waitFor(t,cost))continue;
         L.tests++;L.trials=L.trials.filter(x=>x!==t);const spent=spend(cost,cmp.p);
         if(better(cmp)&&cmp.p<alpha){const prev=this.pol;this.append('adopt',{kind:'policy',value:t.value,change:t.change,evidence:{...cmp,alpha,wealth:Pm.wealth}});this.rebuild();
@@ -550,8 +574,10 @@ export class System{
     const c=proposePolicy(this.pol,r,focus,Pm.steps.policy,Pm.mv),base=policyOutcome(this.brain.derived,this.pol,ids),cand=policyOutcome(this.brain.derived,c.value,ids),cmp=comparePolicy(base,cand,ids,compareMode(this.pol,c.value));
     const dup=L.trials.some(t=>t.kind==='policy'&&canonical(withPolicyDefaults(t.value))===canonical(withPolicyDefaults(c.value)));
     screened('policy',better(cmp),c.scaled);if(better(cmp)&&!dup&&!slotsFor('policy'))full();
+    const needM=signNeed(cmp.candOnly/Math.max(1,cmp.candOnly+cmp.baseOnly),Pm.alpha,Pm.power),needR=Math.ceil(needM/Math.max(1e-9,(cmp.candOnly+cmp.baseOnly)/Math.max(1,cmp.n)));
+    if(better(cmp)&&!dup&&needR>Pm.maxFresh)return log('⑥メタループ','選別：'+c.change+'（これまでの'+cmp.n+'Rで良いが、差が小さく、新しい結果で見分けるには約'+(Number.isFinite(needR)?needR.toLocaleString('ja-JP'):'—')+'R必要（上限'+Pm.maxFresh+'R）。検証しない）');
     if(better(cmp)&&!dup&&slotsFor('policy')){
-      L.trials.push({kind:'policy',value:c.value,change:c.change,since:this.state.events.length,progress:0});
+      L.trials.push({kind:'policy',value:c.value,change:c.change,since:this.state.events.length,progress:0,needM});
       return log('②増やすべきもの','検証に加えた：'+c.change+'（これまでの'+cmp.n+'Rで比較案だけ'+W(cmp)+cmp.candOnly+'件、現行だけ'+W(cmp)+cmp.baseOnly+'件、収支'+(cmp.candProfit-cmp.baseProfit)+'円）')}
     return log('⑥メタループ','選別：'+c.change+'（比較案だけ'+W(cmp)+cmp.candOnly+'件、現行だけ'+W(cmp)+cmp.baseOnly+'件）');
   }
@@ -559,7 +585,7 @@ export class System{
   // 自己分析（6.4.0）：AIや人が最初に読む短い要約。書き出しの先頭に置くので、ファイル全体を読まなくても（ドライブの一覧の抜き書きでも）成績と学習の状態が分かる
   analysis(sum=this.summary()){
     const st=sum.stats,L=sum.learning,r3=x=>Math.round(x*1000)/1000;
-    const f=x=>x&&{n:x.n,的中:x.hit,投資:x.stake,払戻:x.back,回収率:x.stake?r3(x.back/x.stake):0,...(x.gami!=null?{取りガミ:x.gami}:{})};
+    const f=x=>x&&{n:x.n,...(x.skip?{見送り:x.skip}:{}),的中:x.hit,投資:x.stake,払戻:x.back,回収率:x.stake?r3(x.back/x.stake):0,...(x.gami!=null?{取りガミ:x.gami}:{})};
     const live=sum.races.filter(v=>v.source==='v5'&&v.result&&v.stake>0);
     const by=key=>{const m={};for(const v of live){const k=String(v[key]);const o=m[k]||(m[k]={n:0,的中:0,投資:0,払戻:0});o.n++;if(v.status==='的中')o.的中++;o.投資+=v.stake;o.払戻+=v.back||0}
       for(const o of Object.values(m))o.回収率=o.投資?r3(o.払戻/o.投資):0;return m};
