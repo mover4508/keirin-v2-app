@@ -27,8 +27,11 @@ export const policyDefaults=Object.freeze({
   //  ・見送りなしのほかの組み合わせ（標準・荒れとも堅め）は89.4%（前半94.0%・後半84.4%）で差はわずか。前半と後半の差が小さく、的中の多い方を選んだ
   //  ・後検証（変えた後の新しい結果で前の既定と比べる）に登録する
   buyBand:{堅め:'堅め',標準:'堅め',荒れ:'標準'},
-  typeQ:[1/3,2/3],       // ①区分の境目：レースを混戦度（または荒れ具合の見込み）の順に並べた時の割合
-  payQ:[1/3,2/3],        // 払戻の荒れ具合の境目：それまでの払戻を並べた時の割合（買う帯と、区分の当たり外れの物差し）
+  // ①区分の割合（6.7.0で共通にした）：堅め｜標準、標準｜荒れの境目を、並べたときの割合で決める。
+  // 区分（1番人気の配当などを並べる）・結果（払戻を並べる）・買う帯（払戻の見込み）は同じ割合で分ける（利用者の指示：区分の割合・オッズ・配当の関係をしっかり組み込む）。
+  // 例：[1/3,2/3]なら、区分も結果も3分の1ずつ。探索ループはこの1つの割合を動かす
+  typeQ:[1/3,2/3],
+  payQ:[1/3,2/3],        // 結果（払戻）の境目の割合。区分の割合（typeQ）といつも同じ（withPolicyDefaults でそろえる）
   starQ:[.2,.4,.6,.8],   // ②自信度★の境目：これまでの★の元の値（期待値など）を並べた時の割合
   starInit:[.9,1,1.15,1.3], // 記録が少ない間の★の境目（★の元が有利さ＝予想÷市場のとき。ほかの元では★3）
   // ②自信度★の元：「期待値」（補正した確率×オッズ×締切までの下がり、買い目の平均）・「有利さ」（予想÷市場）・「当たる確率」（補正した確率の合計）。
@@ -55,6 +58,8 @@ export function addDrift(pools,votes,samples){for(const v of samples)for(const k
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
   x.buyBand=Object.fromEntries(['堅め','標準','荒れ'].map(t=>{const b=x.buyBand?.[t];return [t,['堅め','標準','荒れ'].includes(b)?b:t]}));
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));
+  // 区分の割合は共通（6.7.0）：結果（払戻）と買う帯の境目も、区分と同じ割合で分ける
+  if(Array.isArray(x.typeQ))x.payQ=[...x.typeQ];
   return x};
 // 帯を決める累積の確率。人気順（オッズの順）に並べ、市場または予想の確率を足していく。
 export function cumFor(ctx,q,pol){

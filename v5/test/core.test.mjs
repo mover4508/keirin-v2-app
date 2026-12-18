@@ -842,3 +842,19 @@ test('区分の物差しの画面と後検証：レースに1番人気の配当�
   const sc=s2.kubunScale();assert.equal(sc.by,'1番人気の配当');assert.ok(sc.rows.find(x=>x.field===7).typeCuts.length===2);
   assert.ok(s2.analysis().区分と配当の物差し.rows.length>=1);
 });
+test('区分の割合は共通：区分・結果（払戻）・買う帯を同じ割合で分ける。探索ループも1つの割合を動かす',()=>{
+  assert.deepEqual(withPolicyDefaults({typeQ:[.3,.6],payQ:[.5,.8]}).payQ,[.3,.6]);
+  assert.ok(!POLICY_KINDS.includes('payQ'));
+  let n=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/①区分の割合/.test(c.change)){n++;assert.deepEqual(c.value.payQ,c.value.typeQ)}}
+  assert.ok(n>20,String(n));
+});
+test('区分と配当の関係表：区分ごとに、それより前の結果の割合と払戻の中央を学ぶ（予想の時点の値）',async()=>{
+  const {relTable}=await import('../core/brain.mjs');
+  const races=Array.from({length:60},(_,i)=>fake(i,7));const B=replay(races);
+  const list=[...races].sort((a,b)=>Date.parse(a.close||a.at)-Date.parse(b.close||b.at)||a.id.localeCompare(b.id));
+  let seen={堅め:0,標準:0,荒れ:0},checked=0;
+  for(const r of list){const d=B.derived.get(r.id);if(d.rel){assert.equal(d.rel.n,seen[d.type],'それより前の同じ区分の件数');assert.ok(Math.abs(d.rel.share.reduce((a,b)=>a+b,0)-1)<1e-9);checked++}
+    if(r.result?.kind==='normal'&&d.cuts)seen[d.type]++}
+  assert.ok(checked>20,String(checked));
+  const T=relTable(B.rel);assert.equal(T.length,3);assert.ok(Math.abs(T.reduce((a,x)=>a+x.ratio,0)-1)<1e-9);assert.ok(T.every(x=>!x.n||x.payMed>0));
+});
