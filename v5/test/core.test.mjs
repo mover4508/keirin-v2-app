@@ -215,7 +215,8 @@ test('貼り直し：締切前は最新のオッズで予想し直し、結果�
   assert.equal(sys.integrity.ok,true);
   const re=System.restore({format:'keirin-v5',events:sys.state.events,exportedAt:clock},{now:()=>clock});
   assert.equal(re.races.get(p.id).at,at(-10),'記録から作り直しても同じ');
-  assert.equal(re.summary().pdca.do.repaste,1);
+  // 購入する区分（荒れ専門）のレースだけ、PDCAの実行の記録（お金の記録）に入る
+  assert.equal(re.summary().pdca.do.repaste,re.races.get(p.id).frozen.tickets.length?1:0);
 });
 test('PDCA：計画と実績の差を、的中のずれとオッズの下がりに分ける',()=>{
   const mk=(id,type,P,tickets,res)=>({id,date:'2026-12-14',at:'2026-12-14T01:00:00Z',frozen:{type,stars:3,P,stake:100*tickets.length,tickets},result:res});
@@ -910,4 +911,18 @@ test('並行記録：人気帯や穴の条件を変えても、区分と購入�
   // 物差しはそれより前の結果だけ（件数がそのレースより前の確定数と同じ）
   const list=[...races].sort((a,b)=>Date.parse(a.close||a.at)-Date.parse(b.close||b.at)||a.id.localeCompare(b.id));let before=0;
   for(const r of list){const d=B1.derived.get(r.id);if(d.vt?.state==='判定')assert.equal(d.vt.yard.n,before);if(r.result?.kind==='normal')before++}
+});
+test('荒れ専門の運用（6.8.0）：購入候補は荒れの区分だけ（1点以上）。堅め・標準は予想と並行記録だけ。探索ループは購入する区分を動かさない',async()=>{
+  const {applyScope,inScope}=await import('../core/policy.mjs');
+  assert.deepEqual(policyDefaults.buyTypes,['荒れ']);
+  assert.deepEqual(withPolicyDefaults({buyTypes:['x']}).buyTypes,['荒れ']);assert.deepEqual(withPolicyDefaults({buyTypes:['堅め','荒れ']}).buyTypes,['堅め','荒れ']);
+  for(let i=0;i<20;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm;
+    for(const t of ['堅め','標準']){const d=applyScope(decide(ctx,q,t,policyDefaults,1,3),t,policyDefaults);assert.ok(d.outOfScope&&!d.tickets.length&&d.stake===0)}
+    const a=applyScope(decide(ctx,q,'荒れ',policyDefaults,1,3),'荒れ',policyDefaults);assert.ok(!a.outOfScope&&a.tickets.length>=1,'荒れは見送りなし')}
+  assert.ok(inScope('荒れ',policyDefaults)&&!inScope('堅め',policyDefaults));
+  for(let i=0;i<2000;i++){const c=proposePolicy(policyDefaults,rng(i));assert.deepEqual(c.value.buyTypes,['荒れ'])}
+  // 自信度の順位は、買わない区分も含めた全レースで数える（買わない区分の値0で順位がずれない）
+  const races=Array.from({length:40},(_,i)=>fake(i,7)),B=replay(races);
+  assert.equal(B.edges.length,races.length);
+  for(const r of races){const d=B.derived.get(r.id);if(d.type!=='荒れ')assert.ok(d.decision.outOfScope&&!d.decision.tickets.length)}
 });

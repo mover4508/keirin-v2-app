@@ -317,8 +317,8 @@ export class System{
       close:this.closeOf(r)?.at||null,closeBasis:this.closeOf(r)?.basis||null,at:r.at,weather:r.weather,votes:d?.votes??null,
       type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,band:f?.band??null,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
       top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engineName(x.id,f.version),w:x.w}))||[],
-      version:f?.version||null,
-      status:!res?'結果待ち':paid(r)?(!tickets.length?'見送り':hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
+      version:f?.version||null,outOfScope:!!f?.outOfScope,
+      status:!res?'結果待ち':paid(r)?(!tickets.length?(f?.outOfScope?'購入なし':'見送り'):hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
       result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
       review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[]};
     const c=this.closeOf(r);if(c&&r.source==='v5')v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
@@ -383,6 +383,7 @@ export class System{
       {name:'区分ごとに買う帯',value:Object.entries({堅め:'堅め',標準:'標準',荒れ:'荒れ',...(P.buyBand||{})}).map(([k,v])=>k+'→'+v).join('・'),how:L},
       {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
       {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限は1点＝見送りなし。利用者の決まり）',how:L},
+      {name:'購入する区分（利用者の運用：荒れ専門）',value:(P.buyTypes||['荒れ']).join('・'),how:'利用者が決める（探索ループは動かさない）'},
       {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の割合（区分・結果・買う帯で共通）',value:f(P.typeQ),how:L},
       {name:'買う帯の決め方',value:P.bandBy,how:L},
       {name:'確率の帯の境目',value:f(P.bands)+'（'+P.bandBasis+'）',how:L},
@@ -492,7 +493,7 @@ export class System{
       {cat:'⑥メタループ',text:'メタループ'+meta.levels+'段・探索ループ'+this.state.loop.rounds+'周（上限なし）'}
     ];
     // おすすめ：自信度の高い順、同じ★なら★の元の値（期待値など）の高い順
-    const recommend=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&open(v)).sort((x,y)=>y.stars-x.stars||(y.starValue??0)-(x.starValue??0));
+    const recommend=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&open(v)&&!v.outOfScope).sort((x,y)=>y.stars-x.stars||(y.starValue??0)-(x.starValue??0));
     const gap=this.roundGap(),pendingLate=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&v.close&&Date.parse(v.close)<now).length;
     const binomLower=(n,k,q)=>k>=n?1:1-binomUpper(n,k+1,q),M=this.money();
     // ①区分の当たり外れ（全記録・その時点の学習で分けた区分）。見込みは補正つき（人気薄の過大評価と締切までの下がり）、理論は予想時のオッズのまま。
@@ -518,7 +519,7 @@ export class System{
     {const h=P.hyp.find(x=>x.key==='model'),k=P.plan.find(x=>x.name==='予想の確かさ');if(h&&k)k.check='【'+h.v+'】'+k.check}
     for(const d of diag){const h=d.key&&P.hyp.find(x=>x.key===d.key);if(h)d.text='【'+h.v+'】'+d.text}
     // 貼り直しどき：締切まで1レース分の間隔を切ったのに、早い時刻のオッズのままの予想
-    for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap}
+    for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap&&!v.outOfScope}
     // システム全体のOODA（いまの1周）
     const T=P.check.totals,worstCause=[...P.check.causes].sort((a,b)=>a.yen-b.yen)[0];
     const strong=P.hyp.filter(h=>h.v==='採用'||h.v==='条件付き採用');
@@ -662,7 +663,7 @@ export class System{
   // 自己分析（6.4.0）：AIや人が最初に読む短い要約。書き出しの先頭に置くので、ファイル全体を読まなくても（ドライブの一覧の抜き書きでも）成績と学習の状態が分かる
   analysis(sum=this.summary()){
     const st=sum.stats,L=sum.learning,r3=x=>Math.round(x*1000)/1000;
-    const f=x=>x&&{n:x.n,...(x.skip?{見送り:x.skip}:{}),的中:x.hit,投資:x.stake,払戻:x.back,回収率:x.stake?r3(x.back/x.stake):0,...(x.gami!=null?{取りガミ:x.gami}:{})};
+    const f=x=>x&&{n:x.n,...(x.skip?{購入なし:x.skip}:{}),的中:x.hit,投資:x.stake,払戻:x.back,回収率:x.stake?r3(x.back/x.stake):0,...(x.gami!=null?{取りガミ:x.gami}:{})};
     const live=sum.races.filter(v=>v.source==='v5'&&v.result&&v.stake>0);
     const by=key=>{const m={};for(const v of live){const k=String(v[key]);const o=m[k]||(m[k]={n:0,的中:0,投資:0,払戻:0});o.n++;if(v.status==='的中')o.的中++;o.投資+=v.stake;o.払戻+=v.back||0}
       for(const o of Object.values(m))o.回収率=o.投資?r3(o.払戻/o.投資):0;return m};

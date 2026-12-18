@@ -3,7 +3,7 @@
 // 2) 検証：選別で良かった案だけを「検証中」に加え、その後に結果が出たレースだけで、今の方式と比べる（後から選んだ有利を消す）。
 // 3) 採用：検証で、何回試しても誤採用が全体で5%を超えない基準を下回ったときだけ、自動で切り替える。
 import {replay,settled} from './brain.mjs';
-import {decide,driftFactor,addDrift,stars,starValues,STAR_BASES,classify,payCuts,payClass,policyDefaults,SEED,PTS_MIN} from './policy.mjs';
+import {decide,driftFactor,addDrift,stars,starValues,STAR_BASES,classify,payCuts,payClass,policyDefaults,SEED,PTS_MIN,applyScope} from './policy.mjs';
 import {engines,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {pairedLess,signTest,alphaFor,pText,binomUpper} from './stats.mjs';
@@ -150,7 +150,7 @@ export function policyOutcome(derived,pol,ids){
       const cuts=payCuts(pays,d.field,pq,N.pay),L={...d.lite,cuts,dmed};
       const qb=pol.buyProb==='予想'||!L.qc?L.q:L.qc;
       const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,qb,type,pol,drift);e0=starValues(first,L)[sb];
-      if(want.has(id)){const dec=decide(L,qb,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),hit=dec.tickets.some(t=>t.k===L.result.k);
+      if(want.has(id)){const dec=applyScope(decide(L,qb,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),type,pol),hit=dec.tickets.some(t=>t.k===L.result.k);
         const c=payClass(+L.result.pay,cuts);
         out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c})}
     }

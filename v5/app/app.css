@@ -142,3 +142,4 @@ details.fold.day>summary{font-family:var(--gothic);font-size:14.5px;font-weight:
 .nums.three .num b{font-size:19px}
 .prow .ptime.plus{color:var(--wakatake);font-weight:700}.prow .ptime.minus{color:var(--shu);font-weight:700}
 .line.strong{font-weight:800}
+.chip.購入なし{background:#3a3530;color:#cfc6bb}

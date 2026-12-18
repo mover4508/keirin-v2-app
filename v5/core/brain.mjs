@@ -4,7 +4,7 @@ import {context,runEngines,Memory,defaults,remember,withDefaults,useMask} from '
 import {Combiner} from './stat.mjs';
 import {Meta} from './meta.mjs';
 import {calProbs} from './money.mjs';
-import {classify,decide,stars,starValues,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,payClass,outlookP,SEED,gammaGrid} from './policy.mjs';
+import {classify,decide,stars,starValues,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,payClass,outlookP,SEED,gammaGrid,applyScope} from './policy.mjs';
 
 // 区分と配当の関係表（6.7.0）：区分ごとに、それまでの結果（払戻の3等分のどこか）の割合と払戻の中央を学ぶ。
 // 予想のときは、そのレースより前の記録だけを使う（区分の割合・オッズ（1番人気の配当）・配当を1つの表でつなぐ）
@@ -42,7 +42,7 @@ function step(r,B){
   // ②自信度は、まず指針どおり（1〜3点）に選んだときの有利さで決め、③その自信度に合わせて点数と買い目を決める
   const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ,N.drift),first=decide(ctx,qb,cls.type,B.pol,drift);
   const basis=B.pol.starBasis||'期待値',sv=starValues(first,{keys:ctx.keys,pm:ctx.pm,odds:ctx.odds,gamma,dmed:med}),star=stars(sv[basis],B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
-  const decision=decide(ctx,qb,cls.type,B.pol,drift,star);
+  const decision=applyScope(decide(ctx,qb,cls.type,B.pol,drift,star),cls.type,B.pol);
   // 区分→人気帯の並行記録（検証用・6.8.0）：購入候補とは別に、区分ごとの人気帯から選んだ予想目と荒れ見込みを記録する（そのレースより前の結果だけ）
   let vt=null;try{vt=vtFor({keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,gamma,dmed:med},qb,cls.type,groupKey(r.div,ctx.field),ctx.field,B.vt.hist,B.vt.cal)}catch(e){vt={state:'未判定',why:e.message}}
   return {ctx,logs,trace,q,qc,cls,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts,gamma,vt};
@@ -107,6 +107,6 @@ export function predict(B,race){
   for(const t of decision.tickets){const i=ctx.keys.indexOf(t.k);t.pc=pc[i];t.ev=pc[i]*ctx.odds[i]*dm}
   const evRace=decision.tickets.reduce((a,t)=>a+t.ev,0)/Math.max(1,decision.tickets.length);
   return {ev:evRace,pAny:decision.tickets.reduce((a,t)=>a+t.pc,0),gamma:ctx.gamma,dmed:dm,type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,fav:ctx.fav,cuts:ctx.cuts,rel:relOf(B.rel,cls.type),by:cls.by,value:cls.value,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
-    tickets:decision.tickets,band:decision.band??null,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
+    tickets:decision.tickets,band:decision.band??null,outOfScope:!!decision.outOfScope,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
     outlook:oP,vt,candidates:decision.candidates,drift:decision.drift,pts:[B.pol.ptsMin?.[star-1]??1,Math.max(B.pol.ptsMin?.[star-1]??1,B.pol.ptsMax?.[star-1]??3)],top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }

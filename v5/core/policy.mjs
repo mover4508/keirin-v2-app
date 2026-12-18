@@ -27,6 +27,9 @@ export const policyDefaults=Object.freeze({
   //  ・見送りなしのほかの組み合わせ（標準・荒れとも堅め）は89.4%（前半94.0%・後半84.4%）で差はわずか。前半と後半の差が小さく、的中の多い方を選んだ
   //  ・後検証（変えた後の新しい結果で前の既定と比べる）に登録する
   buyBand:{堅め:'堅め',標準:'堅め',荒れ:'標準'},
+  // 購入する区分（利用者の運用、2026-12-19「荒れ専門運用」）：この区分のレースだけ購入候補を出す。ほかの区分も予想・並行記録・学習はする。
+  // 利用者が決める運用なので、探索ループは動かさない。見送りなしは、購入する区分のレースに当てはまる
+  buyTypes:['荒れ'],
   // ①区分の割合（6.7.0で共通にした）：堅め｜標準、標準｜荒れの境目を、並べたときの割合で決める。
   // 区分（1番人気の配当などを並べる）・結果（払戻を並べる）・買う帯（払戻の見込み）は同じ割合で分ける（利用者の指示：区分の割合・オッズ・配当の関係をしっかり組み込む）。
   // 例：[1/3,2/3]なら、区分も結果も3分の1ずつ。探索ループはこの1つの割合を動かす
@@ -58,6 +61,8 @@ export function addDrift(pools,votes,samples){for(const v of samples)for(const k
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
   x.buyBand=Object.fromEntries(['堅め','標準','荒れ'].map(t=>{const b=x.buyBand?.[t];return [t,['堅め','標準','荒れ'].includes(b)?b:t]}));
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));
+  // 購入する区分（6.8.0）：区分でない値は外す。空なら荒れ（利用者の運用）
+  x.buyTypes=Array.isArray(x.buyTypes)?x.buyTypes.filter(t=>['堅め','標準','荒れ'].includes(t)):['荒れ'];if(!x.buyTypes.length)x.buyTypes=['荒れ'];
   // 区分の割合は共通（6.7.0）：結果（払戻）と買う帯の境目も、区分と同じ割合で分ける
   if(Array.isArray(x.typeQ))x.payQ=[...x.typeQ];
   return x};
@@ -69,6 +74,9 @@ export function cumFor(ctx,q,pol){
   return cum;
 }
 export const TYPES=['堅め','標準','荒れ'];
+// 購入する区分でなければ、購入候補を出さない（予想・自信度の元・並行記録は残す）。自信度の順位は全レースで数えたまま
+export function inScope(type,pol){return !pol?.buyTypes||pol.buyTypes.includes(type)}
+export function applyScope(dec,type,pol){return inScope(type,pol)?dec:{...dec,tickets:[],P:0,edge:0,expected:0,stake:0,skip:true,outOfScope:true}}
 const quant=(a,p)=>{const x=[...a].sort((a,b)=>a-b);if(!x.length)return null;const i=(x.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return x[lo]+(x[hi]-x[lo])*(i-lo)};
 
 // ①区分：オッズの散らばり（混戦度：0＝1組に集中、1＝全組均等）を、同じ車立ての過去レースの3等分で分ける。

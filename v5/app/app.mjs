@@ -66,10 +66,10 @@ function raceCard(v,{full=false}={}){
   const tk=el('div','tickets');
   const winKeys=v.result?.wins?v.result.wins.map(w=>w.k):v.result?.k?[v.result.k]:[];
   for(const t of v.tickets){const b=el('span','ticket'+(winKeys.includes(t.k)?' hit':''),t.k);b.append(el('small',null,t.odds+'倍'));tk.append(b)}
-  if(!v.tickets.length)tk.append(el('span','ticket skip','見送り'));
+  if(!v.tickets.length)tk.append(el('span','ticket skip',v.outOfScope?'購入なし':'見送り'));
   c.append(tk);
   // 6.7.1：カードは要点だけ（点数・金額・当たる見込み・買う帯）。細かい数字は「くわしく」に入れる
-  if(v.P!=null)c.append(el('p','line',v.tickets.length?[v.tickets.length+'点・'+yen(v.stake),'当たる見込み '+pct(v.P),v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う':null].filter(Boolean).join('・'):'見送り（前の版の予想）'));
+  if(v.P!=null||v.outOfScope)c.append(el('p','line',v.tickets.length?[v.tickets.length+'点・'+yen(v.stake),'当たる見込み '+pct(v.P),v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う':null].filter(Boolean).join('・'):v.outOfScope?'購入候補なし（荒れ専門の運用のため、「'+v.type+'」は買いません。予想と並行記録は残します）':'見送り（前の版の予想）'));
   if(v.result){
     const net=v.back-v.stake;
     const rs=v.result.wins?v.result.wins.map(w=>w.k+'（'+yen(w.pay)+'）').join('・')+'　同着':(v.result.k||'—')+(v.result.pay?'　払戻 '+yen(v.result.pay):'');
@@ -128,7 +128,7 @@ function todayBox(m){
   const now=Date.parse(S.now),next=S.pending.filter(v=>v.close&&Date.parse(v.close)>now).sort((a,b)=>Date.parse(a.close)-Date.parse(b.close))[0];
   const box=el('section','today');box.append(el('h3',null,'今日（'+day.slice(5).replace('-','/')+'）'));
   const nums=el('div','nums three');
-  for(const [label,val,cls] of [['予想',list.length+'R',''],['的中',T.n?T.hit+'／'+T.n+'R':'—',''],['収支',T.n?signed(T.net):'—',T.n?(T.net>=0?'plus':'minus'):'']]){const b=el('div','num '+cls);b.append(el('b',null,val),el('span',null,label));nums.append(b)}
+  for(const [label,val,cls] of [['予想（購入）',list.length+'R（'+list.filter(v=>v.tickets.length).length+'）',''],['的中',T.n?T.hit+'／'+T.n+'R':'—',''],['収支',T.n?signed(T.net):'—',T.n?(T.net>=0?'plus':'minus'):'']]){const b=el('div','num '+cls);b.append(el('b',null,val),el('span',null,label));nums.append(b)}
   box.append(nums);
   box.append(el('p','line',[T.n?'回収率 '+pct(T.back/T.stake):null,'結果待ち '+pend.length+'R',next?'次の締切 '+hm(next.close)+' '+next.venue+next.round+'R（あと'+ago(Math.round((Date.parse(next.close)-now)/6e4))+'）':null].filter(Boolean).join('・')));
   m.append(box);
@@ -163,7 +163,7 @@ function pendingRow(v,now){
   const d=el('details','prow t-'+(v.type||'')),s=el('summary');
   const t=v.close?Date.parse(v.close):null,est=v.closeBasis&&v.closeBasis!=='公式'?'（推定）':'';
   const time=t==null?el('span','ptime','締切 不明'):t<=now?el('span','ptime past','締切 '+hm(v.close)+est+'・'+ago(Math.round((now-t)/6e4))+'前'):el('span','ptime soon','締切 '+hm(v.close)+est+'・あと'+ago(Math.round((t-now)/6e4)));
-  s.append(el('span','pr',v.venue+' '+v.round+'R'),el('span','chip '+(v.type||''),v.type||'—'),el('span','ptk',v.tickets.map(x=>x.k).join('　')||'見送り'),time);
+  s.append(el('span','pr',v.venue+' '+v.round+'R'),el('span','chip '+(v.type||''),v.type||'—'),el('span','ptk',v.tickets.map(x=>x.k).join('　')||(v.outOfScope?'購入なし':'見送り')),time);
   if(v.repasteNow)s.append(el('span','chip 貼り直し','貼り直しどき'));
   d.append(s,raceCard(v));return d;
 }
@@ -196,9 +196,12 @@ function yoso(m){
     for(const v of [...due].sort((a,b)=>a.left-b.left))m.append(raceCard(v))}
   if(S.drafts.length){m.append(el('p','note','受け取り途中：'+S.drafts.map(d=>d.id.replace(/\|/g,' ')+'（'+(d.has.join('・')||'なし')+'を受け取り済み）').join('、')));
     for(const d of S.drafts.filter(x=>x.error))m.append(el('p','msg due',d.id.replace(/\|/g,' ')+'：読み取れませんでした（'+d.error+'）'))}
-  m.append(el('h2',null,'締切前のおすすめ（自信度の高い順）'));
+  m.append(el('h2',null,'締切前のおすすめ（荒れの区分・自信度の高い順）'));
   if(!S.recommend.length)m.append(el('p','empty','締切前の予想はありません。出走表とオッズ表を貼ると、ここに並びます。'));
   for(const v of S.recommend)m.append(raceCard(v));
+  // 荒れ専門の運用（6.8.0）：堅め・標準のレースは購入候補に出さず、予想だけを折りたたんで残す
+  const outs=S.pending.filter(v=>v.outOfScope);
+  if(outs.length){const box=fold(m,'購入候補なし（堅め・標準）'+outs.length+'R');box.append(el('p','note','荒れ専門の運用のため、購入候補に出しません。予想・荒れ見込み・並行記録は残し、学習にも使います。'));for(const v of outs)box.append(pendingRow(v,Date.parse(S.now)))}
   m.append(el('h2',null,'結果待ち（'+S.pending.length+'R）'));
   if(!S.pending.length)m.append(el('p','empty','結果待ちはありません。'));
   else pendingBlock(m,{withPaste:false});
@@ -222,7 +225,7 @@ function seiseki(m0){
   const nums=el('div','nums');
   for(const [label,val,cls] of [['的中',L.hit+'／'+L.n+'R',''],['回収率',L.stake?pct(L.roi):'—',''],['投資',yen(L.stake),''],['収支',signed(L.net),L.net>=0?'plus':'minus']]){const b=el('div','num '+cls);b.append(el('b',null,val),el('span',null,label));nums.append(b)}
   m.append(nums);
-  if(L.skip)m.append(el('p','note','見送り '+L.skip+'R（前の版。買っていないので、的中・回収率には入れていません）'));
+  if(L.skip)m.append(el('p','note','購入なし '+L.skip+'R（荒れ専門の運用で買わない区分と、前の版の見送り。買っていないので、的中・回収率には入れていません）'));
   // 版ごとの成績（6.7.1）：買い方や区分を変えた効果を、実際のお金で見る
   if(S.byVersion?.length){const B=S.byVersion,cur=B.slice(0,2),old=B.slice(2),sum=a=>a.reduce((x,y)=>({n:x.n+y.n,hit:x.hit+y.hit,stake:x.stake+y.stake,back:x.back+y.back}),{n:0,hit:0,stake:0,back:0});
     m.append(el('h3',null,'版ごとの成績'));
