@@ -33,6 +33,8 @@ catch(e){log('記録を読めません：',e.message,'→ 空の記録で始め�
   if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));sys=new System(emptyState(now()),{weather:forecast,now})}
 // 探索ループの状態は別のファイル（loop.json）に小さく保存している。新しい方を使う。
 try{if(fs.existsSync(LOOP)){const L=JSON.parse(fs.readFileSync(LOOP,'utf8'));if(L&&(L.rounds||0)>=(sys.state.loop?.rounds||0))sys.state.loop=L}}catch(e){log('探索ループの記録を読めません：',e.message)}
+// 探索ループの記録を読み直した後にも、版の更新で変えた既定の後検証を登録する（6.7.1：前は読み直しで消えていた）
+sys.defaultChanges();
 if(!sys.integrity.ok)log('注意：',sys.integrity.message);
 
 // 書き込みは一時ファイル→置き換え（途中で落ちても壊れない）。

@@ -94,3 +94,24 @@ test('サーバー',async t=>{
   for(const f of before)assert.ok(fs.existsSync(path.join(home,'backups',f)),'別の記録の控えは消さない：'+f);
   assert.equal(fs.readdirSync(path.join(home,'backups')).filter(f=>f.endsWith('_c'+other.chain+'.json')).length,30);
 });
+
+// 6.7.1：探索ループの記録（loop.json）を読み直しても、版の更新で変えた既定の後検証が消えない
+test('サーバー：loop.json を読み直した後も、既定の変更の後検証を登録する（起点はその版で最初に予想した時点）',async t=>{
+  const {System,emptyState}=await import('../core/system.mjs');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));
+  const p=pages[0],now=new Date(Date.parse(p.close)-3600e3).toISOString();
+  const sys=new System(emptyState(now),{now:()=>now});await sys.paste(p.card+'\n'+p.odds);
+  const st=structuredClone(sys.state);delete st.loop.applied;st.loop.post=[];
+  fs.writeFileSync(path.join(home,'state.json'),JSON.stringify(st));
+  fs.writeFileSync(path.join(home,'loop.json'),JSON.stringify({...st.loop,rounds:99}));
+  const child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:now,KEIRIN_LOOP_MS:'300',PATH:'/nonexistent'}});
+  t.after(()=>child.kill());
+  await new Promise((ok,ng)=>{child.stdout.on('data',d=>String(d).includes('起動しました')&&ok());child.on('exit',c=>ng(Error('exit '+c)));setTimeout(()=>ng(Error('起動しない')),5000)});
+  const token=fs.readFileSync(path.join(home,'token'),'utf8').trim();
+  const S=await (await fetch('http://127.0.0.1:'+port+'/api/summary',{headers:{'X-Keirin':token}})).json();
+  const P=S.summary?.postChecks||S.postChecks;
+  assert.ok(P.some(a=>a.change.includes('6.6.0'))&&P.some(a=>a.change.includes('6.7.0')),JSON.stringify(P));
+  await new Promise(r=>setTimeout(r,1500));
+  const L=JSON.parse(fs.readFileSync(path.join(home,'loop.json'),'utf8'));
+  assert.ok(L.applied?.includes('6.6.0')&&L.post.some(a=>a.change.includes('6.7.0')),'loop.json にも残る');
+});

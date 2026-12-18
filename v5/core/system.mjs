@@ -17,7 +17,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.7.0';
+export const VERSION='6.7.1';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -67,6 +67,7 @@ const DEFAULT_CHANGES=[{id:'6.6.0',key:'buyBand',prev:{堅め:'堅め',標準:'�
   change:'買い方の既定の変更（Ver.6.6.0）：区分より1段人気寄りの帯から買う（標準の区分は「堅め」、荒れの区分は「標準」の帯。記録239Rの再現で回収率62%→89%）'},
   {id:'6.7.0',key:'typeBasis',prev:'混戦度',
   change:'区分の決め方の既定の変更（Ver.6.7.0）：1番人気の配当（いちばん低いオッズ×100円）を、同じ車立ての過去レースで3等分して決める（区分・配当・オッズを「円」でつなぐ。利用者の指示）'}];
+const verGE=(a,b)=>{const p=String(a||'0').split('.').map(Number),q=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((p[i]||0)!==(q[i]||0))return (p[i]||0)>(q[i]||0)}return true};
 const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
 export class System{
   constructor(state,{now=()=>new Date().toISOString(),weather=async()=>null}={}){
@@ -78,6 +79,21 @@ export class System{
   }
   // 版の更新で買い方の既定を変えたとき（6.6.0）：探索ループが採用した案と同じく、変えた後の新しい結果で前の既定と比べる（後検証）。
   // 検証中の買い方の案は新しい既定に合わせ直し、同じ変数を動かす案は外す。探索ループが採用した値があるときは、そちらを優先して何もしない。
+  // 版ごとの成績（6.7.1）：実際の予想を、予想した版（6.6・6.7など）ごとに。買い方や区分を変えた効果を実際のお金で見る
+  byVersion(){
+    const g=new Map();
+    for(const r of this.races.values()){const f=r.frozen;if(!f||r.source==='v4'||!paid(r)||!f.tickets?.length)continue;
+      const ver=(f.version||'').split('.').slice(0,2).join('.')||'—',{hit,back}=payOf(r.result,f.tickets),x=g.get(ver)||{ver,n:0,hit:0,stake:0,back:0};
+      x.n++;x.hit+=hit?1:0;x.stake+=100*f.tickets.length;x.back+=back;g.set(ver,x)}
+    const num=v=>v.split('.').map(Number);
+    return [...g.values()].sort((a,b)=>{const p=num(a.ver),q=num(b.ver);return (q[0]-p[0])||(q[1]-p[1])});
+  }
+  // 後検証の進み具合（6.7.1）：変えた後の新しい結果の件数と、判定（20Rで前と比べる）
+  postChecks(){
+    const L=this.state.loop,min=loopParams(L.params).rel.minFresh;
+    return (L.post||[]).slice(-6).map(a=>({change:a.change,done:!!a.done,ok:a.done?!!a.ok:null,
+      fresh:a.done?a.n:[...this.races.values()].filter(r=>settled(r)&&(this.resultSeq.get(r.id)||0)>a.since).length,need:min})).reverse();
+  }
   // 区分・配当・オッズの物差し（6.7.0）：車立てごとに、今の区分の境目と払戻の境目を円で出す（区分の決め方が1番人気の配当のとき）
   kubunScale(){
     const B=this.brain,N=this.pol.minN||policyDefaults.minN,hist=(B.hist||[]).filter(x=>x.fav!=null).map(x=>({field:x.field,h:x.fav}));
@@ -94,7 +110,9 @@ export class System{
         if(canonical(raw)!==canonical(c.prev))return false;t.value={...t.value,[c.key]:structuredClone(policyDefaults[c.key])};return true});
       // 後検証中のほかの変更は、この変数を新しい既定にそろえて比べる（変えた変数の分だけを見るため）
       for(const a of L.post||[])if(!a.done&&a.kind==='policy'&&a.prev)a.prev={...a.prev,[c.key]:structuredClone(policyDefaults[c.key])};
-      L.post=(L.post||[]).concat({kind:'policy',prev:withPolicyDefaults({...this.pol,[c.key]:structuredClone(c.prev)}),value:structuredClone(this.pol),change:c.change,since:this.state.events.length,done:false}).slice(-50);
+      // 後検証の起点（6.7.1）：その版で最初に予想した時点（あとから登録しても、変えた後の結果をすべて数える）
+      const first=this.state.events.find(e=>(e.type==='predict'||e.type==='update')&&verGE(e.data?.race?.frozen?.version||e.data?.frozen?.version,c.id)),since=first?first.seq-1:this.state.events.length;
+      L.post=(L.post||[]).concat({kind:'policy',prev:withPolicyDefaults({...this.pol,[c.key]:structuredClone(c.prev)}),value:structuredClone(this.pol),change:c.change,since,done:false}).slice(-50);
       L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,text:c.change+'。変えた後の新しい結果で前の既定と比べます（後検証）'}).slice(-50);
     }
   }
@@ -266,6 +284,7 @@ export class System{
       close:this.closeOf(r)?.at||null,closeBasis:this.closeOf(r)?.basis||null,at:r.at,weather:r.weather,votes:d?.votes??null,
       type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,band:f?.band??null,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
       top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engineName(x.id,f.version),w:x.w}))||[],
+      version:f?.version||null,
       status:!res?'結果待ち':paid(r)?(!tickets.length?'見送り':hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
       result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
       review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[]};
@@ -275,7 +294,8 @@ export class System{
     // 区分・配当・オッズの物差し（6.7.0）：区分の決め方と値、区分の境目、払戻の境目（どれも予想の時点）
     const by=f?.by||d?.by;if(by){v.by=by;v.byValue=f?.value??d?.value??null;v.bounds=f?.bounds||d?.bounds||null;v.fav=f?.fav??d?.fav??null}
     // 関係表（6.7.0）：この区分のそれまでの結果の割合と払戻の中央（予想の時点）
-    const rel=f?.rel||d?.rel;if(rel)v.rel=rel;
+    // 前の版の予想は、そのときの区分（f.type）の関係表を出す（今の方式で作り直した区分とは違うことがある：6.7.1で直した）
+    const rel=f?.rel||d?.relAll?.[v.type]||(d?.type===v.type?d?.rel:null);if(rel)v.rel=rel;
     if(!v.cuts&&(f?.cuts||d?.cuts))v.cuts=f?.cuts||d?.cuts;
     if(f?.ev!=null){v.ev=f.ev;v.pAny=f.pAny}
     else if(d&&tickets.length&&r.odds?.length){const inv=r.odds.reduce((a,o)=>a+1/o.odds,0),pc=calProbs(r.odds.map(o=>(1/o.odds)/inv),d.gamma||1);
@@ -470,7 +490,7 @@ export class System{
         (strong.length?'根拠のある所見：'+strong.map(h=>h.text+'【'+h.v+'】').join('／'):'根拠のある所見はまだありません'),
       意思決定:P.actions.filter(a=>a.who==='システム').map(a=>a.text).join('／')||'いまの方式を続ける',
       実行:'探索ループ'+this.state.loop.rounds+'周・検証中'+this.state.loop.trials.length+'件・採用'+this.adoptions.length+'件'};
-    return {version:VERSION,now:this.now(),integrity:this.integrity,counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
+    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),postChecks:this.postChecks(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,comb:this.brain.comb?.summary()||null,cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
