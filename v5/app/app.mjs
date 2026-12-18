@@ -69,7 +69,7 @@ function raceCard(v,{full=false}={}){
   for(const t of v.tickets){const b=el('span','ticket'+(winKeys.includes(t.k)?' hit':''),t.k);b.append(el('small',null,t.odds+'倍'));tk.append(b)}
   if(!v.tickets.length)tk.append(el('span','ticket skip','見送り'));
   c.append(tk);
-  if(v.P!=null)c.append(el('p','line',(v.tickets.length?(v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う・':'')+(v.buyProb==='組み合わせ'?'買い目の当たる見込み（予想と市場の組み合わせ） ':'当たる見込み ')+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake):(v.band==='見送り'?'見送り（「'+v.type+'」の区分は買わない設定。探索ループが結果で確かめて直します）':'見送り（この自信度の点数の下限が0で、基準を満たす組が無いため）'))));
+  if(v.P!=null)c.append(el('p','line',(v.tickets.length?(v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う・':'')+(v.buyProb==='組み合わせ'?'買い目の当たる見込み（予想と市場の組み合わせ） ':'当たる見込み ')+pct(v.P)+'　理論（市場）の'+v.edge.toFixed(2)+'倍　'+v.tickets.length+'点・'+yen(v.stake):'見送り（前の版の予想）')));
   if(v.weather?.sky)c.append(el('p','line','天候 '+v.weather.sky+'・風 '+(v.weather.wind??'—')+'m（予報）'));
   if(v.ev!=null&&v.source==='v5'&&v.tickets.length)c.append(el('p','line','期待値（補正つき）100円あたり'+Math.round(100*v.ev)+'円・1つ以上当たる確率'+pct(v.pAny)));
   // ①区分の見込み（結果の荒れ具合）と、結果が出た後の当たり外れ
@@ -172,7 +172,7 @@ function seiseki(m){
   const L=S.stats.live;
   if(S.money){const M=S.money,Y=x=>(x<0?'−':'+')+Math.abs(Math.round(x)).toLocaleString('ja-JP')+'円';
     m.append(el('h2',null,'資金管理（期待値と確率から）'));
-    m.append(el('p','note','固定は1点100円だけ。点数や見送りも変数で、探索ループが決めます。ここでは、収支がどれだけ散らばり、どれだけ減りうるかを確率で示します（その時点より前の記録だけで計算）。'));
+    m.append(el('p','note','固定は1点100円と見送りなし（1レース1点以上）。点数は変数で、探索ループが決めます。ここでは、収支がどれだけ散らばり、どれだけ減りうるかを確率で示します（その時点より前の記録だけで計算）。'));
     if(M.plan){const P=M.plan;m.append(el('h3',null,'今日の結果待ち（'+P.races+'R・投資'+P.stake.toLocaleString('ja-JP')+'円）'));
       m.append(el('p','line','1つ以上当たる確率 '+pct(P.pAny)+'・プラスになる確率 '+pct(P.pPlus)));
       m.append(el('p','line','収支の見込み 平均'+Y(P.mean)+'（90%の範囲 '+Y(P.q05)+'〜'+Y(P.q95)+'）'))}
@@ -275,7 +275,7 @@ function gakushu(m){
     m.append(el('p','note','オッズの高さで4つに分けた実際の回収率（境目は記録から）。理論は市場の確率どおりなら約75%。'));
     m.append(barChart(M.byOdds.map(c=>({label:c.lo+'〜'+c.hi+'倍',value:100*c.actual,cls:'s3',note:'的中'+c.hits})),{format:v=>Math.round(v)+'%'}));
   }
-  if(S.learning.vars?.length){m.append(el('h2',null,'変数の一覧（固定は1点100円だけ）'));
+  if(S.learning.vars?.length){m.append(el('h2',null,'変数の一覧（固定は1点100円と見送りなし）'));
     m.append(el('p','note','値はすべて、記録から計算するか、探索ループが新しい結果で確かめて決めます。手では変えられません。'));
     for(const x of S.learning.vars){const d=el('div','log hyp');d.append(el('span','cat',x.how),document.createTextNode(' '+x.name+'：'+x.value));m.append(d)}
     const ml=S.learning.metaLog||[];if(ml.length){m.append(el('p','note','探索ループが自分の変数を直した記録（新しい順）'));for(const e of [...ml].reverse().slice(0,6))m.append(el('p','note','・'+e.text))}}

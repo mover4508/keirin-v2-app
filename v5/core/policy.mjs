@@ -1,9 +1,9 @@
 import {voteClass} from './extras.mjs';
 import {calProbs} from './money.mjs';
 // 予想の決め方の順番：①区分（堅め・標準・荒れ）→②自信度→③自信度に合わせた点数と買い目。
-// 固定は「1点100円」だけ（利用者の決まり）。指針Ver.6の「1レース3点まで（1点・2点も可）」は点数の変数の初めの値で、
-// 上限・★ごとの下限と上限は探索ループが結果で直す（上限に天井なし、下限0＝見送りも可）。
-export const PTS_MIN=0;
+// 固定は「1点100円」と「見送りなし（1レース1点以上）」（利用者の決まり。見送りなしは2026-12-18）。指針Ver.6の「1レース3点まで（1点・2点も可）」は点数の変数の初めの値で、
+// 上限・★ごとの下限と上限は探索ループが結果で直す（上限に天井なし、下限は1点＝見送りなし）。
+export const PTS_MIN=1;
 const toPts=(x,d)=>Math.max(0,Math.round(Number.isFinite(+x)?+x:d));
 // 数値は人が決めない。区分の境目は過去の全レースの割合（3等分）から、帯と買う基準は理論の値から始め、探索ループが結果で直す。
 export const policyDefaults=Object.freeze({
@@ -17,12 +17,13 @@ export const policyDefaults=Object.freeze({
   typeBasis:'混戦度', // ①区分の決め方：「混戦度」（市場の確率の散らばり）か「荒れ具合」（結果の荒れ具合の見込み）。探索ループが、区分と結果の一致で比べる
   // ── 5.10.0：固定は「1点100円」だけ。ほかは変数（初めの値は今までの値、探索ループが結果で直す）
   ptsCap:3,              // 1レースで買う点数の上限（候補として見る上位の組の数も同じ）
-  // 区分ごとに買う帯（6.5.0で変数にした）。「見送り」も選べる。探索ループが結果で確かめて直す（利用者の了承：2026-12-17「おすすめでおまかせ」）。
-  // 6.6.0で既定を「堅め→堅め・標準→堅め・荒れ→見送り」に変えた。根拠（12/18の記録239R、各レースはその時点より前の記録だけで再現）：
+  // 区分ごとに買う帯（6.5.0で変数にした）。探索ループが結果で確かめて直す（利用者の了承：2026-12-17「おすすめでおまかせ」）。見送りは選べない（利用者の決まり：2026-12-18「見送り無しで」）。
+  // 6.6.0で既定を「区分より1段人気寄りの帯」（堅め→堅め・標準→堅め・荒れ→標準）に変えた（条件付き採用）。根拠（12/18の記録239R、各レースはその時点より前の記録だけで再現）：
   //  ・勝った組の帯：堅め110・標準80・荒れ49（理論は各79.7。堅めが多く荒れが少ない、片側検定 p<0.1%）＝人気薄の過大評価
-  //  ・回収率 今までの既定62.2% → 新しい既定102.7%（前半119R 103.4%・後半120R 102.0%。実際に予想した160Rでは59.2%→111.8%）
-  //  ・ただし新しい既定の回収率の95%の範囲は80〜128%で、100%を超えるとはまだ言えない。後検証（採用後の新しい結果で前の既定と比べる）に登録する
-  buyBand:{堅め:'堅め',標準:'堅め',荒れ:'見送り'},
+  //  ・回収率 今までの既定62.2% → 新しい既定88.9%（前半119R 88.2%・後半120R 89.5%。実際に予想した160Rでは59.2%→96.1%）。的中55→83
+  //  ・見送りなしのほかの組み合わせ（標準・荒れとも堅め）は89.4%（前半94.0%・後半84.4%）で差はわずか。前半と後半の差が小さく、的中の多い方を選んだ
+  //  ・後検証（変えた後の新しい結果で前の既定と比べる）に登録する
+  buyBand:{堅め:'堅め',標準:'堅め',荒れ:'標準'},
   typeQ:[1/3,2/3],       // ①区分の境目：レースを混戦度（または荒れ具合の見込み）の順に並べた時の割合
   payQ:[1/3,2/3],        // 払戻の荒れ具合の境目：それまでの払戻を並べた時の割合（買う帯と、区分の当たり外れの物差し）
   starQ:[.2,.4,.6,.8],   // ②自信度★の境目：これまでの★の元の値（期待値など）を並べた時の割合
@@ -47,7 +48,11 @@ export function driftFactor(pools,votes,q,min=10){
   return Math.min(1,x[lo]+(x[hi]-x[lo])*(i-lo));
 }
 export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,[]);pools.get(k).push(v)}}
-export const withPolicyDefaults=p=>({...structuredClone(policyDefaults),...structuredClone(p||{})});
+// 見送りなし（利用者の決まり、6.6.0）：前の版の値に「見送り」や下限0があっても、区分と同じ帯・下限1点に読み替える
+export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
+  x.buyBand=Object.fromEntries(['堅め','標準','荒れ'].map(t=>{const b=x.buyBand?.[t];return [t,['堅め','標準','荒れ'].includes(b)?b:t]}));
+  if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));
+  return x};
 // 帯を決める累積の確率。人気順（オッズの順）に並べ、市場または予想の確率を足していく。
 export function cumFor(ctx,q,pol){
   if((pol?.bandBasis||'市場')!=='予想')return ctx.cum;
@@ -94,7 +99,7 @@ export function bandOf(type,cum,bands){
   return type==='堅め'?cum<b1:type==='標準'?cum>=b1&&cum<b2:cum>=b2;
 }
 // ②③自信度と買い目。帯の中で来やすい上位 W 組（W＝点数の上限、初めは3）のうち、市場より有利（q/市場 ≥ tau）な組を買う。
-// 有利な組が無いときは、帯の中で最も来やすい1点だけにする。ただし★ごとの点数の下限が0なら見送る（初めの下限は1＝見送りなし）。
+// 有利な組が無いときは、帯の中で最も来やすい1点だけにする（見送りなし：どのレースも1点以上買う）。
 // どの組も当たれば必ず投資を上回る（取りガミ無し）。オッズ表示の上限（9999.9倍＝発売なし）の組は買わない。
 // 固定は「1点100円」だけ。点数の上限・下限、境目、基準はすべて変数で、探索ループが新しい結果で確かめて決める。
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
@@ -105,9 +110,8 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   let idx;
   // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組（組ごとに荒れ具合は1つなので、帯は重ならない）。
   // 区分と同じ荒れ具合の組が1つも無いとき（例：堅めなのに払戻の低い組が無い）だけ、人気順の確率の帯で選ぶ。
-  // 区分ごとに買う帯（変数 buyBand）。「見送り」なら買わない
-  const band=pol.buyBand?.[type]??type;
-  if(band==='見送り')return {tickets:[],P:0,edge:0,skip:true,expected:0,stake:0,candidates:0,drift,band};
+  // 区分ごとに買う帯（変数 buyBand）。見送りなし：帯でない値（前の版の「見送り」など）は区分と同じ帯にする
+  const b0=pol.buyBand?.[type],band=TYPES.includes(b0)?b0:type;
   const cls=i=>payClass(ctx.odds[i]*100*(ctx.dmed||1),ctx.cuts),t=TYPES.indexOf(band);
   const own=pol.bandBy==='払戻'&&ctx.cuts?[...q.keys()].filter(i=>ok(i)&&cls(i)===t):[];
   idx=(own.length?own:[...q.keys()].filter(i=>ok(i)&&bandOf(band,cum[i],pol.bands))).sort((a,b)=>by[b]-by[a]);
@@ -116,11 +120,10 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   let pick=top.filter(i=>q[i]/ctx.pm[i]>=pol.tau);const none=!pick.length;
   if(none)pick=[idx[0]];
   // ③自信度に合わせた点数：★ごとの上限まで減らし、下限に足りなければ帯の中で次に来やすい組を足す（上位 W 組まで）。
-  // ★の下限が0で、基準を満たす組が無ければ見送る（0点）。初めの下限は1（見送りなし）で、探索ループが結果で直す。
+  // 下限は1点（見送りなし）。上限・下限は探索ループが結果で直す。
   if(star){
-    const lo=Math.min(W,toPts(pol.ptsMin?.[star-1],1)),hi=Math.min(W,Math.max(lo,toPts(pol.ptsMax?.[star-1],W)));
-    if(lo===0&&none)pick=[];
-    else{pick=pick.slice(0,hi);for(const i of top){if(pick.length>=lo)break;if(!pick.includes(i))pick.push(i)}}
+    const lo=Math.min(W,Math.max(PTS_MIN,toPts(pol.ptsMin?.[star-1],1))),hi=Math.min(W,Math.max(lo,toPts(pol.ptsMax?.[star-1],W)));
+    {pick=pick.slice(0,hi);for(const i of top){if(pick.length>=lo)break;if(!pick.includes(i))pick.push(i)}}
     pick.sort((a,b)=>by[b]-by[a]);
   }
   // 取りガミ防止：k点買うなら、締切までにオッズが下がっても（drift倍まで）払戻が投資を上回る組だけ。満たせなければ点数を減らす。

@@ -18,7 +18,7 @@ export const MODEL_KINDS=Object.freeze({use:.10,sharpen:.11,stat:.09,scope:.04,g
 // エンジンの中の数（cfg.k）のうち、整数のもの
 const K_INT=new Set(['consTop36','selfBands']);
 const K_ENGINE={top3Floor10:10,lineSize13:13,solo14:14,notNige14:14,jiriki16:16,prior16:16,prior17:17,consTop36:36,consPow36:36,selfBands:[1,2,3,5]};
-// 固定は「1点100円」だけ。ここで動かす数には、値として意味がある範囲（正の数・割合は0〜1・整数は1以上）のほかに、上限・下限を置かない
+// 固定は「1点100円」と「見送りなし」。ここで動かす数には、値として意味がある範囲（正の数・割合は0〜1・整数は1以上）のほかに、上限・下限を置かない
 export function proposeModel(cfg,r,step=1,mv={}){
   const next=withDefaults(cfg),base=mv.model??1.3,f=(r()<.5?base:1/base)**step,what=r(),W=mv.kindW||{};
   const ks=Object.keys(MODEL_KINDS),w=ks.map(k=>MODEL_KINDS[k]*(W[k]??1)),tot=w.reduce((a,b)=>a+b,0);
@@ -98,11 +98,11 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+v[i],scaled:true}}
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
   if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
-  // 区分ごとに買う帯（6.5.0）：1つの区分の帯を、ほかの帯か「見送り」に替える
+  // 区分ごとに買う帯（6.5.0）：区分の帯を、ほかの帯に替える（見送りなし＝利用者の決まり）
   // 6.6.0：2つの区分を同時に変える案も出す（1つずつでは、組み合わせで初めて良くなる買い方に届かないため）
   if(kind==='buyBand'){const T=['堅め','標準','荒れ'],B={堅め:'堅め',標準:'標準',荒れ:'荒れ',...(next.buyBand||{})},two=r()<.3;
     const tys=two?T.filter((_,i)=>i!==Math.floor(r()*3)):[T[Math.floor(r()*3)]],parts=[];next.buyBand={...B};
-    for(const ty of tys){const old=B[ty],opts=[...T,'見送り'].filter(x=>x!==old),v=opts[Math.floor(r()*opts.length)];next.buyBand[ty]=v;parts.push('「'+ty+'」の区分で買う帯 「'+old+'」→「'+v+'」')}
+    for(const ty of tys){const old=B[ty],opts=T.filter(x=>x!==old),v=opts[Math.floor(r()*opts.length)];next.buyBand[ty]=v;parts.push('「'+ty+'」の区分で買う帯 「'+old+'」→「'+v+'」')}
     return {value:next,change:parts.join('・')}}
   if(kind==='buy'){const old=next.buyProb||'組み合わせ';next.buyProb=old==='組み合わせ'?'予想':'組み合わせ';return {value:next,change:'買うための確率 「'+old+'」→「'+next.buyProb+'」'}}
   if(kind==='star'){const old=next.starBasis||'期待値',opts=STAR_BASES.filter(x=>x!==old);next.starBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'②自信度★の元 「'+old+'」→「'+next.starBasis+'」'}}
@@ -121,11 +121,11 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   if(kind==='pts'){
     const cap=next.ptsCap??3,lo=[...(next.ptsMin||[1,1,1,1,1])],hi=[...(next.ptsMax||[cap,cap,cap,cap,cap])],s=Math.floor(r()*lo.length);
     const was=lo[s]+'〜'+hi[s]+'点';
-    // 下限は0（見送り）まで、上限は点数の上限まで
+    // 下限は1点（見送りなし）まで、上限は点数の上限まで
     if(sign>0){if(hi[s]<cap)hi[s]++;else if(lo[s]<hi[s])lo[s]++;else return again()}
     else{if(lo[s]>PTS_MIN)lo[s]--;else if(hi[s]>lo[s])hi[s]--;else return again()}
     next.ptsMin=lo;next.ptsMax=hi;
-    return {value:next,change:'自信度★'+(s+1)+'の点数 '+was+'→'+lo[s]+'〜'+hi[s]+'点'+(lo[s]===0?'（基準を満たす組が無ければ見送り）':'')};
+    return {value:next,change:'自信度★'+(s+1)+'の点数 '+was+'→'+lo[s]+'〜'+hi[s]+'点'};
   }
   const old=next.tau,raw=old*TF**(sign*step);next.tau=r2(Math.max(.01,raw));if(next.tau===old)return again();
   return {value:next,change:'買う基準（市場の何倍以上） '+old+'→'+next.tau,scaled:raw>=.01};
@@ -177,7 +177,7 @@ export function comparePolicy(base,cand,ids,mode='hit'){
 }
 // 比べ方：区分の決め方は「区分と結果の一致」、点数（上限・★ごとの範囲。見送りを含む）は「率」（的中率と回収率）、ほかは的中の数と収支
 // 点数が変わる案（点数の上限・下限、★の元）は「率」で比べる
-// 6.6.0：区分ごとに見送るかどうか（buyBand の「見送り」）も点数と同じく「率」で比べる。的中の数で比べると、見送る案は的中が増えようがなく、決して採用されなかった
+// 前の版の記録に「見送り」があったときの比べ方（率）。6.6.0からは見送りなし（利用者の決まり）なので、新しい案には出ない
 const skipsOf=p=>Object.entries(p.buyBand||{}).filter(([,b])=>b==='見送り').map(([t])=>t).sort();
 const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値',p.buyProb||'組み合わせ',skipsOf(p)]);
 export const compareMode=(base,cand)=>(cand.typeBasis||'混戦度')!==(base.typeBasis||'混戦度')?'agree':ptsKey(cand)!==ptsKey(base)?'rate':'hit';

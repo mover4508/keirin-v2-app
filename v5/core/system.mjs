@@ -64,7 +64,7 @@ const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data
 
 // 版の更新で変えた既定（後検証に登録する）
 const DEFAULT_CHANGES=[{id:'6.6.0',key:'buyBand',prev:{堅め:'堅め',標準:'標準',荒れ:'荒れ'},
-  change:'買い方の既定の変更（Ver.6.6.0）：標準の区分は「堅め」の帯から買い、荒れの区分は見送る（記録239Rの再現で回収率62%→103%）'}];
+  change:'買い方の既定の変更（Ver.6.6.0）：区分より1段人気寄りの帯から買う（標準の区分は「堅め」、荒れの区分は「標準」の帯。記録239Rの再現で回収率62%→89%）'}];
 export class System{
   constructor(state,{now=()=>new Date().toISOString(),weather=async()=>null}={}){
     if(state?.format!==FORMAT)throw Error('Ver.5の記録ではありません。');
@@ -269,7 +269,7 @@ export class System{
     if(r.source==='v4'&&d?.decision)v.recalc={type:d.type,tickets:d.decision.tickets.map(t=>({k:t.k,odds:t.odds})),hit:d.hit};
     return v;
   }
-  // 期待値・確率・資金管理（固定は1点100円だけ。収支の散らばりと落ち込みを確率で示す）
+  // 期待値・確率・資金管理（固定は1点100円と見送りなし。収支の散らばりと落ち込みを確率で示す）
   money(){
     const Ms=loopParams(this.state.loop.params).measure,key=this.state.events.length+'|'+jst(this.now()).slice(0,10)+'|'+JSON.stringify(Ms);
     if(this._money?.key===key)return this._money.v;
@@ -300,7 +300,7 @@ export class System{
     const v={plan,live,recalc,ahead,kelly,calib,byOdds:byOdds.map(({ps,...x})=>x),longPs:byOdds.at(-1)?.ps||[],longHits:byOdds.at(-1)?.hits??0};
     this._money={key,v};return v;
   }
-  // 変数の一覧（固定は1点100円だけ）。how：探索ループ＝新しい結果で確かめて決める／記録から＝その時点の記録から計算／ループ自身＝探索ループが自分で直す
+  // 変数の一覧（固定は1点100円と見送りなし）。how：探索ループ＝新しい結果で確かめて決める／記録から＝その時点の記録から計算／ループ自身＝探索ループが自分で直す
   varsList(){
     const P=this.pol,C=withDefaults(this.cfg),Lp=loopParams(this.state.loop.params),M={...grid,...C.meta},f=x=>Array.isArray(x)?x.map(v=>+(+v).toFixed(3)).join('・'):String(x);
     const L='探索ループ',R='記録から',S='ループ自身';
@@ -308,7 +308,7 @@ export class System{
       {name:'1点の金額',value:'100円',how:'固定'},
       {name:'区分ごとに買う帯',value:Object.entries({堅め:'堅め',標準:'標準',荒れ:'荒れ',...(P.buyBand||{})}).map(([k,v])=>k+'→'+v).join('・'),how:L},
       {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
-      {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限0＝見送りあり）',how:L},
+      {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限は1点＝見送りなし。利用者の決まり）',how:L},
       {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の境目（レースの割合）',value:f(P.typeQ),how:L},
       {name:'買う帯の決め方',value:P.bandBy,how:L},{name:'払戻の荒れ具合の境目（割合）',value:f(P.payQ),how:L},
       {name:'確率の帯の境目',value:f(P.bands)+'（'+P.bandBasis+'）',how:L},
