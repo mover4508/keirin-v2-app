@@ -858,3 +858,13 @@ test('区分と配当の関係表：区分ごとに、それより前の結果�
   assert.ok(checked>20,String(checked));
   const T=relTable(B.rel);assert.equal(T.length,3);assert.ok(Math.abs(T.reduce((a,x)=>a+x.ratio,0)-1)<1e-9);assert.ok(T.every(x=>!x.n||x.payMed>0));
 });
+test('画面の数字（6.7.1）：前の版の予想は、そのときの区分の関係表を出す。版ごとの成績と後検証の進み具合',async()=>{
+  const races=Array.from({length:40},(_,i)=>fake(i,7));
+  const s=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});s.append('import',{from:'試験',races});s.rebuild();
+  let checked=0;
+  for(const r of s.races.values()){const d=s.brain.derived.get(r.id);const other=['堅め','標準','荒れ'].find(t=>t!==d?.type);if(!d?.relAll?.[other])continue;
+    r.frozen={...(r.frozen||{}),type:other,tickets:r.frozen?.tickets||[]};
+    const v=s.view(r);assert.equal(v.type,other);assert.deepEqual(v.rel,d.relAll[other],'区分を変えて予想した記録は、その区分の関係表');checked++;if(checked>=3)break}
+  assert.ok(checked>=1);
+  assert.ok(Array.isArray(s.byVersion())&&Array.isArray(s.postChecks()));
+});

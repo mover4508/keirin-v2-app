@@ -127,3 +127,18 @@ dl.ooda dt{font-weight:800;color:var(--kin)}dl.ooda dd{margin:0}
 .prow>.card{margin-top:0;border-top-left-radius:0;border-top-right-radius:0}
 .ticket.skip{opacity:.7;border-style:dashed}
 .card.notice{border-color:var(--kin);border-left:4px solid var(--kin)}.card.notice b{display:block;margin-bottom:4px}
+
+/* 6.7.1 見やすさ：折りたたみの見出し・今日のまとめ・結果の1行 */
+details.fold{margin:14px 0 4px;border-top:none;padding-top:0}
+details.fold>summary{font-family:var(--mincho);font-size:17px;color:var(--shiro,#f3ece1);padding:10px 12px;background:var(--sumi2);border:1px solid var(--sumi3);border-radius:8px;list-style:none;display:flex;align-items:center;gap:8px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"▶";color:var(--kin);font-size:12px;transition:transform .15s}
+details.fold[open]>summary::before{transform:rotate(90deg)}
+details.fold>div{padding:4px 2px 0}
+details.fold.day>summary{font-family:var(--gothic);font-size:14.5px;font-weight:700}
+.today{background:var(--sumi2);border:1px solid var(--kin);border-radius:10px;padding:8px 12px 10px;margin:12px 0}
+.today h3{margin:2px 0 8px}
+.nums.three{grid-template-columns:repeat(3,1fr)}
+.nums.three .num b{font-size:19px}
+.prow .ptime.plus{color:var(--wakatake);font-weight:700}.prow .ptime.minus{color:var(--shu);font-weight:700}
+.line.strong{font-weight:800}

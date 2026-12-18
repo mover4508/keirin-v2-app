@@ -56,7 +56,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
     let s;
     try{s=step(r,B)}catch(e){B.derived.set(r.id,{error:e.message});continue}
     const {ctx,logs,trace,q,cls,tags,decision,star,edge0,sv,basis,o,oP,cuts}=s;
-    const d={type:cls.type,bounds:cls.bounds,by:cls.by,value:cls.value,basisText:cls.basis,rel:relOf(B.rel,cls.type),h:ctx.h,fav:ctx.fav,o,oP,cuts,gamma:ctx.gamma,dmed:ctx.dmed,decision,stars:star,field:ctx.field,tags,votes:ctx.votes};
+    const d={type:cls.type,bounds:cls.bounds,by:cls.by,value:cls.value,basisText:cls.basis,rel:relOf(B.rel,cls.type),relAll:{堅め:relOf(B.rel,'堅め'),標準:relOf(B.rel,'標準'),荒れ:relOf(B.rel,'荒れ')},h:ctx.h,fav:ctx.fav,o,oP,cuts,gamma:ctx.gamma,dmed:ctx.dmed,decision,stars:star,field:ctx.field,tags,votes:ctx.votes};
     if(settled(r)){
       const y=ctx.keys.indexOf(r.result.k);
       if(y>=0){

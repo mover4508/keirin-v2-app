@@ -48,7 +48,7 @@ export function hBars(items,{format=v=>v,max}={}){
     const y0=4+i*row,w=Math.max(1,(W-170)*it.value/top);
     svg('text',{x:118,y:y0+13,class:'axis','text-anchor':'end'},root).textContent=it.label;
     svg('rect',{x:124,y:y0+3,width:w,height:row-8,rx:2,class:'bar '+(it.cls||'')},root);
-    svg('text',{x:128+w,y:y0+13,class:'val'},root).textContent=format(it.value);
+    svg('text',{x:128+w,y:y0+13,class:'val'},root).textContent=format(it.value,it);
   });
   return root;
 }
