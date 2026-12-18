@@ -23,6 +23,7 @@ export async function connect(){
       drive:url=>call('/api/drive',{url}),
       restoreLocal:(where,name)=>call('/api/restore-local',{where,name}),
       update:()=>call('/api/update',{}),
+      updateCheck:()=>call('/api/update-check',{}),
       // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
       exportURL:async()=>{const r=await fetch('/api/export',{headers:{'X-Keirin':token}});if(!r.ok)throw Error('書き出せませんでした');return URL.createObjectURL(await r.blob())}};
   }
@@ -41,6 +42,7 @@ export async function connect(){
     importJSON:async json=>{let out;if(json?.format==='keirin-v5'){if(sys.state.events.length){const r=System.merge(json,sys.state,{weather:forecast});sys=r.sys;out={restored:sys.state.events.length,added:r.added}}else{sys=System.restore(json,{weather:forecast});out={restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}}else out=sys.importV4(json);save();return {out,summary:sum()}},
     restoreLocal:async()=>{throw Error('スマホ内の控えからの復元は、ターマックスで動かしているときに使えます。')},
     update:async()=>{throw Error('更新は、ターマックスで動かしているときに使えます。')},
+    updateCheck:async()=>{throw Error('新しい版の確認は、ターマックスで動かしているときに使えます。')},
     backup:async()=>({backup:{}}),
     drive:async()=>{throw Error('ドライブ保存は、ターマックスで動かしているときに使えます。')},
     exportURL:async()=>URL.createObjectURL(new Blob([JSON.stringify(sys.exportJSON())],{type:'application/json'}))};

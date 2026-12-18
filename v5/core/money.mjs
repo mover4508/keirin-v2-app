@@ -31,7 +31,7 @@ export function bootstrapROI(rows,{n=5000,seed=2}={}){
 // これまでの収支の流れ：最大の落ち込み、最長の連続不的中
 export function drawdown(rows){
   let net=0,peak=0,dd=0,streak=0,longest=0;
-  for(const x of rows){net+=x.back-x.stake;peak=Math.max(peak,net);dd=Math.max(dd,peak-net);if(x.back>0)streak=0;else longest=Math.max(longest,++streak)}
+  for(const x of rows){if(!x.stake)continue;net+=x.back-x.stake;peak=Math.max(peak,net);dd=Math.max(dd,peak-net);if(x.back>0)streak=0;else longest=Math.max(longest,++streak)}
   return {maxDrawdown:dd,longestMiss:longest,net};
 }
 // 今の買い方を続けた場合の見通し：直近のレース（その時点の買い目）を選び直して n レース分を何度も試し、収支と最大の落ち込みを出す

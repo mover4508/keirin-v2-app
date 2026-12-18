@@ -30,3 +30,11 @@ export function zFor(a){let lo=-10,hi=10;for(let i=0;i<100;i++){const m=(lo+hi)/
 // 1Rあたりの差 mean・ばらつき sd を、基準 alpha・見分ける確率 power で確かめるのに要るレース数（差が無い方向なら無限）
 export const racesNeeded=(mean,sd,alpha,power)=>!(mean<0)?Infinity:!(sd>0)?1:Math.ceil(((zFor(alpha)+zFor(1-power))*sd/-mean)**2);
 function erf(x){const t=1/(1+.3275911*Math.abs(x)),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-x*x);return x>=0?y:-y}
+// 符号検定で見分けるのに要る「違いの件数」（6.6.0）：比較案が勝つ割合が rate のとき、片側検定で基準 alpha を下回る確率が power 以上になる最小の件数。
+// 選別での割合から決め、新しい結果でこの件数がたまるまで判定しない（早すぎる判定で、良い案を偶然の不足で落とさないため）。max までで足りなければ Infinity
+export function signNeed(rate,alpha,power,max=400){
+  if(!(rate>.5))return Infinity;
+  for(let m=1;m<=max;m++){let k=0;while(k<=m&&binomUpper(m,k,.5)>=alpha)k++;if(k>m)continue;
+    if(binomUpper(m,k,rate)>=power)return m}
+  return Infinity;
+}

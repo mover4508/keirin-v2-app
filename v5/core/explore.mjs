@@ -99,8 +99,11 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
   if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
   // 区分ごとに買う帯（6.5.0）：1つの区分の帯を、ほかの帯か「見送り」に替える
-  if(kind==='buyBand'){const T=['堅め','標準','荒れ'],ty=T[Math.floor(r()*3)],B={堅め:'堅め',標準:'標準',荒れ:'荒れ',...(next.buyBand||{})},old=B[ty],opts=[...T,'見送り'].filter(x=>x!==old),v=opts[Math.floor(r()*opts.length)];
-    next.buyBand={...B,[ty]:v};return {value:next,change:'「'+ty+'」の区分で買う帯 「'+old+'」→「'+v+'」'}}
+  // 6.6.0：2つの区分を同時に変える案も出す（1つずつでは、組み合わせで初めて良くなる買い方に届かないため）
+  if(kind==='buyBand'){const T=['堅め','標準','荒れ'],B={堅め:'堅め',標準:'標準',荒れ:'荒れ',...(next.buyBand||{})},two=r()<.3;
+    const tys=two?T.filter((_,i)=>i!==Math.floor(r()*3)):[T[Math.floor(r()*3)]],parts=[];next.buyBand={...B};
+    for(const ty of tys){const old=B[ty],opts=[...T,'見送り'].filter(x=>x!==old),v=opts[Math.floor(r()*opts.length)];next.buyBand[ty]=v;parts.push('「'+ty+'」の区分で買う帯 「'+old+'」→「'+v+'」')}
+    return {value:next,change:parts.join('・')}}
   if(kind==='buy'){const old=next.buyProb||'組み合わせ';next.buyProb=old==='組み合わせ'?'予想':'組み合わせ';return {value:next,change:'買うための確率 「'+old+'」→「'+next.buyProb+'」'}}
   if(kind==='star'){const old=next.starBasis||'期待値',opts=STAR_BASES.filter(x=>x!==old);next.starBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'②自信度★の元 「'+old+'」→「'+next.starBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
@@ -174,7 +177,9 @@ export function comparePolicy(base,cand,ids,mode='hit'){
 }
 // 比べ方：区分の決め方は「区分と結果の一致」、点数（上限・★ごとの範囲。見送りを含む）は「率」（的中率と回収率）、ほかは的中の数と収支
 // 点数が変わる案（点数の上限・下限、★の元）は「率」で比べる
-const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値',p.buyProb||'組み合わせ']);
+// 6.6.0：区分ごとに見送るかどうか（buyBand の「見送り」）も点数と同じく「率」で比べる。的中の数で比べると、見送る案は的中が増えようがなく、決して採用されなかった
+const skipsOf=p=>Object.entries(p.buyBand||{}).filter(([,b])=>b==='見送り').map(([t])=>t).sort();
+const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値',p.buyProb||'組み合わせ',skipsOf(p)]);
 export const compareMode=(base,cand)=>(cand.typeBasis||'混戦度')!==(base.typeBasis||'混戦度')?'agree':ptsKey(cand)!==ptsKey(base)?'rate':'hit';
 export const better=cmp=>cmp.mode==='rate'?cmp.candOnly>cmp.baseOnly&&cmp.candROI>cmp.baseROI&&cmp.candHitRate>=cmp.baseHitRate
   :cmp.candOnly>cmp.baseOnly&&(cmp.mode==='agree'?cmp.candProfit>=cmp.baseProfit:cmp.candProfit>cmp.baseProfit);

@@ -18,6 +18,14 @@ export function review({ctx,logs,weights,q,tickets,type,bands,result,pol}){
   const probBand=bandName(cumFor(ctx,q,pol)[win],bands),payBand=ctx.cuts?TYPES[payClass(+result.pay,ctx.cuts)]:null;
   const winBand=payBand??probBand,byPay=pol?.bandBy==='払戻'&&!!ctx.cuts;
   const base=Float64Array.from(floor(ctx.pm),Math.log);
+  // 見送ったレース（6.6.0）：買い目が無いので、見送りの得失と、実際の組の位置を書く（次の観察に使う）
+  if(!tickets.length){
+    const wp=pushes(logs,weights,win,base).filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2);
+    return [{k:'見送り',skip:true,hit:false,
+      plus:'買わなかったので投資0円。'+(winBand!==type?'区分は「'+type+'」で、結果は「'+winBand+'」の範囲。':'区分「'+type+'」は合っていた。'),
+      minus:'実際は'+result.k+'（人気'+ctx.rank[win]+'位・予想'+qRank+'位'+(payBand?'・払戻は「'+payBand+'」の範囲・'+result.pay+'円':'')+'）。'+(wp.length?'実際の組を高く見ていたのは：'+wp.map(x=>name(x.id)).join('・')+'。':''),
+      support:[],oppose:[],actualRank:ctx.rank[win],actualQRank:qRank,actualBand:winBand}];
+  }
   return tickets.map(t=>{
     const i=ctx.keys.indexOf(t.k),hit=t.k===result.k,p=pushes(logs,weights,i,base);
     const up=p.filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2),down=p.filter(x=>x.v<0).sort((a,b)=>a.v-b.v).slice(0,2);
