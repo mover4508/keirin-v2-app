@@ -814,3 +814,47 @@ test('買い方の案の判定：選別で勝つ割合から、見分けるの�
   assert.ok(signNeed(.7,.05,.8)>signNeed(.8,.05,.8));
   const m=signNeed(.8,.05,.8);let k=0;while(binomUpper(m,k,.5)>=.05)k++;assert.ok(binomUpper(m,k,.8)>=.8,'見分けられる確率が8割以上');
 });
+
+// ── 6.7.0 区分・配当・オッズを「円」でつなぐ：区分の物差しは1番人気の配当
+test('区分の物差し：1番人気の配当（いちばん低いオッズ×100円）を、同じ車立ての過去レースで3等分して区分を決める',()=>{
+  const races=Array.from({length:40},(_,i)=>fake(i,7));
+  const ctx=context(races[0],null);assert.equal(ctx.fav,Math.round(100*Math.min(...ctx.odds)));
+  assert.equal(policyDefaults.typeBasis,'1番人気の配当');
+  const B=replay(races);let n=0;
+  for(const r of races){const d=B.derived.get(r.id);if(d.by!=='1番人気の配当')continue;n++;
+    assert.equal(d.value,d.fav);assert.ok(d.bounds[0]<=d.bounds[1]);
+    assert.equal(d.type,d.fav<d.bounds[0]?'堅め':d.fav<d.bounds[1]?'標準':'荒れ','区分は1番人気の配当と境目（円）で決まる')}
+  assert.ok(n>=25,String(n));
+  assert.equal(B.derived.get(races[0].id).by,'混戦度','記録が足りないうちは混戦度');
+  // 探索ループは3つの決め方を比べる
+  const seen=new Set();for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/①区分の決め方/.test(c.change))seen.add(c.value.typeBasis)}
+  assert.deepEqual([...seen].sort(),['混戦度','荒れ具合'].sort());
+  const seen2=new Set();for(let i=0;i<3000;i++){const c=proposePolicy({...policyDefaults,typeBasis:'混戦度'},rng(i));if(/①区分の決め方/.test(c.change))seen2.add(c.value.typeBasis)}
+  assert.deepEqual([...seen2].sort(),['1番人気の配当','荒れ具合'].sort());
+});
+test('区分の物差しの画面と後検証：レースに1番人気の配当・境目・払戻の境目を出し、混戦度からの変更を後検証に登録する',async()=>{
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const s1=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});s1.append('import',{from:'試験',races});
+  const st=structuredClone(s1.state);st.loop.applied=['6.6.0'];
+  const s2=new System(st,{now:()=>'2026-12-01T00:00:00Z'});
+  const post=s2.state.loop.post.find(a=>a.change.includes('6.7.0'));assert.ok(post);assert.equal(post.prev.typeBasis,'混戦度');
+  const v=s2.view([...s2.races.values()].at(-1));assert.equal(v.by,'1番人気の配当');assert.ok(v.byValue>0&&v.bounds.length===2);
+  const sc=s2.kubunScale();assert.equal(sc.by,'1番人気の配当');assert.ok(sc.rows.find(x=>x.field===7).typeCuts.length===2);
+  assert.ok(s2.analysis().区分と配当の物差し.rows.length>=1);
+});
+test('区分の割合は共通：区分・結果（払戻）・買う帯を同じ割合で分ける。探索ループも1つの割合を動かす',()=>{
+  assert.deepEqual(withPolicyDefaults({typeQ:[.3,.6],payQ:[.5,.8]}).payQ,[.3,.6]);
+  assert.ok(!POLICY_KINDS.includes('payQ'));
+  let n=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/①区分の割合/.test(c.change)){n++;assert.deepEqual(c.value.payQ,c.value.typeQ)}}
+  assert.ok(n>20,String(n));
+});
+test('区分と配当の関係表：区分ごとに、それより前の結果の割合と払戻の中央を学ぶ（予想の時点の値）',async()=>{
+  const {relTable}=await import('../core/brain.mjs');
+  const races=Array.from({length:60},(_,i)=>fake(i,7));const B=replay(races);
+  const list=[...races].sort((a,b)=>Date.parse(a.close||a.at)-Date.parse(b.close||b.at)||a.id.localeCompare(b.id));
+  let seen={堅め:0,標準:0,荒れ:0},checked=0;
+  for(const r of list){const d=B.derived.get(r.id);if(d.rel){assert.equal(d.rel.n,seen[d.type],'それより前の同じ区分の件数');assert.ok(Math.abs(d.rel.share.reduce((a,b)=>a+b,0)-1)<1e-9);checked++}
+    if(r.result?.kind==='normal'&&d.cuts)seen[d.type]++}
+  assert.ok(checked>20,String(checked));
+  const T=relTable(B.rel);assert.equal(T.length,3);assert.ok(Math.abs(T.reduce((a,x)=>a+x.ratio,0)-1)<1e-9);assert.ok(T.every(x=>!x.n||x.payMed>0));
+});

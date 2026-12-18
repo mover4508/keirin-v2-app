@@ -5,7 +5,7 @@ import {norm} from './text.mjs';
 import {splitPages,readRace,officialResult,resultPages} from './paste.mjs';
 import {readCard} from './card.mjs';
 import {fromV4} from './import.mjs';
-import {replay,predict,settled,timeOf} from './brain.mjs';
+import {replay,predict,settled,timeOf,relTable} from './brain.mjs';
 import {defaults,engines,withDefaults,engineName} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults} from './policy.mjs';
@@ -15,9 +15,9 @@ import {racesNeeded} from './stats.mjs';
 import {rng,proposeModel,proposePolicy,policyOutcome,compareModel,comparePolicy,compareMode,better,cannotPass,judgeCost,wealthMax,refillWealth} from './explore.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
-import {payClass,KUBUN_RESULT} from './policy.mjs';
+import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.6.0';
+export const VERSION='6.7.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -64,7 +64,10 @@ const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data
 
 // 版の更新で変えた既定（後検証に登録する）
 const DEFAULT_CHANGES=[{id:'6.6.0',key:'buyBand',prev:{堅め:'堅め',標準:'標準',荒れ:'荒れ'},
-  change:'買い方の既定の変更（Ver.6.6.0）：区分より1段人気寄りの帯から買う（標準の区分は「堅め」、荒れの区分は「標準」の帯。記録239Rの再現で回収率62%→89%）'}];
+  change:'買い方の既定の変更（Ver.6.6.0）：区分より1段人気寄りの帯から買う（標準の区分は「堅め」、荒れの区分は「標準」の帯。記録239Rの再現で回収率62%→89%）'},
+  {id:'6.7.0',key:'typeBasis',prev:'混戦度',
+  change:'区分の決め方の既定の変更（Ver.6.7.0）：1番人気の配当（いちばん低いオッズ×100円）を、同じ車立ての過去レースで3等分して決める（区分・配当・オッズを「円」でつなぐ。利用者の指示）'}];
+const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
 export class System{
   constructor(state,{now=()=>new Date().toISOString(),weather=async()=>null}={}){
     if(state?.format!==FORMAT)throw Error('Ver.5の記録ではありません。');
@@ -75,13 +78,22 @@ export class System{
   }
   // 版の更新で買い方の既定を変えたとき（6.6.0）：探索ループが採用した案と同じく、変えた後の新しい結果で前の既定と比べる（後検証）。
   // 検証中の買い方の案は新しい既定に合わせ直し、同じ変数を動かす案は外す。探索ループが採用した値があるときは、そちらを優先して何もしない。
+  // 区分・配当・オッズの物差し（6.7.0）：車立てごとに、今の区分の境目と払戻の境目を円で出す（区分の決め方が1番人気の配当のとき）
+  kubunScale(){
+    const B=this.brain,N=this.pol.minN||policyDefaults.minN,hist=(B.hist||[]).filter(x=>x.fav!=null).map(x=>({field:x.field,h:x.fav}));
+    const fields=[...new Set(hist.map(x=>x.field))].sort((a,b)=>a-b);
+    return {by:this.pol.typeBasis,rows:fields.map(fl=>{const n=hist.filter(x=>x.field===fl).length,c=hist.length>=N.hist?classify(0,hist,fl,null,this.pol.typeQ,N.hist):null,p=payCuts(B.kb?.pays||[],fl,this.pol.typeQ,N.pay);
+      return {field:fl,n,typeCuts:c?c.bounds.map(Math.round):null,typeBasis:c?.basis||null,payCuts:p?p.map(Math.round):null}})};
+  }
   defaultChanges(){
     const L=this.state.loop,done=L.applied||(L.applied=[]);
     for(const c of DEFAULT_CHANGES){
       if(done.includes(c.id))continue;done.push(c.id);
       if(!this.state.events.length||canonical(this.pol[c.key])!==canonical(policyDefaults[c.key]))continue;
-      L.trials=(L.trials||[]).filter(t=>{if(t.kind!=='policy')return true;const raw=t.value?.[c.key];if(raw==null)return true;
+      L.trials=(L.trials||[]).filter(t=>{if(t.kind!=='policy')return true;const raw=t.value?.[c.key];if(raw==null||canonical(raw)===canonical(policyDefaults[c.key]))return true;
         if(canonical(raw)!==canonical(c.prev))return false;t.value={...t.value,[c.key]:structuredClone(policyDefaults[c.key])};return true});
+      // 後検証中のほかの変更は、この変数を新しい既定にそろえて比べる（変えた変数の分だけを見るため）
+      for(const a of L.post||[])if(!a.done&&a.kind==='policy'&&a.prev)a.prev={...a.prev,[c.key]:structuredClone(policyDefaults[c.key])};
       L.post=(L.post||[]).concat({kind:'policy',prev:withPolicyDefaults({...this.pol,[c.key]:structuredClone(c.prev)}),value:structuredClone(this.pol),change:c.change,since:this.state.events.length,done:false}).slice(-50);
       L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,text:c.change+'。変えた後の新しい結果で前の既定と比べます（後検証）'}).slice(-50);
     }
@@ -240,7 +252,7 @@ export class System{
     const w=race.weather,c=this.closeOf(race),before=c?Math.round((Date.parse(c.at)-Date.parse(this.now()))/60e3):null;
     return {
       観察:race.riders.length+'車・全'+race.odds.length+'組のオッズ'+(f.votes!=null?'（票数'+f.votes.toLocaleString('ja-JP')+'票）':'')+(before!=null?'・締切'+before+'分前'+(c.basis==='推定'?'（推定）':c.basis==='前日'?'（前日の時刻から推定）':''):'')+'・天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+w.source+'）':'不明')+'・学習済み'+f.learned+'R',
-      状況判断:(f.by==='荒れ具合'?'結果の荒れ具合の見込み'+f.value.toFixed(3):'混戦度'+f.h.toFixed(3))+' → 区分「'+f.type+'」（境目 '+f.bounds.map(x=>x.toFixed(3)).join('〜')+'、'+f.basis+'）'+(f.drift!=null&&f.drift<1?'。締切までにオッズが'+f.drift.toFixed(2)+'倍まで下がる見込み（これまでの結果から）':''),
+      状況判断:(f.by==='1番人気の配当'?'1番人気の配当'+yenOf(f.value)+' → 区分「'+f.type+'」（境目 '+f.bounds.map(yenOf).join('・')+'、'+f.basis+'）':(f.by==='荒れ具合'?'結果の荒れ具合の見込み'+f.value.toFixed(3):'混戦度'+f.h.toFixed(3))+' → 区分「'+f.type+'」（境目 '+f.bounds.map(x=>x.toFixed(3)).join('〜')+'、'+f.basis+'）')+(f.drift!=null&&f.drift<1?'。締切までにオッズが'+f.drift.toFixed(2)+'倍まで下がる見込み（これまでの結果から）':''),
       意思決定:'「'+f.type+'」の帯から候補'+f.candidates+'組 → 自信度★'+f.stars+(f.starBasis==='期待値'&&f.starValue!=null?'（期待値 100円あたり'+Math.round(100*f.starValue)+'円）':f.starBasis==='当たる確率'&&f.starValue!=null?'（当たる確率'+Math.round(100*f.starValue)+'%）':'')+(f.pts?'（'+f.pts[0]+'〜'+f.pts[1]+'点）':'')+' → 予想が市場の'+f.tau+'倍以上の組を'+f.tickets.length+'点（理論の'+f.edge.toFixed(2)+'倍）'+(f.drift!=null&&f.drift<1?'。取りガミ防止：オッズが下がっても払戻が投資を上回る組だけ':''),
       実行:hm(this.now())+'に記録・投資'+f.stake+'円。締切の直前に貼り直すと最新のオッズで予想し直し、結果が出たら勝因・敗因を学習'
     };
@@ -260,6 +272,11 @@ export class System{
     const c=this.closeOf(r);if(c&&r.source==='v5')v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
     // 区分の見込みと当たり外れ：結果の荒れ具合（払戻を、それまでの記録で3等分した位置）と比べる
     const oP=f?.outlook||d?.oP;if(oP)v.outlook=oP.map(x=>Math.round(100*x));
+    // 区分・配当・オッズの物差し（6.7.0）：区分の決め方と値、区分の境目、払戻の境目（どれも予想の時点）
+    const by=f?.by||d?.by;if(by){v.by=by;v.byValue=f?.value??d?.value??null;v.bounds=f?.bounds||d?.bounds||null;v.fav=f?.fav??d?.fav??null}
+    // 関係表（6.7.0）：この区分のそれまでの結果の割合と払戻の中央（予想の時点）
+    const rel=f?.rel||d?.rel;if(rel)v.rel=rel;
+    if(!v.cuts&&(f?.cuts||d?.cuts))v.cuts=f?.cuts||d?.cuts;
     if(f?.ev!=null){v.ev=f.ev;v.pAny=f.pAny}
     else if(d&&tickets.length&&r.odds?.length){const inv=r.odds.reduce((a,o)=>a+1/o.odds,0),pc=calProbs(r.odds.map(o=>(1/o.odds)/inv),d.gamma||1);
       const ps=tickets.map(t=>{const i=r.odds.findIndex(o=>o.k===t.k);return i<0?null:{p:pc[i],ev:pc[i]*t.odds*(d.dmed||1)}}).filter(Boolean);
@@ -309,8 +326,8 @@ export class System{
       {name:'区分ごとに買う帯',value:Object.entries({堅め:'堅め',標準:'標準',荒れ:'荒れ',...(P.buyBand||{})}).map(([k,v])=>k+'→'+v).join('・'),how:L},
       {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
       {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限は1点＝見送りなし。利用者の決まり）',how:L},
-      {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の境目（レースの割合）',value:f(P.typeQ),how:L},
-      {name:'買う帯の決め方',value:P.bandBy,how:L},{name:'払戻の荒れ具合の境目（割合）',value:f(P.payQ),how:L},
+      {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の割合（区分・結果・買う帯で共通）',value:f(P.typeQ),how:L},
+      {name:'買う帯の決め方',value:P.bandBy,how:L},
       {name:'確率の帯の境目',value:f(P.bands)+'（'+P.bandBasis+'）',how:L},
       {name:'帯の中の並べ方',value:P.rankBasis,how:L},{name:'買う基準（市場の何倍以上）',value:f(P.tau),how:L},
       {name:'取りガミ防止の見込み（下から）',value:f(P.gamiQ),how:L},
@@ -459,7 +476,7 @@ export class System{
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,comb:this.brain.comb?.summary()||null,cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
         loop:{rounds:this.state.loop.rounds,trials:this.state.loop.trials,log:this.state.loop.log.slice(-40).reverse(),counts:this.state.loop.counts}},
       pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},ooda,
-      kubun:{M:kub.M,n:kub.n,ok:kub.ok,exp:kub.exp,live:kub.live},
+      kubun:{M:kub.M,n:kub.n,ok:kub.ok,exp:kub.exp,live:kub.live,scale:this.kubunScale(),rel:relTable(this.brain.rel).map(x=>({...x,buy:this.pol.buyBand?.[x.type]||x.type}))},
       money:(({longPs,...x})=>x)(M),
       drafts:Object.entries(this.state.drafts).map(([id,d])=>({id,has:Object.keys(d).filter(k=>!k.startsWith('_')),error:d._error||null}))};
   }
@@ -593,6 +610,8 @@ export class System{
     return {説明:'自己分析（書き出し時点）。成績＝実際に予想した分（Ver.5以降）、再現＝引き継いだ記録も今の方式で予想時点から作り直した試算。予想の確かさ＝予想と市場の外れ具合の差（負なら予想の方が良い）。',
       件数:sum.counts,成績:f(st.live),区分別:Object.fromEntries(Object.entries(st.byType||{}).map(([k,x])=>[k,f(x)])),自信度別:(st.byStar||[]).map(x=>({星:x.s,...f(x)})),
       グレード別:by('grade'),車立別:by('field'),再現:f(st.recalc),再現の区分別:Object.fromEntries(Object.entries(st.recType||{}).map(([k,x])=>[k,f(x)])),
+      区分と配当の関係:{説明:'区分ごとの、レースの割合・結果（払戻の3等分）の割合・払戻の中央・買う帯。結果は予想の時点の境目で分けた位置',表:relTable(this.brain.rel).map(x=>({区分:x.type,レース数:x.n,レースの割合:r3(x.ratio),結果の割合:x.share&&{堅め寄り:r3(x.share[0]),標準寄り:r3(x.share[1]),荒れ寄り:r3(x.share[2])},払戻の中央:x.payMed,買う帯:this.pol.buyBand?.[x.type]||x.type}))},
+      区分と配当の物差し:{説明:'区分は区分の決め方の値（1番人気の配当＝いちばん低いオッズ×100円など）、結果は払戻。どちらも同じ車立ての過去レースを3等分した境目（円）',...this.kubunScale()},
       日別:(st.daily||[]).slice(-10),予想の確かさ:L.loss,勝った組の帯:L.bands,
       診断:(L.diag||[]).map(d=>d.cat+'：'+String(d.text).slice(0,140)),
       メタループ:{段:L.meta?.levels,学習者:L.meta?.learners,上位:(L.meta?.best||[]).slice(0,3)},

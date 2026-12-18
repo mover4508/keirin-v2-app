@@ -82,7 +82,9 @@ const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率�
 // 買い方の案。どの変数を試すかは、評価（PDCAのC）で差の大きかった原因ほど多く選ぶ（focus：原因ごとの重み）。
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
 // scaled：その案の大きさが step で決まったか（切り替えの案・決まった倍率の案・端で止まった案は false）。幅を直すときは scaled の案だけを数える（5.14.0）。
-export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','payQ','starQ','minN','star','buy','buyBand'];
+// 区分の決め方の候補（6.7.0で「1番人気の配当」を加えた）
+export const TYPE_BASES=['1番人気の配当','混戦度','荒れ具合'];
+export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','buyBand'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
 export function proposePolicy(pol,r,focus={},step=1,mv={}){
   const E=mv.edge??.05,TF=mv.tau??1.1,GF=mv.gami??2;
@@ -97,7 +99,7 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   if(kind==='bands'){const i=r()<.5?0:1,v=edgeMove(next.bands,i,sign*E*step);if(!v)return again();const old=next.bands[i];next.bands=v;
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+v[i],scaled:true}}
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
-  if(kind==='type'){const old=next.typeBasis||'混戦度';next.typeBasis=old==='混戦度'?'荒れ具合':'混戦度';return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
+  if(kind==='type'){const old=next.typeBasis||'1番人気の配当',opts=TYPE_BASES.filter(x=>x!==old);next.typeBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
   // 区分ごとに買う帯（6.5.0）：区分の帯を、ほかの帯に替える（見送りなし＝利用者の決まり）
   // 6.6.0：2つの区分を同時に変える案も出す（1つずつでは、組み合わせで初めて良くなる買い方に届かないため）
   if(kind==='buyBand'){const T=['堅め','標準','荒れ'],B={堅め:'堅め',標準:'標準',荒れ:'荒れ',...(next.buyBand||{})},two=r()<.3;
@@ -111,8 +113,9 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   if(kind==='cap'){const old=next.ptsCap??3,d=sign*Math.max(1,Math.round(step)),v=Math.max(1,old+d);if(v===old)return again();next.ptsCap=v;
     next.ptsMin=(next.ptsMin||[1,1,1,1,1]).map(x=>Math.min(v,x));next.ptsMax=(next.ptsMax||[3,3,3,3,3]).map(x=>Math.min(v,x));
     return {value:next,change:'1レースの点数の上限 '+old+'点→'+v+'点',scaled:Math.round(step)>=1&&v===old+d}}
-  if(kind==='typeQ'||kind==='payQ'){const k=kind,i=r()<.5?0:1,arr=next[k]||[1/3,2/3],v=edgeMove(arr,i,sign*E*step);if(!v)return again();next[k]=v;
-    return {value:next,change:(k==='typeQ'?'①区分の境目（レースの割合）':'払戻の荒れ具合の境目（払戻の割合）')+(i?' 標準｜荒れ ':' 堅め｜標準 ')+r2(arr[i])+'→'+v[i],scaled:true}}
+  // ①区分の割合（6.7.0）：区分・結果（払戻）・買う帯で共通の1つの割合を動かす
+  if(kind==='typeQ'||kind==='payQ'){const i=r()<.5?0:1,arr=next.typeQ||[1/3,2/3],v=edgeMove(arr,i,sign*E*step);if(!v)return again();next.typeQ=v;next.payQ=[...v];
+    return {value:next,change:'①区分の割合（区分・結果・買う帯で共通）'+(i?' 標準｜荒れ ':' 堅め｜標準 ')+r2(arr[i])+'→'+v[i],scaled:true}}
   if(kind==='starQ'){const arr=next.starQ||[.2,.4,.6,.8],i=Math.floor(r()*arr.length),v=edgeMove(arr,i,sign*E*step);if(!v)return again();next.starQ=v;
     return {value:next,change:'自信度★'+(i+1)+'と★'+(i+2)+'の境目（割合） '+r2(arr[i])+'→'+v[i],scaled:true}}
   if(kind==='minN'){const N={...(next.minN||{hist:9,pay:15,drift:10,star:10})},ks=Object.keys(N),k=ks[Math.floor(r()*ks.length)],old=N[k],raw=old*2**(sign*Math.max(.5,step)*.5),v=Math.max(1,Math.round(raw));
@@ -132,13 +135,15 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
 }
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 export function policyOutcome(derived,pol,ids){
-  const out=new Map(),want=new Set(ids),pools=new Map(),edges=[],histO=[],histH=[],pays=[];
-  const T=['堅め','標準','荒れ'],N=pol.minN||policyDefaults.minN,tq=pol.typeQ||policyDefaults.typeQ,pq=pol.payQ||policyDefaults.payQ;
+  const out=new Map(),want=new Set(ids),pools=new Map(),edges=[],histO=[],histH=[],histF=[],pays=[];
+  const T=['堅め','標準','荒れ'],N=pol.minN||policyDefaults.minN,tq=pol.typeQ||policyDefaults.typeQ,pq=tq;
   // 記録の順（予想した順）にたどり、区分・払戻の境目・オッズの動き・自信度も、その時点までの記録と、この案の変数だけで決め直す
   for(const [id,d] of derived){
     if(!d||d.error)continue;
-    const o=d.o!=null&&pol.typeBasis==='荒れ具合'&&histO.length>=N.hist?classify(d.o,histO,d.field,null,tq,N.hist).type:null;
-    const type=o||classify(d.h,histH,d.field,SEED,tq,N.hist).type;
+    const tb=pol.typeBasis||'1番人気の配当';
+    const o=d.o!=null&&tb==='荒れ具合'&&histO.length>=N.hist?classify(d.o,histO,d.field,null,tq,N.hist).type:null;
+    const fv=d.fav!=null&&tb==='1番人気の配当'&&histF.length>=N.hist?classify(d.fav,histF,d.field,null,tq,N.hist).type:null;
+    const type=o||fv||classify(d.h,histH,d.field,SEED,tq,N.hist).type;
     const sb=pol.starBasis||'期待値';let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;
     if(d.lite&&type){
       const all=pools.get('all')||[],dmed=all.length>=N.drift?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;
@@ -152,6 +157,7 @@ export function policyOutcome(derived,pol,ids){
     if(d.lite)pays.push({field:d.field,pay:+d.lite.result.pay});
     if(d.o!=null)histO.push({field:d.field,h:d.o});
     if(d.h!=null)histH.push({field:d.field,h:d.h});
+    if(d.fav!=null)histF.push({field:d.field,h:d.fav});
     if(d.samples)addDrift(pools,d.votes,d.samples);
     if(e0!=null)edges.push(e0);
   }
@@ -180,7 +186,7 @@ export function comparePolicy(base,cand,ids,mode='hit'){
 // 前の版の記録に「見送り」があったときの比べ方（率）。6.6.0からは見送りなし（利用者の決まり）なので、新しい案には出ない
 const skipsOf=p=>Object.entries(p.buyBand||{}).filter(([,b])=>b==='見送り').map(([t])=>t).sort();
 const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値',p.buyProb||'組み合わせ',skipsOf(p)]);
-export const compareMode=(base,cand)=>(cand.typeBasis||'混戦度')!==(base.typeBasis||'混戦度')?'agree':ptsKey(cand)!==ptsKey(base)?'rate':'hit';
+export const compareMode=(base,cand)=>(cand.typeBasis||'1番人気の配当')!==(base.typeBasis||'1番人気の配当')?'agree':ptsKey(cand)!==ptsKey(base)?'rate':'hit';
 export const better=cmp=>cmp.mode==='rate'?cmp.candOnly>cmp.baseOnly&&cmp.candROI>cmp.baseROI&&cmp.candHitRate>=cmp.baseHitRate
   :cmp.candOnly>cmp.baseOnly&&(cmp.mode==='agree'?cmp.candProfit>=cmp.baseProfit:cmp.candProfit>cmp.baseProfit);
 // 符号検定で、全部が片方の勝ちでも基準を下回れない件数か

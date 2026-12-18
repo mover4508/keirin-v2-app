@@ -81,7 +81,9 @@ export function context(race,weather){
     tagsBase:{vote:voteClass(ex.votes),day:dayClass(ex.day)},
     marketRank:byRank(r=>marg.get(r.n)),scoreRank:byRank(r=>r.score),venue,
     bank:bankClass(venue),straight:straightClass(venue),
-    sky:skyClass(weather?.sky),wind:windClass(weather?.wind),h:entropyRatio(pm)};
+    sky:skyClass(weather?.sky),wind:windClass(weather?.wind),h:entropyRatio(pm),
+    // 1番人気の配当（6.7.0）：いちばん低いオッズ×100円。区分の物差し（区分・配当・オッズを同じ「円」でつなぐ）
+    fav:Math.round(100*odds.reduce((a,b)=>Math.min(a,b),Infinity))};
 }
 
 const strengthFrom=(ctx,f,beta)=>{const z=zscores(ctx.riders,f);return new Map(ctx.nums.map(n=>[n,Math.exp(beta*z.get(n))]))};
