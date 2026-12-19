@@ -20,6 +20,7 @@ export const FETCH_DEFAULTS={enabled:false,notify:true,
   indexEvery:180};// 開催一覧を見直す間隔（分）
 // 変えられる範囲（6.9.1）：合言葉を持つ操作でも、取りに行く間隔・回数をこの範囲の外にはできない（相手のサイトに負担をかけない）
 const BOUNDS={leadFirst:[6,120],leadLast:[2,20],resultAfter:[3,60],resultEvery:[3,60],resultTries:[1,30],gapMs:[2000,60000],perTick:[1,12],dailyMax:[50,3000],indexEvery:[30,720]};
+// スマホ向けのページを受け取る（6.10.1：実物のページで出走表・3連複オッズ・票数の読み取りを確かめた作り）
 const UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jstDay=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,10);
 const min=60e3;
@@ -27,6 +28,10 @@ const min=60e3;
 export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},notify=defaultNotify,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
   const FILE=path.join(home,'fetch.json'),SAMPLES=path.join(home,'fetch-samples');
   let st=load();
+  // 読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）
+  if(st.parser!==K.PARSER){for(const x of Object.values(st.races)){for(const k of ['cardFails','cardError','cardNet','predFails','skip','fails','nextTry','resultError','oddsWait','nextOdds'])delete x[k];
+      if(x.skip==null&&!x.close)delete x.cardAt}
+    st.parser=K.PARSER;st.oddsOk=false;st.resultOk=false;st.resultNgSaved=false}
   const cards=new Map(),cardHtml=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
   let busy=false,timer=null,lastReq=0;
   function load(){try{const s=JSON.parse(fs.readFileSync(FILE,'utf8')),cfg={...FETCH_DEFAULTS,...(s.cfg||{})};for(const [k,[lo,hi]] of Object.entries(BOUNDS))if(!(cfg[k]>=lo&&cfg[k]<=hi))cfg[k]=FETCH_DEFAULTS[k];return {...fresh(),...s,cfg}}catch{return fresh()}}
@@ -82,6 +87,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     catch(e){sample('card',r.id,html,e.message);const x=st.races[r.id];x.cardError=e.message;x.cardFails=(x.cardFails||0)+1;throw e}
   }
   async function readOddsOf(r,c){
+    // 出走表のページに3連複のオッズも載っていれば、それを使う（6.10.1：取りに行く回数を減らす）。そろっていなければオッズのページを取りに行く
+    const cars=c.riders.filter(x=>!x.scratched).map(x=>x.n),same=cardHtml.get(r.id);
+    if(same)try{const o=K.parseOdds(same,cars);if(o.odds.length&&!o.missing.length)return o}catch{}
     const html=await get(K.oddsURL(r));
     try{const o=K.parseOdds(html,c.riders.filter(x=>!x.scratched).map(x=>x.n));if(o.odds.length&&!st.oddsOk){sample('odds',r.id,html);st.oddsOk=true}if(o.missing.length&&o.odds.length)sample('odds',r.id,html,'組がそろわない');return o}
     catch(e){sample('odds',r.id,html,e.message);throw e}

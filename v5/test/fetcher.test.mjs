@@ -104,3 +104,11 @@ test('自動取得：取れないページは2・4・8分…と間をあけて�
   T.at('2026-12-10T10:02:30Z');await T.f.tick();assert.equal(T.seen.length,n+1);
   assert.equal(T.f._state().races['2026-12-10|豊橋|1'].fails,2);
 });
+test('自動取得：読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）',async()=>{
+  const S=setup(()=>404);
+  fs.writeFileSync(path.join(S.home,'fetch.json'),JSON.stringify({cfg:{enabled:true},parser:'1',races:{'2026-12-10|豊橋|1':{id:'2026-12-10|豊橋|1',venue:'豊橋',round:1,date:'2026-12-10',code:'4520261209020001',slug:'toyohashi',cardFails:3,cardError:'出走表の表を読み取れません。',fails:3,nextTry:'2026-12-10T12:00:00Z'}}}));
+  const T=createFetcher({home:S.home,getSys:()=>S.sys,run:fn=>fn(),save:()=>{},now:()=>'2026-12-10T10:00:00Z',fetchImpl:async()=>{},sleep:async()=>{}});
+  const x=T._state().races['2026-12-10|豊橋|1'];
+  assert.equal(x.cardFails,undefined);assert.equal(x.nextTry,undefined);assert.equal(T._state().parser,'2');
+  assert.equal(T._jobs()[0]?.kind,'card','出走表を取り直す');
+});

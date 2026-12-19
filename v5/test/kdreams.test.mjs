@@ -59,7 +59,9 @@ test('オッズ：人気順と高配当順の表を合わせて全35組・票数
   assert.equal(part.odds.length,20);assert.equal(part.missing.length,15);
   const none=parseOdds('<html><div class="odds_header"><div class="status">3連複 発売前</div></div><p>表示するデータがありません</p></html>',[1,2,3,4,5,6,7]);
   assert.equal(none.odds.length,0);
-  assert.throws(()=>parseOdds(ODDS.replace('<td class="num">1=2=3</td><td class="odds">13.2</td>','<td class="num">1=2=3</td><td class="odds">13.2</td>')+'<table><tr><td>1</td><td>1=2=3</td><td>99.9</td></tr></table>',[1,2,3,4,5,6,7]),/表によって違います/);
+  assert.throws(()=>parseOdds(ODDS.replace('<!-- 3連複 End -->','<table><tr><td>1</td><td>1=2=3</td><td>99.9</td></tr></table><!-- 3連複 End -->'),[1,2,3,4,5,6,7]),/表によって違います/);
+  // 3連複の欄の外の表（ほかの賭式など）は読まない（6.10.1）
+  assert.equal(parseOdds(ODDS+'<table><tr><td>1</td><td>1=2=3</td><td>99.9</td></tr></table>',[1,2,3,4,5,6,7]).odds.find(x=>x.k==='1-2-3').odds,13.2);
 });
 test('結果：着順と3連複の払戻。払戻がまだなら待ち',()=>{
   const r=parseResult(RES);
@@ -139,4 +141,19 @@ test('取り込み方ごとの成績・競輪場の名前のそろえ',async()=>
   await sys.autoRace(c,o,{});clock='2026-12-10T12:10:00Z';sys.autoResult(ref.id,parseResult(RES));
   const B=sys.bySource(),v=sys.view(sys.races.get(ref.id));
   if(v.tickets.length)assert.deepEqual(B.map(x=>[x.src,x.n]),[['自動取得',1]]);else assert.equal(B.length,0);
+});
+// ── 6.10.1 スマホ向けのページ（実物で確かめた作り）：タブごとの表を車番でまとめる。3連複は行列の表
+test('スマホ向けの出走表：タブごとの表（基本情報・予想/ギヤ比・連対率・着度数・今場所/前場所成績）を車番でまとめる',()=>{
+  const S=F('kdreams-sp-card.html'),c=parseCard(S,{code:'8520261218030009',slug:'sasebo'});
+  assert.equal(c.venue,'佐世保');assert.equal(c.date,'2026-12-20');assert.equal(c.round,9);
+  assert.equal(c.grade,'FII');assert.equal(c.dayLabel,'最終日','「最終日 (12月20日)」の並びから');assert.equal(c.close,'2026-12-20T23:25:00+09:00');assert.equal(c.div,'男子');
+  assert.equal(c.riders.length,7,'7番車（枠番の欄が無い行）も読む');
+  const r1=c.riders[0];assert.deepEqual([r1.name,r1.cls,r1.style,r1.gear,r1.score,r1.S,r1.B,r1.nige,r1.sashi,r1.marker,r1.c1,r1.c4,r1.win,r1.top3,r1.pref,r1.age,r1.term],
+    ['山田一郎','A1','追',3.93,91.74,3,0,0,6,5,4,14,14.8,48.1,'千葉',45,88]);
+  assert.deepEqual(r1.recent,[4,1,6,4],'今場所・前場所の着順');assert.equal(c.riders[1].mark,'◎');
+  assert.equal(c.groups,null,'並び予想が無いときは無し');
+  const rc=readCard(sourceText(c,{odds:[],votes:null},'').card);assert.equal(rc.riders.length,7);assert.deepEqual(rc.riders[0].recent,[4,1,6,4],'直近の着順も readCard に渡る');
+  const o=parseOdds(S,[1,2,3,4,5,6,7]);
+  assert.equal(o.odds.length,35);assert.deepEqual(o.missing,[]);assert.equal(o.votes,2345,'3連複の票数（3連単ではない）');assert.equal(o.at,'2026-12-20T22:55:00+09:00');
+  assert.equal(o.odds.find(x=>x.k==='1-2-3').odds,+(1.3+((1*7+2*3+3)%37)*2.1).toFixed(1));
 });
