@@ -5,6 +5,8 @@ import {parse,all,find,byClass,kids,rows,cells,hasClass,textOf,clean} from './ht
 import {venues} from './venues.mjs';
 
 export const SITE='楽天Kドリームス';
+// 読み取りの版（6.10.1）：変えたら、前の版で読み取れなかったレースを取り直す
+export const PARSER='2';
 export const HOST='https://keirin.kdreams.jp';
 export const indexURL=day=>HOST+'/kaisai/'+day.replace(/-/g,'/')+'/';
 const base=r=>HOST+'/'+(r.slug?r.slug+'/':'')+'racedetail/'+r.code+'/';
@@ -59,6 +61,40 @@ function statsFrom(v){
   if(r.score===0&&total>0&&r.c1+r.c2+r.c3>0)return null;
   return r;
 }
+// スマホ向けのページ（6.10.1、実物で確かめた作り）：div.racecard_table の中に、タブごとの表（基本情報・予想/ギヤ比・連対率・着度数・今場所成績…）が並ぶ。
+// 各表の見出しの名前で列を決め、車番で1人分にまとめる（選手名の列より後ろは、見出しと列が同じ並び。枠番は2車で1つの欄のことがあるので数えない）
+const LABELS={'競走得点':'score','S':'S','B':'B','逃':'nige','捲':'makuri','差':'sashi','マ':'marker','脚':'style','脚質':'style','ギヤ倍数':'gear','ギア倍数':'gear',
+  '勝率':'win','2連対率':'top2','3連対率':'top3','1着':'c1','2着':'c2','3着':'c3','着外':'c4'};
+function spRoster(root,why){
+  const boxes=all(root,x=>x.tag!=='table'&&hasClass(x,'racecard_table'));if(!boxes.length)return null;
+  const by=new Map();
+  for(const t of all(boxes[0],x=>x.tag==='table')){
+    const rs=rows(t),hr=rs.find(r=>cells(r).some(c=>c.tag==='th'));if(!hr)continue;
+    const head=cells(hr).map(c=>textOf(c).replace(/\s/g,'')),hi=head.findIndex(h=>h.startsWith('選手名'));if(hi<0)continue;
+    for(const tr of rs){const cs=cells(tr),ri=cs.findIndex(c=>hasClass(c,'rider')),nc=cs.find(c=>hasClass(c,'num'));if(ri<0||!nc)continue;
+      const n=+(textOf(nc).match(/[1-9]/)?.[0]||0);if(!n)continue;
+      const x=by.get(n)||{n,_gone:false};by.set(n,x);
+      const rider=cs[ri],home=find(rider,y=>hasClass(y,'home')),profile=home?textOf(home):'';
+      if(x.name==null){let name=textOf(rider);if(profile&&name.endsWith(profile))name=name.slice(0,-profile.length);
+        x._gone=GONE.test(name)||hasClass(tr,'absence')||hasClass(tr,'cancel');x.name=name.replace(/[（(]?\s*(?:欠車|取消|欠場)\s*[)）]?/g,'').replace(/\s/g,'');
+        const pm=profile.replace(/\s/g,'').match(/^([^/／]+)[/／](\d{1,2})[/／](\d{1,3})(?:[/／]([A-Z]{1,2}\d?))?/);
+        x.pref=pm?.[1]||null;x.age=pm?+pm[2]:null;x.term=pm?+pm[3]:null;if(pm?.[4])x.cls=pm[4].toUpperCase()}
+      const tip=cs.find(c=>hasClass(c,'tip'));if(tip){const m=textOf(tip).match(/[◎○▲△×注☆★]/);if(m)x.mark=m[0]}
+      for(let j=hi+1;j<head.length;j++){const cell=cs[ri+(j-hi)];if(!cell)continue;const lab=head[j],v=textOf(cell);
+        if(LABELS[lab])x['_'+LABELS[lab]]=v;
+        // 今場所・前場所・前々場所の成績：着順（1〜9着）を直近の成績として使う（貼り付けの「3回前までの成績」と同じ役目）
+        else if(/場所成績/.test(lab))(x._recent||(x._recent=[])).push(...[...v.matchAll(/(?:^|\s)([1-9])着/g)].map(m=>+m[1]))}
+    }
+  }
+  if(by.size<5)return null;
+  const list=[];
+  for(const x of [...by.values()].sort((a,b)=>a.n-b.n)){
+    const st=statsFrom([x.cls||'',x._style||'',x._gear,x._score,x._S,x._B,x._nige,x._makuri,x._sashi,x._marker,x._c1,x._c2,x._c3,x._c4,x._win,x._top2,x._top3]);
+    if(!st&&!x._gone)why(x.n+'番車の成績の列（級班・脚質・ギヤ・競走得点・着数・率）を読み取れません。');
+    list.push({n:x.n,name:x.name,mark:x.mark||'',pref:x.pref,age:x.age,term:x.term,scratched:x._gone,recent:x._recent||[],...(st||{})});
+  }
+  return list;
+}
 // 出走表のページ
 export function parseCard(html,ref={}){
   const root=parse(html),page=textOf(root),why=m=>{throw Error(m)};
@@ -73,6 +109,7 @@ export function parseCard(html,ref={}){
   // 何日目：ページの「12/10 2日目」のような並びから、その日のものを選ぶ（無ければ番号から）
   let dayLabel=null;const md=+date.slice(5,7),dd=+date.slice(8,10);
   for(const m of page.matchAll(/(\d{1,2})\/(\d{1,2})\s*[（(]?\s*[月火水木金土日]?\s*[）)]?\s*(初日|最終日|[2-9]日目)/g))if(+m[1]===md&&+m[2]===dd){dayLabel=m[3];break}
+  if(!dayLabel)for(const m of page.matchAll(/(初日|最終日|[2-9]日目)\s*[（(]\s*(\d{1,2})月\s*(\d{1,2})日\s*[）)]/g))if(+m[2]===md&&+m[3]===dd){dayLabel=m[1];break}
   if(!dayLabel){const m=page.match(new RegExp(date.slice(0,4)+'年\\s*'+md+'月\\s*'+dd+'日\\s*[（(]?\\s*(初日|最終日|[2-9]日目)'));dayLabel=m?.[1]||null}
   if(!dayLabel&&d)dayLabel=d.dayNo===1?'初日':d.dayNo+'日目';
   // グレード：ページの頭（出走表より前）にあるもの。いちばん多く出るもの
@@ -104,6 +141,7 @@ export function parseCard(html,ref={}){
     }
     if(list.length>=5){roster=list.sort((a,b)=>a.n-b.n);break}
   }
+  if(!roster)roster=spRoster(root,why);
   if(!roster)why('出走表の表を読み取れません。');
   if(roster.length>9)why('出走表から読み取れた選手は'+roster.length+'人です。');
   const active=roster.filter(r=>!r.scratched);
@@ -129,9 +167,30 @@ export function parseCard(html,ref={}){
     riders:roster,groups,scratched:roster.filter(r=>r.scratched).map(r=>({n:r.n,name:r.name}))};
 }
 // オッズのページ：3連複の全組（人気順と高配当順の表を合わせると全組になる）。発売前なら空
+// 3連複のオッズ表（6.10.1、実物で確かめた作り）：1車目・2車目は rowspan の見出しで続き、3車目の見出しの次の欄がオッズ。
+// 見出しの class（num_2 など）は組の印で、車番は見出しの文字。1行に2車目の違う組が横に並ぶので、横の位置ごとに2車目を覚える
+function trioMatrix(sec){
+  const out=new Map();
+  for(const t of all(sec,x=>x.tag==='table')){const second={};let first=null;
+    for(const tr of rows(t)){let g=0,ths=[];
+      for(const c of cells(tr)){
+        if(c.tag==='th'){ths.push(+textOf(c)||0);continue}
+        if(!ths.length)continue;
+        const third=ths.at(-1);if(ths.length>=2)second[g]=ths.at(-2);if(ths.length>=3)first=ths.at(-3);
+        const v=textOf(c).replace(/,/g,'');
+        if(first&&second[g]&&third&&/^\d+(?:\.\d+)?$/.test(v)){const ns=[first,second[g],third].sort((a,b)=>a-b);if(new Set(ns).size===3)out.set(ns.join('-'),+v)}
+        ths=[];g++;
+      }
+    }
+  }
+  return out;
+}
 export function parseOdds(html,cars){
   const root=parse(html),found=new Map();let clash=null;
-  for(const t of all(root,x=>x.tag==='table'&&!/refund|result/.test(String(x.attrs.class||''))))for(const tr of rows(t)){
+  // 3連複の欄（id が JS_ODDSCONTENTS_3renhuku など）があれば、その中だけを読む（ほかの賭式の表を数えない）
+  const sec=find(root,x=>/^JS_ODDSCONTENTS_3ren(?:h|p|f)uku$/.test(x.attrs.id||''))||root;
+  for(const [k,o] of trioMatrix(sec))found.set(k,o);
+  for(const t of all(sec,x=>x.tag==='table'&&!/refund|result/.test(String(x.attrs.class||''))))for(const tr of rows(t)){
     for(const m of textOf(tr).matchAll(/(?:^|\s)\d{1,3}\s+([1-9])\s*=\s*([1-9])\s*=\s*([1-9])\s+(\d+(?:\.\d+)?)(?=\s|$)/g)){
       const ns=[+m[1],+m[2],+m[3]].sort((a,b)=>a-b);if(new Set(ns).size!==3)continue;
       const k=ns.join('-'),o=+m[4];if(found.has(k)&&found.get(k)!==o)clash=k;found.set(k,o);
@@ -139,8 +198,10 @@ export function parseOdds(html,cars){
   }
   if(clash)throw Error('3連複 '+clash+' のオッズが表によって違います。');
   const header=find(root,x=>hasClass(x,'odds_header')),statuses=header?byClass(header,'status'):[];
-  const st=statuses.find(x=>/3連複/.test(textOf(x)))||statuses[2]||header;
-  const ht=st?textOf(st):'',v=ht.match(/発売票数\s*[:：]?\s*([\d,]+)/),at=ht.match(/(20\d{2})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})\s*現在/);
+  // 票数・時刻：3連複の印（id が JS_ODDSNUMBER_3renhuku・JS_ODDSSTATUS_3renhuku）があればそれを、無ければ3番目の欄（パソコン向け）
+  const idOf=p=>find(root,x=>new RegExp('^JS_ODDS'+p+'_3ren(?:h|p|f)uku$').test(x.attrs.id||''));
+  const st=idOf('STATUS')||statuses.find(x=>/3連複/.test(textOf(x)))||statuses[2]||header,nb=idOf('NUMBER');
+  const ht=(nb?'発売票数 '+textOf(kids(nb,'dd')[0]||nb).replace(/発売票数/,'')+' ':'')+(st?textOf(st):''),v=ht.match(/発売票数\s*[:：]?\s*([\d,]+)/),at=ht.match(/(20\d{2})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})\s*現在/);
   const list=cars?.length?(()=>{const out=[];for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++)for(let k=j+1;k<cars.length;k++)out.push([cars[i],cars[j],cars[k]].sort((a,b)=>a-b).join('-'));return out})():[...found.keys()];
   const odds=list.filter(k=>found.has(k)).map(k=>({k,odds:found.get(k)}));
   if(odds.some(o=>!(o.odds>=1)))throw Error('3連複のオッズに1倍未満があります。');
@@ -180,7 +241,7 @@ export function sourceText(card,odds,url){
   const line=r=>[r.mark||'',r.n,r.name,pad(r.age??0),r.pref||'-',r.term??0,r.cls,r.style,r.gear.toFixed(2),r.score.toFixed(2),r.c1,r.c2,r.c3,r.c4,r.win,r.top2,r.top3,r.nige,r.makuri,r.sashi,r.marker,r.S,r.B].join('\t');
   const cardText=[card.venue+'競輪 出走表詳細('+card.round+'R '+y+'年'+m+'月'+d+'日 '+(card.dayLabel||'')+')',card.grade,
     '予想\t車番\t選手名\t年齢\t府県\t期別\t級班\t脚質\tギア倍数\t競走得点\t1着\t2着\t3着\t着外\t勝率\t2連対率\t3連対率\t逃\t捲\t差\tマ\tS\tB',
-    ...card.riders.filter(r=>!r.scratched).map(line),
+    ...card.riders.filter(r=>!r.scratched).flatMap(r=>[line(r),...(r.recent?.length?[r.recent.map(x=>'般'+x).join('')]:[])]),
     ...(gs?['周回予想',gs.map(g=>g.join('\t')).join('\t\t')]:[]),
     '（'+SITE+'から自動取得'+(card.close?'・投票締切 '+card.close.slice(11,16):'')+'）',url||''].join('\n');
   const oddsText=['3連複オッズ（'+SITE+'から自動取得'+(odds.at?'・'+odds.at.slice(5,16).replace('T',' ')+'現在':'')+'）',...(odds.votes!=null?['発売票数：'+odds.votes+'票']:[]),...odds.odds.map(o=>o.k+' '+o.odds)].join('\n');
