@@ -66,9 +66,9 @@ test('自動取得：結果がまだなら間をあけて見直す。混み合�
 });
 test('自動取得：おすすめ（荒れの購入候補）になったら通知。1日の上限を守る',async()=>{
   const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?CARD:404);
-  S.f.set({enabled:true,dailyMax:2});await S.f.tick();
+  S.f.set({enabled:true,dailyMax:50});S.f._state().count={day:'2026-12-10',n:48};await S.f.tick();
   S.at('2026-12-10T11:23:00Z');await S.f.tick();
-  assert.equal(S.seen.length,2,'上限2回');assert.ok(S.f.status().events.some(e=>e.kind==='休止'));
+  assert.equal(S.seen.length,2,'上限（50回）まで残り2回');assert.ok(S.f.status().events.some(e=>e.kind==='休止'));
   const v=S.sys.races.get('2026-12-10|豊橋|1');assert.equal(v,undefined);
   const U=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?CARD:404);
   U.f.set({enabled:true});await U.f.tick();U.at('2026-12-10T11:23:00Z');await U.f.tick();
