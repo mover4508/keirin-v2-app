@@ -946,3 +946,11 @@ test('的中優先（6.8.2）：既定は帯を問わず来やすい順に上限
     const c2=proposePolicy({...policyDefaults,pickMode:'帯'},rng(i));if(/買い目の選び方/.test(c2.change)){b++;assert.equal(c2.value.pickMode,'来やすい順')}}
   assert.ok(a>10&&b>10);
 });
+test('6.8.3：取りガミ防止の見込み幅は25％。取りガミ防止のしかた（減らす／最大）も変数で、どちらも取りガミにならない',()=>{
+  assert.equal(policyDefaults.gamiQ,.25);assert.equal(policyDefaults.gamiPick,'減らす');
+  for(let i=0;i<30;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm;
+    for(const gp of ['減らす','最大']){const d=decide(ctx,q,'荒れ',{...policyDefaults,gamiPick:gp},.4,3);const n=d.tickets.length;assert.ok(n>=1&&n<=3);
+      if(n>1)for(const t of d.tickets)assert.ok(t.odds*.4>n,'取りガミにならない')}}
+  let n=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/取りガミ防止のしかた/.test(c.change)){n++;assert.equal(c.value.gamiPick,'最大')}}
+  assert.ok(n>10,String(n));
+});
