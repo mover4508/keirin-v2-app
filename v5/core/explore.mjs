@@ -102,8 +102,9 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   if(kind==='type'){const old=next.typeBasis||'1番人気の配当',opts=TYPE_BASES.filter(x=>x!==old);next.typeBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
   // 区分ごとに買う帯（6.5.0）：区分の帯を、ほかの帯に替える（見送りなし＝利用者の決まり）
   // 6.6.0：2つの区分を同時に変える案も出す（1つずつでは、組み合わせで初めて良くなる買い方に届かないため）
-  if(kind==='buyBand'){const T=['堅め','標準','荒れ'],B={堅め:'堅め',標準:'標準',荒れ:'荒れ',...(next.buyBand||{})},two=r()<.3;
-    const tys=two?T.filter((_,i)=>i!==Math.floor(r()*3)):[T[Math.floor(r()*3)]],parts=[];next.buyBand={...B};
+  // 6.8.1：買う区分（荒れ専門なら荒れだけ）の帯だけを動かす。買わない区分の帯を変えても結果は同じで、案が無駄になるため
+  if(kind==='buyBand'){const T=['堅め','標準','荒れ'],B={堅め:'堅め',標準:'標準',荒れ:'荒れ',...(next.buyBand||{})},own=(next.buyTypes?.length?next.buyTypes:T).filter(t=>T.includes(t)),two=own.length>1&&r()<.3;
+    const tys=two?own.filter((_,i)=>i!==Math.floor(r()*own.length)).slice(0,2):[own[Math.floor(r()*own.length)]],parts=[];next.buyBand={...B};
     for(const ty of tys){const old=B[ty],opts=T.filter(x=>x!==old),v=opts[Math.floor(r()*opts.length)];next.buyBand[ty]=v;parts.push('「'+ty+'」の区分で買う帯 「'+old+'」→「'+v+'」')}
     return {value:next,change:parts.join('・')}}
   if(kind==='buy'){const old=next.buyProb||'組み合わせ';next.buyProb=old==='組み合わせ'?'予想':'組み合わせ';return {value:next,change:'買うための確率 「'+old+'」→「'+next.buyProb+'」'}}

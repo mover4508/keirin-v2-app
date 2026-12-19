@@ -47,12 +47,24 @@ export function areRaw(L,y){
   const top3=[...L.pm].sort((a,b)=>b-a).slice(0,3).reduce((a,b)=>a+b,0);
   return {are,oana,top3};
 }
-// 較正：これまでの見込み（較正前）と実際の荒れの割合を、見込みの幅ごとに数える。件数が少ない幅は見込みそのものに寄せる
+// 較正（6.8.1）：これまでの見込み（較正前）と実際の荒れから、ロジスティック回帰で見込みを直す（順位は変えない）。
+// 前は見込みの幅ごとの割合に置き換えていて、幅の中の順位が消え、見分ける力が較正前より落ちていた（12/19の記録でAUC 0.597→0.483）。
+// 初めは較正前の見込みをそのまま信じ（重み[0,1]）、記録がたまるほど記録に合わせる（λ＝事前の強さ）。直近 CAL_MAX 件で合わせる
 export const CAL_BINS=[0,.1,.2,.3,.4,.5,.6,1.01];
-export const newCal=()=>CAL_BINS.slice(0,-1).map(()=>({n:0,hit:0,sum:0}));
-const binOf=p=>{for(let i=0;i<CAL_BINS.length-1;i++)if(p<CAL_BINS[i+1])return i;return CAL_BINS.length-2};
-export function calibrate(cal,p,k=10){const b=cal[binOf(p)];return (b.hit+k*p)/(b.n+k)}
-export function calAdd(cal,p,isAre){const b=cal[binOf(p)];b.n++;b.sum+=p;if(isAre)b.hit++}
+export const CAL_LAMBDA=5,CAL_MAX=600,CAL_MIN=10;
+export const newCal=()=>({pts:[]});
+const lgt=p=>{const q=Math.max(1e-4,Math.min(1-1e-4,p));return Math.log(q/(1-q))},sig=z=>1/(1+Math.exp(-z));
+export function calFit(pts,lam=CAL_LAMBDA){
+  let a=0,b=1;const P=pts.slice(-CAL_MAX);
+  for(let it=0;it<30;it++){let ga=-lam*a,gb=-lam*(b-1),haa=lam,hab=0,hbb=lam;
+    for(const x of P){const z=lgt(x.p),p=sig(a+b*z),r=p*(1-p),e=x.y-p;ga+=e;gb+=e*z;haa+=r;hab+=r*z;hbb+=r*z*z}
+    const det=haa*hbb-hab*hab;if(!(det>0))break;const da=(hbb*ga-hab*gb)/det,db=(haa*gb-hab*ga)/det;a+=da;b+=db;if(Math.abs(da)+Math.abs(db)<1e-7)break}
+  return {a,b};
+}
+export function calibrate(cal,p){if(!cal?.pts||cal.pts.length<CAL_MIN)return p;const {a,b}=calFit(cal.pts);return sig(a+b*lgt(p))}
+export function calAdd(cal,p,isAre){cal.pts.push({p,y:isAre?1:0});if(cal.pts.length>CAL_MAX*2)cal.pts.splice(0,cal.pts.length-CAL_MAX)}
+// 見分ける力（AUC）：荒れだったレースの見込みが、荒れでなかったレースより高い割合（0.5＝見分けられない）
+export function aucOf(list){const pos=list.filter(x=>x.y),neg=list.filter(x=>!x.y);if(!pos.length||!neg.length)return null;let s=0;for(const p of pos)for(const q of neg)s+=p.p>q.p?1:p.p===q.p?.5:0;return s/(pos.length*neg.length)}
 
 // 区分→人気帯の予想目：区分の帯の中で、選ぶ価値（買うための確率×オッズ×下がり≧1）がある組を価値の高い順に最大3点。無ければ候補なし
 export function picks(L,qb,type,c,value='有利'){

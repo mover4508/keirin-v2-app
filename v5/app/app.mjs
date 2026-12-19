@@ -69,7 +69,7 @@ function raceCard(v,{full=false}={}){
   if(!v.tickets.length)tk.append(el('span','ticket skip',v.outOfScope?'購入なし':'見送り'));
   c.append(tk);
   // 6.7.1：カードは要点だけ（点数・金額・当たる見込み・買う帯）。細かい数字は「くわしく」に入れる
-  if(v.P!=null||v.outOfScope)c.append(el('p','line',v.tickets.length?[v.tickets.length+'点・'+yen(v.stake),'当たる見込み '+pct(v.P),v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う':null].filter(Boolean).join('・'):v.outOfScope?'購入候補なし（荒れ専門の運用のため、「'+v.type+'」は買いません。予想と並行記録は残します）':'見送り（前の版の予想）'));
+  if(v.P!=null||v.outOfScope)c.append(el('p','line',v.tickets.length?[v.tickets.length+'点・'+yen(v.stake),'当たる見込み '+pct(v.P),v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う':null,v.vt?.are!=null?'荒れ見込み '+Math.round(100*v.vt.are)+'%':null].filter(Boolean).join('・'):v.outOfScope?'購入候補なし（荒れ専門の運用のため、「'+v.type+'」は買いません。予想と並行記録は残します）':'見送り（前の版の予想）'));
   if(v.result){
     const net=v.back-v.stake;
     const rs=v.result.wins?v.result.wins.map(w=>w.k+'（'+yen(w.pay)+'）').join('・')+'　同着':(v.result.k||'—')+(v.result.pay?'　払戻 '+yen(v.result.pay):'');
@@ -285,7 +285,7 @@ function seiseki(m0){
     for(const y of V.yard.filter(y=>y.n>=3)){const r=el('tr');r.append(el('td',null,y.key+' '+y.n+'R'),el('td',null,y.cuts?yen(y.cuts.k)+'｜'+yen(y.cuts.a)+'｜'+yen(y.cuts.o):'—'),el('td',null,y.labeled?y.share.join('・'):'—'));t1.append(r)}
     m.append(t1);
     m.append(el('h3',null,'荒れ見込みの確かさ'));
-    m.append(el('p','note','見込みの幅ごとに、実際に荒れ（物差しの上位25％）だった割合。外れ具合：見込み '+(V.brier.model??0).toFixed(3)+'、いつも同じ割合（'+pct(V.base||0)+'）と言った場合 '+(V.brier.base??0).toFixed(3)+'（小さいほど良い。下回れば見込みに力がある）。'));
+    m.append(el('p','note','見込みの幅ごとに、実際に荒れ（物差しの上位25％）だった割合。外れ具合：見込み '+(V.brier.model??0).toFixed(3)+'、いつも同じ割合（'+pct(V.base||0)+'）と言った場合 '+(V.brier.base??0).toFixed(3)+'（小さいほど良い。下回れば見込みに力がある）。見分ける力（0.5＝見分けられない、1＝完全）：'+(V.auc?.cal!=null?V.auc.cal.toFixed(3):'—')+'。'));
     const t2=el('table');t2.innerHTML='<tr><th>見込み</th><th>R</th><th>実際</th></tr>';
     for(const c of V.cal.filter(c=>c.n)){const r=el('tr');r.append(el('td',null,Math.round(100*c.lo)+'〜'+Math.min(100,Math.round(100*c.hi))+'%'),el('td',null,String(c.n)),el('td',null,pct(c.real)));t2.append(r)}
     m.append(t2);

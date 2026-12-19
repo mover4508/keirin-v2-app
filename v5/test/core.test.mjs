@@ -430,7 +430,7 @@ test('案は全部の変数から出て、値は正しい範囲に収まる',()=
     const v=p.value;assert.ok(v.ptsCap>=1);assert.ok(v.typeQ[0]>0&&v.typeQ[0]<v.typeQ[1]&&v.typeQ[1]<1);assert.ok(v.payQ[0]<v.payQ[1]);
     assert.ok(v.starQ.every((x,k)=>x>0&&x<1&&(k===0||x>v.starQ[k-1])));assert.ok(v.tau>0&&v.gamiQ>0&&v.gamiQ<1);
     assert.ok((v.ptsMin||[]).every((x,k)=>x>=0&&x<=(v.ptsMax?.[k]??3)))}
-  for(const k of ['1レースの点数の上限','①区分の境目（レースの割合）','払戻の荒れ具合の境目（払戻の割合）','自信度★','区分を記録の割合で決め始める件数','買う基準（市場の何倍以上）'])assert.ok([...seen].some(x=>k.startsWith(x)||x.startsWith(k.split(' ')[0])),k);
+  for(const k of ['1レースの点数の上限','①区分の割合（区分・結果・買う帯で共通）','「荒れ」の区分で買う帯','自信度★','区分を記録の割合で決め始める件数','買う基準（市場の何倍以上）'])assert.ok(seen.has(k),k);
 });
 test('変数の一覧：固定は1点100円だけ。探索ループは枠の数・案を動かす幅・採用の基準も自分で直す',()=>{
   const races=Array.from({length:40},(_,i)=>fake(i,7));
@@ -925,4 +925,13 @@ test('荒れ専門の運用（6.8.0）：購入候補は荒れの区分だけ（
   const races=Array.from({length:40},(_,i)=>fake(i,7)),B=replay(races);
   assert.equal(B.edges.length,races.length);
   for(const r of races){const d=B.derived.get(r.id);if(d.type!=='荒れ')assert.ok(d.decision.outOfScope&&!d.decision.tickets.length)}
+});
+test('6.8.1：荒れ見込みの較正は順位を変えない（ロジスティック）。買う帯の案は買う区分だけを動かす',async()=>{
+  const A=await import('../core/anaband.mjs');
+  const cal=A.newCal();for(let i=0;i<200;i++){const p=.05+.4*((i*37)%100)/100;A.calAdd(cal,p,((i*53)%100)/100<p*1.2)}
+  const ps=[.05,.1,.2,.3,.45],cs=ps.map(p=>A.calibrate(cal,p));for(let i=1;i<cs.length;i++)assert.ok(cs[i]>cs[i-1],'順位を保つ');
+  assert.equal(A.calibrate(A.newCal(),.3),.3,'記録が少ないうちはそのまま');
+  assert.ok(Math.abs(A.aucOf([{p:.9,y:1},{p:.1,y:0}])-1)<1e-9);
+  let n=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i),{buyBand:5});if(/の区分で買う帯/.test(c.change)){n++;assert.ok(/「荒れ」の区分/.test(c.change)&&!/「堅め」の区分|「標準」の区分/.test(c.change),c.change)}}
+  assert.ok(n>30,String(n));
 });
