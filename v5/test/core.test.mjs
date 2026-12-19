@@ -347,7 +347,10 @@ test('区分：結果の荒れ具合（払戻の3等分）と見込みを、そ�
 test('区分の決め方の比較は、的中ではなく「区分と結果の一致」で行い、収支は下回らないこと',()=>{
   const base=new Map([['a',{hit:false,agree:false,profit:-100}],['b',{hit:true,agree:true,profit:200}],['c',{hit:false,agree:false,profit:-100}]]);
   const cand=new Map([['a',{hit:false,agree:true,profit:-100}],['b',{hit:true,agree:true,profit:200}],['c',{hit:false,agree:true,profit:-100}]]);
-  const mode=compareMode(policyDefaults,{...policyDefaults,typeBasis:'荒れ具合'});assert.equal(mode,'agree');
+  const ALL={...policyDefaults,buyTypes:['堅め','標準','荒れ']};
+  const mode=compareMode(ALL,{...ALL,typeBasis:'荒れ具合'});assert.equal(mode,'agree');
+  // 6.10.0：買う区分が一部（荒れ専門）なら、区分の決め方は買ったレースの的中率と回収率で比べる
+  assert.equal(compareMode(policyDefaults,{...policyDefaults,typeBasis:'荒れ具合'}),'rate');
   const cmp=comparePolicy(base,cand,['a','b','c'],mode);assert.equal(cmp.candOnly,2);assert.equal(cmp.baseOnly,0);assert.ok(better(cmp));
   assert.equal(compareMode(policyDefaults,{...policyDefaults,tau:1.1}),'hit');
   const p=proposePolicy(policyDefaults,rng(4),only('type'));assert.match(p.change,/区分の決め方/);
@@ -820,8 +823,8 @@ test('買い方の案の判定：選別で勝つ割合から、見分けるの�
 test('区分の物差し：1番人気の配当（いちばん低いオッズ×100円）を、同じ車立ての過去レースで3等分して区分を決める',()=>{
   const races=Array.from({length:40},(_,i)=>fake(i,7));
   const ctx=context(races[0],null);assert.equal(ctx.fav,Math.round(100*Math.min(...ctx.odds)));
-  assert.equal(policyDefaults.typeBasis,'1番人気の配当');
-  const B=replay(races);let n=0;
+  assert.equal(policyDefaults.typeBasis,'荒れの見込み','6.10.0の既定');
+  const B=replay(races,{pol:{...policyDefaults,typeBasis:'1番人気の配当'}});let n=0;
   for(const r of races){const d=B.derived.get(r.id);if(d.by!=='1番人気の配当')continue;n++;
     assert.equal(d.value,d.fav);assert.ok(d.bounds[0]<=d.bounds[1]);
     assert.equal(d.type,d.fav<d.bounds[0]?'堅め':d.fav<d.bounds[1]?'標準':'荒れ','区分は1番人気の配当と境目（円）で決まる')}
@@ -829,18 +832,20 @@ test('区分の物差し：1番人気の配当（いちばん低いオッズ×10
   assert.equal(B.derived.get(races[0].id).by,'混戦度','記録が足りないうちは混戦度');
   // 探索ループは3つの決め方を比べる
   const seen=new Set();for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/①区分の決め方/.test(c.change))seen.add(c.value.typeBasis)}
-  assert.deepEqual([...seen].sort(),['混戦度','荒れ具合'].sort());
+  assert.deepEqual([...seen].sort(),['1番人気の配当','混戦度','荒れ具合'].sort());
   const seen2=new Set();for(let i=0;i<3000;i++){const c=proposePolicy({...policyDefaults,typeBasis:'混戦度'},rng(i));if(/①区分の決め方/.test(c.change))seen2.add(c.value.typeBasis)}
-  assert.deepEqual([...seen2].sort(),['1番人気の配当','荒れ具合'].sort());
+  assert.deepEqual([...seen2].sort(),['荒れの見込み','1番人気の配当','荒れ具合'].sort());
 });
 test('区分の物差しの画面と後検証：レースに1番人気の配当・境目・払戻の境目を出し、混戦度からの変更を後検証に登録する',async()=>{
   const races=Array.from({length:30},(_,i)=>fake(i,7));
   const s1=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});s1.append('import',{from:'試験',races});
   const st=structuredClone(s1.state);st.loop.applied=['6.6.0'];
   const s2=new System(st,{now:()=>'2026-12-01T00:00:00Z'});
-  const post=s2.state.loop.post.find(a=>a.change.includes('6.7.0'));assert.ok(post);assert.equal(post.prev.typeBasis,'混戦度');
-  const v=s2.view([...s2.races.values()].at(-1));assert.equal(v.by,'1番人気の配当');assert.ok(v.byValue>0&&v.bounds.length===2);
-  const sc=s2.kubunScale();assert.equal(sc.by,'1番人気の配当');assert.ok(sc.rows.find(x=>x.field===7).typeCuts.length===2);
+  // 6.10.0で同じ変数（区分の決め方）をまた変えたので、後検証は新しい方（1番人気の配当→荒れの見込み）だけ
+  const post=s2.state.loop.post.find(a=>a.change.includes('6.10.0'));assert.ok(post);assert.equal(post.prev.typeBasis,'1番人気の配当');assert.equal(post.value.typeBasis,'荒れの見込み');
+  assert.ok(!s2.state.loop.post.some(a=>a.change.includes('6.7.0')),'古い方は登録しない');
+  const v=s2.view([...s2.races.values()].at(-1));assert.equal(v.by,'荒れの見込み');assert.ok(v.byValue>0&&v.byValue<1&&v.bounds.length===2);
+  const sc=s2.kubunScale();assert.equal(sc.by,'荒れの見込み');const tc=sc.rows.find(x=>x.field===7).typeCuts;assert.ok(tc.length===2&&tc[0]<=tc[1]&&tc[1]<1);
   assert.ok(s2.analysis().区分と配当の物差し.rows.length>=1);
 });
 test('区分の割合は共通：区分・結果（払戻）・買う帯を同じ割合で分ける。探索ループも1つの割合を動かす',()=>{
@@ -971,4 +976,17 @@ test('採用の基準：版の更新の後検証は数えず、それで下が�
   // 2回目は何もしない
   const st3=structuredClone(s2.state);st3.loop.params.alpha=.02;
   assert.equal(new System(st3,{now:()=>'2026-12-01T00:00:00Z'}).state.loop.params.alpha,.02);
+});
+
+// ── 6.10.0 区分の決め方「荒れの見込み」：結果が荒れ寄りになる確率で、同じ車立ての過去レースを3等分する
+test('区分の決め方「荒れの見込み」：結果が荒れ寄りになる確率と境目で区分が決まる（その時点より前の記録だけ）',async()=>{
+  const races=Array.from({length:40},(_,i)=>fake(i,7));const B=replay(races);let n=0;
+  for(const r of races){const d=B.derived.get(r.id);if(d.by!=='荒れの見込み')continue;n++;
+    assert.equal(d.value,d.are);assert.equal(d.are,d.oP[2]);assert.ok(d.bounds[0]<=d.bounds[1]);
+    assert.equal(d.type,d.are<d.bounds[0]?'堅め':d.are<d.bounds[1]?'標準':'荒れ')}
+  assert.ok(n>=10,String(n));
+  // 買い方の再現（探索ループ）でも同じ決め方で区分する
+  const {policyOutcome}=await import('../core/explore.mjs');
+  const ids=races.map(r=>r.id),o=policyOutcome(B.derived,withPolicyDefaults(policyDefaults),ids);
+  assert.ok([...o.values()].length>0);
 });

@@ -83,7 +83,7 @@ const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率�
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
 // scaled：その案の大きさが step で決まったか（切り替えの案・決まった倍率の案・端で止まった案は false）。幅を直すときは scaled の案だけを数える（5.14.0）。
 // 区分の決め方の候補（6.7.0で「1番人気の配当」を加えた）
-export const TYPE_BASES=['1番人気の配当','混戦度','荒れ具合'];
+export const TYPE_BASES=['荒れの見込み','1番人気の配当','混戦度','荒れ具合'];
 export const POLICY_KINDS=['pick','gpick','basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','buyBand'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
 export function proposePolicy(pol,r,focus={},step=1,mv={}){
@@ -140,7 +140,7 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
 }
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 export function policyOutcome(derived,pol,ids){
-  const out=new Map(),want=new Set(ids),pools=new Map(),edges=[],histO=[],histH=[],histF=[],pays=[];
+  const out=new Map(),want=new Set(ids),pools=new Map(),edges=[],histO=[],histH=[],histF=[],histA=[],pays=[];
   const T=['堅め','標準','荒れ'],N=pol.minN||policyDefaults.minN,tq=pol.typeQ||policyDefaults.typeQ,pq=tq;
   // 記録の順（予想した順）にたどり、区分・払戻の境目・オッズの動き・自信度も、その時点までの記録と、この案の変数だけで決め直す
   for(const [id,d] of derived){
@@ -148,7 +148,8 @@ export function policyOutcome(derived,pol,ids){
     const tb=pol.typeBasis||'1番人気の配当';
     const o=d.o!=null&&tb==='荒れ具合'&&histO.length>=N.hist?classify(d.o,histO,d.field,null,tq,N.hist).type:null;
     const fv=d.fav!=null&&tb==='1番人気の配当'&&histF.length>=N.hist?classify(d.fav,histF,d.field,null,tq,N.hist).type:null;
-    const type=o||fv||classify(d.h,histH,d.field,SEED,tq,N.hist).type;
+    const ar=d.are!=null&&tb==='荒れの見込み'&&histA.length>=N.hist?classify(d.are,histA,d.field,null,tq,N.hist).type:null;
+    const type=ar||o||fv||classify(d.h,histH,d.field,SEED,tq,N.hist).type;
     const sb=pol.starBasis||'期待値';let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;
     if(d.lite&&type){
       const all=pools.get('all')||[],dmed=all.length>=N.drift?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;
@@ -163,6 +164,7 @@ export function policyOutcome(derived,pol,ids){
     if(d.o!=null)histO.push({field:d.field,h:d.o});
     if(d.h!=null)histH.push({field:d.field,h:d.h});
     if(d.fav!=null)histF.push({field:d.field,h:d.fav});
+    if(d.are!=null)histA.push({field:d.field,h:d.are});
     if(d.samples)addDrift(pools,d.votes,d.samples);
     if(e0!=null)edges.push(e0);
   }
@@ -191,7 +193,8 @@ export function comparePolicy(base,cand,ids,mode='hit'){
 // 前の版の記録に「見送り」があったときの比べ方（率）。6.6.0からは見送りなし（利用者の決まり）なので、新しい案には出ない
 const skipsOf=p=>Object.entries(p.buyBand||{}).filter(([,b])=>b==='見送り').map(([t])=>t).sort();
 const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値',p.buyProb||'組み合わせ',skipsOf(p)]);
-export const compareMode=(base,cand)=>(cand.typeBasis||'1番人気の配当')!==(base.typeBasis||'1番人気の配当')?'agree':ptsKey(cand)!==ptsKey(base)?'rate':'hit';
+// 区分の決め方（6.10.0）：買う区分が一部だけ（荒れ専門）のときは、買ったレースの的中率と回収率で比べる（区分が変わると買うレースが変わるため。堅め・標準の当たり外れはお金に関わらない）
+export const compareMode=(base,cand)=>(cand.typeBasis||'1番人気の配当')!==(base.typeBasis||'1番人気の配当')?((cand.buyTypes||base.buyTypes||['荒れ']).length<3?'rate':'agree'):ptsKey(cand)!==ptsKey(base)?'rate':'hit';
 export const better=cmp=>cmp.mode==='rate'?cmp.candOnly>cmp.baseOnly&&cmp.candROI>cmp.baseROI&&cmp.candHitRate>=cmp.baseHitRate
   :cmp.candOnly>cmp.baseOnly&&(cmp.mode==='agree'?cmp.candProfit>=cmp.baseProfit:cmp.candProfit>cmp.baseProfit);
 // 符号検定で、全部が片方の勝ちでも基準を下回れない件数か
