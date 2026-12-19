@@ -26,7 +26,7 @@
 | `core/brain.mjs` | 記録をレース順に「予想→結果で学習」とたどり直す |
 | `core/explore.mjs` | 探索ループ（選別→検証→採用） |
 | `core/system.mjs` | 記録・貼り付け・集計・書き出し |
-| `server.mjs` `supervise.sh` | ターマックスで動くサーバーと、止まったら起動し直す見張り役 |
+| `server.mjs` `supervise.sh` | ターマックスで動くサーバーと、止まったら起動し直す見張り役。記録は追記の控え（`events.add.jsonl`）に足し、全体（`state.json`）は30分ごとにまとめる（6.9.1） |
 | `drive.mjs` `app/drive-uketuke.gs` | ドライブの受け口（グーグルのアプリスクリプト）への保存 |
 | `app/` | 画面 |
 

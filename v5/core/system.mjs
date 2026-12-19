@@ -20,12 +20,34 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.9.0';
+export const VERSION='6.9.1';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
 const hm=iso=>iso?jst(iso).slice(11):'—';
 const pct=x=>(100*x).toFixed(1)+'%';
+// 自動取得の出走表とオッズを、貼り付けと同じ形（readRace の結果と同じ項目）にする（6.9.0）
+export function fetchedBase(card,odds,ref,now){
+  const active=card.riders.filter(r=>!r.scratched),gs=card.groups,lineOf=n=>gs?1+gs.findIndex(g=>g.includes(n)):'-';
+  const rawRiders=active.map(r=>[r.n,r.name,r.score.toFixed(2),r.win,r.top2,r.top3,lineOf(r.n)].join(' ')).join('\n');
+  const riders=ridersFrom(rawRiders),rawOdds=odds.odds.map(o=>o.k+' '+o.odds).join('\n'),prices=oddsFrom(rawOdds,riders);
+  return {id:[card.date,card.venue,card.round].join('|'),venue:card.venue,date:card.date,round:card.round,grade:card.grade,div:card.div,riders,rawRiders,odds:prices,rawOdds,
+    scratched:card.scratched||[],at:now,close:card.close,weather:'不明',wind:null,sourcePages:sourceText(card,odds,ref?.url)};
+}
+// 照らし合わせ（6.9.1）：同じレースの、前の取り込みと今の取り込みの出走表の値の違い（選手名・競走得点・率・級班・脚質・ギヤ）
+function crossCheck(old,base,byN,by){
+  const diffs=[],near=(a,b,t)=>a==null||b==null?a===b:Math.abs(+a-+b)<=t;
+  const olds=new Map(old.riders.map(r=>[r.n,r]));
+  for(const r of base.riders){const o=olds.get(r.n),x={...(byN.get(r.n)||{}),...r};
+    if(!o){diffs.push(r.n+'番車：前の取り込みに無い');continue}
+    const nm=(a,b)=>{a=String(a||'').replace(/\s/g,'');b=String(b||'').replace(/\s/g,'');const [s,l]=a.length<b.length?[a,b]:[b,a];return a===b||(s.length>=4&&l.startsWith(s))};
+    if(!nm(o.name,x.name))diffs.push(r.n+'番車の選手名 '+o.name+'／'+x.name);
+    for(const [k,t,lab] of [['score',.02,'競走得点'],['win',1.5,'勝率'],['top2',1.5,'2連対率'],['top3',1.5,'3連対率'],['gear',.011,'ギヤ']])if(!near(o[k],x[k],t))diffs.push(r.n+'番車の'+lab+' '+o[k]+'／'+x[k]);
+    for(const [k,lab] of [['cls','級班'],['style','脚質']])if(o[k]&&x[k]&&o[k]!==x[k])diffs.push(r.n+'番車の'+lab+' '+o[k]+'／'+x[k]);
+  }
+  for(const n of olds.keys())if(!base.riders.some(r=>r.n===n))diffs.push(n+'番車：今の取り込みに無い（欠車？）');
+  return {by,at:base.at,same:!diffs.length,diffs:diffs.slice(0,12)};
+}
 export const label=r=>r.date.slice(5).replace('-','/')+' '+r.venue+' '+r.round+'R';
 // 的中した組と払戻（同着なら2組以上）。収支はこれで数える。学習（予想の確かさ）は同着を使わない。
 export const winsOf=res=>res?.kind==='normal'?[{k:res.k,pay:res.pay}]:res?.kind==='deadheat'?res.wins:[];
@@ -129,6 +151,19 @@ export class System{
       x.n++;x.hit+=hit?1:0;x.stake+=100*f.tickets.length;x.back+=back;g.set(ver,x)}
     const num=v=>v.split('.').map(Number);
     return [...g.values()].sort((a,b)=>{const p=num(a.ver),q=num(b.ver);return (q[0]-p[0])||(q[1]-p[1])});
+  }
+  // 取り込み方ごとの成績（6.9.1）：貼り付けと自動取得で、予想の時刻（オッズの時刻）が違う。実際のお金で比べる
+  bySource(){
+    const g=new Map();
+    for(const r of this.races.values()){const f=r.frozen;if(!f||r.source==='v4'||!paid(r)||!f.tickets?.length)continue;
+      const src=r.fetched?'自動取得':'貼り付け',{hit,back}=payOf(r.result,f.tickets),x=g.get(src)||{src,n:0,hit:0,stake:0,back:0};
+      x.n++;x.hit+=hit?1:0;x.stake+=100*f.tickets.length;x.back+=back;g.set(src,x)}
+    return [...g.values()];
+  }
+  // 照らし合わせの集計（6.9.1）：貼り付けと自動取得で出走表の値が一致したか
+  crossChecks(){
+    const all=[];for(const r of this.races.values())for(const v of [...(r.versions||[]),r])if(v.crossCheck)all.push({id:r.id,...v.crossCheck});
+    return {n:all.length,same:all.filter(x=>x.same).length,recent:all.filter(x=>!x.same).slice(-5)};
   }
   // 後検証の進み具合（6.7.1）：変えた後の新しい結果の件数と、判定（20Rで前と比べる）
   postChecks(){
@@ -262,13 +297,15 @@ export class System{
   // 予想の記録（貼り付けと自動取得で共通）：読み取った出走表とオッズから予想し、予想（初めて）か予想し直し（締切前の新しいオッズ）として記録する
   async fromBase(base,old,now,extra={}){
     const id=base.id;
-    if(old&&canonical(base.odds)===canonical(old.odds))return {id,state:'記録済み',race:this.view(old)};
     const card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
+    // 照らし合わせ（6.9.1）：貼り付け（チャリロト）と自動取得（Kドリームス）の両方があるレースは、出走表の値を比べる（自動取得の読み取りの確かめ）
+    const cross=old&&!!old.fetched!==!!extra.fetched?crossCheck(old,base,byN,extra.fetched?'自動取得':'貼り付け'):null;
+    if(old&&canonical(base.odds)===canonical(old.odds))return {id,state:'記録済み',race:this.view(old),cross};
     const race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
       riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team})),odds:base.odds,at:now,close:base.close,
       // 欠車の選手は並び（ライン）からも外す
       groups:(card.groups||[]).map(g=>Array.isArray(g)?g.filter(n=>base.riders.some(r=>r.n===+n)):g).filter(g=>!Array.isArray(g)||g.length),
-      scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages,...extra};
+      scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages,...extra,...(cross?{crossCheck:cross}:{})};
     const est=this.closeOf(race);
     race.weather=await this.weather(base.venue,est?.at||null);
     for(const r of race.riders){for(const k of ['score','win','top2','top3'])if(byN.get(r.n)?.[k]===null)r[k]=null}
@@ -276,7 +313,7 @@ export class System{
     race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),ooda:this.ooda(race,f)};
     this.append(old?'update':'predict',{race});this.rebuild();
     const after=this.races.get(id),cc=this.closeOf(after),maybeLate=old&&(!cc||Date.parse(now)>=Date.parse(cc.at));
-    return {id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after)};
+    return {id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after),cross};
   }
   // 自動取得（6.9.0）：Kドリームスの出走表とオッズで予想する（記録の形は貼り付けと同じ。締切後・結果の出たレースは受け付けない）
   async autoRace(card,odds,ref={}){
@@ -289,12 +326,7 @@ export class System{
     if(odds.missing?.length)throw Error(label({date:card.date,venue:card.venue,round:card.round})+'：3連複のオッズがそろっていません（'+(odds.need-odds.missing.length)+'/'+odds.need+'組）。');
     const active=card.riders.filter(r=>!r.scratched);
     if(active.length<5)return {id,state:'対象外',reason:'欠車で'+active.length+'車'};
-    const gs=card.groups,lineOf=n=>gs?1+gs.findIndex(g=>g.includes(n)):'-';
-    const rawRiders=active.map(r=>[r.n,r.name,r.score.toFixed(2),r.win,r.top2,r.top3,lineOf(r.n)].join(' ')).join('\n');
-    const riders=ridersFrom(rawRiders),rawOdds=odds.odds.map(o=>o.k+' '+o.odds).join('\n'),prices=oddsFrom(rawOdds,riders);
-    const base={id,venue:card.venue,date:card.date,round:card.round,grade:card.grade,div:card.div,riders,rawRiders,odds:prices,rawOdds,
-      scratched:card.scratched||[],at:now,close:card.close,weather:'不明',wind:null,sourcePages:sourceText(card,odds,ref.url)};
-    return this.fromBase(base,old,now,{fetched:{site:SITE,code:ref.code||null,oddsAt:odds.at||null}});
+    return this.fromBase(fetchedBase(card,odds,ref,now),old,now,{fetched:{site:SITE,code:ref.code||null,oddsAt:odds.at||null}});
   }
   // 自動取得の結果（6.9.0）：着順と3連複の払戻で照合する（KEIRIN.JPの結果表と同じ決め方。同着・返還も同じ）
   autoResult(id,res){
@@ -596,7 +628,7 @@ export class System{
         (strong.length?'根拠のある所見：'+strong.map(h=>h.text+'【'+h.v+'】').join('／'):'根拠のある所見はまだありません'),
       意思決定:P.actions.filter(a=>a.who==='システム').map(a=>a.text).join('／')||'いまの方式を続ける',
       実行:'探索ループ'+this.state.loop.rounds+'周・検証中'+this.state.loop.trials.length+'件・採用'+this.adoptions.length+'件'};
-    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
+    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,comb:this.brain.comb?.summary()||null,cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
@@ -740,6 +772,7 @@ export class System{
     return {説明:'自己分析（書き出し時点）。成績＝実際に予想した分（Ver.5以降）、再現＝引き継いだ記録も今の方式で予想時点から作り直した試算。予想の確かさ＝予想と市場の外れ具合の差（負なら予想の方が良い）。',
       件数:sum.counts,成績:f(st.live),区分別:Object.fromEntries(Object.entries(st.byType||{}).map(([k,x])=>[k,f(x)])),自信度別:(st.byStar||[]).map(x=>({星:x.s,...f(x)})),
       グレード別:by('grade'),車立別:by('field'),再現:f(st.recalc),再現の区分別:Object.fromEntries(Object.entries(st.recType||{}).map(([k,x])=>[k,f(x)])),
+      取り込み方:(()=>{const c=this.crossChecks();return {説明:'貼り付け（チャリロト）と自動取得（楽天Kドリームス、6.9.0から）の成績と、両方があるレースの出走表の照らし合わせ',成績:this.bySource().map(x=>({取り込み:x.src,R:x.n,的中:x.hit,回収率:x.stake?Math.round(1000*x.back/x.stake)/10:null})),照らし合わせ:{件数:c.n,一致:c.same,違い:c.recent}}})(),
       並行記録:(()=>{const V=this.vtSummary(),r3=x=>x==null?null:Math.round(1000*x)/1000;return {説明:'区分→人気帯の並行記録（検証用、購入とは別）。結果の物差しは固定（下位25％堅め・中央50％標準・上位25％荒れ、うち上位5％大穴）。再現＝各レースより前の結果だけで作り直した試算、実際＝予想の時に固定した記録（6.8.0から）',結果の物差し:V.yard,荒れ見込みの確かさ:{幅:V.cal.map(c=>({幅:c.lo+'〜'+c.hi,R:c.n,見込み:r3(c.pred),実際:r3(c.real)})),荒れの割合:r3(V.base),外れ具合:{見込み:r3(V.brier.model),いつも同じ割合:r3(V.brier.base)},見分ける力:{較正後:r3(V.auc.cal),較正前:r3(V.auc.raw)}},再現:V.recalc,実際:V.live,実際のR:V.liveN}})(),
       区分と配当の関係:{説明:'区分ごとの、レースの割合・結果（払戻の3等分）の割合・払戻の中央・買う帯。結果は予想の時点の境目で分けた位置',表:relTable(this.brain.rel).map(x=>({区分:x.type,レース数:x.n,レースの割合:r3(x.ratio),結果の割合:x.share&&{堅め寄り:r3(x.share[0]),標準寄り:r3(x.share[1]),荒れ寄り:r3(x.share[2])},払戻の中央:x.payMed,買う帯:this.pol.buyBand?.[x.type]||x.type}))},
       区分と配当の物差し:{説明:'区分は区分の決め方の値（1番人気の配当＝いちばん低いオッズ×100円など）、結果は払戻。どちらも同じ車立ての過去レースを3等分した境目（円）',...this.kubunScale()},

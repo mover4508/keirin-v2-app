@@ -20,7 +20,9 @@ export const venues=[
   ['87','熊本',400,60.3,32.80,130.71]
 ].map(([code,name,bank,straight,lat,lon])=>({code,name,bank,straight,lat,lon}));
 
-const alias={'伊東温泉':'伊東'};
+const alias={'伊東温泉':'伊東','平':'いわき平'};
+// 取り込み元（チャリロト・KEIRIN.JP・Kドリームス）で名前の書き方が違っても、同じレースが同じ記録になるようにそろえる（6.9.1）
+export const canonVenue=name=>alias[name]||name;
 export function venueOf(name){
   const n=alias[name]||name;
   return venues.find(v=>v.name===n)||{code:null,name,bank:null,straight:null,lat:null,lon:null};

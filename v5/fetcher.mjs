@@ -25,7 +25,7 @@ const min=60e3;
 export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},notify=defaultNotify,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
   const FILE=path.join(home,'fetch.json'),SAMPLES=path.join(home,'fetch-samples');
   let st=load();
-  const cards=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
+  const cards=new Map(),cardHtml=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
   let busy=false,timer=null,lastReq=0;
   function load(){try{const s=JSON.parse(fs.readFileSync(FILE,'utf8'));return {...fresh(),...s,cfg:{...FETCH_DEFAULTS,...(s.cfg||{})}}}catch{return fresh()}}
   function fresh(){return {cfg:{...FETCH_DEFAULTS},day:null,indexAt:{},races:{},meetings:{},count:{day:null,n:0},pausedUntil:null,last:null,events:[],errors:[]}}
@@ -75,7 +75,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     return I.races.length;
   }
   async function readCardOf(r){
-    const html=await get(K.cardURL(r));
+    const html=await get(K.cardURL(r));cardHtml.set(r.id,html);if(cardHtml.size>40)cardHtml.delete(cardHtml.keys().next().value);
     try{const c=K.parseCard(html,r);cards.set(r.id,c);const x=st.races[r.id];x.close=c.close;x.cardAt=now();x.cardError=null;if(!x.cardOk){sample('card',r.id,html);x.cardOk=true}return c}
     catch(e){sample('card',r.id,html,e.message);const x=st.races[r.id];x.cardError=e.message;x.cardFails=(x.cardFails||0)+1;throw e}
   }
@@ -89,9 +89,13 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     const c=await readCardOf(r),o=await readOddsOf(r,c);
     const out=await run(async()=>{const x=await getSys().autoRace(c,o,{url:K.cardURL(r),code:r.code});save();return x});
     const x=st.races[r.id];
+    // 照らし合わせ（6.9.1）：貼り付けた出走表と自動取得の出走表の違い
+    if(out.cross){st.cross={n:(st.cross?.n||0)+1,same:(st.cross?.same||0)+(out.cross.same?1:0)};note(out.cross.same?'照合':'失敗','照らし合わせ：'+r.venue+r.round+'R の出走表は'+(out.cross.same?'貼り付けと一致':'貼り付けと違う（'+out.cross.diffs.slice(0,3).join('、')+'）'),r.id);if(!out.cross.same)sample('card',r.id+'-cross',cardHtml.get(r.id)||'','照らし合わせで違い')}
     if(out.state==='予想'||out.state==='更新'){x[phase==='first'?'predAt':'updAt']=now();
       note(out.state,K.SITE+'：'+r.venue+r.round+'R を'+(out.state==='予想'?'予想':'予想し直し')+'（3連複'+o.odds.length+'組'+(o.votes!=null?'・票数'+o.votes:'')+'）',r.id);
-      const v=out.race;if(phase==='first'&&st.cfg.notify&&v&&!v.outOfScope&&v.tickets?.length)notify('おすすめ：'+r.venue+r.round+'R',(v.type||'')+'・締切'+(c.close||'').slice(11,16)+'・'+v.tickets.length+'点 '+v.tickets.map(t=>t.k).join(' '));
+      // おすすめの通知（6.9.1）：荒れの購入候補になったとき。予想し直しで初めて候補になったとき・買い目が変わったときも知らせる
+      const v=out.race,keys=v?.tickets?.map(t=>t.k).join(' ')||'';
+      if(st.cfg.notify&&v&&!v.outOfScope&&keys&&x.notified!==keys){notify((x.notified?'買い目が変わりました：':'おすすめ：')+r.venue+r.round+'R',(v.type||'')+'・締切'+(c.close||'').slice(11,16)+'・'+v.tickets.length+'点 '+keys);x.notified=keys}
       backup?.('自動取得');
     }else if(out.state==='記録済み'){x[phase==='first'?'predAt':'updAt']=now()}
     else if(out.state==='発売前'){x.oddsWait=(x.oddsWait||0)+1;x.nextOdds=new Date(Date.parse(now())+3*min).toISOString()}
@@ -160,7 +164,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     return {cfg:st.cfg,last:st.last,pausedUntil:st.pausedUntil,count:st.count,site:K.SITE,
       today:{races:today.length,withClose:today.filter(x=>x.close).length,predicted:today.filter(x=>sys.races.get(x.id)?.frozen).length,results:list.filter(x=>sys.races.get(x.id)?.result&&x.resultAt).length,skipped:today.filter(x=>x.skip).length},
       next:next?{kind:next.kind,at:new Date(Math.max(next.due,Date.parse(now()))).toISOString(),race:next.x.venue+next.x.round+'R'}:upcoming?{kind:'first',at:new Date(upcoming).toISOString()}:null,
-      events:st.events.slice(0,12),errors:st.errors.slice(0,5),busy};
+      events:st.events.slice(0,12),errors:st.errors.slice(0,5),cross:st.cross||null,busy};
   }
   // ドライブの控えに入れる見本（読み取れなかったページ。次の版で直すため）
   function diag(){

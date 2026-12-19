@@ -194,6 +194,7 @@ function fetchBox(m,full){
   if(F.cfg.enabled){
     const T=F.today;box.append(el('p','note','今日 '+T.races+'R（締切が分かった '+T.withClose+'R）・予想 '+T.predicted+'R・結果 '+T.results+'R'+(F.next?'・次 '+hm(F.next.at)+(F.next.race?' '+F.next.race:''):'')+(F.pausedUntil&&Date.parse(F.pausedUntil)>Date.now()?'・'+hm(F.pausedUntil)+'まで休み':'')));
     const e=F.errors[0];if(e&&Date.now()-Date.parse(e.at)<3*3600e3)box.append(el('p','msg due','直近の失敗：'+e.text));
+    if(F.cross?.n)box.append(el('p','note','貼り付けとの照らし合わせ：'+F.cross.n+'件のうち一致 '+F.cross.same+'件'));
   }else box.append(el('p','note','入れると、出走表・並び予想・3連複オッズ・結果を自動で取り、締切の'+F.cfg.leadFirst+'分前に予想、'+F.cfg.leadLast+'分前に最新のオッズで予想し直します。荒れのレースはおすすめに並びます（貼り付けもこれまでどおり使えます）。'));
   const row=el('div','btnrow');
   const tg=el('button','btn '+(F.cfg.enabled?'ghost':'shu'),F.cfg.enabled?'切にする':'入れる');
@@ -257,6 +258,12 @@ function seiseki(m0){
     const rows=[...cur.map(x=>['Ver.'+x.ver,x]),...(old.length?[['Ver.'+old.at(-1).ver+'〜'+old[0].ver,sum(old)]]:[])];
     for(const [name,x] of rows){const r=el('tr');for(const z of [name,x.hit+'／'+x.n+'R',x.stake?pct(x.back/x.stake):'—',signed(x.back-x.stake)])r.append(el('td',null,z));t.append(r)}
     m.append(t);m.append(el('p','note','Ver.6.6から買い方（区分より1段人気寄りの帯）、Ver.6.7から区分の決め方（1番人気の配当）が変わりました。'))}
+  // 取り込み方ごとの成績と照らし合わせ（6.9.1）
+  if(S.bySource?.length>1||S.bySource?.some(x=>x.src==='自動取得')){m.append(el('h3',null,'取り込み方ごとの成績'));
+    const t=el('table');t.innerHTML='<tr><th>取り込み</th><th>的中</th><th>回収率</th><th>収支</th></tr>';
+    for(const x of S.bySource){const r=el('tr');for(const z of [x.src,x.hit+'／'+x.n+'R',x.stake?pct(x.back/x.stake):'—',signed(x.back-x.stake)])r.append(el('td',null,z));t.append(r)}
+    m.append(t);m.append(el('p','note','自動取得は締切5分前のオッズで予想し直します。貼り付けは貼った時刻のオッズです。'))}
+  if(S.crossChecks?.n){const c=S.crossChecks;m.append(el('p','note','照らし合わせ（同じレースを貼り付けと自動取得の両方で取り込んだもの）：'+c.n+'件のうち出走表の値が一致 '+c.same+'件'+(c.recent.length?'。違い：'+c.recent.map(x=>x.id.replace(/\|/g,' ')+'（'+x.diffs.slice(0,2).join('、')+'）').join('／'):'')))}
   if(S.postChecks?.length){m.append(el('h3',null,'変更の後検証'));
     for(const a of S.postChecks){const p=el('div','log hyp');p.append(el('span','chip '+(a.done?(a.ok?'v-採用':'v-棄却'):'v-保留'),a.done?(a.ok?'前より悪くない':'前より悪い'):'確かめ中'));
       p.append(document.createTextNode(' '+a.change));p.append(el('small',null,a.done?'新しい結果'+a.fresh+'Rで判定（悪い時は探索ループが戻す案を試します）':'変えた後の新しい結果 '+a.fresh+'／'+a.need+'R（'+a.need+'Rで前と比べます）'));m.append(p)}}
@@ -446,6 +453,7 @@ function gakushu(m0){
   m.append(el('p','note','区分の境目：人気順の確率の合計で '+G.pol.bands.map(x=>pct(x)).join('・')+'　買う帯：'+(G.pol.bandBy==='払戻'?'払戻の荒れ具合（区分と同じ物差し）':'人気順の確率の3等分')+'　買う基準：市場の'+G.pol.tau+'倍以上　点数：'+[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(G.pol.ptsMin?.[i]??1)+'〜'+(G.pol.ptsMax?.[i]??3)).join('・')+'　取りガミ防止：オッズの下がり方を下から'+pct(G.pol.gamiQ??.05)+'まで見込む　学習データの控えめさ：'+G.cfg.smooth));
 }
 function hozon(m){
+  if(S.backup?.size>30e6)m.append(el('p','msg due','記録の控えが'+Math.round(S.backup.size/1e6)+'MBになりました。ドライブの受け口は1回に約50MBまでです。超えるとドライブに保存できなくなるため、このお知らせが出たら伝えてください（送り方を分けます）。'));
   if(S.fetch){m.append(el('h2',null,'自動取得'));fetchBox(m,true)}
   // スマホ内の控えから戻す（ファイルを選ばずに）。入れ直した後など、別の記録の控えがあるときに出る
   const files=S.backup?.files||[];

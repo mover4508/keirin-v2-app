@@ -89,10 +89,11 @@ test('サーバー',async t=>{
   const rr=await api('/api/restore-local',{where:'termux',name:bname});const rj=await rr.json();
   assert.equal(rr.status,200,rj.error);assert.equal(rj.out.added.races,1);assert.equal(rj.summary.counts.races,2,'控えのレースと今のレースの両方');
   assert.ok(fs.readdirSync(home).some(f=>f.startsWith('state.before-restore-')),'戻す前の記録を残す');
-  // 古い控えを消すのは同じ記録の控えだけ（戻す前の記録の控えは消さない）。同じ記録の控えは新しい30個を残す
+  // 古い控えを消すのは同じ記録の控えだけ（戻す前の記録の控えは消さない）。同じ記録の控えは新しい10個と、各日の最後の1個（30日分）を残す（6.9.1）
   for(let i=0;i<35;i++)await api('/api/backup',{});
   for(const f of before)assert.ok(fs.existsSync(path.join(home,'backups',f)),'別の記録の控えは消さない：'+f);
-  assert.equal(fs.readdirSync(path.join(home,'backups')).filter(f=>f.endsWith('_c'+other.chain+'.json')).length,30);
+  const kept=fs.readdirSync(path.join(home,'backups')).filter(f=>f.endsWith('_c'+other.chain+'.json'));
+  assert.equal(kept.length,11,'新しい10個＋12/01の日の1個');assert.ok(kept.includes(bname),'前の日の控えは、その日の最後の1個を残す');
 });
 
 // 6.7.1：探索ループの記録（loop.json）を読み直しても、版の更新で変えた既定の後検証が消えない
@@ -114,4 +115,29 @@ test('サーバー：loop.json を読み直した後も、既定の変更の後�
   await new Promise(r=>setTimeout(r,1500));
   const L=JSON.parse(fs.readFileSync(path.join(home,'loop.json'),'utf8'));
   assert.ok(L.applied?.includes('6.6.0')&&L.post.some(a=>a.change.includes('6.7.0')),'loop.json にも残る');
+});
+
+// 6.9.1：足した出来事は追記の控えに書き、記録全体は30分ごと。急に止まっても（強制終了）、次の起動で追記の控えからつなぐ
+test('サーバー：追記の控え（events.add.jsonl）から記録をつなぐ',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));
+  const p=pages[0],now=new Date(Date.parse(p.close)-3600e3).toISOString();
+  const env={...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:now,KEIRIN_LOOP_MS:'600000',PATH:'/nonexistent'};
+  const start=async()=>{const c=spawn(process.execPath,['server.mjs'],{cwd:root,env});let out='';c.stdout.on('data',d=>out+=d);
+    await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());c.on('exit',x=>ng(Error('exit '+x)));setTimeout(()=>ng(Error('起動しない')),5000)});return {c,out:()=>out}};
+  let s1=await start();t.after(()=>s1.c.kill('SIGKILL'));
+  const base='http://127.0.0.1:'+port,token=fs.readFileSync(path.join(home,'token'),'utf8').trim();
+  const r=await fetch(base+'/api/paste',{method:'POST',headers:{'Content-Type':'application/json','X-Keirin':token},body:JSON.stringify({text:p.card+'\n'+p.odds})});
+  assert.equal(r.status,200);
+  const st=JSON.parse(fs.readFileSync(path.join(home,'state.json'),'utf8'));
+  assert.equal(st.events.length,0,'記録全体はまだ書き直さない');
+  assert.equal(fs.readFileSync(path.join(home,'events.add.jsonl'),'utf8').trim().split('\n').length,1,'足した出来事は追記の控えへ');
+  s1.c.kill('SIGKILL');await new Promise(r=>s1.c.on('exit',r));
+  // 途中で切れた行があっても、つながる所までは使う
+  fs.appendFileSync(path.join(home,'events.add.jsonl'),'{"seq":2,"pr');
+  const s2=await start();t.after(()=>s2.c.kill('SIGKILL'));
+  const sum=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
+  assert.equal(sum.counts.events,1,'強制終了の後も、追記の控えから記録をつなぐ');assert.equal(sum.integrity.ok,true);
+  assert.match(s2.out(),/追記の控えから1件/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'state.json'),'utf8')).events.length,1,'起動したら記録全体にまとめる');
+  assert.equal(fs.readFileSync(path.join(home,'events.add.jsonl'),'utf8'),'');
 });

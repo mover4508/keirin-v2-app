@@ -110,3 +110,33 @@ test('自動取得の照合：着順と払戻が合わなければ保留。同�
   // 2着同着で3着内がちょうど3車・払戻1つ → ふつうの的中と同じ
   const r=sys.autoResult('2026-12-10|豊橋|1',dh);assert.equal(r.state,'照合');assert.equal(sys.races.get('2026-12-10|豊橋|1').result.kind,'normal');
 });
+// ── 6.9.1
+import {fetchedBase} from '../core/system.mjs';
+import {canonVenue} from '../core/venues.mjs';
+test('照らし合わせ：貼り付けと自動取得の両方があるレースは、出走表の値を比べて記録する',async()=>{
+  let clock='2026-12-10T11:20:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],c=parseCard(CARD,ref),o=parseOdds(ODDS,c.riders.map(r=>r.n));
+  await sys.autoRace(c,o,{url:cardURL(ref),code:ref.code});
+  clock='2026-12-10T11:40:00Z';
+  // 貼り付け（チャリロト）のつもりで、3番車の競走得点だけ違う出走表
+  const c2={...c,riders:c.riders.map(r=>r.n===3?{...r,score:53.4}:r)},o2={...o,odds:o.odds.map(x=>x.k==='1-2-3'?{...x,odds:11.1}:x)};
+  const out=await sys.fromBase(fetchedBase(c2,o2,{},clock),sys.races.get(ref.id),clock,{});
+  assert.equal(out.state,'更新');assert.equal(out.cross.same,false);assert.deepEqual(out.cross.diffs,['3番車の競走得点 53.1／53.4']);
+  const C=sys.crossChecks();assert.equal(C.n,1);assert.equal(C.same,0);
+  assert.equal(sys.summary().crossChecks.n,1);
+  // 同じ値なら一致
+  const sys2=new System(emptyState('2026-12-10T11:20:00Z'),{now:()=>'2026-12-10T11:20:00Z'});await sys2.autoRace(c,o,{});
+  const out2=await sys2.fromBase(fetchedBase(c,o2,{},'2026-12-10T11:20:00Z'),sys2.races.get(ref.id),'2026-12-10T11:20:00Z',{});
+  assert.equal(out2.cross.same,true);
+  // 自動取得どうしでは比べない
+  const sys3=new System(emptyState('2026-12-10T11:20:00Z'),{now:()=>'2026-12-10T11:20:00Z'});await sys3.autoRace(c,o,{});
+  const out3=await sys3.autoRace(c,o2,{});assert.equal(out3.state,'更新');assert.equal(out3.cross,null);
+});
+test('取り込み方ごとの成績・競輪場の名前のそろえ',async()=>{
+  assert.equal(canonVenue('伊東温泉'),'伊東');assert.equal(canonVenue('豊橋'),'豊橋');
+  let clock='2026-12-10T11:20:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],c=parseCard(CARD,ref),o=parseOdds(ODDS,c.riders.map(r=>r.n));
+  await sys.autoRace(c,o,{});clock='2026-12-10T12:10:00Z';sys.autoResult(ref.id,parseResult(RES));
+  const B=sys.bySource(),v=sys.view(sys.races.get(ref.id));
+  if(v.tickets.length)assert.deepEqual(B.map(x=>[x.src,x.n]),[['自動取得',1]]);else assert.equal(B.length,0);
+});
