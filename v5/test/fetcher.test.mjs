@@ -85,3 +85,22 @@ test('自動取得：設定は決まった範囲の中だけ（間隔2秒以上�
   const T=createFetcher({home:S.home,getSys:()=>S.sys,run:fn=>fn(),save:()=>{},now:()=>'2026-12-10T10:00:00Z',fetchImpl:async()=>{},sleep:async()=>{}});
   assert.equal(T.status().cfg.gapMs,3000,'ファイルを書き換えても範囲の外は既定に戻す');
 });
+// 6.9.2：通信の失敗の後は、間をあけて取り直す（30秒ごとに取り直して1日の上限を使い切らない）
+test('自動取得：取れないページは2・4・8分…と間をあけて取り直す（一覧も同じ）',async()=>{
+  let down=true;
+  const S=setup(url=>url.includes('/kaisai/')?(down?500:IDX):url.includes('/racedetail/')?(down?404:CARD):404);
+  S.f.set({enabled:true});
+  await S.f.tick();assert.equal(S.seen.length,1,'一覧が取れない');
+  S.at('2026-12-10T10:00:30Z');await S.f.tick();assert.equal(S.seen.length,1,'30秒後はまだ取り直さない');
+  S.at('2026-12-10T10:02:10Z');await S.f.tick();assert.equal(S.seen.length,2,'2分後に取り直す');
+  S.at('2026-12-10T10:04:30Z');await S.f.tick();assert.equal(S.seen.length,2,'次は4分あける');
+  down=false;S.at('2026-12-10T10:06:20Z');await S.f.tick();
+  assert.equal(S.f._state().indexFail,null,'取れたら元に戻す');
+  const x=S.f._state().races['2026-12-10|豊橋|1'];assert.ok(x.close,'出走表も取れた');
+  // 出走表が取れないとき
+  down=true;const T=setup(url=>url.includes('/kaisai/')?IDX:404);T.f.set({enabled:true});
+  await T.f.tick();const n=T.seen.length;assert.equal(n,2);
+  T.at('2026-12-10T10:01:00Z');await T.f.tick();assert.equal(T.seen.length,n,'出走表も間をあける');
+  T.at('2026-12-10T10:02:30Z');await T.f.tick();assert.equal(T.seen.length,n+1);
+  assert.equal(T.f._state().races['2026-12-10|豊橋|1'].fails,2);
+});
