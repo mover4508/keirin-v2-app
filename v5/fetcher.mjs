@@ -18,6 +18,8 @@ export const FETCH_DEFAULTS={enabled:false,notify:true,
   perTick:6,      // 1回の見回りで取りに行く上限
   dailyMax:1500,  // 1日に取りに行く上限
   indexEvery:180};// 開催一覧を見直す間隔（分）
+// 変えられる範囲（6.9.1）：合言葉を持つ操作でも、取りに行く間隔・回数をこの範囲の外にはできない（相手のサイトに負担をかけない）
+const BOUNDS={leadFirst:[6,120],leadLast:[2,20],resultAfter:[3,60],resultEvery:[3,60],resultTries:[1,30],gapMs:[2000,60000],perTick:[1,12],dailyMax:[50,3000],indexEvery:[30,720]};
 const UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jstDay=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,10);
 const min=60e3;
@@ -27,7 +29,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   let st=load();
   const cards=new Map(),cardHtml=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
   let busy=false,timer=null,lastReq=0;
-  function load(){try{const s=JSON.parse(fs.readFileSync(FILE,'utf8'));return {...fresh(),...s,cfg:{...FETCH_DEFAULTS,...(s.cfg||{})}}}catch{return fresh()}}
+  function load(){try{const s=JSON.parse(fs.readFileSync(FILE,'utf8')),cfg={...FETCH_DEFAULTS,...(s.cfg||{})};for(const [k,[lo,hi]] of Object.entries(BOUNDS))if(!(cfg[k]>=lo&&cfg[k]<=hi))cfg[k]=FETCH_DEFAULTS[k];return {...fresh(),...s,cfg}}catch{return fresh()}}
   function fresh(){return {cfg:{...FETCH_DEFAULTS},day:null,indexAt:{},races:{},meetings:{},count:{day:null,n:0},pausedUntil:null,last:null,events:[],errors:[]}}
   function persist(){try{const tmp=FILE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(st));fs.renameSync(tmp,FILE)}catch(e){log('自動取得の記録：',e.message)}}
   const note=(kind,text,id)=>{st.events=[{at:now(),kind,text,id:id||null},...st.events].slice(0,40);if(kind==='失敗')st.errors=[{at:now(),text,id:id||null},...st.errors].slice(0,20);log('自動取得：'+text)};
@@ -173,7 +175,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     return out;
   }
   function set(patch){
-    for(const [k,v] of Object.entries(patch||{}))if(k in FETCH_DEFAULTS&&typeof v===typeof FETCH_DEFAULTS[k])st.cfg[k]=v;
+    for(const [k,v] of Object.entries(patch||{})){if(!(k in FETCH_DEFAULTS)||typeof v!==typeof FETCH_DEFAULTS[k])continue;
+      if(typeof v==='number'){if(!Number.isFinite(v))continue;const [lo,hi]=BOUNDS[k];st.cfg[k]=Math.min(hi,Math.max(lo,Math.round(v)))}else st.cfg[k]=v}
+    if(st.cfg.leadLast>=st.cfg.leadFirst)st.cfg.leadLast=Math.max(2,st.cfg.leadFirst-1);
     if(patch?.enabled===false)st.pausedUntil=null;
     persist();note('設定','自動取得を'+(st.cfg.enabled?'入':'切')+'にしました');return status();
   }

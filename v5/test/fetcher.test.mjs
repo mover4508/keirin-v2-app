@@ -75,3 +75,13 @@ test('自動取得：おすすめ（荒れの購入候補）になったら通�
   const view=U.sys.view(U.sys.races.get('2026-12-10|豊橋|1'));
   assert.equal(U.notes.length,!view.outOfScope&&view.tickets.length?1:0,'荒れの購入候補のときだけ通知');
 });
+test('自動取得：設定は決まった範囲の中だけ（間隔2秒以上・1日3000回まで）',async()=>{
+  const S=setup(()=>404);
+  const st=S.f.set({gapMs:0,dailyMax:1e9,perTick:99,leadFirst:5,leadLast:30,enabled:'はい',unknown:1});
+  assert.equal(st.cfg.gapMs,2000);assert.equal(st.cfg.dailyMax,3000);assert.equal(st.cfg.perTick,12);
+  assert.equal(st.cfg.leadFirst,6);assert.equal(st.cfg.leadLast,5,'予想し直しは初めの予想より後');
+  assert.equal(st.cfg.enabled,false,'型の違う値は受け付けない');assert.equal('unknown' in st.cfg,false);
+  fs.writeFileSync(path.join(S.home,'fetch.json'),JSON.stringify({cfg:{gapMs:10}}));
+  const T=createFetcher({home:S.home,getSys:()=>S.sys,run:fn=>fn(),save:()=>{},now:()=>'2026-12-10T10:00:00Z',fetchImpl:async()=>{},sleep:async()=>{}});
+  assert.equal(T.status().cfg.gapMs,3000,'ファイルを書き換えても範囲の外は既定に戻す');
+});
