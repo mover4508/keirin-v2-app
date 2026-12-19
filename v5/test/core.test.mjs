@@ -215,7 +215,8 @@ test('貼り直し：締切前は最新のオッズで予想し直し、結果�
   assert.equal(sys.integrity.ok,true);
   const re=System.restore({format:'keirin-v5',events:sys.state.events,exportedAt:clock},{now:()=>clock});
   assert.equal(re.races.get(p.id).at,at(-10),'記録から作り直しても同じ');
-  assert.equal(re.summary().pdca.do.repaste,1);
+  // 購入する区分（荒れ専門）のレースだけ、PDCAの実行の記録（お金の記録）に入る
+  assert.equal(re.summary().pdca.do.repaste,re.races.get(p.id).frozen.tickets.length?1:0);
 });
 test('PDCA：計画と実績の差を、的中のずれとオッズの下がりに分ける',()=>{
   const mk=(id,type,P,tickets,res)=>({id,date:'2026-12-14',at:'2026-12-14T01:00:00Z',frozen:{type,stars:3,P,stake:100*tickets.length,tickets},result:res});
@@ -880,4 +881,48 @@ test('戻す案：後検証で前より悪かった変更の前の値を、検�
   const m=s.revertTrial({kind:'model',prev:{x:1},change:'案'},{need:Infinity});assert.ok(Number.isFinite(m.need),'判定に要る件数は上限まで');
   const P={alpha:.05,cap:2,free:.5,wealth:.01};rewardWealth(P);assert.equal(P.wealth,.06);
   P.wealth=wealthMax(P);rewardWealth(P);assert.equal(P.wealth,wealthMax(P),'上限は超えない');
+});
+
+// ── 6.8.0 区分→人気帯の並行記録（検証用・購入とは別）
+test('並行記録：同じオッズは同じ帯、合う組がなければ候補なし、物差しは下位25％・上位25％・上位5％',async()=>{
+  const A=await import('../core/anaband.mjs');
+  const pays=Array.from({length:100},(_,i)=>100*(i+1));const y=A.cutsOf(pays,A.YARDSTICK);
+  assert.ok(Math.abs(y.k-2575)<1e-9&&Math.abs(y.a-7525)<1e-9&&Math.abs(y.o-9505)<1e-9);
+  assert.equal(A.labelOf(2000,y),'堅め');assert.equal(A.labelOf(5000,y),'標準');assert.equal(A.labelOf(8000,y),'穴');assert.equal(A.labelOf(9600,y),'大穴');
+  // 同じオッズの組は同じ帯（境界の近くでも二分しない）
+  const L={keys:['a','b','c','d'],odds:[75.3,75.3,75.3,3],pm:[.1,.1,.1,.7],dmed:1,gamma:1};
+  const bands=L.odds.map(o=>A.bandOfCombo(o*100,y));assert.equal(new Set(bands.slice(0,3)).size,1);
+  // 合う組がなければ候補なし（上位人気で穴埋めしない）
+  assert.deepEqual(A.picks({...L,odds:[2,2,2,2]},[.25,.25,.25,.25],'荒れ',y),[]);
+  assert.equal(A.groupKey('ガールズ',7),'ガールズ7車');assert.equal(A.groupKey(undefined,9),'男子9車');
+  assert.equal(A.poolFor([{key:'男子7車',field:7,pay:1}],'男子7車',7),null,'記録が足りなければ未判定');
+});
+test('並行記録：人気帯や穴の条件を変えても、区分と購入の買い目は動かない。物差しはそのレースより前の結果だけ',async()=>{
+  const A=await import('../core/anaband.mjs');
+  const races=Array.from({length:70},(_,i)=>{const r=fake(i,7);r.result.pay=200+((i*37)%50)*90;return r});
+  const B1=replay(races);const keep=structuredClone(A.VT_SETTINGS);
+  A.VT_SETTINGS[0].are=.4;A.VT_SETTINGS[0].oana=.2;A.VT_SETTINGS[0].katame=.1;
+  let B2;try{B2=replay(races)}finally{A.VT_SETTINGS.splice(0,A.VT_SETTINGS.length,...keep)}
+  let judged=0,diff=0;
+  for(const r of races){const a=B1.derived.get(r.id),b=B2.derived.get(r.id);
+    assert.equal(a.type,b.type,'区分は動かない');assert.deepEqual(a.decision.tickets.map(t=>t.k),b.decision.tickets.map(t=>t.k),'購入の買い目は動かない');
+    if(a.vt?.state==='判定'){judged++;if(JSON.stringify(a.vt.sets[0].tickets)!==JSON.stringify(b.vt.sets[0].tickets))diff++}}
+  assert.ok(judged>20,String(judged));assert.ok(diff>0,'検証用の予想目は設定で変わる');
+  // 物差しはそれより前の結果だけ（件数がそのレースより前の確定数と同じ）
+  const list=[...races].sort((a,b)=>Date.parse(a.close||a.at)-Date.parse(b.close||b.at)||a.id.localeCompare(b.id));let before=0;
+  for(const r of list){const d=B1.derived.get(r.id);if(d.vt?.state==='判定')assert.equal(d.vt.yard.n,before);if(r.result?.kind==='normal')before++}
+});
+test('荒れ専門の運用（6.8.0）：購入候補は荒れの区分だけ（1点以上）。堅め・標準は予想と並行記録だけ。探索ループは購入する区分を動かさない',async()=>{
+  const {applyScope,inScope}=await import('../core/policy.mjs');
+  assert.deepEqual(policyDefaults.buyTypes,['荒れ']);
+  assert.deepEqual(withPolicyDefaults({buyTypes:['x']}).buyTypes,['荒れ']);assert.deepEqual(withPolicyDefaults({buyTypes:['堅め','荒れ']}).buyTypes,['堅め','荒れ']);
+  for(let i=0;i<20;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm;
+    for(const t of ['堅め','標準']){const d=applyScope(decide(ctx,q,t,policyDefaults,1,3),t,policyDefaults);assert.ok(d.outOfScope&&!d.tickets.length&&d.stake===0)}
+    const a=applyScope(decide(ctx,q,'荒れ',policyDefaults,1,3),'荒れ',policyDefaults);assert.ok(!a.outOfScope&&a.tickets.length>=1,'荒れは見送りなし')}
+  assert.ok(inScope('荒れ',policyDefaults)&&!inScope('堅め',policyDefaults));
+  for(let i=0;i<2000;i++){const c=proposePolicy(policyDefaults,rng(i));assert.deepEqual(c.value.buyTypes,['荒れ'])}
+  // 自信度の順位は、買わない区分も含めた全レースで数える（買わない区分の値0で順位がずれない）
+  const races=Array.from({length:40},(_,i)=>fake(i,7)),B=replay(races);
+  assert.equal(B.edges.length,races.length);
+  for(const r of races){const d=B.derived.get(r.id);if(d.type!=='荒れ')assert.ok(d.decision.outOfScope&&!d.decision.tickets.length)}
 });
