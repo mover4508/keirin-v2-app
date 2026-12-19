@@ -84,7 +84,7 @@ const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率�
 // scaled：その案の大きさが step で決まったか（切り替えの案・決まった倍率の案・端で止まった案は false）。幅を直すときは scaled の案だけを数える（5.14.0）。
 // 区分の決め方の候補（6.7.0で「1番人気の配当」を加えた）
 export const TYPE_BASES=['1番人気の配当','混戦度','荒れ具合'];
-export const POLICY_KINDS=['basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','buyBand'];
+export const POLICY_KINDS=['pick','basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','buyBand'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
 export function proposePolicy(pol,r,focus={},step=1,mv={}){
   const E=mv.edge??.05,TF=mv.tau??1.1,GF=mv.gami??2;
@@ -99,6 +99,8 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   if(kind==='bands'){const i=r()<.5?0:1,v=edgeMove(next.bands,i,sign*E*step);if(!v)return again();const old=next.bands[i];next.bands=v;
     return {value:next,change:(i?'標準と荒れ':'堅めと標準')+'の帯の境目 '+r2(old)+'→'+v[i],scaled:true}}
   if(kind==='bandBy'){const old=next.bandBy||'確率';next.bandBy=old==='確率'?'払戻':'確率';return {value:next,change:'買う帯の決め方 「'+old+'」→「'+next.bandBy+'」'}}
+  // 買い目の選び方（6.8.2）：来やすい順⇔帯
+  if(kind==='pick'){const old=next.pickMode||'来やすい順';next.pickMode=old==='来やすい順'?'帯':'来やすい順';return {value:next,change:'買い目の選び方 「'+old+'」→「'+next.pickMode+'」'}}
   if(kind==='type'){const old=next.typeBasis||'1番人気の配当',opts=TYPE_BASES.filter(x=>x!==old);next.typeBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
   // 区分ごとに買う帯（6.5.0）：区分の帯を、ほかの帯に替える（見送りなし＝利用者の決まり）
   // 6.6.0：2つの区分を同時に変える案も出す（1つずつでは、組み合わせで初めて良くなる買い方に届かないため）

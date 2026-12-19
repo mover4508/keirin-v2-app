@@ -30,6 +30,10 @@ export const policyDefaults=Object.freeze({
   // 購入する区分（利用者の運用、2026-12-19「荒れ専門運用」）：この区分のレースだけ購入候補を出す。ほかの区分も予想・並行記録・学習はする。
   // 利用者が決める運用なので、探索ループは動かさない。見送りなしは、購入する区分のレースに当てはまる
   buyTypes:['荒れ'],
+  // 買い目の選び方（6.8.2、利用者の指示「的中しないことには始まらない」）：
+  //  '来やすい順'＝帯を問わず、買うための確率の高い順に点数の上限まで（的中を最優先）。'帯'＝区分ごとの帯の中から、市場より有利な組を自信度に合わせた点数
+  //  記録（荒れの区分94R、各レースより前の結果だけ）：帯（今）的中28・回収率77.2％ → 来やすい順に3点 的中32・76.7％（前半・後半とも16）。探索ループが結果で直す
+  pickMode:'来やすい順',
   // ①区分の割合（6.7.0で共通にした）：堅め｜標準、標準｜荒れの境目を、並べたときの割合で決める。
   // 区分（1番人気の配当などを並べる）・結果（払戻を並べる）・買う帯（払戻の見込み）は同じ割合で分ける（利用者の指示：区分の割合・オッズ・配当の関係をしっかり組み込む）。
   // 例：[1/3,2/3]なら、区分も結果も3分の1ずつ。探索ループはこの1つの割合を動かす
@@ -124,6 +128,15 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const pc=pol.rankBasis==='補正'||pol.rankBasis==='期待値'?calProbs(ctx.pm,ctx.gamma||1):null;
   const by=pol.rankBasis==='市場'?ctx.pm:pol.rankBasis==='補正'?pc:pol.rankBasis==='期待値'?pc.map((p,i)=>p*ctx.odds[i]*(ctx.dmed||1)):q;
   let idx;
+  // 的中優先（6.8.2）：帯を問わず、買うための確率の高い順に上限まで（取りガミ防止は同じ）
+  if(pol.pickMode==='来やすい順'){
+    const W=Math.max(1,toPts(pol.ptsCap,3)),all=[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a]);let pick=all.slice(0,W);
+    for(let k=pick.length;k>=1;k--){const g=pick.filter(i=>ctx.odds[i]*drift>k);if(g.length>=k||k===1){pick=(g.length?g:pick).slice(0,k);break}}
+    if(pick.length===1&&!(ctx.odds[pick[0]]*drift>1)){const alt=all.find(i=>ctx.odds[i]*drift>1);if(alt!=null)pick=[alt]}
+    const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
+    return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
+      expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,candidates:all.length,drift,band:null,mode:'来やすい順'};
+  }
   // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組（組ごとに荒れ具合は1つなので、帯は重ならない）。
   // 区分と同じ荒れ具合の組が1つも無いとき（例：堅めなのに払戻の低い組が無い）だけ、人気順の確率の帯で選ぶ。
   // 区分ごとに買う帯（変数 buyBand）。見送りなし：帯でない値（前の版の「見送り」など）は区分と同じ帯にする

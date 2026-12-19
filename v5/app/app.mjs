@@ -69,7 +69,7 @@ function raceCard(v,{full=false}={}){
   if(!v.tickets.length)tk.append(el('span','ticket skip',v.outOfScope?'購入なし':'見送り'));
   c.append(tk);
   // 6.7.1：カードは要点だけ（点数・金額・当たる見込み・買う帯）。細かい数字は「くわしく」に入れる
-  if(v.P!=null||v.outOfScope)c.append(el('p','line',v.tickets.length?[v.tickets.length+'点・'+yen(v.stake),'当たる見込み '+pct(v.P),v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う':null,v.vt?.are!=null?'荒れ見込み '+Math.round(100*v.vt.are)+'%':null].filter(Boolean).join('・'):v.outOfScope?'購入候補なし（荒れ専門の運用のため、「'+v.type+'」は買いません。予想と並行記録は残します）':'見送り（前の版の予想）'));
+  if(v.P!=null||v.outOfScope)c.append(el('p','line',v.tickets.length?[v.tickets.length+'点・'+yen(v.stake),'当たる見込み '+pct(v.P),v.mode==='来やすい順'?'来やすい順（的中優先）':v.band&&v.band!==v.type?'「'+v.band+'」の帯から買う':null,v.vt?.are!=null?'荒れ見込み '+Math.round(100*v.vt.are)+'%':null].filter(Boolean).join('・'):v.outOfScope?'購入候補なし（荒れ専門の運用のため、「'+v.type+'」は買いません。予想と並行記録は残します）':'見送り（前の版の予想）'));
   if(v.result){
     const net=v.back-v.stake;
     const rs=v.result.wins?v.result.wins.map(w=>w.k+'（'+yen(w.pay)+'）').join('・')+'　同着':(v.result.k||'—')+(v.result.pay?'　払戻 '+yen(v.result.pay):'');
