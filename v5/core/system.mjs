@@ -4,6 +4,8 @@
 import {norm} from './text.mjs';
 import {splitPages,readRace,officialResult,resultPages} from './paste.mjs';
 import {readCard} from './card.mjs';
+import {ridersFrom,oddsFrom,key as comboKey} from './text.mjs';
+import {sourceText,SITE} from './kdreams.mjs';
 import {fromV4} from './import.mjs';
 import {replay,predict,settled,timeOf,relTable} from './brain.mjs';
 import {VT_SETTINGS,YARDSTICK,CAL_BINS,poolFor,cutsOf,labelOf,vtSettle,LABELS,aucOf} from './anaband.mjs';
@@ -18,7 +20,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.8.4';
+export const VERSION='6.9.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -248,21 +250,7 @@ export class System{
       if(!old&&(!dr['出走表']||!dr['オッズ表'])){items.push({id,state:'待ち',need:dr['出走表']?'オッズ表':'出走表',label:label(dr['出走表']||dr['オッズ表'])});continue}
       const cardPage=dr['出走表']||{...dr['オッズ表'],kind:'出走表',body:old.sourcePages.card};
       const base=readRace(cardPage,dr['オッズ表'],now);
-      if(old&&canonical(base.odds)===canonical(old.odds)){delete this.state.drafts[id];items.push({id,state:'記録済み',race:this.view(old)});continue}
-      const card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
-      const race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
-        riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team})),odds:base.odds,at:now,close:base.close,
-        // 欠車の選手は並び（ライン）からも外す
-        groups:(card.groups||[]).map(g=>Array.isArray(g)?g.filter(n=>base.riders.some(r=>r.n===+n)):g).filter(g=>!Array.isArray(g)||g.length),
-        scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages};
-      const est=this.closeOf(race);
-      race.weather=await this.weather(base.venue,est?.at||null);
-      for(const r of race.riders){for(const k of ['score','win','top2','top3'])if(byN.get(r.n)?.[k]===null)r[k]=null}
-      const f=predict(this.brain,race);
-      race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),ooda:this.ooda(race,f)};
-      this.append(old?'update':'predict',{race});delete this.state.drafts[id];this.rebuild();
-      const after=this.races.get(id),cc=this.closeOf(after),maybeLate=old&&(!cc||Date.parse(now)>=Date.parse(cc.at));
-      items.push({id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after)});
+      items.push(await this.fromBase(base,old,now));delete this.state.drafts[id];
       }catch(e){
         const d=this.state.drafts[id],msg=e.message,bad=/オッズ/.test(msg)?'オッズ表':/出走表|周回予想/.test(msg)?'出走表':null;
         if(d){if(bad)delete d[bad];if(!d['出走表']&&!d['オッズ表'])delete this.state.drafts[id];else d._error=msg}
@@ -270,6 +258,74 @@ export class System{
       }
     }
     return {kind:'予想',items};
+  }
+  // 予想の記録（貼り付けと自動取得で共通）：読み取った出走表とオッズから予想し、予想（初めて）か予想し直し（締切前の新しいオッズ）として記録する
+  async fromBase(base,old,now,extra={}){
+    const id=base.id;
+    if(old&&canonical(base.odds)===canonical(old.odds))return {id,state:'記録済み',race:this.view(old)};
+    const card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
+    const race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
+      riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team})),odds:base.odds,at:now,close:base.close,
+      // 欠車の選手は並び（ライン）からも外す
+      groups:(card.groups||[]).map(g=>Array.isArray(g)?g.filter(n=>base.riders.some(r=>r.n===+n)):g).filter(g=>!Array.isArray(g)||g.length),
+      scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages,...extra};
+    const est=this.closeOf(race);
+    race.weather=await this.weather(base.venue,est?.at||null);
+    for(const r of race.riders){for(const k of ['score','win','top2','top3'])if(byN.get(r.n)?.[k]===null)r[k]=null}
+    const f=predict(this.brain,race);
+    race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),ooda:this.ooda(race,f)};
+    this.append(old?'update':'predict',{race});this.rebuild();
+    const after=this.races.get(id),cc=this.closeOf(after),maybeLate=old&&(!cc||Date.parse(now)>=Date.parse(cc.at));
+    return {id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after)};
+  }
+  // 自動取得（6.9.0）：Kドリームスの出走表とオッズで予想する（記録の形は貼り付けと同じ。締切後・結果の出たレースは受け付けない）
+  async autoRace(card,odds,ref={}){
+    if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
+    const now=this.now(),id=[card.date,card.venue,card.round].join('|'),old=this.races.get(id);
+    if(old?.result)return {id,state:'記録済み',race:this.view(old)};
+    if(!card.close)throw Error(label({date:card.date,venue:card.venue,round:card.round})+'：投票締切の時刻を読み取れません。');
+    if(Date.parse(now)>=Date.parse(card.close)||jst(now).slice(0,10)>card.date)return {id,state:'締切後',race:old?this.view(old):null};
+    if(!odds?.odds?.length)return {id,state:'発売前'};
+    if(odds.missing?.length)throw Error(label({date:card.date,venue:card.venue,round:card.round})+'：3連複のオッズがそろっていません（'+(odds.need-odds.missing.length)+'/'+odds.need+'組）。');
+    const active=card.riders.filter(r=>!r.scratched);
+    if(active.length<5)return {id,state:'対象外',reason:'欠車で'+active.length+'車'};
+    const gs=card.groups,lineOf=n=>gs?1+gs.findIndex(g=>g.includes(n)):'-';
+    const rawRiders=active.map(r=>[r.n,r.name,r.score.toFixed(2),r.win,r.top2,r.top3,lineOf(r.n)].join(' ')).join('\n');
+    const riders=ridersFrom(rawRiders),rawOdds=odds.odds.map(o=>o.k+' '+o.odds).join('\n'),prices=oddsFrom(rawOdds,riders);
+    const base={id,venue:card.venue,date:card.date,round:card.round,grade:card.grade,div:card.div,riders,rawRiders,odds:prices,rawOdds,
+      scratched:card.scratched||[],at:now,close:card.close,weather:'不明',wind:null,sourcePages:sourceText(card,odds,ref.url)};
+    return this.fromBase(base,old,now,{fetched:{site:SITE,code:ref.code||null,oddsAt:odds.at||null}});
+  }
+  // 自動取得の結果（6.9.0）：着順と3連複の払戻で照合する（KEIRIN.JPの結果表と同じ決め方。同着・返還も同じ）
+  autoResult(id,res){
+    const race=this.races.get(id);if(!race)return {id,state:'記録なし'};
+    if(race.result)return {id,state:'照合済み',race:this.view(race)};
+    if(res.state!=='確定')return {id,state:'待ち'};
+    const at=this.now(),c=this.closeOf(race),close=c?.basis==='公式'?c.at:null;
+    if(!close)throw Error(label(race)+'：公式の締切が分からないため、照合できません。');
+    if(Date.parse(at)<Date.parse(close))return {id,state:'待ち'};
+    const placed=res.finish||[],ranks=placed.map(f=>f.rank).filter(x=>/^\d+$/.test(x)),tie=new Set(ranks).size<ranks.length;
+    const pays=(res.trio||[]).map(p=>({k:comboKey(p.k),pay:+p.pay}));
+    const top3=[...new Set(placed.filter(f=>/^\d+$/.test(f.rank)&&+f.rank<=3).map(f=>f.n))].sort((a,b)=>a-b);
+    const refund=res.cancelled||res.trioState==='refund'||res.trioState==='not_offered'||res.trioState==='special';
+    const deadheat=!refund&&pays.length>1;
+    if(deadheat)for(const p of pays)if(!race.odds.some(o=>o.k===p.k)||!(p.pay>=100)||!p.k.split('-').map(Number).every(n=>top3.includes(n)))throw Error(label(race)+'：同着の3連複（'+p.k+'）を着順と照合できません。');
+    const tieButOne=!refund&&tie&&pays.length===1&&top3.length===3&&top3.join('-')===pays[0].k;
+    const special=refund||(!deadheat&&!tieButOne&&tie);
+    if(!special&&!deadheat){
+      if(pays.length!==1)throw Error(label(race)+'：3連複の払戻を確かめられません。');
+      if(!race.odds.some(o=>o.k===pays[0].k)||!(pays[0].pay>=100))throw Error(label(race)+'：3連複の車番または払戻金額を確かめられません。');
+      const top=tieButOne?top3:[1,2,3].map(k=>placed.find(f=>+f.rank===k)?.n);
+      if(top.includes(undefined)||new Set(top).size!==3||[...top].sort((a,b)=>a-b).join('-')!==pays[0].k)throw Error(label(race)+'：着順の上位3車と3連複 '+pays[0].k+' が合わないため保留しました。');
+    }
+    const first=race.versions?.length?race.versions[0].at:race.at,late=Date.parse(first)>=Date.parse(close);
+    const result={at,officialClose:close,finish:placed.map(f=>({rank:f.rank,n:f.n})),observedWeather:res.weather||null,source:SITE,
+      raw:(SITE+'：着順 '+placed.map(f=>f.rank+'着'+f.n).join(' ')+'／3連複 '+(pays.map(p=>p.k+' '+p.pay+'円').join(' ')||res.trioState)).slice(0,4000),
+      kind:late||special?'excluded':deadheat?'deadheat':'normal',reason:late?'締切後の取込':special?(refund?'返還・中止等':'同着・返還等'):deadheat?'同着':null};
+    if(result.kind==='normal'){result.k=pays[0].k;result.pay=pays[0].pay}
+    if(result.kind==='deadheat')result.wins=pays.map(p=>({k:p.k,pay:p.pay}));
+    this.append('result',{id,result});this.rebuild();
+    return {id,state:'照合',race:this.view(this.races.get(id))};
   }
   results(s){
     const at=this.now(),pages=resultPages(s),items=[],hist=[...this.races.values()];

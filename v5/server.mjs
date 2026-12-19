@@ -13,6 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
+import {createFetcher} from './fetcher.mjs';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
@@ -104,7 +105,8 @@ async function doBackup(reason){
   uploading=true;
   try{
     do{again=false;
-      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'_c'+sys.chain+'.json',JSON.stringify(sys.exportJSON()));
+      // ドライブの控えには、自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
+      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'_c'+sys.chain+'.json',JSON.stringify({...sys.exportJSON(),自動取得:fetcher.diag()}));
       if(r.ok){backup.drive={at:new Date().toISOString(),reason};backup.error=null}else{backup.error='ドライブ：'+r.error;log('ドライブ保存：',r.error)}
     }while(again);
   }finally{uploading=false}
@@ -176,7 +178,10 @@ async function doUpdate(){
     setTimeout(()=>process.exit(0),800);
   }finally{update.busy=false}
 }
-const summary=()=>({...sys.summary(),update,backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied}});
+// 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
+const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>doBackup(r).catch(e=>log('保存：',e.message)),now,log});
+if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
+const summary=()=>({...sys.summary(),fetch:fetcher.status(),update,backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied}});
 
 http.createServer(async(req,res)=>{
   try{
@@ -213,6 +218,9 @@ http.createServer(async(req,res)=>{
         log('ドライブ保存：設定しました（'+r.folder+'）');doBackup('設定').catch(e=>log('保存：',e.message));
         return send(res,200,{folder:r.folder,summary:summary()});
       }
+      if(req.method==='GET'&&url.pathname==='/api/fetch')return send(res,200,fetcher.status());
+      if(req.method==='POST'&&url.pathname==='/api/fetch'){const body=JSON.parse(await readBody(req,1e4));const st=fetcher.set(body);if(body.enabled)fetcher.tick().catch(()=>{});return send(res,200,{fetch:st,summary:summary()})}
+      if(req.method==='POST'&&url.pathname==='/api/fetch/run'){const st=await fetcher.tick(true);return send(res,200,{fetch:st,summary:summary()})}
       if(req.method==='POST'&&url.pathname==='/api/backup'){await doBackup('手動');return send(res,200,{backup})}
       if(req.method==='POST'&&url.pathname==='/api/update-check'){await checkUpdate();return send(res,200,{update})}
       if(req.method==='POST'&&url.pathname==='/api/update'){await serial(()=>doUpdate());return send(res,200,{ok:true})}

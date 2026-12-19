@@ -24,6 +24,9 @@ export async function connect(){
       restoreLocal:(where,name)=>call('/api/restore-local',{where,name}),
       update:()=>call('/api/update',{}),
       updateCheck:()=>call('/api/update-check',{}),
+      // 自動取得（6.9.0）：入・切と、今すぐ取りに行く
+      fetchSet:patch=>call('/api/fetch',patch),
+      fetchRun:()=>call('/api/fetch/run',{}),
       // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
       exportURL:async()=>{const r=await fetch('/api/export',{headers:{'X-Keirin':token}});if(!r.ok)throw Error('書き出せませんでした');return URL.createObjectURL(await r.blob())}};
   }

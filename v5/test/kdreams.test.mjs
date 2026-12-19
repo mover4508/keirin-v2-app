@@ -1,0 +1,112 @@
+// 自動取得（6.9.0）：Kドリームスのページの読み取りと、予想・照合へのつなぎ
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {parseIndex,parseCard,parseOdds,parseResult,sourceText,decode,cardURL,oddsURL,resultURL} from '../core/kdreams.mjs';
+import {parse,rows,cells,textOf,byClass} from '../core/html.mjs';
+import {readCard} from '../core/card.mjs';
+import {extrasOf} from '../core/extras.mjs';
+import {System,emptyState} from '../core/system.mjs';
+
+const F=n=>fs.readFileSync(new URL('./fixtures/'+n,import.meta.url),'utf8');
+const IDX=F('kdreams-index-2026-12-10.html'),CARD=F('kdreams-card-toyohashi1.html'),ODDS=F('kdreams-odds-toyohashi1.html'),RES=F('kdreams-result-toyohashi1.html');
+
+test('HTMLの読み取り：閉じ忘れ・入れ子の表・文字参照・script を正しく扱う',()=>{
+  const root=parse('<table class="a b"><tr><td>1<td>2&amp;3<tr><td><table><tr><td>内</td></tr></table></td></table><script>var s="<td>x</td>"</script><p>あ<br>い');
+  const t=byClass(root,'a','table')[0];
+  assert.equal(rows(t).length,2,'入れ子の表の行は数えない');
+  assert.deepEqual(cells(rows(t)[0]).map(textOf),['1','2&3']);
+  assert.equal(textOf(root).includes('x'),false,'script の中は文字にしない');
+  assert.match(textOf(root),/あ い/);
+});
+test('レースの番号：開催初日＋何日目からレースの日を出す',()=>{
+  assert.deepEqual(decode('4520261209020001'),{jcd:'45',venue:'豊橋',start:'2026-12-09',dayNo:2,round:1,date:'2026-12-10'});
+  assert.equal(decode('4520261309020001'),null);assert.notEqual(decode('45202612090200'),null);
+  assert.equal(decode('45202612090200').round,null);
+});
+test('開催一覧：その日のレースだけ（前日のレースは読まない）。レースの無い開催は開催ページから探す',()=>{
+  const I=parseIndex(IDX,'2026-12-10');
+  assert.equal(I.races.length,7);assert.deepEqual(I.races.map(r=>r.round),[1,2,3,4,5,6,7]);
+  assert.equal(I.races[0].id,'2026-12-10|豊橋|1');assert.equal(I.races[0].slug,'toyohashi');
+  assert.equal(cardURL(I.races[0]),'https://keirin.kdreams.jp/toyohashi/racedetail/4520261209020001/');
+  assert.match(oddsURL(I.races[0]),/\?pageType=odds$/);assert.match(resultURL(I.races[0]),/SHOW_RESULT$/);
+  assert.deepEqual(I.meetings.map(m=>[m.venue,m.slug,m.date]),[['小倉','kokura','2026-12-10']]);
+});
+test('出走表：選手・級班・成績・印・並び予想・締切・グレード・何日目',()=>{
+  const ref=parseIndex(IDX,'2026-12-10').races[0],c=parseCard(CARD,ref);
+  assert.equal(c.venue,'豊橋');assert.equal(c.round,1);assert.equal(c.date,'2026-12-10');
+  assert.equal(c.grade,'FII','ナビのG3ではなく、この開催のF2');assert.equal(c.dayLabel,'2日目');assert.equal(c.div,'ガールズ');
+  assert.equal(c.close,'2026-12-10T20:52:00+09:00');
+  assert.equal(c.riders.length,7);
+  assert.deepEqual([c.riders[0].name,c.riders[0].mark,c.riders[0].cls,c.riders[0].score,c.riders[0].win,c.riders[0].pref,c.riders[0].age,c.riders[0].term],['大浦彩瑛','◎','L1',56.22,51.8,'神奈川',31,126]);
+  assert.deepEqual(c.groups,[[3],[2],[4],[6],[1],[5],[7]]);
+});
+test('出走表：列がずれて着数と率が合わなければ止める（推定で埋めない）',()=>{
+  const bad=CARD.replace('<td>51.8%</td>','<td>12.0%</td>');
+  assert.throws(()=>parseCard(bad,parseIndex(IDX,'2026-12-10').races[0]),/1番車の成績の列/);
+  const wrongDay=CARD.replace('2026年12月10日 レース詳細','2026年12月11日 レース詳細');
+  assert.throws(()=>parseCard(wrongDay,parseIndex(IDX,'2026-12-10').races[0]),/開催日/);
+});
+test('出走表：欠車は外し、並び予想からも外れていれば受け付ける',()=>{
+  const s=CARD.replace('<tr class="n7">','<tr class="n7 absence">').replace(/(<span class="icon_p space"><\/span>)?<span class="icon_p"><span class="num n7">7<\/span><span>自在<\/span><\/span>/,'');
+  const c=parseCard(s,parseIndex(IDX,'2026-12-10').races[0]);
+  assert.deepEqual(c.scratched,[{n:7,name:'佐藤水菜'}]);assert.deepEqual(c.groups,[[3],[2],[4],[6],[1],[5]]);
+});
+test('オッズ：人気順と高配当順の表を合わせて全35組・票数・時刻。発売前は空',()=>{
+  const o=parseOdds(ODDS,[1,2,3,4,5,6,7]);
+  assert.equal(o.odds.length,35);assert.deepEqual(o.missing,[]);assert.equal(o.votes,5678);assert.equal(o.at,'2026-12-10T20:40:00+09:00');
+  const part=parseOdds(ODDS.replace(/<div class="oddshigh">[\s\S]*?<\/div>/,''),[1,2,3,4,5,6,7]);
+  assert.equal(part.odds.length,20);assert.equal(part.missing.length,15);
+  const none=parseOdds('<html><div class="odds_header"><div class="status">3連複 発売前</div></div><p>表示するデータがありません</p></html>',[1,2,3,4,5,6,7]);
+  assert.equal(none.odds.length,0);
+  assert.throws(()=>parseOdds(ODDS.replace('<td class="num">1=2=3</td><td class="odds">13.2</td>','<td class="num">1=2=3</td><td class="odds">13.2</td>')+'<table><tr><td>1</td><td>1=2=3</td><td>99.9</td></tr></table>',[1,2,3,4,5,6,7]),/表によって違います/);
+});
+test('結果：着順と3連複の払戻。払戻がまだなら待ち',()=>{
+  const r=parseResult(RES);
+  assert.equal(r.state,'確定');assert.deepEqual(r.trio,[{k:'1-2-4',pay:300}]);assert.deepEqual(r.finish.slice(0,3),[{rank:'1',n:1},{rank:'2',n:2},{rank:'3',n:4}]);
+  assert.deepEqual(r.weather,{sky:'雨',wind:0.2});
+  assert.equal(parseResult(CARD).state,'待ち');
+  assert.equal(parseResult(RES.replace(/<table class="refund_table">[\s\S]*<\/table>/,'')).state,'待ち','着順だけで払戻がまだ');
+  const dh=parseResult(RES.replace('<dl><dt>1=2=4</dt><dd>300円(2)</dd></dl>','<dl><dt>1=2=4</dt><dd>300円(2)</dd></dl><dl><dt>1=2=3</dt><dd>410円(3)</dd></dl>'));
+  assert.deepEqual(dh.trio.map(x=>x.k),['1-2-4','1-2-3']);
+});
+test('元のページの文字：貼り付けと同じ読み取り（readCard・票数・何日目）がそのまま使える',()=>{
+  const ref=parseIndex(IDX,'2026-12-10').races[0],c=parseCard(CARD,ref),o=parseOdds(ODDS,c.riders.map(r=>r.n)),t=sourceText(c,o,cardURL(ref));
+  const rc=readCard(t.card);
+  assert.equal(rc.riders.length,7);assert.deepEqual(rc.groups,[[3],[2],[4],[6],[1],[5],[7]]);
+  assert.deepEqual([rc.riders[0].mark,rc.riders[0].style,rc.riders[0].gear,rc.riders[0].score,rc.riders[0].nige,rc.riders[0].S,rc.riders[0].B],[5,'逃',3.79,56.22,3,5,9]);
+  assert.deepEqual(extrasOf({sourcePages:t}),{votes:5678,day:'2日目'});
+});
+test('自動取得で予想→予想し直し→照合（記録の形は貼り付けと同じ。締切後は受け付けない）',async()=>{
+  let clock='2026-12-10T11:20:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],c=parseCard(CARD,ref),o=parseOdds(ODDS,c.riders.map(r=>r.n));
+  const a=await sys.autoRace(c,o,{url:cardURL(ref),code:ref.code});
+  assert.equal(a.state,'予想');
+  const race=sys.races.get('2026-12-10|豊橋|1');
+  assert.equal(race.close,'2026-12-10T20:52:00+09:00');assert.equal(race.grade,'FII');assert.equal(race.div,'ガールズ');assert.equal(race.odds.length,35);
+  assert.equal(race.fetched.site,'楽天Kドリームス');assert.ok(race.frozen);assert.equal(race.riders.length,7);
+  assert.equal(race.riders[0].style,'逃','出走表の細かい項目も入る');
+  assert.equal((await sys.autoRace(c,o,{})).state,'記録済み','オッズが同じなら記録しない');
+  clock='2026-12-10T11:46:00Z';
+  const o2={...o,odds:o.odds.map(x=>x.k==='1-2-3'?{...x,odds:9.9}:x)};
+  assert.equal((await sys.autoRace(c,o2,{})).state,'更新');
+  clock='2026-12-10T11:53:00Z';
+  assert.equal((await sys.autoRace(c,o2,{})).state,'締切後');
+  assert.equal(sys.autoResult(race.id,{state:'待ち'}).state,'待ち');
+  clock='2026-12-10T12:10:00Z';
+  const r=sys.autoResult(race.id,parseResult(RES));
+  assert.equal(r.state,'照合');
+  const done=sys.races.get(race.id);assert.equal(done.result.k,'1-2-4');assert.equal(done.result.pay,300);assert.equal(done.result.kind,'normal');assert.equal(done.result.source,'楽天Kドリームス');
+  assert.equal(sys.autoResult(race.id,parseResult(RES)).state,'照合済み');
+  assert.equal(sys.verify().ok,true);
+});
+test('自動取得の照合：着順と払戻が合わなければ保留。同着は同着として記録',async()=>{
+  let clock='2026-12-10T11:20:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],c=parseCard(CARD,ref),o=parseOdds(ODDS,c.riders.map(r=>r.n));
+  await sys.autoRace(c,o,{});clock='2026-12-10T12:10:00Z';
+  const bad=parseResult(RES.replace('<dt>1=2=4</dt>','<dt>1=2=5</dt>'));
+  assert.throws(()=>sys.autoResult('2026-12-10|豊橋|1',bad),/合わない/);
+  const dh=parseResult(RES.replace('<tr><td>3</td><td class="num"><span>4</span>','<tr><td>2</td><td class="num"><span>4</span>').replace('<dl><dt>1=2=4</dt><dd>300円(2)</dd></dl>','<dl><dt>1=2=4</dt><dd>300円(2)</dd></dl>'));
+  // 2着同着で3着内がちょうど3車・払戻1つ → ふつうの的中と同じ
+  const r=sys.autoResult('2026-12-10|豊橋|1',dh);assert.equal(r.state,'照合');assert.equal(sys.races.get('2026-12-10|豊橋|1').result.kind,'normal');
+});

@@ -1,0 +1,77 @@
+// 自動取得の段取り（6.9.0）：いつ何を取りに行くか（通信は偽物。時計も進める）
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createFetcher} from '../fetcher.mjs';
+import {System,emptyState} from '../core/system.mjs';
+
+const F=n=>fs.readFileSync(new URL('./fixtures/'+n,import.meta.url),'utf8');
+const CARD=F('kdreams-card-toyohashi1.html'),ODDS=F('kdreams-odds-toyohashi1.html'),RES=F('kdreams-result-toyohashi1.html');
+const IDX='<html><a href="https://keirin.kdreams.jp/toyohashi/racedetail/4520261209020001/">1R</a></html>';
+function setup(pages){
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-fetch-'));
+  let clock='2026-12-10T10:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const seen=[];
+  const fetchImpl=async url=>{seen.push(url);const p=pages(url);if(typeof p==='number')return {ok:false,status:p,headers:{get:()=>''},arrayBuffer:async()=>new ArrayBuffer(0)};
+    const b=new TextEncoder().encode(p);return {ok:true,status:200,headers:{get:()=>'text/html; charset=UTF-8'},arrayBuffer:async()=>b.buffer}};
+  let q=Promise.resolve();const run=fn=>{const p=q.then(fn);q=p.catch(()=>{});return p};
+  const notes=[];
+  const f=createFetcher({home,getSys:()=>sys,run,save:()=>{},backup:()=>{},now:()=>clock,fetchImpl,sleep:async()=>{},notify:(t,c)=>notes.push(t+' '+c)});
+  return {f,sys,seen,notes,home,at:t=>{clock=t}};
+}
+test('自動取得：切のときは何もしない。入にすると一覧→出走表→締切30分前に予想→5分前に予想し直し→結果',async()=>{
+  let odds=ODDS;
+  const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?odds:url.includes('SHOW_RESULT')?RES:url.includes('/racedetail/')?CARD:404);
+  await S.f.tick();assert.equal(S.seen.length,0,'切のときは取りに行かない');
+  S.f.set({enabled:true});
+  await S.f.tick();
+  assert.equal(S.seen.length,2,'一覧と出走表');assert.equal(S.f._state().races['2026-12-10|豊橋|1'].close,'2026-12-10T20:52:00+09:00');
+  S.at('2026-12-10T11:15:00Z');await S.f.tick();assert.equal(S.seen.length,2,'締切37分前はまだ');
+  S.at('2026-12-10T11:23:00Z');await S.f.tick();
+  assert.ok(S.sys.races.get('2026-12-10|豊橋|1')?.frozen,'締切29分前に予想');assert.equal(S.seen.length,4);
+  const st=S.f.status();assert.equal(st.today.predicted,1);
+  S.at('2026-12-10T11:40:00Z');await S.f.tick();assert.equal(S.seen.length,4,'予想し直しは5分前まで待つ');
+  odds=ODDS.replace('<td class="num">1=2=3</td><td class="odds">13.2</td>','<td class="num">1=2=3</td><td class="odds">9.8</td>');
+  S.at('2026-12-10T11:47:30Z');await S.f.tick();
+  const r=S.sys.races.get('2026-12-10|豊橋|1');assert.equal(r.versions?.length||0,1,'最新のオッズで予想し直した（前の予想も残る）');
+  assert.equal(r.odds.find(o=>o.k==='1-2-3').odds,9.8);
+  S.at('2026-12-10T11:55:00Z');await S.f.tick();assert.equal(S.seen.length,6,'締切後・結果前は取りに行かない');
+  S.at('2026-12-10T12:03:00Z');await S.f.tick();
+  assert.equal(S.sys.races.get('2026-12-10|豊橋|1').result?.k,'1-2-4','締切10分後から結果を見に行き、照合する');
+  S.at('2026-12-10T12:30:00Z');const n=S.seen.length;await S.f.tick();assert.equal(S.seen.length,n,'照合した後は取りに行かない');
+  assert.ok(S.f.status().events.some(e=>e.kind==='照合'));
+});
+test('自動取得：結果がまだなら間をあけて見直す。混み合いの応答なら休む。読めないページは見本を残す',async()=>{
+  let res=CARD,busy=false;
+  const S=setup(url=>busy?429:url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('SHOW_RESULT')?res:url.includes('/racedetail/')?CARD:404);
+  S.f.set({enabled:true});await S.f.tick();
+  S.at('2026-12-10T11:23:00Z');await S.f.tick();
+  S.at('2026-12-10T12:03:00Z');await S.f.tick();
+  const x=S.f._state().races['2026-12-10|豊橋|1'];assert.equal(x.resultTries,1);assert.ok(x.resultNext);
+  const n=S.seen.length;S.at('2026-12-10T12:06:00Z');await S.f.tick();assert.equal(S.seen.length,n,'8分あけて見直す');
+  busy=true;S.at('2026-12-10T12:12:00Z');await S.f.tick();
+  assert.ok(S.f.status().pausedUntil,'混み合いの応答で休む');
+  const m=S.seen.length;busy=false;S.at('2026-12-10T12:20:00Z');await S.f.tick();assert.equal(S.seen.length,m,'休みの間は取りに行かない');
+  S.at('2026-12-10T12:33:00Z');res=RES;await S.f.tick();assert.equal(S.sys.races.get('2026-12-10|豊橋|1').result?.k,'1-2-4');
+  // 読めない出走表：見本を残し、3回で諦める
+  const T=setup(url=>url.includes('/kaisai/')?IDX:url.includes('/racedetail/')?'<html><p>メンテナンス中</p></html>':404);
+  T.f.set({enabled:true});await T.f.tick();
+  assert.ok(fs.existsSync(path.join(T.home,'fetch-samples','ng-card.html')),'読めないページの見本');
+  assert.ok(T.f.status().errors[0].text.includes('出走表'));
+  assert.ok(T.f.diag().samples.some(s=>s.name==='ng-card.html'));
+  T.at('2026-12-10T10:40:00Z');await T.f.tick();T.at('2026-12-10T11:20:00Z');await T.f.tick();
+  const k=T.seen.length;T.at('2026-12-10T12:00:00Z');await T.f.tick();assert.equal(T.seen.length,k,'3回読めなければ諦める');
+});
+test('自動取得：おすすめ（荒れの購入候補）になったら通知。1日の上限を守る',async()=>{
+  const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?CARD:404);
+  S.f.set({enabled:true,dailyMax:2});await S.f.tick();
+  S.at('2026-12-10T11:23:00Z');await S.f.tick();
+  assert.equal(S.seen.length,2,'上限2回');assert.ok(S.f.status().events.some(e=>e.kind==='休止'));
+  const v=S.sys.races.get('2026-12-10|豊橋|1');assert.equal(v,undefined);
+  const U=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?CARD:404);
+  U.f.set({enabled:true});await U.f.tick();U.at('2026-12-10T11:23:00Z');await U.f.tick();
+  const view=U.sys.view(U.sys.races.get('2026-12-10|豊橋|1'));
+  assert.equal(U.notes.length,!view.outOfScope&&view.tickets.length?1:0,'荒れの購入候補のときだけ通知');
+});

@@ -1,0 +1,183 @@
+// 自動取得の段取り（6.9.0）：いつ、何を取りに行くか。通信はここだけ（ページの読み取りは core/kdreams.mjs）。
+// ・利用者が「入」にしたときだけ動く（初めは「切」）。スマホの中から、少ない回数で取りに行く（間隔3秒以上・1日の上限つき）。
+// ・その日の開催一覧 → 各レースの出走表（締切の時刻）→ 締切の少し前にオッズで予想 → 締切の直前にもう一度オッズで予想し直し → 結果。
+// ・読み取れなかったページは見本として残す（次の版で読み取りを直すため。ドライブの控えにも入る）。推定で埋めない。
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import * as K from './core/kdreams.mjs';
+
+// 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
+export const FETCH_DEFAULTS={enabled:false,notify:true,
+  leadFirst:30,   // 締切の何分前に初めて予想するか
+  leadLast:5,     // 締切の何分前に予想し直すか（最新のオッズ）
+  resultAfter:10, // 締切の何分後から結果を見に行くか
+  resultEvery:8,  // 結果がまだのとき、何分ごとに見直すか
+  resultTries:12, // 結果を見に行く回数の上限
+  gapMs:3000,     // 取りに行く間隔の下限（ミリ秒）
+  perTick:6,      // 1回の見回りで取りに行く上限
+  dailyMax:1500,  // 1日に取りに行く上限
+  indexEvery:180};// 開催一覧を見直す間隔（分）
+const UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
+const jstDay=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,10);
+const min=60e3;
+
+export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},notify=defaultNotify,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
+  const FILE=path.join(home,'fetch.json'),SAMPLES=path.join(home,'fetch-samples');
+  let st=load();
+  const cards=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
+  let busy=false,timer=null,lastReq=0;
+  function load(){try{const s=JSON.parse(fs.readFileSync(FILE,'utf8'));return {...fresh(),...s,cfg:{...FETCH_DEFAULTS,...(s.cfg||{})}}}catch{return fresh()}}
+  function fresh(){return {cfg:{...FETCH_DEFAULTS},day:null,indexAt:{},races:{},meetings:{},count:{day:null,n:0},pausedUntil:null,last:null,events:[],errors:[]}}
+  function persist(){try{const tmp=FILE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(st));fs.renameSync(tmp,FILE)}catch(e){log('自動取得の記録：',e.message)}}
+  const note=(kind,text,id)=>{st.events=[{at:now(),kind,text,id:id||null},...st.events].slice(0,40);if(kind==='失敗')st.errors=[{at:now(),text,id:id||null},...st.errors].slice(0,20);log('自動取得：'+text)};
+  function sample(kind,id,html,error){
+    // 見本は、読み取りに要らない部分（script・style・注記・続く空白）を除いて小さくする
+    html=String(html).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'').replace(/<!--(?![^>]*End)[\s\S]*?-->/g,'').replace(/\s{2,}/g,' ');
+    try{fs.mkdirSync(SAMPLES,{recursive:true});const name=(error?'ng-':'ok-')+kind+'.html';
+      fs.writeFileSync(path.join(SAMPLES,name),'<!-- '+now()+' '+(id||'')+' '+(error||'')+' -->\n'+String(html).slice(0,400000));
+      if(error)fs.writeFileSync(path.join(SAMPLES,'ng-'+kind+'-'+String(id||'').replace(/[^\w-]/g,'_')+'.html'),String(html).slice(0,400000));
+      const ng=fs.readdirSync(SAMPLES).filter(f=>/^ng-.+-.+\.html$/.test(f)).map(f=>({f,t:fs.statSync(path.join(SAMPLES,f)).mtimeMs})).sort((a,b)=>b.t-a.t);
+      for(const x of ng.slice(8))fs.unlinkSync(path.join(SAMPLES,x.f));
+    }catch{}
+  }
+  // ページを取りに行く（間隔・1日の上限・休止を守る）
+  async function get(url){
+    const t=now(),day=jstDay(t);
+    if(st.count.day!==day)st.count={day,n:0};
+    if(st.count.n>=st.cfg.dailyMax)throw Object.assign(Error('今日の上限（'+st.cfg.dailyMax+'回）に達しました'),{stop:true});
+    const wait=lastReq+st.cfg.gapMs-Date.now();if(wait>0)await sleep(wait);
+    lastReq=Date.now();st.count.n++;
+    const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),20000);
+    try{
+      const res=await fetchImpl(url,{headers:{'User-Agent':UA,'Accept':'text/html,application/xhtml+xml','Accept-Language':'ja'},redirect:'follow',signal:ctl.signal});
+      if(res.status===429||res.status===503){st.pausedUntil=new Date(Date.parse(now())+20*min).toISOString();throw Object.assign(Error('混み合っているため20分休みます（'+res.status+'）'),{stop:true})}
+      if(!res.ok)throw Error('ページを取れません（'+res.status+'）');
+      const buf=await res.arrayBuffer(),ct=res.headers?.get?.('content-type')||'';
+      let cs=/charset=([\w-]+)/i.exec(ct)?.[1];
+      if(!cs){const head=new TextDecoder('utf-8').decode(buf.slice(0,2048));cs=/<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1]||'utf-8'}
+      try{return new TextDecoder(cs.toLowerCase()).decode(buf)}catch{return new TextDecoder('utf-8').decode(buf)}
+    }catch(e){if(e.name==='AbortError')throw Error('時間内に取れませんでした');throw e}
+    finally{clearTimeout(to)}
+  }
+  // その日の開催一覧（レースの見つからない開催は、開催ごとのページから）
+  async function index(day){
+    const html=await get(K.indexURL(day));let I;
+    try{I=K.parseIndex(html,day)}catch(e){sample('index',day,html,e.message);throw e}
+    for(const m of I.meetings){
+      try{const h=await get(K.meetingURL(m)),J=K.parseIndex(h,day);I.races.push(...J.races.filter(r=>!I.races.some(x=>x.id===r.id)))}
+      catch(e){if(e.stop)throw e;note('失敗',m.venue+'の開催ページ：'+e.message)}
+    }
+    if(!I.races.length){sample('index',day,html,'レースが見つからない');note('失敗',day+'の開催一覧にレースが見つかりません（見本を保存しました）')}
+    else sample('index',day,html);
+    for(const r of I.races){const o=st.races[r.id]||{};st.races[r.id]={...o,id:r.id,code:r.code,slug:r.slug,venue:r.venue,round:r.round,date:r.date}}
+    st.indexAt[day]=now();
+    return I.races.length;
+  }
+  async function readCardOf(r){
+    const html=await get(K.cardURL(r));
+    try{const c=K.parseCard(html,r);cards.set(r.id,c);const x=st.races[r.id];x.close=c.close;x.cardAt=now();x.cardError=null;if(!x.cardOk){sample('card',r.id,html);x.cardOk=true}return c}
+    catch(e){sample('card',r.id,html,e.message);const x=st.races[r.id];x.cardError=e.message;x.cardFails=(x.cardFails||0)+1;throw e}
+  }
+  async function readOddsOf(r,c){
+    const html=await get(K.oddsURL(r));
+    try{const o=K.parseOdds(html,c.riders.filter(x=>!x.scratched).map(x=>x.n));if(o.odds.length&&!st.oddsOk){sample('odds',r.id,html);st.oddsOk=true}if(o.missing.length&&o.odds.length)sample('odds',r.id,html,'組がそろわない');return o}
+    catch(e){sample('odds',r.id,html,e.message);throw e}
+  }
+  // 予想（初めて・予想し直し）
+  async function predictRace(r,phase){
+    const c=await readCardOf(r),o=await readOddsOf(r,c);
+    const out=await run(async()=>{const x=await getSys().autoRace(c,o,{url:K.cardURL(r),code:r.code});save();return x});
+    const x=st.races[r.id];
+    if(out.state==='予想'||out.state==='更新'){x[phase==='first'?'predAt':'updAt']=now();
+      note(out.state,K.SITE+'：'+r.venue+r.round+'R を'+(out.state==='予想'?'予想':'予想し直し')+'（3連複'+o.odds.length+'組'+(o.votes!=null?'・票数'+o.votes:'')+'）',r.id);
+      const v=out.race;if(phase==='first'&&st.cfg.notify&&v&&!v.outOfScope&&v.tickets?.length)notify('おすすめ：'+r.venue+r.round+'R',(v.type||'')+'・締切'+(c.close||'').slice(11,16)+'・'+v.tickets.length+'点 '+v.tickets.map(t=>t.k).join(' '));
+      backup?.('自動取得');
+    }else if(out.state==='記録済み'){x[phase==='first'?'predAt':'updAt']=now()}
+    else if(out.state==='発売前'){x.oddsWait=(x.oddsWait||0)+1;x.nextOdds=new Date(Date.parse(now())+3*min).toISOString()}
+    else if(out.state==='締切後'||out.state==='対象外'){x.predAt=x.predAt||now();x.updAt=x.updAt||now();x.skip=out.state+(out.reason?'（'+out.reason+'）':'')}
+    return out;
+  }
+  async function resultOf(r){
+    const html=await get(K.resultURL(r));let res;
+    try{res=K.parseResult(html)}catch(e){sample('result',r.id,html,e.message);throw e}
+    const x=st.races[r.id];x.resultTries=(x.resultTries||0)+1;
+    if(res.state!=='確定'){x.resultNext=new Date(Date.parse(now())+st.cfg.resultEvery*min).toISOString();if(x.resultTries>=3&&!st.resultNgSaved){sample('result',r.id,html,'結果が読めないまま');st.resultNgSaved=true}return {state:'待ち'}}
+    try{const out=await run(async()=>{const y=getSys().autoResult(r.id,res);save();return y});
+      if(out.state==='照合'){x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result;note('照合',r.venue+r.round+'R の結果'+(rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
+      else if(out.state==='照合済み'||out.state==='記録なし')x.resultAt=now();
+      else x.resultNext=new Date(Date.parse(now())+st.cfg.resultEvery*min).toISOString();
+      return out}
+    catch(e){sample('result',r.id,html,e.message);x.resultError=e.message;x.resultAt=now();throw e}
+  }
+  // 今やること（時刻の早い順）
+  function jobs(){
+    const t=Date.parse(now()),sys=getSys(),out=[],C=st.cfg;
+    for(const x of Object.values(st.races)){
+      const race=sys.races.get(x.id);
+      if(race?.result){continue}
+      if(x.cardFails>=3||x.resultError)continue;
+      if(!x.close){if(!x.cardAt||Date.parse(x.cardAt)<t-30*min)out.push({kind:'card',due:t,x});continue}
+      const close=Date.parse(x.close);
+      if(t<close-min){
+        if(x.nextOdds&&Date.parse(x.nextOdds)>t)continue;
+        if(!race&&!x.predAt&&t>=close-C.leadFirst*min)out.push({kind:'first',due:close-C.leadFirst*min,x});
+        else if(race&&!x.updAt&&t>=close-C.leadLast*min)out.push({kind:'last',due:close-C.leadLast*min,x});
+        continue;
+      }
+      if(race&&!race.result&&t>=close+C.resultAfter*min&&(x.resultTries||0)<C.resultTries&&(!x.resultNext||Date.parse(x.resultNext)<=t))out.push({kind:'result',due:close+C.resultAfter*min,x});
+    }
+    return out.sort((a,b)=>a.due-b.due);
+  }
+  async function tick(force=false){
+    if(busy||(!st.cfg.enabled&&!force))return status();
+    if(st.pausedUntil&&Date.parse(st.pausedUntil)>Date.parse(now())&&!force)return status();
+    busy=true;st.last=now();
+    try{
+      const t=now(),day=jstDay(t);
+      // 日が変わったら：結果待ちのレースだけ残す
+      if(st.day!==day){const sys=getSys();for(const [id,x] of Object.entries(st.races)){const r=sys.races.get(id);if(x.date<day&&(!r||r.result||(x.resultTries||0)>=st.cfg.resultTries))delete st.races[id]}st.day=day;st.meetings={}}
+      if(!st.indexAt[day]||Date.parse(st.indexAt[day])<Date.parse(t)-st.cfg.indexEvery*min){const n=await index(day);note('一覧',day+'：'+n+'レース')}
+      // 貼り付けで予想したレース（一覧にあるもの）も、結果と予想し直しの対象にする（番号は一覧から）
+      let n=0;
+      for(const j of jobs()){
+        if(n>=st.cfg.perTick)break;
+        const r=j.x;
+        try{
+          if(j.kind==='card'){await readCardOf(r);n++}
+          else if(j.kind==='first'||j.kind==='last'){await predictRace(r,j.kind);n+=2}
+          else if(j.kind==='result'){await resultOf(r);n++}
+        }catch(e){if(e.stop){note('休止',e.message);break}note('失敗',r.venue+r.round+'R（'+({card:'出走表',first:'予想',last:'予想し直し',result:'結果'}[j.kind])+'）：'+e.message,r.id);n++;
+          if(j.kind==='first'||j.kind==='last'){const x=st.races[r.id];x.predFails=(x.predFails||0)+1;if(x.predFails>=3){x.predAt=x.predAt||now();x.updAt=x.updAt||now();x.skip='読み取れない'}}}
+      }
+    }catch(e){note(e.stop?'休止':'失敗',e.message)}
+    finally{busy=false;persist()}
+    return status();
+  }
+  function status(){
+    const sys=getSys(),list=Object.values(st.races),day=jstDay(now()),today=list.filter(x=>x.date===day);
+    const next=jobs()[0]||null,upcoming=today.filter(x=>x.close&&Date.parse(x.close)>Date.parse(now())&&!x.predAt).map(x=>Date.parse(x.close)-st.cfg.leadFirst*60e3).sort((a,b)=>a-b)[0];
+    return {cfg:st.cfg,last:st.last,pausedUntil:st.pausedUntil,count:st.count,site:K.SITE,
+      today:{races:today.length,withClose:today.filter(x=>x.close).length,predicted:today.filter(x=>sys.races.get(x.id)?.frozen).length,results:list.filter(x=>sys.races.get(x.id)?.result&&x.resultAt).length,skipped:today.filter(x=>x.skip).length},
+      next:next?{kind:next.kind,at:new Date(Math.max(next.due,Date.parse(now()))).toISOString(),race:next.x.venue+next.x.round+'R'}:upcoming?{kind:'first',at:new Date(upcoming).toISOString()}:null,
+      events:st.events.slice(0,12),errors:st.errors.slice(0,5),busy};
+  }
+  // ドライブの控えに入れる見本（読み取れなかったページ。次の版で直すため）
+  function diag(){
+    const out={status:status(),samples:[]};
+    try{for(const f of fs.readdirSync(SAMPLES).filter(f=>/^(ng|ok)-[a-z]+\.html$/.test(f)))out.samples.push({name:f,html:fs.readFileSync(path.join(SAMPLES,f),'utf8').slice(0,100000)})}catch{}
+    return out;
+  }
+  function set(patch){
+    for(const [k,v] of Object.entries(patch||{}))if(k in FETCH_DEFAULTS&&typeof v===typeof FETCH_DEFAULTS[k])st.cfg[k]=v;
+    if(patch?.enabled===false)st.pausedUntil=null;
+    persist();note('設定','自動取得を'+(st.cfg.enabled?'入':'切')+'にしました');return status();
+  }
+  function start(every=30000){stop();timer=setInterval(()=>tick().catch(e=>log('自動取得：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),5000)}
+  function stop(){if(timer)clearInterval(timer);timer=null}
+  return {tick,status,set,start,stop,diag,_state:()=>st,_jobs:jobs};
+}
+// スマホの通知（ターマックスの「Termux:API」が入っているときだけ。無ければ何もしない）
+function defaultNotify(title,content){
+  try{const p=spawn('termux-notification',['--title',title,'--content',content,'--id','keirin-'+title.replace(/\W/g,'').slice(-12),'--priority','high'],{stdio:'ignore',detached:true});p.on('error',()=>{});p.unref()}catch{}
+}
