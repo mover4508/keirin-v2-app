@@ -10,7 +10,10 @@ export const policyDefaults=Object.freeze({
   bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
   tau:1,           // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
   bandBasis:'市場', // 3等分に使う確率：「市場」（オッズ）か「予想」（実際の結果で補正された確率）。並び順はどちらも人気順
-  gamiQ:.05,       // 取りガミ防止：締切までにオッズが下がる幅の、下から何割の所まで見込むか（5%＝検定と同じ基準）
+  // 取りガミ防止：締切までにオッズが下がる幅の、下から何割の所まで見込むか。6.8.3で5%→25%（条件付き採用・後検証）。
+  // 5%では下がりを0.3〜0.5倍と厳しく見込み、来やすい組を落として2点に減っていた（12/19の荒れのレースはすべて2点）。
+  // 記録（荒れの区分94R、各レースより前の結果だけ）：的中25→32（前半17→19・後半8→13）、回収率75.4％→77.8％、平均2.39→2.96点、取りガミ0→1
+  gamiQ:.25,
   ptsMin:[1,1,1,1,1], // ③自信度（★1〜★5）ごとの点数の下限と上限。初めは指針どおり1〜3点で、探索ループが結果で直す
   ptsMax:[3,3,3,3,3],
   rankBasis:'予想', // 帯の中の並べ方：「予想」「市場」「補正」（補正した確率）「期待値」。探索ループが新しい結果で比べる
@@ -34,6 +37,8 @@ export const policyDefaults=Object.freeze({
   //  '来やすい順'＝帯を問わず、買うための確率の高い順に点数の上限まで（的中を最優先）。'帯'＝区分ごとの帯の中から、市場より有利な組を自信度に合わせた点数
   //  記録（荒れの区分94R、各レースより前の結果だけ）：帯（今）的中28・回収率77.2％ → 来やすい順に3点 的中32・76.7％（前半・後半とも16）。探索ループが結果で直す
   pickMode:'来やすい順',
+  // 来やすい順のときの取りガミ防止のしかた（6.8.3）：'最大'＝取りガミにならない組の中で当たる確率が最大になる点数と組、'減らす'＝上位から点数を減らす（前の版）
+  gamiPick:'減らす',
   // ①区分の割合（6.7.0で共通にした）：堅め｜標準、標準｜荒れの境目を、並べたときの割合で決める。
   // 区分（1番人気の配当などを並べる）・結果（払戻を並べる）・買う帯（払戻の見込み）は同じ割合で分ける（利用者の指示：区分の割合・オッズ・配当の関係をしっかり組み込む）。
   // 例：[1/3,2/3]なら、区分も結果も3分の1ずつ。探索ループはこの1つの割合を動かす
@@ -131,8 +136,15 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   // 的中優先（6.8.2）：帯を問わず、買うための確率の高い順に上限まで（取りガミ防止は同じ）
   if(pol.pickMode==='来やすい順'){
     const W=Math.max(1,toPts(pol.ptsCap,3)),all=[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a]);let pick=all.slice(0,W);
-    for(let k=pick.length;k>=1;k--){const g=pick.filter(i=>ctx.odds[i]*drift>k);if(g.length>=k||k===1){pick=(g.length?g:pick).slice(0,k);break}}
-    if(pick.length===1&&!(ctx.odds[pick[0]]*drift>1)){const alt=all.find(i=>ctx.odds[i]*drift>1);if(alt!=null)pick=[alt]}
+    if(pol.gamiPick==='最大'){
+      // 6.8.3：点数k（上限〜1）ごとに、取りガミにならない組（オッズ×下がり＞k）の中から来やすい順にk点を取り、当たる確率の合計が最も高いkにする。
+      // 前は上位3組から点数を減らすだけで、オッズの低い組が1つあると2点になっていた（12/19 の荒れのレースはすべて2点）
+      let best=-1,bp=null;for(let k=W;k>=1;k--){const c=all.filter(i=>ctx.odds[i]*drift>k).slice(0,k);if(c.length<k)continue;const p=c.reduce((s,i)=>s+q[i],0);if(p>best+1e-12){best=p;bp=c}}
+      pick=bp||[all[0]];
+    }else{
+      for(let k=pick.length;k>=1;k--){const g=pick.filter(i=>ctx.odds[i]*drift>k);if(g.length>=k||k===1){pick=(g.length?g:pick).slice(0,k);break}}
+      if(pick.length===1&&!(ctx.odds[pick[0]]*drift>1)){const alt=all.find(i=>ctx.odds[i]*drift>1);if(alt!=null)pick=[alt]}
+    }
     const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
     return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
       expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,candidates:all.length,drift,band:null,mode:'来やすい順'};
