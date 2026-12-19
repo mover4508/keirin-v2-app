@@ -54,12 +54,12 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     try{
       const res=await fetchImpl(url,{headers:{'User-Agent':UA,'Accept':'text/html,application/xhtml+xml','Accept-Language':'ja'},redirect:'follow',signal:ctl.signal});
       if(res.status===429||res.status===503){st.pausedUntil=new Date(Date.parse(now())+20*min).toISOString();throw Object.assign(Error('混み合っているため20分休みます（'+res.status+'）'),{stop:true})}
-      if(!res.ok)throw Error('ページを取れません（'+res.status+'）');
+      if(!res.ok)throw Object.assign(Error('ページを取れません（'+res.status+'）'),{net:true});
       const buf=await res.arrayBuffer(),ct=res.headers?.get?.('content-type')||'';
       let cs=/charset=([\w-]+)/i.exec(ct)?.[1];
       if(!cs){const head=new TextDecoder('utf-8').decode(buf.slice(0,2048));cs=/<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1]||'utf-8'}
       try{return new TextDecoder(cs.toLowerCase()).decode(buf)}catch{return new TextDecoder('utf-8').decode(buf)}
-    }catch(e){if(e.name==='AbortError')throw Error('時間内に取れませんでした');throw e}
+    }catch(e){if(e.name==='AbortError')throw Object.assign(Error('時間内に取れませんでした'),{net:true});if(!e.stop&&!('net' in e))e.net=true;throw e}
     finally{clearTimeout(to)}
   }
   // その日の開催一覧（レースの見つからない開催は、開催ごとのページから）
@@ -120,6 +120,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   function jobs(){
     const t=Date.parse(now()),sys=getSys(),out=[],C=st.cfg;
     for(const x of Object.values(st.races)){
+      if(x.nextTry&&Date.parse(x.nextTry)>t)continue; // 失敗の後は間をあける（6.9.2）
       const race=sys.races.get(x.id);
       if(race?.result){continue}
       if(x.cardFails>=3||x.resultError)continue;
@@ -143,7 +144,11 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       const t=now(),day=jstDay(t);
       // 日が変わったら：結果待ちのレースだけ残す
       if(st.day!==day){const sys=getSys();for(const [id,x] of Object.entries(st.races)){const r=sys.races.get(id);if(x.date<day&&(!r||r.result||(x.resultTries||0)>=st.cfg.resultTries))delete st.races[id]}st.day=day;st.meetings={}}
-      if(!st.indexAt[day]||Date.parse(st.indexAt[day])<Date.parse(t)-st.cfg.indexEvery*min){const n=await index(day);note('一覧',day+'：'+n+'レース')}
+      // 一覧が取れないときは、間をあけて取り直す（2・4・8…分、上限60分。6.9.2）
+      const fi=st.indexFail,waitIdx=fi&&fi.day===day&&Date.parse(fi.at)+Math.min(60,2**fi.n)*min>Date.parse(t);
+      if(!waitIdx&&(!st.indexAt[day]||Date.parse(st.indexAt[day])<Date.parse(t)-st.cfg.indexEvery*min)){
+        try{const n=await index(day);st.indexFail=null;note('一覧',day+'：'+n+'レース')}
+        catch(e){if(e.stop)throw e;st.indexFail={day,at:now(),n:(fi?.day===day?fi.n:0)+1};throw e}}
       // 貼り付けで予想したレース（一覧にあるもの）も、結果と予想し直しの対象にする（番号は一覧から）
       let n=0;
       for(const j of jobs()){
@@ -153,8 +158,14 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
           if(j.kind==='card'){await readCardOf(r);n++}
           else if(j.kind==='first'||j.kind==='last'){await predictRace(r,j.kind);n+=2}
           else if(j.kind==='result'){await resultOf(r);n++}
+          r.fails=0;r.nextTry=null;
         }catch(e){if(e.stop){note('休止',e.message);break}note('失敗',r.venue+r.round+'R（'+({card:'出走表',first:'予想',last:'予想し直し',result:'結果'}[j.kind])+'）：'+e.message,r.id);n++;
-          if(j.kind==='first'||j.kind==='last'){const x=st.races[r.id];x.predFails=(x.predFails||0)+1;if(x.predFails>=3){x.predAt=x.predAt||now();x.updAt=x.updAt||now();x.skip='読み取れない'}}}
+          // 失敗したら、そのレースは間をあけて取り直す（2・4・8…分、上限30分）。前は30秒ごとに取り直し、1日の上限を使い切ることがあった（6.9.2）
+          r.fails=(r.fails||0)+1;r.nextTry=new Date(Date.parse(now())+Math.min(30,2**r.fails)*min).toISOString();
+          // 読み取りの失敗（通信ではない）は3回で諦める。通信の失敗は締切まで取り直す
+          if(!e.net&&(j.kind==='first'||j.kind==='last')){r.predFails=(r.predFails||0)+1;if(r.predFails>=3){r.predAt=r.predAt||now();r.updAt=r.updAt||now();r.skip='読み取れない'}}
+          if(e.net&&j.kind==='card'){r.cardNet=(r.cardNet||0)+1;if(r.cardNet>=8)r.cardFails=3}
+          if(e.net&&j.kind==='result'){r.resultTries=(r.resultTries||0)+1}}
       }
     }catch(e){note(e.stop?'休止':'失敗',e.message)}
     finally{busy=false;persist()}
