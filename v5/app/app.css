@@ -143,3 +143,11 @@ details.fold.day>summary{font-family:var(--gothic);font-size:14.5px;font-weight:
 .prow .ptime.plus{color:var(--wakatake);font-weight:700}.prow .ptime.minus{color:var(--shu);font-weight:700}
 .line.strong{font-weight:800}
 .chip.購入なし{background:#3a3530;color:#cfc6bb}
+/* 自動取得（6.9.0） */
+.fetchbox{border-left:4px solid var(--sumi3)}
+.fetchbox.on{border-left-color:var(--kin)}
+.fetchbox p{margin:4px 0}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px}
+.btnrow .btn{margin:0}
+ul.plain{list-style:none;padding:0;margin:8px 0 0;font-size:.85em;opacity:.85}
+ul.plain li{padding:2px 0;border-top:1px dotted var(--sumi3)}

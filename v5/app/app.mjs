@@ -186,18 +186,43 @@ function pendingBlock(m,{withPaste=true}={}){
     m.append(el('p','note','その場のほかのレースの結果か、前日の記録が入ると、締切の時刻を推定します。'));for(const v of G.unknown)m.append(pendingRow(v,G.now))}
   m.append(el('p','note','結果待ちのレースは、結果表を貼るまでここに残ります。1行をタップすると詳しい内容が開きます。'));
 }
+// 自動取得（6.9.0）：入・切と状態。予想タブでは短く、保存タブではくわしく
+function fetchBox(m,full){
+  const F=S.fetch;if(!F)return;
+  const box=el('div','card fetchbox'+(F.cfg.enabled?' on':''));
+  const head=el('p',null);head.append(el('b',null,'自動取得：'+(F.cfg.enabled?'入':'切')),' '+F.site);box.append(head);
+  if(F.cfg.enabled){
+    const T=F.today;box.append(el('p','note','今日 '+T.races+'R（締切が分かった '+T.withClose+'R）・予想 '+T.predicted+'R・結果 '+T.results+'R'+(F.next?'・次 '+hm(F.next.at)+(F.next.race?' '+F.next.race:''):'')+(F.pausedUntil&&Date.parse(F.pausedUntil)>Date.now()?'・'+hm(F.pausedUntil)+'まで休み':'')));
+    const e=F.errors[0];if(e&&Date.now()-Date.parse(e.at)<3*3600e3)box.append(el('p','msg due','直近の失敗：'+e.text));
+    if(F.cross?.n)box.append(el('p','note','貼り付けとの照らし合わせ：'+F.cross.n+'件のうち一致 '+F.cross.same+'件'));
+  }else box.append(el('p','note','入れると、出走表・並び予想・3連複オッズ・結果を自動で取り、締切の'+F.cfg.leadFirst+'分前に予想、'+F.cfg.leadLast+'分前に最新のオッズで予想し直します。荒れのレースはおすすめに並びます（貼り付けもこれまでどおり使えます）。'));
+  const row=el('div','btnrow');
+  const tg=el('button','btn '+(F.cfg.enabled?'ghost':'shu'),F.cfg.enabled?'切にする':'入れる');
+  tg.onclick=async()=>{tg.disabled=true;try{const r=await api.fetchSet({enabled:!F.cfg.enabled});S=r.summary;render();toast('自動取得を'+(r.fetch.cfg.enabled?'入':'切')+'にしました')}catch(e){toast(e.message)}finally{tg.disabled=false}};
+  row.append(tg);
+  if(F.cfg.enabled){const go=el('button','btn','今すぐ取りに行く');go.onclick=async()=>{go.disabled=true;go.textContent='取りに行っています…';try{const r=await api.fetchRun();S=r.summary;render();toast('取りに行きました')}catch(e){toast(e.message)}finally{go.disabled=false;go.textContent='今すぐ取りに行く'}};row.append(go)}
+  box.append(row);
+  if(full){
+    const nt=el('button','btn ghost',F.cfg.notify?'おすすめの通知：入（切にする）':'おすすめの通知：切（入れる）');
+    nt.onclick=async()=>{nt.disabled=true;try{const r=await api.fetchSet({notify:!F.cfg.notify});S=r.summary;render()}catch(e){toast(e.message)}finally{nt.disabled=false}};const r2=el('div','btnrow');r2.append(nt);box.append(r2);
+    box.append(el('p','note','通知は、ターマックスの追加アプリ「Termux:API」を入れたときだけ届きます（無ければ通知なしで動きます）。取りに行くのは間隔'+Math.round(F.cfg.gapMs/1000)+'秒以上・1日'+F.cfg.dailyMax+'回まで（今日 '+(F.count?.n||0)+'回）。読み取れなかったページは見本として残し、ドライブの控えにも入れます。'));
+    if(F.events?.length){const ul=el('ul','plain');for(const x of F.events.slice(0,10))ul.append(el('li',null,hm(x.at)+' '+x.kind+'：'+x.text));box.append(ul)}
+  }
+  m.append(box);
+}
 function yoso(m){
   m.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして貼ってください（1枚ずつでも、まとめてでも）。'));
   const lm=lastMessage();if(lm)m.append(lm);
   todayBox(m);
+  fetchBox(m,false);
   if(last?.kind==='予想')for(const it of last.items)if(it.state==='予想'||it.state==='更新'){m.append(el('h2',null,it.state==='更新'?'いま予想し直したレース':'いま出た予想'));m.append(raceCard(it.race,{full:true}))}
-  const due=S.pending.filter(v=>v.repasteNow);
+  const due=S.fetch?.cfg?.enabled?[]:S.pending.filter(v=>v.repasteNow);
   if(due.length){m.append(el('h2',null,'貼り直しどき（締切が近い順）'));m.append(el('p','note','早い時刻のオッズのままの予想です。いまのオッズ表を貼ると、締切直前のオッズで予想し直します。'));
     for(const v of [...due].sort((a,b)=>a.left-b.left))m.append(raceCard(v))}
   if(S.drafts.length){m.append(el('p','note','受け取り途中：'+S.drafts.map(d=>d.id.replace(/\|/g,' ')+'（'+(d.has.join('・')||'なし')+'を受け取り済み）').join('、')));
     for(const d of S.drafts.filter(x=>x.error))m.append(el('p','msg due',d.id.replace(/\|/g,' ')+'：読み取れませんでした（'+d.error+'）'))}
   m.append(el('h2',null,'締切前のおすすめ（荒れの区分・自信度の高い順）'));
-  if(!S.recommend.length)m.append(el('p','empty','締切前の予想はありません。出走表とオッズ表を貼ると、ここに並びます。'));
+  if(!S.recommend.length)m.append(el('p','empty',S.fetch?.cfg?.enabled?'締切前のおすすめはまだありません。自動取得が締切の'+S.fetch.cfg.leadFirst+'分前に予想し、荒れのレースをここに並べます。':'締切前の予想はありません。出走表とオッズ表を貼ると（または保存タブで自動取得を入れると）、ここに並びます。'));
   for(const v of S.recommend)m.append(raceCard(v));
   // 荒れ専門の運用（6.8.0）：堅め・標準のレースは購入候補に出さず、予想だけを折りたたんで残す
   const outs=S.pending.filter(v=>v.outOfScope);
@@ -233,6 +258,12 @@ function seiseki(m0){
     const rows=[...cur.map(x=>['Ver.'+x.ver,x]),...(old.length?[['Ver.'+old.at(-1).ver+'〜'+old[0].ver,sum(old)]]:[])];
     for(const [name,x] of rows){const r=el('tr');for(const z of [name,x.hit+'／'+x.n+'R',x.stake?pct(x.back/x.stake):'—',signed(x.back-x.stake)])r.append(el('td',null,z));t.append(r)}
     m.append(t);m.append(el('p','note','Ver.6.6から買い方（区分より1段人気寄りの帯）、Ver.6.7から区分の決め方（1番人気の配当）が変わりました。'))}
+  // 取り込み方ごとの成績と照らし合わせ（6.9.1）
+  if(S.bySource?.length>1||S.bySource?.some(x=>x.src==='自動取得')){m.append(el('h3',null,'取り込み方ごとの成績'));
+    const t=el('table');t.innerHTML='<tr><th>取り込み</th><th>的中</th><th>回収率</th><th>収支</th></tr>';
+    for(const x of S.bySource){const r=el('tr');for(const z of [x.src,x.hit+'／'+x.n+'R',x.stake?pct(x.back/x.stake):'—',signed(x.back-x.stake)])r.append(el('td',null,z));t.append(r)}
+    m.append(t);m.append(el('p','note','自動取得は締切5分前のオッズで予想し直します。貼り付けは貼った時刻のオッズです。'))}
+  if(S.crossChecks?.n){const c=S.crossChecks;m.append(el('p','note','照らし合わせ（同じレースを貼り付けと自動取得の両方で取り込んだもの）：'+c.n+'件のうち出走表の値が一致 '+c.same+'件'+(c.recent.length?'。違い：'+c.recent.map(x=>x.id.replace(/\|/g,' ')+'（'+x.diffs.slice(0,2).join('、')+'）').join('／'):'')))}
   if(S.postChecks?.length){m.append(el('h3',null,'変更の後検証'));
     for(const a of S.postChecks){const p=el('div','log hyp');p.append(el('span','chip '+(a.done?(a.ok?'v-採用':'v-棄却'):'v-保留'),a.done?(a.ok?'前より悪くない':'前より悪い'):'確かめ中'));
       p.append(document.createTextNode(' '+a.change));p.append(el('small',null,a.done?'新しい結果'+a.fresh+'Rで判定（悪い時は探索ループが戻す案を試します）':'変えた後の新しい結果 '+a.fresh+'／'+a.need+'R（'+a.need+'Rで前と比べます）'));m.append(p)}}
@@ -422,6 +453,8 @@ function gakushu(m0){
   m.append(el('p','note','区分の境目：人気順の確率の合計で '+G.pol.bands.map(x=>pct(x)).join('・')+'　買う帯：'+(G.pol.bandBy==='払戻'?'払戻の荒れ具合（区分と同じ物差し）':'人気順の確率の3等分')+'　買う基準：市場の'+G.pol.tau+'倍以上　点数：'+[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(G.pol.ptsMin?.[i]??1)+'〜'+(G.pol.ptsMax?.[i]??3)).join('・')+'　取りガミ防止：オッズの下がり方を下から'+pct(G.pol.gamiQ??.05)+'まで見込む　学習データの控えめさ：'+G.cfg.smooth));
 }
 function hozon(m){
+  if(S.backup?.size>30e6)m.append(el('p','msg due','記録の控えが'+Math.round(S.backup.size/1e6)+'MBになりました。ドライブの受け口は1回に約50MBまでです。超えるとドライブに保存できなくなるため、このお知らせが出たら伝えてください（送り方を分けます）。'));
+  if(S.fetch){m.append(el('h2',null,'自動取得'));fetchBox(m,true)}
   // スマホ内の控えから戻す（ファイルを選ばずに）。入れ直した後など、別の記録の控えがあるときに出る
   const files=S.backup?.files||[];
   if(files.length){

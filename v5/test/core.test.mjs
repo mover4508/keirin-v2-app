@@ -954,3 +954,21 @@ test('6.8.3：取りガミ防止の見込み幅は25％。取りガミ防止の�
   let n=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/取りガミ防止のしかた/.test(c.change)){n++;assert.equal(c.value.gamiPick,'最大')}}
   assert.ok(n>10,String(n));
 });
+
+// ── 6.8.4 採用の基準（メタループ）は、探索ループ自身が採用した案の後検証だけで動かす。版の更新の後検証で下がった基準は1回だけ戻す
+test('採用の基準：版の更新の後検証は数えず、それで下がった基準は戻す',()=>{
+  const races=Array.from({length:30},(_,i)=>fake(i,7));
+  const s1=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});s1.append('import',{from:'試験',races});
+  const V=ver=>({kind:'policy',prev:policyDefaults,value:policyDefaults,change:'買い方の既定の変更（Ver.'+ver+'）：試験',since:1,done:true});
+  const st=structuredClone(s1.state);st.loop.applied=(st.loop.applied||[]).filter(x=>x!=='6.8.4-基準');
+  st.loop.params={...(st.loop.params||{}),alpha:.025};st.loop.post=[{...V('6.6.0'),ok:true},{...V('6.7.0'),ok:false},{...V('6.8.2'),ok:true,byVersion:'6.8.2'}];
+  const s2=new System(structuredClone(st),{now:()=>'2026-12-01T00:00:00Z'});
+  assert.equal(s2.state.loop.params.alpha,.05,'版の更新の後検証だけで下がった基準は戻す');
+  assert.ok(s2.state.loop.metaLog.some(m=>/0\.025→0\.05/.test(m.text)));
+  // 探索ループ自身の採用（戻す案も含む）の後検証があれば、そのまま
+  const st2=structuredClone(st);st2.loop.post.push({kind:'policy',prev:policyDefaults,value:policyDefaults,change:'戻す：区分の決め方の既定の変更（Ver.6.7.0）：試験',since:1,done:true,ok:false});
+  assert.equal(new System(st2,{now:()=>'2026-12-01T00:00:00Z'}).state.loop.params.alpha,.025);
+  // 2回目は何もしない
+  const st3=structuredClone(s2.state);st3.loop.params.alpha=.02;
+  assert.equal(new System(st3,{now:()=>'2026-12-01T00:00:00Z'}).state.loop.params.alpha,.02);
+});
