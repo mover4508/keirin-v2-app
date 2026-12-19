@@ -18,7 +18,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.8.3';
+export const VERSION='6.8.4';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -72,6 +72,8 @@ const DEFAULT_CHANGES=[{id:'6.6.0',key:'buyBand',prev:{堅め:'堅め',標準:'�
   change:'買い目の選び方の既定の変更（Ver.6.8.2）：荒れのレースは帯を問わず「来やすい順に3点」（利用者の指示：的中優先。記録94Rで的中28→32）'},
   {id:'6.7.0',key:'typeBasis',prev:'混戦度',
   change:'区分の決め方の既定の変更（Ver.6.7.0）：1番人気の配当（いちばん低いオッズ×100円）を、同じ車立ての過去レースで3等分して決める（区分・配当・オッズを「円」でつなぐ。利用者の指示）'}];
+// 版の更新で変えた既定の後検証か（6.8.4）。探索ループの採用の基準を動かす材料にはしない
+const isVersionPost=a=>!!a.byVersion||(!/^戻す：/.test(a.change||'')&&/既定の変更（Ver\./.test(a.change||''));
 const verGE=(a,b)=>{const p=String(a||'0').split('.').map(Number),q=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((p[i]||0)!==(q[i]||0))return (p[i]||0)>(q[i]||0)}return true};
 const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
 export class System{
@@ -141,6 +143,9 @@ export class System{
   }
   defaultChanges(){
     const L=this.state.loop,done=L.applied||(L.applied=[]);
+    // 6.8.4：版の更新の後検証で下がった採用の基準を戻す（探索ループ自身の採用の後検証がまだ無いとき）
+    if(!done.includes('6.8.4-基準')){done.push('6.8.4-基準');const Pm=loopParams(L.params),def=loopParams({}).alpha,own=(L.post||[]).filter(x=>x.done&&!isVersionPost(x));
+      if(L.params&&Pm.alpha<def&&!own.length){const old=Pm.alpha;L.params.alpha=def;L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,text:'採用の基準 '+old+'→'+def+'（版の更新の後検証で下がっていたのを戻す。基準は探索ループ自身の採用の後検証だけで動かす）'}).slice(-50)}}
     for(const c of DEFAULT_CHANGES){
       if(done.includes(c.id))continue;done.push(c.id);
       if(!this.state.events.length||canonical(this.pol[c.key])!==canonical(policyDefaults[c.key]))continue;
@@ -150,7 +155,7 @@ export class System{
       for(const a of L.post||[])if(!a.done&&a.kind==='policy'&&a.prev)a.prev={...a.prev,[c.key]:structuredClone(policyDefaults[c.key])};
       // 後検証の起点（6.7.1）：その版で最初に予想した時点（あとから登録しても、変えた後の結果をすべて数える）
       const first=this.state.events.find(e=>(e.type==='predict'||e.type==='update')&&verGE(e.data?.race?.frozen?.version||e.data?.frozen?.version,c.id)),since=first?first.seq-1:this.state.events.length;
-      L.post=(L.post||[]).concat({kind:'policy',prev:withPolicyDefaults({...this.pol,[c.key]:structuredClone(c.prev)}),value:structuredClone(this.pol),change:c.change,since,done:false}).slice(-50);
+      L.post=(L.post||[]).concat({kind:'policy',prev:withPolicyDefaults({...this.pol,[c.key]:structuredClone(c.prev)}),value:structuredClone(this.pol),change:c.change,since,done:false,byVersion:c.id}).slice(-50);
       L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,text:c.change+'。変えた後の新しい結果で前の既定と比べます（後検証）'}).slice(-50);
     }
   }
@@ -592,7 +597,8 @@ export class System{
       else{const base=policyOutcome(this.brain.derived,withPolicyDefaults(a.prev),fresh),cur=policyOutcome(this.brain.derived,this.pol,fresh),cmp=comparePolicy(base,cur,fresh,compareMode(withPolicyDefaults(a.prev),this.pol));ok=cmp.candOnly>=cmp.baseOnly&&cmp.candProfit>=cmp.baseProfit;
         const nm=signNeed(cmp.baseOnly/Math.max(1,cmp.baseOnly+cmp.candOnly),Pm.alpha,Pm.power);est={needM:Number.isFinite(nm)?nm:0}}
       a.done=true;a.ok=ok;a.n=fresh.length;
-      const D=(L.post||[]).filter(x=>x.done),bad=D.filter(x=>!x.ok).length,old=Pm.alpha;
+      // 採用の基準を動かすのは、探索ループ自身が採用した案の後検証だけ（6.8.4）。版の更新で変えた既定の後検証は数えない（前は数えていて、基準が0.05→0.025に下がっていた）
+      const D=(L.post||[]).filter(x=>x.done&&!isVersionPost(x)),bad=D.filter(x=>!x.ok).length,old=Pm.alpha;
       if(D.length>=Pm.postMin){const rate=bad/D.length;Pm.alpha=+(rate>Pm.fdr?old/2:rate<Pm.fdr/2?Math.min(Pm.alphaMax,old*1.5):old).toPrecision(4);
         if(Pm.alpha!==old)L.metaLog=(L.metaLog||[]).concat({round,text:'採用の基準 '+old+'→'+Pm.alpha+'（後検証'+D.length+'件のうち外れ'+bad+'件、目安'+Math.round(100*Pm.fdr)+'%）'}).slice(-50)}
       if(!ok)this.revertTrial(a,est);
