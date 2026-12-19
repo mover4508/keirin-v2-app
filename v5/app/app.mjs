@@ -78,8 +78,8 @@ function raceCard(v,{full=false}={}){
   if(v.resultClass){const k=el('p','line');k.append(document.createTextNode('結果の荒れ具合「'+v.resultClass+'」　'),el('span','chip '+(v.kubunHit?'区分一致':'区分外れ'),v.kubunHit?'区分どおり':'区分と違う'));c.append(k)}
   // くわしく：区分・配当・オッズの物差し、関係表、期待値、天候、見込み
   const more=[];
-  if(v.source==='v5'&&v.by==='1番人気の配当'&&v.byValue!=null&&v.bounds){const r=x=>yen(Math.round(x)),B=v.band||v.type,C=v.cuts;
-    more.push('1番人気の配当 '+r(v.byValue)+' → 区分「'+v.type+'」（境目 '+r(v.bounds[0])+'・'+r(v.bounds[1])+'）');
+  if(v.source==='v5'&&(v.by==='1番人気の配当'||v.by==='荒れの見込み')&&v.byValue!=null&&v.bounds){const r=x=>yen(Math.round(x)),p=x=>Math.round(100*x)+'%',B=v.band||v.type,C=v.cuts;
+    more.push(v.by==='荒れの見込み'?'荒れの見込み（結果が荒れ寄りになる確率） '+p(v.byValue)+' → 区分「'+v.type+'」（境目 '+p(v.bounds[0])+'・'+p(v.bounds[1])+'）':'1番人気の配当 '+r(v.byValue)+' → 区分「'+v.type+'」（境目 '+r(v.bounds[0])+'・'+r(v.bounds[1])+'）');
     if(C&&v.tickets.length)more.push('「'+B+'」の帯＝払戻の見込み '+(B==='堅め'?r(C[0])+'未満':B==='標準'?r(C[0])+'〜'+r(C[1]):r(C[1])+'以上')+'の組')}
   if(v.source==='v5'&&v.rel?.n){const s=v.rel.share.map(x=>Math.round(100*x)+'%');more.push('「'+v.type+'」のこれまで'+v.rel.n+'R：結果 堅め寄り'+s[0]+'・標準寄り'+s[1]+'・荒れ寄り'+s[2]+'、払戻の中央 '+yen(v.rel.payMed))}
   if(v.outlook&&v.status==='結果待ち')more.push('このレースの結果の見込み：堅め寄り'+v.outlook[0]+'%・標準寄り'+v.outlook[1]+'%・荒れ寄り'+v.outlook[2]+'%');
@@ -257,7 +257,7 @@ function seiseki(m0){
     const t=el('table');t.innerHTML='<tr><th>版</th><th>的中</th><th>回収率</th><th>収支</th></tr>';
     const rows=[...cur.map(x=>['Ver.'+x.ver,x]),...(old.length?[['Ver.'+old.at(-1).ver+'〜'+old[0].ver,sum(old)]]:[])];
     for(const [name,x] of rows){const r=el('tr');for(const z of [name,x.hit+'／'+x.n+'R',x.stake?pct(x.back/x.stake):'—',signed(x.back-x.stake)])r.append(el('td',null,z));t.append(r)}
-    m.append(t);m.append(el('p','note','Ver.6.6から買い方（区分より1段人気寄りの帯）、Ver.6.7から区分の決め方（1番人気の配当）が変わりました。'))}
+    m.append(t);m.append(el('p','note','Ver.6.6から買い方（区分より1段人気寄りの帯）、Ver.6.7から区分の決め方（1番人気の配当）、Ver.6.10から区分の決め方（荒れの見込み）が変わりました。'))}
   // 取り込み方ごとの成績と照らし合わせ（6.9.1）
   if(S.bySource?.length>1||S.bySource?.some(x=>x.src==='自動取得')){m.append(el('h3',null,'取り込み方ごとの成績'));
     const t=el('table');t.innerHTML='<tr><th>取り込み</th><th>的中</th><th>回収率</th><th>収支</th></tr>';
@@ -299,11 +299,11 @@ function seiseki(m0){
       for(const x of K.rel){const tr=el('tr');tr.append(el('td',null,x.type),el('td',null,Math.round(100*x.ratio)+'%'),el('td',null,x.share?x.share.map(y=>Math.round(100*y)).join('・')+'%':'—'),el('td',null,x.payMed!=null?yen(x.payMed):'—'),el('td',null,x.buy));t.append(tr)}
       m.append(t)}
     // 区分・配当・オッズの物差し（6.7.0）
-    if(K.scale?.by==='1番人気の配当'&&K.scale.rows?.length){const r=x=>x==null?'—':yen(x);
-      m.append(el('h3',null,'区分と配当の物差し（円）'));
-      m.append(el('p','note','区分は1番人気の配当（いちばん低いオッズ×100円）、結果は払戻で見ます。どちらも同じ車立ての過去レースを3等分した境目で、左の値未満が堅め（堅め寄り）、右の値以上が荒れ（荒れ寄り）です。'));
+    if((K.scale?.by==='1番人気の配当'||K.scale?.by==='荒れの見込み')&&K.scale.rows?.length){const pr=K.scale.by==='荒れの見込み',r=x=>x==null?'—':yen(x),rt=x=>x==null?'—':pr?Math.round(100*x)+'%':yen(x);
+      m.append(el('h3',null,pr?'区分と配当の物差し':'区分と配当の物差し（円）'));
+      m.append(el('p','note',(pr?'区分は荒れの見込み（結果が荒れ寄りになる確率。Ver.6.10から）':'区分は1番人気の配当（いちばん低いオッズ×100円）')+'、結果は払戻で見ます。どちらも同じ車立ての過去レースを3等分した境目で、左の値未満が堅め（堅め寄り）、右の値以上が荒れ（荒れ寄り）です。'));
       const t=el('table');t.innerHTML='<tr><th>車立て</th><th>区分</th><th>結果</th></tr>';
-      for(const x of K.scale.rows){const tr=el('tr');tr.append(el('td',null,x.field+'車'),el('td',null,x.typeCuts?r(x.typeCuts[0])+'｜'+r(x.typeCuts[1]):'—'),el('td',null,x.payCuts?r(x.payCuts[0])+'｜'+r(x.payCuts[1]):'—'));t.append(tr)}
+      for(const x of K.scale.rows){const tr=el('tr');tr.append(el('td',null,x.field+'車'),el('td',null,x.typeCuts?rt(x.typeCuts[0])+'｜'+rt(x.typeCuts[1]):'—'),el('td',null,x.payCuts?r(x.payCuts[0])+'｜'+r(x.payCuts[1]):'—'));t.append(tr)}
       m.append(t)}
   }
   const PD=S.pdca,C=PD.check;

@@ -31,8 +31,11 @@ function step(r,B){
   ctx.cuts=cuts;ctx.dmed=med;ctx.gamma=gamma;
   const histO=B.hist.filter(x=>x.o!=null).map(x=>({field:x.field,h:x.o}));
   const histF=B.hist.filter(x=>x.fav!=null).map(x=>({field:x.field,h:x.fav}));
+  // 荒れの見込み（6.10.0）：結果が荒れ寄り（払戻がそれまでの上位3分の1）になる確率。同じ車立ての過去レースで並べて区分する
+  const are=oP?oP[2]:null,histA=B.hist.filter(x=>x.are!=null).map(x=>({field:x.field,h:x.are}));
   const clsH=classify(ctx.h,B.hist,ctx.field,B.seed,B.pol.typeQ,N.hist),tb=B.pol.typeBasis||'1番人気の配当';
-  const cls=tb==='荒れ具合'&&o!=null&&histO.length>=N.hist?{...classify(o,histO,ctx.field,null,B.pol.typeQ,N.hist),by:'荒れ具合',value:o}
+  const cls=tb==='荒れの見込み'&&are!=null&&histA.length>=N.hist?{...classify(are,histA,ctx.field,null,B.pol.typeQ,N.hist),by:'荒れの見込み',value:are}
+    :tb==='荒れ具合'&&o!=null&&histO.length>=N.hist?{...classify(o,histO,ctx.field,null,B.pol.typeQ,N.hist),by:'荒れ具合',value:o}
     :tb==='1番人気の配当'&&histF.length>=N.hist?{...classify(ctx.fav,histF,ctx.field,null,B.pol.typeQ,N.hist),by:'1番人気の配当',value:ctx.fav}
     :{...clsH,by:'混戦度',value:ctx.h};
   const tags={...ctx.tagsBase,type:cls.type};
@@ -59,7 +62,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
     let s;
     try{s=step(r,B)}catch(e){B.derived.set(r.id,{error:e.message});continue}
     const {ctx,logs,trace,q,cls,tags,decision,star,edge0,sv,basis,o,oP,cuts}=s;
-    const d={type:cls.type,bounds:cls.bounds,by:cls.by,value:cls.value,basisText:cls.basis,rel:relOf(B.rel,cls.type),relAll:{堅め:relOf(B.rel,'堅め'),標準:relOf(B.rel,'標準'),荒れ:relOf(B.rel,'荒れ')},h:ctx.h,fav:ctx.fav,o,oP,cuts,gamma:ctx.gamma,dmed:ctx.dmed,decision,stars:star,field:ctx.field,tags,votes:ctx.votes};
+    const d={type:cls.type,bounds:cls.bounds,by:cls.by,value:cls.value,basisText:cls.basis,rel:relOf(B.rel,cls.type),relAll:{堅め:relOf(B.rel,'堅め'),標準:relOf(B.rel,'標準'),荒れ:relOf(B.rel,'荒れ')},h:ctx.h,fav:ctx.fav,are:oP?oP[2]:null,o,oP,cuts,gamma:ctx.gamma,dmed:ctx.dmed,decision,stars:star,field:ctx.field,tags,votes:ctx.votes};
     if(settled(r)){
       const y=ctx.keys.indexOf(r.result.k);
       if(y>=0){
@@ -92,7 +95,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
     if(r.result?.kind==='normal'&&r.result.pay){const st=vtSettle(s.vt,r.result);if(st){d.vtRes=st;calAdd(B.vt.cal,s.vt.raw,st.are)}
       B.vt.hist.push({key:groupKey(r.div,ctx.field),field:ctx.field,pay:+r.result.pay})}
     d.edge0=edge0;d.sv=sv;
-    B.hist.push({field:ctx.field,h:ctx.h,o,fav:ctx.fav});B.edges.push(sv[basis]);
+    B.hist.push({field:ctx.field,h:ctx.h,o,fav:ctx.fav,are:oP?oP[2]:null});B.edges.push(sv[basis]);
     B.derived.set(r.id,d);
   }
   return B;
