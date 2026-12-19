@@ -8,7 +8,7 @@ import {context,runEngines,Memory,defaults,engines} from '../core/engines.mjs';
 import {Meta,levelsFor} from '../core/meta.mjs';
 import {decide,bandOf,TYPES,policyDefaults} from '../core/policy.mjs';
 // 区分と同じ帯から買う買い方（帯の仕組みの試験用）。6.6.0で既定は「標準→堅めの帯・荒れ→見送り」になった
-const SAME={堅め:'堅め',標準:'標準',荒れ:'荒れ'},PD={...policyDefaults,buyBand:SAME};
+const SAME={堅め:'堅め',標準:'標準',荒れ:'荒れ'},PD={...policyDefaults,buyBand:SAME,pickMode:'帯'},PB={...policyDefaults,pickMode:'帯'}; // 6.8.2で既定の選び方は「来やすい順」。帯の仕組みの試験は帯で
 import {replay,predict} from '../core/brain.mjs';
 import {System,emptyState} from '../core/system.mjs';
 import {forecast} from '../core/weather.mjs';
@@ -284,7 +284,7 @@ test('締切の推定：その日の結果が無ければ、同じ場・同じR�
 });
 test('並べ方の変数：帯の中を市場の確率の順に並べられる',()=>{
   for(let i=0;i<20;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
-    const d=decide(ctx,q,'標準',{...policyDefaults,rankBasis:'市場',tau:0},1);
+    const d=decide(ctx,q,'標準',{...PB,rankBasis:'市場',tau:0},1);
     const pms=d.tickets.map(t=>ctx.pm[ctx.keys.indexOf(t.k)]);assert.deepEqual(pms,[...pms].sort((a,b)=>b-a));}
   const p=proposePolicy(policyDefaults,rng(3),only('rank'));assert.match(p.change,/帯の中の並べ方/);
 });
@@ -430,7 +430,7 @@ test('案は全部の変数から出て、値は正しい範囲に収まる',()=
     const v=p.value;assert.ok(v.ptsCap>=1);assert.ok(v.typeQ[0]>0&&v.typeQ[0]<v.typeQ[1]&&v.typeQ[1]<1);assert.ok(v.payQ[0]<v.payQ[1]);
     assert.ok(v.starQ.every((x,k)=>x>0&&x<1&&(k===0||x>v.starQ[k-1])));assert.ok(v.tau>0&&v.gamiQ>0&&v.gamiQ<1);
     assert.ok((v.ptsMin||[]).every((x,k)=>x>=0&&x<=(v.ptsMax?.[k]??3)))}
-  for(const k of ['1レースの点数の上限','①区分の境目（レースの割合）','払戻の荒れ具合の境目（払戻の割合）','自信度★','区分を記録の割合で決め始める件数','買う基準（市場の何倍以上）'])assert.ok([...seen].some(x=>k.startsWith(x)||x.startsWith(k.split(' ')[0])),k);
+  for(const k of ['1レースの点数の上限','①区分の割合（区分・結果・買う帯で共通）','「荒れ」の区分で買う帯','自信度★','区分を記録の割合で決め始める件数','買う基準（市場の何倍以上）'])assert.ok(seen.has(k),k);
 });
 test('変数の一覧：固定は1点100円だけ。探索ループは枠の数・案を動かす幅・採用の基準も自分で直す',()=>{
   const races=Array.from({length:40},(_,i)=>fake(i,7));
@@ -731,10 +731,10 @@ test('区分ごとに買う帯：既定は「区分より1段人気寄り」（6
   assert.deepEqual(policyDefaults.buyBand,{堅め:'堅め',標準:'堅め',荒れ:'標準'});
   let moved=0;
   for(let i=0;i<30;i++){const r=fake(i,9),ctx=context(r,null);ctx.cuts=null;const q=ctx.pm;
-    const def=decide(ctx,q,'荒れ',policyDefaults,1,3),std=decide(ctx,q,'標準',PD,1,3);
+    const def=decide(ctx,q,'荒れ',PB,1,3),std=decide(ctx,q,'標準',PD,1,3);
     assert.equal(def.band,'標準');assert.deepEqual(def.tickets.map(t=>t.k),std.tickets.map(t=>t.k),'既定では荒れの区分は標準の帯から買う');
     const base=decide(ctx,q,'荒れ',PD,1,3);assert.equal(base.band,'荒れ');
-    const s2=decide(ctx,q,'標準',policyDefaults,1,3),hard=decide(ctx,q,'堅め',policyDefaults,1,3);
+    const s2=decide(ctx,q,'標準',PB,1,3),hard=decide(ctx,q,'堅め',PB,1,3);
     assert.equal(s2.band,'堅め');assert.deepEqual(s2.tickets.map(t=>t.k),hard.tickets.map(t=>t.k),'既定では標準の区分は堅めの帯から買う');
     const alt=decide(ctx,q,'荒れ',{...PD,buyBand:{荒れ:'堅め'}},1,3);
     assert.equal(alt.band,'堅め');assert.deepEqual(alt.tickets.map(t=>t.k),hard.tickets.map(t=>t.k),'荒れの区分でも堅めの帯から買える');
@@ -798,7 +798,7 @@ test('見送りなし：どのレースも1点以上買い、結果は的中か�
   const page=fs.readFileSync(new URL('./fixtures/yokkaichi4-2026-12-17-result-night.txt',import.meta.url),'utf8');
   let clock='2026-12-17T12:30:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
   await sys.paste(pre);const race=sys.races.get('2026-12-17|四日市|4');
-  assert.ok(race.frozen.tickets.length>=1);assert.equal(race.frozen.band,policyDefaults.buyBand[race.frozen.type]);
+  assert.ok(race.frozen.tickets.length>=1);if(race.frozen.tickets.length)assert.equal(race.frozen.mode,'来やすい順');
   clock='2026-12-17T23:19:00Z';const it=(await sys.paste(page)).items[0];
   assert.equal(it.state,'照合',it.error);assert.ok(['的中','不的中'].includes(it.race.status));
   assert.ok(it.race.review.length>=1&&!it.race.review[0].skip);
@@ -925,4 +925,24 @@ test('荒れ専門の運用（6.8.0）：購入候補は荒れの区分だけ（
   const races=Array.from({length:40},(_,i)=>fake(i,7)),B=replay(races);
   assert.equal(B.edges.length,races.length);
   for(const r of races){const d=B.derived.get(r.id);if(d.type!=='荒れ')assert.ok(d.decision.outOfScope&&!d.decision.tickets.length)}
+});
+test('6.8.1：荒れ見込みの較正は順位を変えない（ロジスティック）。買う帯の案は買う区分だけを動かす',async()=>{
+  const A=await import('../core/anaband.mjs');
+  const cal=A.newCal();for(let i=0;i<200;i++){const p=.05+.4*((i*37)%100)/100;A.calAdd(cal,p,((i*53)%100)/100<p*1.2)}
+  const ps=[.05,.1,.2,.3,.45],cs=ps.map(p=>A.calibrate(cal,p));for(let i=1;i<cs.length;i++)assert.ok(cs[i]>cs[i-1],'順位を保つ');
+  assert.equal(A.calibrate(A.newCal(),.3),.3,'記録が少ないうちはそのまま');
+  assert.ok(Math.abs(A.aucOf([{p:.9,y:1},{p:.1,y:0}])-1)<1e-9);
+  let n=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i),{buyBand:5});if(/の区分で買う帯/.test(c.change)){n++;assert.ok(/「荒れ」の区分/.test(c.change)&&!/「堅め」の区分|「標準」の区分/.test(c.change),c.change)}}
+  assert.ok(n>30,String(n));
+});
+test('的中優先（6.8.2）：既定は帯を問わず来やすい順に上限まで。取りガミ防止は守る。探索ループは帯の選び方と行き来できる',()=>{
+  assert.equal(policyDefaults.pickMode,'来やすい順');
+  for(let i=0;i<30;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(i+j)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
+    const d=decide(ctx,q,'荒れ',policyDefaults,1,3);assert.equal(d.mode,'来やすい順');assert.ok(d.tickets.length>=1&&d.tickets.length<=3);
+    const top=[...q.keys()].filter(j=>ctx.odds[j]<9999).sort((a,b)=>q[b]-q[a]).slice(0,3).map(j=>ctx.keys[j]);
+    for(const t of d.tickets)assert.ok(top.includes(t.k)||d.tickets.length<3,'来やすい上位から');
+    for(const t of d.tickets)assert.ok(t.odds*1>d.tickets.length,'取りガミ防止')}
+  let a=0,b=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/買い目の選び方/.test(c.change)){a++;assert.equal(c.value.pickMode,'帯')}
+    const c2=proposePolicy({...policyDefaults,pickMode:'帯'},rng(i));if(/買い目の選び方/.test(c2.change)){b++;assert.equal(c2.value.pickMode,'来やすい順')}}
+  assert.ok(a>10&&b>10);
 });
