@@ -151,3 +151,8 @@ details.fold.day>summary{font-family:var(--gothic);font-size:14.5px;font-weight:
 .btnrow .btn{margin:0}
 ul.plain{list-style:none;padding:0;margin:8px 0 0;font-size:.85em;opacity:.85}
 ul.plain li{padding:2px 0;border-top:1px dotted var(--sumi3)}
+
+/* 6.12.0 シンプルに */
+.autoline{margin:8px 0 4px;padding:8px 12px;border-left:4px solid var(--kin);background:rgba(255,255,255,.03);border-radius:6px;font-size:.92em}
+.fold.sub{margin:6px 0 0}
+.fold.sub>summary{font-size:.9em;opacity:.85}
