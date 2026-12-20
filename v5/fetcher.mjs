@@ -45,7 +45,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     html=String(html).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'').replace(/<!--(?![^>]*End)[\s\S]*?-->/g,'').replace(/\s{2,}/g,' ');
     // 大きいページは、頭・出走表・オッズの見出し・3連複の欄・結果と払戻を残す（6.10.2。前は頭から10万字で、3連複の欄が切れていた）
     if(html.length>90000){const part=(re,len)=>{const i=html.search(re);return i<0?'':'\n<!-- 抜き出し -->\n'+html.slice(i,i+len)};
-      html=html.slice(0,12000)+part(/class="racecard_table/,30000)+part(/class="odds_header/,6000)+part(/id="JS_ODDSCONTENTS_3ren(?:h|p)uku/,30000)+part(/class="result_table|class="refund_table|着順/,12000)}
+      html=html.slice(0,12000)+part(/class="racecard_table/,30000)+part(/class="odds_header/,6000)+part(/id="JS_ODDSCONTENTS_3ren(?:h|p)uku/,30000)+part(/id="JS_CONTENTS_RESULT|class="result_table|class="refund_table/,20000)}
     try{fs.mkdirSync(SAMPLES,{recursive:true});const name=(error?'ng-':'ok-')+kind+'.html';
       fs.writeFileSync(path.join(SAMPLES,name),'<!-- '+now()+' '+(id||'')+' '+(error||'')+' -->\n'+String(html).slice(0,400000));
       if(error)fs.writeFileSync(path.join(SAMPLES,'ng-'+kind+'-'+String(id||'').replace(/[^\w-]/g,'_')+'.html'),String(html).slice(0,400000));
