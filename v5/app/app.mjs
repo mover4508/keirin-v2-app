@@ -147,7 +147,11 @@ function doneList(m){
   days.slice(0,14).forEach((day,i)=>{const list=done.filter(v=>v.date===day),T=tally(list);
     const d=el('details','fold day');d.open=i===0;
     d.append(el('summary',null,day.slice(5).replace('-','/')+'　'+list.length+'R'+(T.n?'・的中'+T.hit+'・回収率'+pct(T.back/T.stake)+'・収支'+signed(T.net):'')));
-    for(const v of [...list].sort((a,b)=>a.venue.localeCompare(b.venue)||a.round-b.round))d.append(doneRow(v));m.append(d)});
+    const sorted=[...list].sort((a,b)=>a.venue.localeCompare(b.venue)||a.round-b.round),bought=sorted.filter(v=>v.tickets.length),other=sorted.filter(v=>!v.tickets.length);
+    for(const v of bought)d.append(doneRow(v));
+    if(!bought.length)d.append(el('p','empty','買ったレースはありません。'));
+    if(other.length){const f=el('details','fold sub');f.append(el('summary',null,'買わなかったレース '+other.length+'R'));f.addEventListener('toggle',()=>{if(f.open&&f.childNodes.length===1)for(const v of other)f.append(doneRow(v))});d.append(f)}
+    m.append(d)});
   if(days.length>14)m.append(el('p','note','それより前の'+(days.length-14)+'日分は、成績タブの集計に入っています。'));
 }
 // 結果待ちを3つに分ける：締切を過ぎた（結果を貼れる）・締切前・締切の時刻が分からない
@@ -210,38 +214,54 @@ function fetchBox(m,full){
   }
   m.append(box);
 }
+// 6.12.0：わかりやすく・見やすく・シンプルに。自動取得が入なら、貼り付け欄は下に折りたたみ、上は「今日・おすすめ・結果待ち（買ったレース）」だけ
+const auto=()=>!!S.fetch?.cfg?.enabled;
+function autoLine(m){
+  const F=S.fetch;if(!F?.cfg?.enabled)return;
+  const p=el('p','autoline');p.append(el('b',null,'自動取得：入'),' '+(F.next?'次 '+hm(F.next.at)+(F.next.race?' '+F.next.race:'')+' ':'')+'（入・切は保存タブ）');m.append(p);
+  const e=F.errors?.[0];if(e&&Date.now()-Date.parse(e.at)<3*3600e3)m.append(el('p','msg due','直近の失敗：'+e.text));
+}
+// 結果待ちのうち、買ったレースだけを1行ずつ（締切が近い順）。買っていないレースは数だけ
+function boughtPending(m){
+  const now=Date.parse(S.now),at=v=>v.close?Date.parse(v.close):Infinity,b=S.pending.filter(v=>v.tickets.length).sort((a,c)=>at(a)-at(c)),rest=S.pending.length-b.length;
+  m.append(el('h2',null,'結果待ち（買ったレース '+b.length+'R）'));
+  if(!b.length)m.append(el('p','empty','買ったレースの結果待ちはありません。'));
+  for(const v of b)m.append(pendingRow(v,now));
+  if(rest)m.append(el('p','note','買っていないレースの結果待ち '+rest+'R（'+(auto()?'結果は自動で入ります':'結果タブで貼れます')+'）'));
+}
 function yoso(m){
-  m.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして貼ってください（1枚ずつでも、まとめてでも）。'));
+  if(!auto())m.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして貼ってください（1枚ずつでも、まとめてでも）。'));
   const lm=lastMessage();if(lm)m.append(lm);
   todayBox(m);
-  fetchBox(m,false);
+  if(auto())autoLine(m);else fetchBox(m,false);
   if(last?.kind==='予想')for(const it of last.items)if(it.state==='予想'||it.state==='更新'){m.append(el('h2',null,it.state==='更新'?'いま予想し直したレース':'いま出た予想'));m.append(raceCard(it.race,{full:true}))}
   const due=S.fetch?.cfg?.enabled?[]:S.pending.filter(v=>v.repasteNow);
   if(due.length){m.append(el('h2',null,'貼り直しどき（締切が近い順）'));m.append(el('p','note','早い時刻のオッズのままの予想です。いまのオッズ表を貼ると、締切直前のオッズで予想し直します。'));
     for(const v of [...due].sort((a,b)=>a.left-b.left))m.append(raceCard(v))}
   if(S.drafts.length){m.append(el('p','note','受け取り途中：'+S.drafts.map(d=>d.id.replace(/\|/g,' ')+'（'+(d.has.join('・')||'なし')+'を受け取り済み）').join('、')));
     for(const d of S.drafts.filter(x=>x.error))m.append(el('p','msg due',d.id.replace(/\|/g,' ')+'：読み取れませんでした（'+d.error+'）'))}
-  m.append(el('h2',null,'締切前のおすすめ（荒れの区分・自信度の高い順）'));
-  if(!S.recommend.length)m.append(el('p','empty',S.fetch?.cfg?.enabled?'締切前のおすすめはまだありません。自動取得が締切の'+S.fetch.cfg.leadFirst+'分前に予想し、荒れのレースをここに並べます。':'締切前の予想はありません。出走表とオッズ表を貼ると（または保存タブで自動取得を入れると）、ここに並びます。'));
+  m.append(el('h2',null,'おすすめ（買うレース）'));
+  if(!S.recommend.length)m.append(el('p','empty',auto()?'まだありません。締切の'+S.fetch.cfg.leadFirst+'分前に予想し、荒れのレースをここに出します。':'まだありません。出走表とオッズ表を貼ると（保存タブで自動取得を入れると自動で）、ここに出ます。'));
   for(const v of S.recommend)m.append(raceCard(v));
   // 荒れ専門の運用（6.8.0）：堅め・標準のレースは購入候補に出さず、予想だけを折りたたんで残す
-  const outs=S.pending.filter(v=>v.outOfScope);
-  if(outs.length){const box=fold(m,'購入候補なし（堅め・標準）'+outs.length+'R');box.append(el('p','note','荒れ専門の運用のため、購入候補に出しません。予想・荒れ見込み・並行記録は残し、学習にも使います。'));for(const v of outs)box.append(pendingRow(v,Date.parse(S.now)))}
-  m.append(el('h2',null,'結果待ち（'+S.pending.length+'R）'));
-  if(!S.pending.length)m.append(el('p','empty','結果待ちはありません。'));
-  else pendingBlock(m,{withPaste:false});
-  if(pendingGroups().past.length)m.append(el('p','note','結果表は「結果」タブに貼ってください。'));
+  const outs=S.pending.filter(v=>v.outOfScope&&v.close&&Date.parse(v.close)>Date.parse(S.now));
+  if(outs.length){const box=fold(m,'買わないレース（堅め・標準）'+outs.length+'R');box.append(el('p','note','荒れ専門の運用のため買いません。予想は記録して、学習に使います。'));for(const v of outs)box.append(pendingRow(v,Date.parse(S.now)))}
+  if(auto())boughtPending(m);
+  else{m.append(el('h2',null,'結果待ち（'+S.pending.length+'R）'));
+    if(!S.pending.length)m.append(el('p','empty','結果待ちはありません。'));else pendingBlock(m,{withPaste:false});
+    if(pendingGroups().past.length)m.append(el('p','note','結果表は「結果」タブに貼ってください。'))}
+  if(auto()){const box=fold(m,'手で貼るとき（出走表・オッズ表）');box.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして貼ってください（自動取得が入なら、ふだんは要りません）。'))}
 }
 function kekka(m){
-  m.append(pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして貼ってください（何レース分でもまとめて照合できます）。'));
+  if(!auto())m.append(pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして貼ってください（何レース分でもまとめて照合できます）。'));
   const lm=lastMessage();if(lm)m.append(lm);
   if(last?.kind==='結果'){m.append(el('h2',null,'いま照合した結果'));for(const it of last.items)if(it.race)m.append(raceCard(it.race,{full:true}))}
-  m.append(el('h2',null,'結果待ち（'+S.pending.length+'R）'));
-  if(!S.pending.length)m.append(el('p','empty','結果待ちはありません。'));
-  else pendingBlock(m);
+  if(auto())boughtPending(m);
+  else{m.append(el('h2',null,'結果待ち（'+S.pending.length+'R）'));if(!S.pending.length)m.append(el('p','empty','結果待ちはありません。'));else pendingBlock(m)}
   m.append(el('h2',null,'これまでの結果（日ごと）'));
-  m.append(el('p','note','1行をタップすると、買い目・勝因・敗因などが開きます。'));
+  m.append(el('p','note','買ったレースを並べます。1行をタップすると買い目・勝因・敗因が開きます。'));
   doneList(m);
+  if(auto()){const box=fold(m,'手で貼るとき（KEIRIN.JPの結果表）');box.append(pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして貼ってください（自動取得が入なら、ふだんは要りません）。'))}
 }
 function seiseki(m0){
   const L=S.stats.live;let m=m0;
@@ -264,9 +284,11 @@ function seiseki(m0){
     for(const x of S.bySource){const r=el('tr');for(const z of [x.src,x.hit+'／'+x.n+'R',x.stake?pct(x.back/x.stake):'—',signed(x.back-x.stake)])r.append(el('td',null,z));t.append(r)}
     m.append(t);m.append(el('p','note','自動取得は締切5分前のオッズで予想し直します。貼り付けは貼った時刻のオッズです。'))}
   if(S.crossChecks?.n){const c=S.crossChecks;m.append(el('p','note','照らし合わせ（同じレースを貼り付けと自動取得の両方で取り込んだもの）：'+c.n+'件のうち出走表の値が一致 '+c.same+'件'+(c.recent.length?'。違い：'+c.recent.map(x=>x.id.replace(/\|/g,' ')+'（'+x.diffs.slice(0,2).join('、')+'）').join('／'):'')))}
-  if(S.postChecks?.length){m.append(el('h3',null,'変更の後検証'));
-    for(const a of S.postChecks){const p=el('div','log hyp');p.append(el('span','chip '+(a.done?(a.ok?'v-採用':'v-棄却'):'v-保留'),a.done?(a.ok?'前より悪くない':'前より悪い'):'確かめ中'));
-      p.append(document.createTextNode(' '+a.change));p.append(el('small',null,a.done?'新しい結果'+a.fresh+'Rで判定（悪い時は探索ループが戻す案を試します）':'変えた後の新しい結果 '+a.fresh+'／'+a.need+'R（'+a.need+'Rで前と比べます）'));m.append(p)}}
+  if(S.postChecks?.length){const P=S.postChecks,ok=P.filter(a=>a.done&&a.ok).length,ng=P.filter(a=>a.done&&!a.ok).length,wait=P.filter(a=>!a.done).length;
+    const box=fold(m,'変更の確かめ（合格'+ok+'・不合格'+ng+(wait?'・確かめ中'+wait:'')+'）');
+    for(const a of P){const m=box;const p=el('div','log hyp');p.append(el('span','chip '+(a.done?(a.ok?'v-採用':'v-棄却'):'v-保留'),a.done?(a.ok?'前より悪くない':'前より悪い'):'確かめ中'));
+      p.append(document.createTextNode(' '+a.change));p.append(el('small',null,a.done?'新しい結果'+a.fresh+'Rで判定（悪い時は探索ループが戻す案を試します）':'変えた後の新しい結果 '+a.fresh+'／'+a.need+'R（'+a.need+'Rで前と比べます）'));m.append(p)}
+    m.append(el('p','note','版の更新で変えたやり方は、変えた後の新しい20Rで前と比べます。'))}
 
   if(S.money){const M=S.money,Y=x=>(x<0?'−':'+')+Math.abs(Math.round(x)).toLocaleString('ja-JP')+'円';
     m=fold(m0,'資金管理（期待値と確率から）');
@@ -286,7 +308,7 @@ function seiseki(m0){
       m.append(el('p','note',K.plus?'期待値が1倍を超える買い目があります。決まり（1点100円）の中で、その買い目を選ぶ案を探索ループが確かめます。':'期待値が1倍を超える買い目が無いため、ケリー基準では賭け金を増やす根拠はありません。点数を増やすと的中率は上がりますが、損失も増えます。'))}
   }
   if(S.kubun?.n){const K=S.kubun,T3=['堅め','標準','荒れ'];
-    m=fold(m0,'①区分の当たり外れ・区分と配当の関係',{open:true});
+    m=fold(m0,'①区分の当たり外れ・区分と配当の関係');
     m.append(el('p','note','結果の荒れ具合＝3連複の払戻を、それまでの記録で3等分した位置（堅め寄り・標準寄り・荒れ寄り）。区分と同じなら「一致」。'));
     m.append(el('p','line','一致：全記録 '+K.ok+'/'+K.n+'R（'+pct(K.ok/K.n)+'）・実際の予想 '+K.live.ok+'/'+K.live.n+'R（'+pct(K.live.n?K.live.ok/K.live.n:0)+'）　見込み '+pct(K.exp/K.n)+'・でたらめに分けた場合 33.3%'));
     m.append(barChart(T3.map((t,i)=>({label:t,values:[0,1,2].map(j=>({v:K.M[i][j],cls:['s3','s2','s1'][j]})),note:K.M[i][i]+'/'+K.M[i].reduce((a,b)=>a+b,0)})),{format:v=>String(Math.round(v))}));
@@ -408,7 +430,7 @@ function gakushu(m0){
     m.append(el('p','note','値はすべて、記録から計算するか、探索ループが新しい結果で確かめて決めます。手では変えられません。'));
     for(const x of S.learning.vars){const d=el('div','log hyp');d.append(el('span','cat',x.how),document.createTextNode(' '+x.name+'：'+x.value));m.append(d)}
     const ml=S.learning.metaLog||[];if(ml.length){m.append(el('p','note','探索ループが自分の変数を直した記録（新しい順）'));for(const e of [...ml].reverse().slice(0,6))m.append(el('p','note','・'+e.text))}}
-  m=fold(m0,'自己分析（①〜⑥）',{open:true});
+  m=fold(m0,'自己分析（①〜⑥）');
   for(const d of G.diag){const p=el('div','log');p.append(el('span','cat',d.cat),document.createTextNode(d.text));m.append(p)}
   if(G.bands.n){
     m.append(el('h3',null,'勝った組は、人気のどの帯から来たか'));
@@ -436,7 +458,7 @@ function gakushu(m0){
   if(G.comb){m=fold(m0,'買うための確率（'+G.comb.n+'R）');
     m.append(hBars([{label:'予想（市場なし）の重み',value:Math.max(0,G.comb.a),cls:'plus'},{label:'市場の重み',value:Math.max(0,G.comb.b),cls:'plus'}],{format:v=>v.toFixed(2)}));
     m.append(el('p','note','予想の画面の確率には市場を入れません。どれを買うかだけ、予想と市場を、来た組の記録から統計的に組み合わせた確率で決めます。予想の重み '+G.comb.a.toFixed(2)+'±'+G.comb.sa.toFixed(2)+'（0より大きいほど、予想に市場に無い情報がある）。'))}
-  m=fold(m0,'探索ループ（検証中の案・採用の記録）',{open:true});
+  m=fold(m0,'探索ループ（検証中の案・採用の記録）');
   m.append(el('p','line','回った回数 '+G.loop.rounds+'（上限なし）・動作 '+S.server.mode));
   const cats=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];
   const short=['必要','増やす','直す','調整','削除','ループ'];
