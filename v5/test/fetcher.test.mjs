@@ -60,7 +60,7 @@ test('自動取得：結果がまだなら間をあけて見直す。混み合�
   T.f.set({enabled:true,leadFirst:30});await T.f.tick();
   assert.ok(fs.existsSync(path.join(T.home,'fetch-samples','ng-card.html')),'読めないページの見本');
   assert.ok(T.f.status().errors[0].text.includes('出走表'));
-  assert.ok(T.f.diag().samples.some(s=>s.name==='ng-card.html'));
+  assert.ok(T.f.diag().samples.some(s=>s.name==='ng-card.html'));assert.ok(T.f.diag().samples.every(s=>s.name.startsWith('ng-')),'読めた見本は控えに入れない');
   T.at('2026-12-10T10:40:00Z');await T.f.tick();T.at('2026-12-10T11:20:00Z');await T.f.tick();
   const k=T.seen.length;T.at('2026-12-10T12:00:00Z');await T.f.tick();assert.equal(T.seen.length,k,'3回読めなければ諦める');
 });

@@ -202,7 +202,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   // ドライブの控えに入れる見本（読み取れなかったページ。次の版で直すため）
   function diag(){
     const out={status:status(),samples:[]};
-    try{for(const f of fs.readdirSync(SAMPLES).filter(f=>/^(ng|ok)-[a-z]+\.html$/.test(f)))out.samples.push({name:f,html:fs.readFileSync(path.join(SAMPLES,f),'utf8').slice(0,100000)})}catch{}
+    // 控えに入れるのは、2日以内の「読めなかった」見本だけ（6.10.5。出走表・オッズ・結果は実物で読めることを確かめたので、読めた見本は入れない。控えが毎回約40万字大きくなっていた）
+    try{const lim=Date.parse(now())-2*864e5;
+      for(const f of fs.readdirSync(SAMPLES).filter(f=>/^ng-[a-z]+\.html$/.test(f))){const p=path.join(SAMPLES,f);if(fs.statSync(p).mtimeMs<lim)continue;out.samples.push({name:f,html:fs.readFileSync(p,'utf8').slice(0,100000)})}}catch{}
     return out;
   }
   function set(patch){
