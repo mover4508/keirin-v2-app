@@ -112,6 +112,19 @@ test('自動取得：読み取りの版が変わったら、前の版で読み�
   assert.equal(x.cardFails,undefined);assert.equal(x.nextTry,undefined);assert.equal(T._state().parser,'2');
   assert.equal(T._jobs()[0]?.kind,'card','出走表を取り直す');
 });
+// 6.12.1：読み取りの版が変わったら、前の版の「読めなかった」見本と失敗の記録を消し、控えにも入れない
+test('自動取得：読み取りの版が変わったら、前の版の読めなかった見本を消す（6.12.1）',async()=>{
+  const S=setup(()=>404);const dir=path.join(S.home,'fetch-samples');fs.mkdirSync(dir,{recursive:true});
+  for(const f of ['ng-card.html','ng-card-x.html','ok-card.html'])fs.writeFileSync(path.join(dir,f),'<!-- 古い -->');
+  fs.writeFileSync(path.join(S.home,'fetch.json'),JSON.stringify({cfg:{enabled:true},parser:'1',races:{},errors:[{at:'2026-12-10T09:00:00Z',text:'出走表の表を読み取れません。'}]}));
+  const T=createFetcher({home:S.home,getSys:()=>S.sys,run:fn=>fn(),save:()=>{},now:()=>'2026-12-10T10:00:00Z',fetchImpl:async()=>{},sleep:async()=>{}});
+  assert.deepEqual(fs.readdirSync(dir),['ok-card.html'],'読めた見本だけ残る');
+  assert.equal(T._state().errors.length,0);assert.equal(T._state().parserAt,'2026-12-10T10:00:00Z');
+  fs.writeFileSync(path.join(dir,'ng-odds.html'),'<!-- 新しい -->');fs.utimesSync(path.join(dir,'ng-odds.html'),new Date('2026-12-10T09:00:00Z'),new Date('2026-12-10T09:00:00Z'));
+  assert.equal(T.diag().samples.length,0,'版が変わる前の見本は控えに入れない');
+  fs.utimesSync(path.join(dir,'ng-odds.html'),new Date('2026-12-10T10:30:00Z'),new Date('2026-12-10T10:30:00Z'));
+  assert.equal(T.diag().samples.length,1,'版が変わった後の見本は入れる');
+});
 // 6.10.2：通信の失敗は日本語で。3連複のオッズが読めないときは黙らずに知らせ、見本を残す。初めの予想は締切60分前
 test('自動取得：通信の失敗は日本語。オッズが読めなければ知らせる。初めの予想は60分前',async()=>{
   const S=setup(url=>url.includes('/kaisai/')?IDX:404);
