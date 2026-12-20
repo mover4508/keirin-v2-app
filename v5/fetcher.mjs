@@ -9,7 +9,7 @@ import * as K from './core/kdreams.mjs';
 
 // 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
 export const FETCH_DEFAULTS={enabled:false,notify:true,
-  leadFirst:30,   // 締切の何分前に初めて予想するか
+  leadFirst:60,   // 締切の何分前に初めて予想するか（6.10.2：30→60。おすすめを早めに出す。締切5分前に予想し直す）
   leadLast:5,     // 締切の何分前に予想し直すか（最新のオッズ）
   resultAfter:10, // 締切の何分後から結果を見に行くか
   resultEvery:8,  // 結果がまだのとき、何分ごとに見直すか
@@ -28,6 +28,8 @@ const min=60e3;
 export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},notify=defaultNotify,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
   const FILE=path.join(home,'fetch.json'),SAMPLES=path.join(home,'fetch-samples');
   let st=load();
+  // 段取りの既定を変えた版（6.10.2）：前の既定のまま保存されている値は、新しい既定にそろえる
+  if((st.cfgRev||0)<2){if(st.cfg.leadFirst===30)st.cfg.leadFirst=FETCH_DEFAULTS.leadFirst;st.cfgRev=2}
   // 読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）
   if(st.parser!==K.PARSER){for(const x of Object.values(st.races)){for(const k of ['cardFails','cardError','cardNet','predFails','skip','fails','nextTry','resultError','oddsWait','nextOdds'])delete x[k];
       if(x.skip==null&&!x.close)delete x.cardAt}
@@ -41,6 +43,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   function sample(kind,id,html,error){
     // 見本は、読み取りに要らない部分（script・style・注記・続く空白）を除いて小さくする
     html=String(html).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'').replace(/<!--(?![^>]*End)[\s\S]*?-->/g,'').replace(/\s{2,}/g,' ');
+    // 大きいページは、頭・出走表・オッズの見出し・3連複の欄・結果と払戻を残す（6.10.2。前は頭から10万字で、3連複の欄が切れていた）
+    if(html.length>90000){const part=(re,len)=>{const i=html.search(re);return i<0?'':'\n<!-- 抜き出し -->\n'+html.slice(i,i+len)};
+      html=html.slice(0,12000)+part(/class="racecard_table/,30000)+part(/class="odds_header/,6000)+part(/id="JS_ODDSCONTENTS_3ren(?:h|p)uku/,30000)+part(/class="result_table|class="refund_table|着順/,12000)}
     try{fs.mkdirSync(SAMPLES,{recursive:true});const name=(error?'ng-':'ok-')+kind+'.html';
       fs.writeFileSync(path.join(SAMPLES,name),'<!-- '+now()+' '+(id||'')+' '+(error||'')+' -->\n'+String(html).slice(0,400000));
       if(error)fs.writeFileSync(path.join(SAMPLES,'ng-'+kind+'-'+String(id||'').replace(/[^\w-]/g,'_')+'.html'),String(html).slice(0,400000));
@@ -64,7 +69,11 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       let cs=/charset=([\w-]+)/i.exec(ct)?.[1];
       if(!cs){const head=new TextDecoder('utf-8').decode(buf.slice(0,2048));cs=/<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1]||'utf-8'}
       try{return new TextDecoder(cs.toLowerCase()).decode(buf)}catch{return new TextDecoder('utf-8').decode(buf)}
-    }catch(e){if(e.name==='AbortError')throw Object.assign(Error('時間内に取れませんでした'),{net:true});if(!e.stop&&!('net' in e))e.net=true;throw e}
+    }catch(e){if(e.name==='AbortError')throw Object.assign(Error('時間内に取れませんでした'),{net:true});
+      // 通信の失敗は日本語で（6.10.2。前は「fetch failed」と英語のまま出ていた）
+      if(e instanceof TypeError){const c=e.cause?.code||'',why={ENOTFOUND:'サイトが見つかりません',EAI_AGAIN:'電波が弱いか、つながっていません',ECONNRESET:'途中で接続が切れました',ECONNREFUSED:'接続を断られました',ETIMEDOUT:'時間切れ',UND_ERR_CONNECT_TIMEOUT:'時間切れ',UND_ERR_SOCKET:'途中で接続が切れました',CERT_HAS_EXPIRED:'サイトの証明書の期限切れ'}[c];
+        throw Object.assign(Error('通信できませんでした（'+(why||'電波・接続の不調')+'）'),{net:true})}
+      if(!e.stop&&!('net' in e))e.net=true;throw e}
     finally{clearTimeout(to)}
   }
   // その日の開催一覧（レースの見つからない開催は、開催ごとのページから）
@@ -86,11 +95,12 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     try{const c=K.parseCard(html,r);cards.set(r.id,c);const x=st.races[r.id];x.close=c.close;x.cardAt=now();x.cardError=null;if(!x.cardOk){sample('card',r.id,html);x.cardOk=true}return c}
     catch(e){sample('card',r.id,html,e.message);const x=st.races[r.id];x.cardError=e.message;x.cardFails=(x.cardFails||0)+1;throw e}
   }
+  let lastOddsHtml='';
   async function readOddsOf(r,c){
     // 出走表のページに3連複のオッズも載っていれば、それを使う（6.10.1：取りに行く回数を減らす）。そろっていなければオッズのページを取りに行く
     const cars=c.riders.filter(x=>!x.scratched).map(x=>x.n),same=cardHtml.get(r.id);
     if(same)try{const o=K.parseOdds(same,cars);if(o.odds.length&&!o.missing.length)return o}catch{}
-    const html=await get(K.oddsURL(r));
+    const html=await get(K.oddsURL(r));lastOddsHtml=html;
     try{const o=K.parseOdds(html,c.riders.filter(x=>!x.scratched).map(x=>x.n));if(o.odds.length&&!st.oddsOk){sample('odds',r.id,html);st.oddsOk=true}if(o.missing.length&&o.odds.length)sample('odds',r.id,html,'組がそろわない');return o}
     catch(e){sample('odds',r.id,html,e.message);throw e}
   }
@@ -108,7 +118,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       if(st.cfg.notify&&v&&!v.outOfScope&&keys&&x.notified!==keys){notify((x.notified?'買い目が変わりました：':'おすすめ：')+r.venue+r.round+'R',(v.type||'')+'・締切'+(c.close||'').slice(11,16)+'・'+v.tickets.length+'点 '+keys);x.notified=keys}
       backup?.('自動取得');
     }else if(out.state==='記録済み'){x[phase==='first'?'predAt':'updAt']=now()}
-    else if(out.state==='発売前'){x.oddsWait=(x.oddsWait||0)+1;x.nextOdds=new Date(Date.parse(now())+3*min).toISOString()}
+    else if(out.state==='発売前'){x.oddsWait=(x.oddsWait||0)+1;x.nextOdds=new Date(Date.parse(now())+3*min).toISOString();
+      // 締切の前なのに3連複のオッズが読めない（6.10.2：前は黙って3分ごとに取り直していた）。知らせて見本を残す
+      if(x.oddsWait===2){note('失敗',r.venue+r.round+'R：3連複のオッズを読み取れません（発売前か、ページの作りの違い。見本を保存しました）',r.id);sample('odds',r.id,lastOddsHtml||cardHtml.get(r.id)||'','3連複のオッズが無い')}}
     else if(out.state==='締切後'||out.state==='対象外'){x.predAt=x.predAt||now();x.updAt=x.updAt||now();x.skip=out.state+(out.reason?'（'+out.reason+'）':'')}
     return out;
   }

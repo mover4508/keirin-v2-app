@@ -11,7 +11,8 @@ export const HOST='https://keirin.kdreams.jp';
 export const indexURL=day=>HOST+'/kaisai/'+day.replace(/-/g,'/')+'/';
 const base=r=>HOST+'/'+(r.slug?r.slug+'/':'')+'racedetail/'+r.code+'/';
 export const cardURL=r=>base(r);
-export const oddsURL=r=>base(r)+'?pageType=odds';
+// オッズのページは3連複を指定する（6.10.2：指定しないと3連単のページになり、3連複が載っていないことがある）
+export const oddsURL=r=>base(r)+'?pageType=odds&kakeshikiType=3renhuku';
 export const resultURL=r=>base(r)+'?pageType=KS_RACE_CARD_PAGE_TYPE_SHOW_RESULT';
 export const meetingURL=m=>HOST+'/'+m.slug+'/racecard/'+m.code+'/';
 
