@@ -210,14 +210,18 @@ export function parseOdds(html,cars){
     at:at?at[1]+'-'+pad(at[2])+'-'+pad(at[3])+'T'+pad(at[4])+':'+at[5]+':00+09:00':null,final:/確定オッズ/.test(textOf(header||root).slice(0,400))};
 }
 // 結果のページ：着順と3連複の払戻。まだなら「待ち」
+// 6.10.3：スマホ向けのページでは、結果・払戻は「結果・払戻金」の欄（id が JS_CONTENTS_RESULT）にある。今場所成績の表（見出しに「着順」を含む）と取り違えない。
+// 払戻は表の作りに頼らず、文字の並び（3連複 1=2=5 110円 (1) …）でも読む（KEIRIN.JPの結果表と同じ並び）
 export function parseResult(html){
   const root=parse(html),page=textOf(root);
-  const table=all(root,x=>x.tag==='table').find(t=>{const s=textOf(t).replace(/\s/g,'');return s.includes('着順')&&s.includes('車番')&&s.includes('選手名')});
+  const sec=find(root,x=>x.attrs.id==='JS_CONTENTS_RESULT')||root;
+  const head1=t=>{const r=rows(t).find(r=>cells(r).some(c=>c.tag==='th'));return r?cells(r).map(c=>textOf(c).replace(/\s/g,'')):[]};
+  const table=all(sec,x=>x.tag==='table').find(t=>{const h=head1(t),s=h.join('|');return h.some(x=>x==='着'||x==='着順')&&s.includes('車番')&&!s.includes('場所成績')});
   const finish=[];
   if(table){
-    const rs=rows(table),hi=rs.findIndex(r=>{const s=cells(r).map(textOf).join('');return s.includes('着順')&&s.includes('車番')});
+    const rs=rows(table),hi=rs.findIndex(r=>cells(r).some(c=>c.tag==='th'));
     if(hi>=0){
-      const head=cells(rs[hi]).map(c=>textOf(c).replace(/\s/g,'')),col=l=>head.findIndex(h=>h===l||h.includes(l)),iR=col('着順'),iN=col('車番');
+      const head=cells(rs[hi]).map(c=>textOf(c).replace(/\s/g,'')),col=l=>head.findIndex(h=>h===l||h.startsWith(l)),iR=Math.max(col('着順'),col('着')),iN=col('車番');
       for(const r of rs.slice(hi+1)){const c=cells(r).map(textOf);const n=+(c[iN]||'').match(/^[1-9]$/)?.[0];if(!n)continue;
         const rank=(c[iR]||'').replace(/\s/g,'');finish.push({rank:/^\d+$/.test(rank)?rank:rank.slice(0,1)||'?',n})}
     }
@@ -229,10 +233,15 @@ export function parseResult(html){
       const dls=all(cell,x=>x.tag==='dl'),parts=dls.length?dls.map(dl=>textOf(dl)):[raw];
       for(const part of parts)for(const m of part.matchAll(/([1-9])\s*=\s*([1-9])\s*=\s*([1-9])\s*([\d,]+)\s*円/g)){
         const key=[+m[1],+m[2],+m[3]].sort((a,b)=>a-b).join('-');if(!trio.some(x=>x.k===key))trio.push({k:key,pay:+m[4].replace(/,/g,'')})}}}
-  const joined=raws.join(' '),trioState=trio.length?'paid':!raws.length?'none':/未発売/.test(joined)?'not_offered':/返還|返金/.test(joined)?'refund':'special';
+  // 文字の並びから（表の作りが違っても読めるように）。「3連複」の直後に組と金額が続くものだけ（賭式の切り替えの見出しは数えない）
+  for(const m of textOf(sec).matchAll(/3連複\s*((?:[1-9]\s*=\s*[1-9]\s*=\s*[1-9]\s*[\d,]+\s*円\s*(?:[(（]\s*\d+\s*(?:人気)?\s*[)）])?\s*)+)/g)){raws.push(m[1]);
+    for(const x of m[1].matchAll(/([1-9])\s*=\s*([1-9])\s*=\s*([1-9])\s*([\d,]+)\s*円/g)){const key=[+x[1],+x[2],+x[3]].sort((a,b)=>a-b).join('-');if(!trio.some(y=>y.k===key))trio.push({k:key,pay:+x[4].replace(/,/g,'')})}}
+  const st3=textOf(sec).match(/3連複\s*[【\[]?\s*(未発売|返還|不成立)/);if(st3)raws.push(st3[1]);
+  const joined=raws.join(' '),trioState=trio.length?'paid':!raws.length?'none':/未発売/.test(joined)?'not_offered':/返還|返金|不成立/.test(joined)?'refund':'special';
   const w=page.match(/天候\s*[:：]?\s*(晴|曇|雨|雪)/),wind=page.match(/風速\s*[:：]?\s*(\d+(?:\.\d+)?)\s*m/);
   const ranked=finish.filter(f=>/^\d+$/.test(f.rank)),cancelled=/レース不成立|競走不成立|レース中止/.test(page);
-  const state=(ranked.length>=3&&trioState!=='none')||cancelled?'確定':'待ち';
+  // 確定：3連複の払戻（または返還・未発売）が出ていれば。着順が読めなくても、払戻が結果を決める
+  const state=trioState!=='none'||cancelled?'確定':'待ち';
   return {site:SITE,state,finish,trio,trioState,cancelled,
     weather:w?{sky:w[1],wind:wind?+wind[1]:null}:null};
 }

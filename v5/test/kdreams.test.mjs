@@ -157,3 +157,31 @@ test('スマホ向けの出走表：タブごとの表（基本情報・予想/�
   assert.equal(o.odds.length,35);assert.deepEqual(o.missing,[]);assert.equal(o.votes,2345,'3連複の票数（3連単ではない）');assert.equal(o.at,'2026-12-20T22:55:00+09:00');
   assert.equal(o.odds.find(x=>x.k==='1-2-3').odds,+(1.3+((1*7+2*3+3)%37)*2.1).toFixed(1));
 });
+// ── 6.10.3 結果：スマホ向けのページ（結果・払戻金の欄）。今場所成績の「着順」と取り違えない。払戻は文字の並びでも読む。同着
+test('結果：結果・払戻金の欄から着順と3連複の払戻（同着は2組）。今場所成績の表は使わない',()=>{
+  const past='<table class="none"><tr><th>車<br>番</th><th>選手名</th><th>今場所成績<br>日付/種目/着順/上り</th></tr><tr class="n1"><td class="num"><span>1</span></td><td class="rider">山田</td><td>12/18 予選 4着</td></tr></table>';
+  const sp=`<html><body>${past}<div class="yosou-odds-result_contents none" id="JS_CONTENTS_RESULT">
+   <p>天候 雨 風速 1.0m</p>
+   <table class="result"><tr><th>着</th><th>車番</th><th>選手名</th><th>着差</th></tr>
+   <tr><td>1</td><td class="num"><span>1</span></td><td>藤岡</td><td></td></tr><tr><td>2</td><td class="num"><span>5</span></td><td>石田</td><td>1/4車輪</td></tr>
+   <tr><td>3</td><td class="num"><span>2</span></td><td>齊藤</td><td>2車身</td></tr><tr><td>3</td><td class="num"><span>6</span></td><td>齋藤</td><td>2車身</td></tr>
+   <tr><td>5</td><td class="num"><span>3</span></td><td>吉田</td><td></td></tr></table>
+   <div class="payout"><p>2枠複 【未発売】</p><p>3連複</p><ul><li>1=2=5 110円 (1)</li><li>1=5=6 260円 (3)</li></ul><p>3連単</p><ul><li>1-5-2 350円 (2)</li></ul><p>2車複 1=5 130円 (1)</p></div></div></body></html>`;
+  const r=parseResult(sp);
+  assert.equal(r.state,'確定');assert.deepEqual(r.trio,[{k:'1-2-5',pay:110},{k:'1-5-6',pay:260}]);
+  assert.deepEqual(r.finish.map(f=>f.rank+':'+f.n),['1:1','2:5','3:2','3:6','5:3'],'今場所成績の表ではなく結果の表');
+  // 払戻だけ（着順の表の作りが違う）でも確定。払戻がまだなら待ち
+  assert.equal(parseResult('<div id="JS_CONTENTS_RESULT"><p>3連複 2=5=7 1,560円 (6)</p></div>').trio[0].pay,1560);
+  assert.equal(parseResult('<div id="JS_CONTENTS_RESULT"><p>結果はまだありません</p></div><ul><li>3連複</li><li>2車複</li></ul>').state,'待ち','賭式の切り替えの見出しは払戻ではない');
+});
+test('自動取得の照合：同着（3連複が2組）は同着として記録。着順が読めなくても払戻の組で照合',async()=>{
+  let clock='2026-12-10T11:20:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],c=parseCard(CARD,ref),o=parseOdds(ODDS,c.riders.map(r=>r.n));
+  await sys.autoRace(c,o,{});clock='2026-12-10T12:10:00Z';
+  const r=sys.autoResult(ref.id,{state:'確定',finish:[],trio:[{k:'1-2-4',pay:300}],trioState:'paid',cancelled:false,weather:null});
+  assert.equal(r.state,'照合');assert.equal(sys.races.get(ref.id).result.k,'1-2-4');
+  const sys2=new System(emptyState('2026-12-10T11:20:00Z'),{now:()=>'2026-12-10T11:20:00Z'});await sys2.autoRace(c,o,{});
+  const sys2b=new System(structuredClone(sys2.state),{now:()=>'2026-12-10T12:10:00Z'});
+  const d=sys2b.autoResult(ref.id,{state:'確定',finish:[{rank:'1',n:1},{rank:'2',n:2},{rank:'3',n:4},{rank:'3',n:3}],trio:[{k:'1-2-4',pay:300},{k:'1-2-3',pay:410}],trioState:'paid',cancelled:false});
+  const res=sys2b.races.get(ref.id).result;assert.equal(res.kind,'deadheat');assert.deepEqual(res.wins.map(w=>w.k),['1-2-4','1-2-3']);
+});

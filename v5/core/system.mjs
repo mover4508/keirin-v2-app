@@ -20,7 +20,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.10.2';
+export const VERSION='6.10.3';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -345,14 +345,15 @@ export class System{
     const top3=[...new Set(placed.filter(f=>/^\d+$/.test(f.rank)&&+f.rank<=3).map(f=>f.n))].sort((a,b)=>a-b);
     const refund=res.cancelled||res.trioState==='refund'||res.trioState==='not_offered'||res.trioState==='special';
     const deadheat=!refund&&pays.length>1;
-    if(deadheat)for(const p of pays)if(!race.odds.some(o=>o.k===p.k)||!(p.pay>=100)||!p.k.split('-').map(Number).every(n=>top3.includes(n)))throw Error(label(race)+'：同着の3連複（'+p.k+'）を着順と照合できません。');
+    if(deadheat)for(const p of pays)if(!race.odds.some(o=>o.k===p.k)||!(p.pay>=100)||(ranks.length>=3&&!p.k.split('-').map(Number).every(n=>top3.includes(n))))throw Error(label(race)+'：同着の3連複（'+p.k+'）を着順と照合できません。');
     const tieButOne=!refund&&tie&&pays.length===1&&top3.length===3&&top3.join('-')===pays[0].k;
     const special=refund||(!deadheat&&!tieButOne&&tie);
     if(!special&&!deadheat){
       if(pays.length!==1)throw Error(label(race)+'：3連複の払戻を確かめられません。');
       if(!race.odds.some(o=>o.k===pays[0].k)||!(pays[0].pay>=100))throw Error(label(race)+'：3連複の車番または払戻金額を確かめられません。');
-      const top=tieButOne?top3:[1,2,3].map(k=>placed.find(f=>+f.rank===k)?.n);
-      if(top.includes(undefined)||new Set(top).size!==3||[...top].sort((a,b)=>a-b).join('-')!==pays[0].k)throw Error(label(race)+'：着順の上位3車と3連複 '+pays[0].k+' が合わないため保留しました。');
+      // 着順が読めたときは、上位3車と払戻の組が合うことを確かめる（6.10.3：着順が読めないときは、払戻の組で決める）
+      if(ranks.length>=3){const top=tieButOne?top3:[1,2,3].map(k=>placed.find(f=>+f.rank===k)?.n);
+        if(top.includes(undefined)||new Set(top).size!==3||[...top].sort((a,b)=>a-b).join('-')!==pays[0].k)throw Error(label(race)+'：着順の上位3車と3連複 '+pays[0].k+' が合わないため保留しました。')}
     }
     const first=race.versions?.length?race.versions[0].at:race.at,late=Date.parse(first)>=Date.parse(close);
     const result={at,officialClose:close,finish:placed.map(f=>({rank:f.rank,n:f.n})),observedWeather:res.weather||null,source:SITE,
