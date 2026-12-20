@@ -141,3 +141,30 @@ test('サーバー：追記の控え（events.add.jsonl）から記録をつな�
   assert.equal(JSON.parse(fs.readFileSync(path.join(home,'state.json'),'utf8')).events.length,1,'起動したら記録全体にまとめる');
   assert.equal(fs.readFileSync(path.join(home,'events.add.jsonl'),'utf8'),'');
 });
+// 6.11.0：記録が大きくなったら、控えを縮めて保存する（JSONのまま）。縮めた控えから戻せる・取り込める
+import {pack,unpack} from '../pack.mjs';
+test('控えを縮める：大きいときだけ縮め、ほどくと元の記録に戻る',()=>{
+  const obj={format:'keirin-v5',version:'6.11.0',exportedAt:'2026-12-21T00:00:00Z',integrity:{ok:true},自己分析:{a:1},events:Array.from({length:200},(_,i)=>({seq:i+1,data:'あ'.repeat(200)}))};
+  assert.equal(pack(obj,1e9).packed,false);
+  const p=pack(obj,1000);assert.equal(p.packed,true);const j=JSON.parse(p.text);
+  assert.equal(j.format,'keirin-v5-gz');assert.deepEqual(j.自己分析,{a:1},'要点は縮めずに残す');assert.ok(p.text.length<JSON.stringify(obj).length/5);
+  assert.deepEqual(unpack(j),obj);assert.equal(unpack(obj),obj,'縮めていない控えはそのまま');
+});
+test('サーバー：縮めた控え（スマホ内）から戻せる',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));
+  const p=pages[0],now=new Date(Date.parse(p.close)-3600e3).toISOString();
+  const env={...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:now,KEIRIN_LOOP_MS:'600000',KEIRIN_PACK_MIN:'1000',PATH:'/nonexistent'};
+  const c=spawn(process.execPath,['server.mjs'],{cwd:root,env});t.after(()=>c.kill('SIGKILL'));
+  await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());c.on('exit',x=>ng(Error('exit '+x)));setTimeout(()=>ng(Error('起動しない')),5000)});
+  const base='http://127.0.0.1:'+port,token=fs.readFileSync(path.join(home,'token'),'utf8').trim(),H={'Content-Type':'application/json','X-Keirin':token};
+  assert.equal((await fetch(base+'/api/paste',{method:'POST',headers:H,body:JSON.stringify({text:p.card+'\n'+p.odds})})).status,200);
+  const b=await (await fetch(base+'/api/backup',{method:'POST',headers:H,body:'{}'})).json();
+  const files=fs.readdirSync(path.join(home,'backups')).filter(f=>f.endsWith('.json'));assert.ok(files.length>=1);
+  const saved=JSON.parse(fs.readFileSync(path.join(home,'backups',files.at(-1)),'utf8'));assert.equal(saved.format,'keirin-v5-gz','大きい控えは縮めて保存');
+  const sum=b.summary||await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();assert.equal(sum.backup.packed,true);
+  // 縮めた控えを取り込むと、同じ記録（重複なし）
+  const r=await (await fetch(base+'/api/import',{method:'POST',headers:H,body:JSON.stringify(saved)})).json();
+  assert.equal(r.out.restored,1);assert.equal(r.summary.counts.events,1);
+  const r2=await (await fetch(base+'/api/restore-local',{method:'POST',headers:H,body:JSON.stringify({where:'termux',name:files.at(-1)})})).json();
+  assert.ok(!r2.error,r2.error);assert.equal(r2.summary.counts.events,1);
+});

@@ -14,6 +14,7 @@ import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
 import {createFetcher} from './fetcher.mjs';
+import {pack,unpack} from './pack.mjs';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
@@ -112,8 +113,9 @@ async function doBackup(reason){
   // 記録が空のときは保存しない（入れ直した直後などに、空の記録で控えを上書きしない）
   if(!sys.state.events.length){backup.skipped='記録が空のため、保存していません';return}
   backup.skipped=null;
-  const c=sys.chain,stamp=new Date().toISOString().replace(/[:.]/g,'-'),name='keirin-v5_'+stamp+'_c'+c+'.json',body=JSON.stringify(sys.exportJSON());
-  backup.size=Buffer.byteLength(body); // 控えの大きさ（6.9.1）：ドライブの受け口（グーグルのアプリスクリプト）は1回に約50MBまで
+  const c=sys.chain,stamp=new Date().toISOString().replace(/[:.]/g,'-'),name='keirin-v5_'+stamp+'_c'+c+'.json',plain=JSON.stringify(sys.exportJSON());
+  // 控えの大きさ（6.9.1）：ドライブの受け口（グーグルのアプリスクリプト）は1回に約50MBまで。大きくなったら縮めて保存する（6.11.0）
+  const P=pack(JSON.parse(plain)),body=P.text;backup.size=Buffer.byteLength(plain);backup.packed=P.packed;backup.sentSize=Buffer.byteLength(body);
   for(const {dir} of backupDirs()){
     try{fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,name),body);
       // 残すのは、新しい10個と、30日分の各日の最後の1個（6.9.1。前は新しい30個だけで、自動取得では1日分も残らなかった）
@@ -131,7 +133,7 @@ async function doBackup(reason){
   try{
     do{again=false;
       // ドライブの控えには、自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
-      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'_c'+sys.chain+'.json',JSON.stringify({...sys.exportJSON(),自動取得:fetcher.diag()}));
+      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'_c'+sys.chain+'.json',pack({...sys.exportJSON(),自動取得:fetcher.diag()}).text);
       if(r.ok){backup.drive={at:new Date().toISOString(),reason};backup.error=null}else{backup.error='ドライブ：'+r.error;log('ドライブ保存：',r.error)}
     }while(again);
   }finally{uploading=false}
@@ -232,7 +234,7 @@ http.createServer(async(req,res)=>{
         doBackup(out.kind).catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/import'){
-        const json=JSON.parse(await readBody(req));
+        const json=unpack(JSON.parse(await readBody(req)));
         log('取り込みを始めます（'+(Array.isArray(json?.races)?json.races.length+'R':Array.isArray(json?.events)?json.events.length+'件':'形式不明')+'）');
         const out=await serial(()=>{
           if(json?.format==='keirin-v5')return restoreFrom(json);
@@ -260,7 +262,7 @@ http.createServer(async(req,res)=>{
         if(!d||!BACKUP_NAME.test(String(name||'')))return send(res,400,{error:'その控えはありません'});
         const file=path.join(d.dir,name);if(!fs.existsSync(file))return send(res,400,{error:'その控えはありません'});
         log('控えから戻します：'+name);
-        const out=await serial(()=>restoreFrom(JSON.parse(fs.readFileSync(file,'utf8'))));
+        const out=await serial(()=>restoreFrom(unpack(JSON.parse(fs.readFileSync(file,'utf8')))));
         doBackup('復元').catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
       }
       return send(res,404,{error:'ありません'});
