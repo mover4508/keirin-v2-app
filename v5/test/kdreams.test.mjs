@@ -173,6 +173,9 @@ test('結果：結果・払戻金の欄から着順と3連複の払戻（同着�
   // 払戻だけ（着順の表の作りが違う）でも確定。払戻がまだなら待ち
   assert.equal(parseResult('<div id="JS_CONTENTS_RESULT"><p>3連複 2=5=7 1,560円 (6)</p></div>').trio[0].pay,1560);
   assert.equal(parseResult('<div id="JS_CONTENTS_RESULT"><p>結果はまだありません</p></div><ul><li>3連複</li><li>2車複</li></ul>').state,'待ち','賭式の切り替えの見出しは払戻ではない');
+  // 結果の欄が無いページでも、前走の表（開催日・着順）を結果と取り違えない
+  const prev='<table class="none"><tr><th>枠番</th><th>車番</th><th>選手名</th><th>開催日 レース</th><th>着順</th></tr><tr class="n1"><td>1</td><td class="num"><span>1</span></td><td class="rider">山田</td><td>12/19 5R</td><td>4</td></tr><tr class="n2"><td>2</td><td class="num"><span>2</span></td><td class="rider">鈴木</td><td>12/19 5R</td><td>1</td></tr><tr class="n3"><td>3</td><td class="num"><span>3</span></td><td class="rider">佐藤</td><td>12/19 5R</td><td>2</td></tr></table>';
+  assert.equal(parseResult('<html>'+prev+'</html>').finish.length,0);
 });
 test('自動取得の照合：同着（3連複が2組）は同着として記録。着順が読めなくても払戻の組で照合',async()=>{
   let clock='2026-12-10T11:20:00Z';const sys=new System(emptyState(clock),{now:()=>clock});

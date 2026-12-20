@@ -216,7 +216,8 @@ export function parseResult(html){
   const root=parse(html),page=textOf(root);
   const sec=find(root,x=>x.attrs.id==='JS_CONTENTS_RESULT')||root;
   const head1=t=>{const r=rows(t).find(r=>cells(r).some(c=>c.tag==='th'));return r?cells(r).map(c=>textOf(c).replace(/\s/g,'')):[]};
-  const table=all(sec,x=>x.tag==='table').find(t=>{const h=head1(t),s=h.join('|');return h.some(x=>x==='着'||x==='着順')&&s.includes('車番')&&!s.includes('場所成績')});
+  // 前走・今場所成績の表（見出しに「着順」「開催日」を含む）は結果の表ではない。結果の欄が見つからないときは、着差・上り・決まり手のある表だけ
+  const table=all(sec,x=>x.tag==='table').find(t=>{const h=head1(t),s=h.join('|');return h.some(x=>x==='着'||x==='着順')&&s.includes('車番')&&!/場所成績|開催日|前走/.test(s)&&(sec!==root||/着差|上り|決まり手/.test(s))});
   const finish=[];
   if(table){
     const rs=rows(table),hi=rs.findIndex(r=>cells(r).some(c=>c.tag==='th'));
