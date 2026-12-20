@@ -29,7 +29,7 @@ test('開催一覧：その日のレースだけ（前日のレースは読ま�
   assert.equal(I.races.length,7);assert.deepEqual(I.races.map(r=>r.round),[1,2,3,4,5,6,7]);
   assert.equal(I.races[0].id,'2026-12-10|豊橋|1');assert.equal(I.races[0].slug,'toyohashi');
   assert.equal(cardURL(I.races[0]),'https://keirin.kdreams.jp/toyohashi/racedetail/4520261209020001/');
-  assert.match(oddsURL(I.races[0]),/\?pageType=odds$/);assert.match(resultURL(I.races[0]),/SHOW_RESULT$/);
+  assert.match(oddsURL(I.races[0]),/\?pageType=odds&kakeshikiType=3renhuku$/);assert.match(resultURL(I.races[0]),/SHOW_RESULT$/);
   assert.deepEqual(I.meetings.map(m=>[m.venue,m.slug,m.date]),[['小倉','kokura','2026-12-10']]);
 });
 test('出走表：選手・級班・成績・印・並び予想・締切・グレード・何日目',()=>{
