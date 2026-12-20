@@ -453,7 +453,9 @@ function gakushu(m0){
   m.append(el('p','note','区分の境目：人気順の確率の合計で '+G.pol.bands.map(x=>pct(x)).join('・')+'　買う帯：'+(G.pol.bandBy==='払戻'?'払戻の荒れ具合（区分と同じ物差し）':'人気順の確率の3等分')+'　買う基準：市場の'+G.pol.tau+'倍以上　点数：'+[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(G.pol.ptsMin?.[i]??1)+'〜'+(G.pol.ptsMax?.[i]??3)).join('・')+'　取りガミ防止：オッズの下がり方を下から'+pct(G.pol.gamiQ??.05)+'まで見込む　学習データの控えめさ：'+G.cfg.smooth));
 }
 function hozon(m){
-  if(S.backup?.size>30e6)m.append(el('p','msg due','記録の控えが'+Math.round(S.backup.size/1e6)+'MBになりました。ドライブの受け口は1回に約50MBまでです。超えるとドライブに保存できなくなるため、このお知らせが出たら伝えてください（送り方を分けます）。'));
+  // 控えの大きさ（6.11.0）：20MBを超えたら自動で縮めて保存する。縮めても約50MBを超えそうなら知らせる
+  if(S.backup?.packed)m.append(el('p','note','記録が'+Math.round(S.backup.size/1e6)+'MBになったため、控えは縮めて保存しています（'+Math.max(1,Math.round(S.backup.sentSize/1e6))+'MB）。戻すときはこれまでどおりです。'));
+  if((S.backup?.sentSize||S.backup?.size)>30e6)m.append(el('p','msg due','控えが'+Math.round((S.backup.sentSize||S.backup.size)/1e6)+'MBになりました。ドライブの受け口は1回に約50MBまでです。このお知らせが出たら伝えてください。'));
   if(S.fetch){m.append(el('h2',null,'自動取得'));fetchBox(m,true)}
   // スマホ内の控えから戻す（ファイルを選ばずに）。入れ直した後など、別の記録の控えがあるときに出る
   const files=S.backup?.files||[];

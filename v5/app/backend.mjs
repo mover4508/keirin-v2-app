@@ -42,7 +42,10 @@ export async function connect(){
     summary:async()=>sum(),
     paste:async text=>{const out=await sys.paste(text);save();return {out,summary:sum()}},
     // 記録があっても復元できる（控えを土台に、今の記録にしかないレース・結果を足す）
-    importJSON:async json=>{let out;if(json?.format==='keirin-v5'){if(sys.state.events.length){const r=System.merge(json,sys.state,{weather:forecast});sys=r.sys;out={restored:sys.state.events.length,added:r.added}}else{sys=System.restore(json,{weather:forecast});out={restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}}else out=sys.importV4(json);save();return {out,summary:sum()}},
+    importJSON:async json=>{let out;
+      // 縮めた控え（6.11.0）は、ブラウザの中でほどく
+      if(json?.format==='keirin-v5-gz'){const ds=new Blob([Uint8Array.from(atob(json.data),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));json=JSON.parse(await new Response(ds).text())}
+      if(json?.format==='keirin-v5'){if(sys.state.events.length){const r=System.merge(json,sys.state,{weather:forecast});sys=r.sys;out={restored:sys.state.events.length,added:r.added}}else{sys=System.restore(json,{weather:forecast});out={restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}}else out=sys.importV4(json);save();return {out,summary:sum()}},
     restoreLocal:async()=>{throw Error('スマホ内の控えからの復元は、ターマックスで動かしているときに使えます。')},
     update:async()=>{throw Error('更新は、ターマックスで動かしているときに使えます。')},
     updateCheck:async()=>{throw Error('新しい版の確認は、ターマックスで動かしているときに使えます。')},
