@@ -146,7 +146,8 @@ export function officialResult(raw,history,at){
   const night=stamp&&pad(stamp[1])+':'+stamp[2]<races[0][2].padStart(5,'0');
   const dates=night?[prev,updated]:[updated,prev];
   const hv=canonVenue(head[1]);
-  const fits=(r,d)=>r.grade===grade&&r.venue===hv&&r.round===+races[0][1]&&r.date===d&&
+  // 同じレースは「日・競輪場・レース番号・選手」で決まる（6.10.4：グレードの書き方の違いで照合できないことがあったため、グレードは比べない）
+  const fits=(r,d)=>r.venue===hv&&r.round===+races[0][1]&&r.date===d&&
     placed.every(m=>[...r.riders,...(r.scratched||[])].some(p=>p.n===+m[2]&&sameName(p.name,m[3])));
   const candidates=history.filter(r=>fits(r,dates[0])).length?history.filter(r=>fits(r,dates[0])):history.filter(r=>fits(r,dates[1]));
   if(candidates.length!==1){
@@ -184,17 +185,18 @@ export function officialResult(raw,history,at){
         throw Error('同着の3連複（'+k+'）を'+(empty?'3連単の払戻':'着順')+'と照合できません。結果表全体を貼り付けてください。');}
     if(empty&&triKeys.size!==new Set(pays.map(p=>key(p[1]))).size)throw Error('着順が空欄で、同着の3連複と3連単の払戻の組が一致しません。払戻金の掲載内容を確認してください。');
   }
-  const special=refund||(!deadheat&&!tieButOne&&(tie||/同着/.test(text)));
+  // 着順が空欄で3連複の払戻が1つ：3連単の払戻の組（1着同着なら2つ以上）がすべて3連複と同じ3車なら、ふつうの結果として照合する（6.10.4）
+  const triSet=new Set(orderedTri.map(m=>key(m[1]))),triNone=/(?:^|\n)\s*3連単\s*[【\[]?\s*未発売/.test(block[4]);
+  const emptyOk=empty&&!refund&&pays.length===1&&((orderedTri.length>=1&&triSet.size===1&&triSet.has(key(pays[0][1])))||(!orderedTri.length&&triNone));
+  const special=refund||(!deadheat&&!tieButOne&&!emptyOk&&(tie||/同着/.test(text)));
   if(!special&&!deadheat&&pays.length!==1)throw Error('3連複の確定払戻を確認できません。');
   if(!special&&!deadheat){
     const winning=key(pays[0][1]);
     if(!race.odds.some(o=>o.k===winning)||!Number.isSafeInteger(+pays[0][2])||+pays[0][2]<100)
       throw Error('3連複の車番または払戻金額を確認できません。');
     if(empty){
-      const ordered=block[4].match(/(?:^|\n)\s*3連単\s*([\s\S]*?)(?=\n\s*(?:[23](?:枠|車|連)|ワイド|■)|$)/);
-      const combinations=[...(ordered?.[1]||'').matchAll(/([1-9]\s*[-ー]\s*[1-9]\s*[-ー]\s*[1-9])\s+\d+\s*円/g)];
-      if(combinations.length!==1||key(combinations[0][1])!==winning)
-        throw Error('着順が空欄で、3連単と3連複の照合ができません。払戻金の掲載内容を確認してください。');
+      // 前は3連単の払戻が1つだけのときしか照合できず、金額の「,」（19,820円）も読めなかった（6.10.4）
+      if(!emptyOk)throw Error('着順が空欄で、3連単と3連複の照合ができません。払戻金の掲載内容を確認してください。');
     }else{
       const top=tieButOne?top3.map(String):[1,2,3].map(rank=>placed.find(m=>+m[1]===rank)?.[2]);
       if(top.includes(undefined)||new Set(top).size!==3)

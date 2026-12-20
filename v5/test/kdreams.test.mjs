@@ -188,3 +188,21 @@ test('自動取得の照合：同着（3連複が2組）は同着として記録
   const d=sys2b.autoResult(ref.id,{state:'確定',finish:[{rank:'1',n:1},{rank:'2',n:2},{rank:'3',n:4},{rank:'3',n:3}],trio:[{k:'1-2-4',pay:300},{k:'1-2-3',pay:410}],trioState:'paid',cancelled:false});
   const res=sys2b.races.get(ref.id).result;assert.equal(res.kind,'deadheat');assert.deepEqual(res.wins.map(w=>w.k),['1-2-4','1-2-3']);
 });
+// ── 6.10.4 KEIRIN.JPの結果表：着順がまだ空欄で、1着同着（3連単の払戻が2つ・金額に「,」）。3連複の払戻は1つ → ふつうの結果として照合
+test('結果表の貼り付け：着順が空欄で1着同着（3連単が2つ）でも、3連複の払戻が1つなら照合する（12/20 豊橋1R）',async()=>{
+  let clock='2026-12-20T01:30:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const card=CARD.replace('2026年12月10日 レース詳細','2026年12月20日 レース詳細').replace('12/10（水） 2日目','12/20（日） 2日目').replace('投票締切 20:52','投票締切 11:02')
+    .replace('大浦 彩瑛','鮒田 一郎').replace('松井 優佳','根本 二郎').replace('山口 真未','林 三郎').replace('普久原 唯','竹内 四郎').replace('高木 佑真','菅田 五郎').replace('田中 月菜','利川 六郎').replace('佐藤 水菜','樋口 七郎');
+  const ref={code:'4520261219020001',slug:'toyohashi'},c=parseCard(card,ref);
+  const o=parseOdds(ODDS,c.riders.map(r=>r.n));await sys.autoRace(c,o,{});
+  assert.equal(sys.races.get('2026-12-20|豊橋|1').close,'2026-12-20T11:02:00+09:00');
+  clock='2026-12-20T02:15:00Z';
+  const page=F('toyohashi1-2026-12-20-result-noranks-deadheat1st.txt');
+  const out=await sys.paste(page),it=out.items[0];
+  assert.equal(it.state,'照合',it.error);
+  const res=sys.races.get('2026-12-20|豊橋|1').result;assert.equal(res.kind,'normal');assert.equal(res.k,'2-3-6');assert.equal(res.pay,2530);
+  // 3連単の組が3連複と違う3車なら、照合しない
+  let c2='2026-12-20T01:30:00Z';const sys2=new System(emptyState(c2),{now:()=>c2});await sys2.autoRace(c,o,{});c2='2026-12-20T02:15:00Z';
+  await assert.rejects(()=>sys2.paste(page.replace('6-2-3\t18,250円','6-2-4\t18,250円')),/着順が空欄/);
+  assert.equal(sys2.races.get('2026-12-20|豊橋|1').result,undefined);
+});
