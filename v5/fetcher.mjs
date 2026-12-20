@@ -33,7 +33,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   // 読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）
   if(st.parser!==K.PARSER){for(const x of Object.values(st.races)){for(const k of ['cardFails','cardError','cardNet','predFails','skip','fails','nextTry','resultError','oddsWait','nextOdds'])delete x[k];
       if(x.skip==null&&!x.close)delete x.cardAt}
-    st.parser=K.PARSER;st.oddsOk=false;st.resultOk=false;st.resultNgSaved=false}
+    st.parser=K.PARSER;st.parserAt=now();st.oddsOk=false;st.resultOk=false;st.resultNgSaved=false;st.errors=[];
+    // 前の読み取りの版で読めなかった見本は、もう直した後のものなので消す（6.12.1。残すと控えに約20万字ずつ入り続けた）
+    try{for(const f of fs.readdirSync(SAMPLES).filter(f=>f.startsWith('ng-')))fs.unlinkSync(path.join(SAMPLES,f))}catch{}}
   const cards=new Map(),cardHtml=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
   let busy=false,timer=null,lastReq=0;
   function load(){try{const s=JSON.parse(fs.readFileSync(FILE,'utf8')),cfg={...FETCH_DEFAULTS,...(s.cfg||{})};for(const [k,[lo,hi]] of Object.entries(BOUNDS))if(!(cfg[k]>=lo&&cfg[k]<=hi))cfg[k]=FETCH_DEFAULTS[k];return {...fresh(),...s,cfg}}catch{return fresh()}}
@@ -203,7 +205,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   function diag(){
     const out={status:status(),samples:[]};
     // 控えに入れるのは、2日以内の「読めなかった」見本だけ（6.10.5。出走表・オッズ・結果は実物で読めることを確かめたので、読めた見本は入れない。控えが毎回約40万字大きくなっていた）
-    try{const lim=Date.parse(now())-2*864e5;
+    try{const lim=Math.max(Date.parse(now())-2*864e5,st.parserAt?Date.parse(st.parserAt):0);
       for(const f of fs.readdirSync(SAMPLES).filter(f=>/^ng-[a-z]+\.html$/.test(f))){const p=path.join(SAMPLES,f);if(fs.statSync(p).mtimeMs<lim)continue;out.samples.push({name:f,html:fs.readFileSync(p,'utf8').slice(0,100000)})}}catch{}
     return out;
   }

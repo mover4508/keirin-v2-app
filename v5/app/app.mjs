@@ -128,9 +128,9 @@ function todayBox(m){
   const now=Date.parse(S.now),next=S.pending.filter(v=>v.close&&Date.parse(v.close)>now).sort((a,b)=>Date.parse(a.close)-Date.parse(b.close))[0];
   const box=el('section','today');box.append(el('h3',null,'今日（'+day.slice(5).replace('-','/')+'）'));
   const nums=el('div','nums three');
-  for(const [label,val,cls] of [['予想（購入）',list.length+'R（'+list.filter(v=>v.tickets.length).length+'）',''],['的中',T.n?T.hit+'／'+T.n+'R':'—',''],['収支',T.n?signed(T.net):'—',T.n?(T.net>=0?'plus':'minus'):'']]){const b=el('div','num '+cls);b.append(el('b',null,val),el('span',null,label));nums.append(b)}
+  for(const [label,val,cls] of [['買う',list.filter(v=>v.tickets.length).length+'R',''],['的中',T.n?T.hit+'／'+T.n+'R':'—',''],['収支',T.n?signed(T.net):'—',T.n?(T.net>=0?'plus':'minus'):'']]){const b=el('div','num '+cls);b.append(el('b',null,val),el('span',null,label));nums.append(b)}
   box.append(nums);
-  box.append(el('p','line',[T.n?'回収率 '+pct(T.back/T.stake):null,'結果待ち '+pend.length+'R',next?'次の締切 '+hm(next.close)+' '+next.venue+next.round+'R（あと'+ago(Math.round((Date.parse(next.close)-now)/6e4))+'）':null].filter(Boolean).join('・')));
+  box.append(el('p','line',[T.n?'回収率 '+pct(T.back/T.stake):null,'予想 '+list.length+'R',S.fetch?.cfg?.enabled?null:'結果待ち '+pend.length+'R',next?'次の締切 '+hm(next.close)+' '+next.venue+next.round+'R（あと'+ago(Math.round((Date.parse(next.close)-now)/6e4))+'）':null].filter(Boolean).join('・')));
   m.append(box);
 }
 // 結果の1行（6.7.1）：タップすると詳しいカードを開く（開いた時に作る）
