@@ -33,10 +33,10 @@ function step(r,B){
   const histF=B.hist.filter(x=>x.fav!=null).map(x=>({field:x.field,h:x.fav}));
   // 荒れの見込み（6.10.0）：結果が荒れ寄り（払戻がそれまでの上位3分の1）になる確率。同じ車立ての過去レースで並べて区分する
   const are=oP?oP[2]:null,histA=B.hist.filter(x=>x.are!=null).map(x=>({field:x.field,h:x.are}));
-  const clsH=classify(ctx.h,B.hist,ctx.field,B.seed,B.pol.typeQ,N.hist),tb=B.pol.typeBasis||'1番人気の配当';
-  const cls=tb==='荒れの見込み'&&are!=null&&histA.length>=N.hist?{...classify(are,histA,ctx.field,null,B.pol.typeQ,N.hist),by:'荒れの見込み',value:are}
-    :tb==='荒れ具合'&&o!=null&&histO.length>=N.hist?{...classify(o,histO,ctx.field,null,B.pol.typeQ,N.hist),by:'荒れ具合',value:o}
-    :tb==='1番人気の配当'&&histF.length>=N.hist?{...classify(ctx.fav,histF,ctx.field,null,B.pol.typeQ,N.hist),by:'1番人気の配当',value:ctx.fav}
+  const clsH=classify(ctx.h,B.hist,ctx.field,B.seed,B.pol.typeQ,N.hist,B.pol.typeWin||0),tb=B.pol.typeBasis||'1番人気の配当';
+  const cls=tb==='荒れの見込み'&&are!=null&&histA.length>=N.hist?{...classify(are,histA,ctx.field,null,B.pol.typeQ,N.hist,B.pol.typeWin||0),by:'荒れの見込み',value:are}
+    :tb==='荒れ具合'&&o!=null&&histO.length>=N.hist?{...classify(o,histO,ctx.field,null,B.pol.typeQ,N.hist,B.pol.typeWin||0),by:'荒れ具合',value:o}
+    :tb==='1番人気の配当'&&histF.length>=N.hist?{...classify(ctx.fav,histF,ctx.field,null,B.pol.typeQ,N.hist,B.pol.typeWin||0),by:'1番人気の配当',value:ctx.fav}
     :{...clsH,by:'混戦度',value:ctx.h};
   const tags={...ctx.tagsBase,type:cls.type};
   const trace=B.meta.predict(logs,r,tags),q=trace.q;

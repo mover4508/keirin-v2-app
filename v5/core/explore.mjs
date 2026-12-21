@@ -85,7 +85,7 @@ const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率�
 // 区分の決め方の候補（6.7.0で「1番人気の配当」を加えた）
 export const PICK_MODES=['帯で来やすい順','来やすい順','帯'];
 export const TYPE_BASES=['荒れの見込み','1番人気の配当','混戦度','荒れ具合'];
-export const POLICY_KINDS=['pick','gpick','basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','buyBand'];
+export const POLICY_KINDS=['pick','gpick','basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','buyBand','win'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
 export function proposePolicy(pol,r,focus={},step=1,mv={}){
   const E=mv.edge??.05,TF=mv.tau??1.1,GF=mv.gami??2;
@@ -116,6 +116,9 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   if(kind==='buy'){const old=next.buyProb||'組み合わせ';next.buyProb=old==='組み合わせ'?'予想':'組み合わせ';return {value:next,change:'買うための確率 「'+old+'」→「'+next.buyProb+'」'}}
   if(kind==='star'){const old=next.starBasis||'期待値',opts=STAR_BASES.filter(x=>x!==old);next.starBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'②自信度★の元 「'+old+'」→「'+next.starBasis+'」'}}
   if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
+  // 6.14.0 区分の境目を決める履歴の長さ（直近のR数。0＝全部）。0→60R から始め、±(段の大きさ×30R)。天井なし
+  if(kind==='win'){const old=next.typeWin||0,d=Math.max(30,Math.round(30*step)),v=old===0?(sign>0?60:0):Math.max(0,old+sign*d);if(v===old)return again();next.typeWin=v;
+    const t=v=>v?'直近'+v+'R':'全部';return {value:next,change:'区分の境目を決める履歴 '+t(old)+'→'+t(v)}}
   // 点数の上限：初めの値3点（指針Ver.6）。天井なし（1点以上）
   if(kind==='cap'){const old=next.ptsCap??3,d=sign*Math.max(1,Math.round(step)),v=Math.max(1,old+d);if(v===old)return again();next.ptsCap=v;
     next.ptsMin=(next.ptsMin||[1,1,1,1,1]).map(x=>Math.min(v,x));next.ptsMax=(next.ptsMax||[3,3,3,3,3]).map(x=>Math.min(v,x));
@@ -148,10 +151,10 @@ export function policyOutcome(derived,pol,ids){
   for(const [id,d] of derived){
     if(!d||d.error)continue;
     const tb=pol.typeBasis||'1番人気の配当';
-    const o=d.o!=null&&tb==='荒れ具合'&&histO.length>=N.hist?classify(d.o,histO,d.field,null,tq,N.hist).type:null;
-    const fv=d.fav!=null&&tb==='1番人気の配当'&&histF.length>=N.hist?classify(d.fav,histF,d.field,null,tq,N.hist).type:null;
-    const ar=d.are!=null&&tb==='荒れの見込み'&&histA.length>=N.hist?classify(d.are,histA,d.field,null,tq,N.hist).type:null;
-    const type=ar||o||fv||classify(d.h,histH,d.field,SEED,tq,N.hist).type;
+    const o=d.o!=null&&tb==='荒れ具合'&&histO.length>=N.hist?classify(d.o,histO,d.field,null,tq,N.hist,pol.typeWin||0).type:null;
+    const fv=d.fav!=null&&tb==='1番人気の配当'&&histF.length>=N.hist?classify(d.fav,histF,d.field,null,tq,N.hist,pol.typeWin||0).type:null;
+    const ar=d.are!=null&&tb==='荒れの見込み'&&histA.length>=N.hist?classify(d.are,histA,d.field,null,tq,N.hist,pol.typeWin||0).type:null;
+    const type=ar||o||fv||classify(d.h,histH,d.field,SEED,tq,N.hist,pol.typeWin||0).type;
     const sb=pol.starBasis||'期待値';let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;
     if(d.lite&&type){
       const all=pools.get('all')||[],dmed=all.length>=N.drift?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;

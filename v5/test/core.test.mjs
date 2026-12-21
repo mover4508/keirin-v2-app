@@ -1015,3 +1015,12 @@ test('回収率を最重視（6.13.0）：的中が減っても回収率と収�
   const fewer=new Map(ids.map((id,i)=>[id,{hit:false,profit:-200,stake:200}]));
   const c2=comparePolicy(base,fewer,ids,'rate');assert.ok(c2.candOnly>c2.baseOnly);assert.ok(!better(c2),'収支が下回る');assert.ok(c2.p>.5,'収支の差の大きさでは良くない');
 });
+// 6.14.0：区分の境目を決める履歴の長さ（直近のR数。0＝全部）も変数。探索ループが動かす
+test('区分の境目を決める履歴の長さ（6.14.0）：直近だけで境目を決められ、既定は全部。探索ループの案にもなる',()=>{
+  const hist=[...Array.from({length:60},(_,i)=>({field:7,h:i})),...Array.from({length:30},(_,i)=>({field:7,h:100+i}))];
+  const all=classify(105,hist,7,null,[1/3,2/3],9),rec=classify(105,hist,7,null,[1/3,2/3],9,30);
+  assert.equal(all.type,'荒れ');assert.equal(rec.type,'堅め','直近30Rだけなら、105は低い方');assert.match(rec.basis,/直近30R/);
+  assert.equal(policyDefaults.typeWin,0);
+  let n=0;for(let i=0;i<4000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/区分の境目を決める履歴/.test(c.change)){n++;assert.ok(c.value.typeWin>=0)}}
+  assert.ok(n>10,String(n));
+});
