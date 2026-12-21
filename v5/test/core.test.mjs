@@ -352,7 +352,7 @@ test('区分の決め方の比較は、的中ではなく「区分と結果の�
   // 6.10.0：買う区分が一部（荒れ専門）なら、区分の決め方は買ったレースの的中率と回収率で比べる
   assert.equal(compareMode(policyDefaults,{...policyDefaults,typeBasis:'荒れ具合'}),'rate');
   const cmp=comparePolicy(base,cand,['a','b','c'],mode);assert.equal(cmp.candOnly,2);assert.equal(cmp.baseOnly,0);assert.ok(better(cmp));
-  assert.equal(compareMode(policyDefaults,{...policyDefaults,tau:1.1}),'hit');
+  assert.equal(compareMode(policyDefaults,{...policyDefaults,tau:1.1}),'rate','6.13.0：回収率を最重視。買い方の案は収支で比べる');
   const p=proposePolicy(policyDefaults,rng(4),only('type'));assert.match(p.change,/区分の決め方/);
 });
 
@@ -783,25 +783,25 @@ test('既定の変更：後検証に登録し、同じ変数の案は外し、�
   const st=structuredClone(s1.state);delete st.loop.applied;
   const OLD={堅め:'堅め',標準:'標準',荒れ:'荒れ'};
   st.loop.trials=[{kind:'policy',value:{...policyDefaults,buyBand:{...OLD,荒れ:'標準'}},change:'「荒れ」の区分で買う帯 「荒れ」→「標準」',since:1},
-    {kind:'policy',value:{...policyDefaults,buyBand:OLD,ptsCap:4},change:'点数の上限 3→4',since:1},{kind:'model',value:{},change:'予想の案',since:1}];
+    {kind:'policy',value:{...policyDefaults,buyBand:OLD,tau:1.3},change:'基準 1→1.3',since:1},{kind:'model',value:{},change:'予想の案',since:1}];
   const s2=new System(st,{now:()=>'2026-12-01T00:00:00Z'}),L=s2.state.loop;
   assert.ok(L.applied.includes('6.6.0'));
   assert.equal(L.trials.length,2,'買う帯を動かす案は外す');
-  assert.deepEqual(L.trials.find(t=>t.change.startsWith('点数')).value.buyBand,policyDefaults.buyBand,'ほかの案は新しい既定に合わせる');
+  assert.deepEqual(L.trials.find(t=>t.change.startsWith('基準')).value.buyBand,policyDefaults.buyBand,'ほかの案は新しい既定に合わせる');
   const post=L.post.find(a=>a.change.includes('6.6.0'));assert.ok(post&&!post.done);assert.deepEqual(post.prev.buyBand,OLD);assert.deepEqual(post.value.buyBand,policyDefaults.buyBand);
   const s3=new System(structuredClone(s2.state),{now:()=>'2026-12-01T00:00:00Z'});
   assert.equal(s3.state.loop.post.filter(a=>a.change.includes('6.6.0')).length,1,'2回目は登録しない');
   // 新しく入れたとき（記録なし）は登録しない
   const s4=new System(emptyState('2026-12-01T00:00:00Z'));assert.ok(s4.state.loop.applied.includes('6.6.0'));assert.ok(!(s4.state.loop.post||[]).length);
-  // 買う帯だけが違う案は的中の数と収支で比べる
-  assert.equal(compareMode({...policyDefaults,buyBand:OLD},policyDefaults),'hit');
+  // 買う帯だけが違う案も収支で比べる（6.13.0 回収率を最重視）
+  assert.equal(compareMode({...policyDefaults,buyBand:OLD},policyDefaults),'rate');
 });
 test('見送りなし：どのレースも1点以上買い、結果は的中か不的中になる（12/17 四日市4R）',async()=>{
   const pre=fs.readFileSync(new URL('./fixtures/yokkaichi4-2026-12-17-twolines.txt',import.meta.url),'utf8');
   const page=fs.readFileSync(new URL('./fixtures/yokkaichi4-2026-12-17-result-night.txt',import.meta.url),'utf8');
   let clock='2026-12-17T12:30:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
   await sys.paste(pre);const race=sys.races.get('2026-12-17|四日市|4');
-  assert.ok(race.frozen.tickets.length>=1);if(race.frozen.tickets.length)assert.equal(race.frozen.mode,'来やすい順');
+  assert.ok(race.frozen.tickets.length>=1);if(race.frozen.tickets.length)assert.equal(race.frozen.mode,'帯で来やすい順');
   clock='2026-12-17T23:19:00Z';const it=(await sys.paste(page)).items[0];
   assert.equal(it.state,'照合',it.error);assert.ok(['的中','不的中'].includes(it.race.status));
   assert.ok(it.race.review.length>=1&&!it.race.review[0].skip);
@@ -940,16 +940,18 @@ test('6.8.1：荒れ見込みの較正は順位を変えない（ロジスティ
   let n=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i),{buyBand:5});if(/の区分で買う帯/.test(c.change)){n++;assert.ok(/「荒れ」の区分/.test(c.change)&&!/「堅め」の区分|「標準」の区分/.test(c.change),c.change)}}
   assert.ok(n>30,String(n));
 });
-test('的中優先（6.8.2）：既定は帯を問わず来やすい順に上限まで。取りガミ防止は守る。探索ループは帯の選び方と行き来できる',()=>{
-  assert.equal(policyDefaults.pickMode,'来やすい順');
-  for(let i=0;i<30;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(i+j)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
-    const d=decide(ctx,q,'荒れ',policyDefaults,1,3);assert.equal(d.mode,'来やすい順');assert.ok(d.tickets.length>=1&&d.tickets.length<=3);
-    const top=[...q.keys()].filter(j=>ctx.odds[j]<9999).sort((a,b)=>q[b]-q[a]).slice(0,3).map(j=>ctx.keys[j]);
-    for(const t of d.tickets)assert.ok(top.includes(t.k)||d.tickets.length<3,'来やすい上位から');
+test('回収率を最重視（6.13.0）：既定は買う帯（荒れの区分は中穴＝標準の配当）の組から来やすい順に2点。取りガミ防止は守る。探索ループは3つの選び方を行き来する',()=>{
+  assert.equal(policyDefaults.pickMode,'帯で来やすい順');assert.equal(policyDefaults.ptsCap,2);assert.equal(policyDefaults.buyBand.荒れ,'標準');
+  let banded=0;
+  for(let i=0;i<30;i++){const r=fake(i,7),ctx0=context(r,null),q=ctx0.pm.map((p,j)=>p*(1+.5*Math.sin(i+j)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
+    const pays=ctx0.odds.filter(o=>o<9999).map(o=>o*100).sort((a,b)=>a-b),ctx={...ctx0,cuts:[pays[Math.floor(pays.length/3)],pays[Math.floor(2*pays.length/3)]],dmed:1};
+    const d=decide(ctx,q,'荒れ',policyDefaults,1,3);assert.equal(d.mode,'帯で来やすい順');assert.equal(d.band,'標準');assert.ok(d.tickets.length>=1&&d.tickets.length<=2);
+    const inBand=[...q.keys()].filter(j=>ctx.odds[j]<9999&&payClass(ctx.odds[j]*100,ctx.cuts)===1).sort((a,b)=>q[b]-q[a]);
+    if(inBand.length>=2){banded++;assert.deepEqual(d.tickets.map(t=>t.k),inBand.slice(0,2).map(j=>ctx.keys[j]),'中穴の配当の組の中で来やすい順')}
     for(const t of d.tickets)assert.ok(t.odds*1>d.tickets.length,'取りガミ防止')}
-  let a=0,b=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/買い目の選び方/.test(c.change)){a++;assert.equal(c.value.pickMode,'帯')}
-    const c2=proposePolicy({...policyDefaults,pickMode:'帯'},rng(i));if(/買い目の選び方/.test(c2.change)){b++;assert.equal(c2.value.pickMode,'来やすい順')}}
-  assert.ok(a>10&&b>10);
+  assert.ok(banded>20);
+  const seen={};for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/買い目の選び方/.test(c.change)){seen[c.value.pickMode]=(seen[c.value.pickMode]||0)+1;assert.notEqual(c.value.pickMode,'帯で来やすい順')}}
+  assert.ok(seen['来やすい順']>5&&seen['帯']>5,JSON.stringify(seen));
 });
 test('6.8.3：取りガミ防止の見込み幅は25％。取りガミ防止のしかた（減らす／最大）も変数で、どちらも取りガミにならない',()=>{
   assert.equal(policyDefaults.gamiQ,.25);assert.equal(policyDefaults.gamiPick,'減らす');
@@ -1001,4 +1003,15 @@ test('自動取得の後は、貼り直しを勧めない（6.12.2）',()=>{
   const k=A.plan.find(x=>x.name==='予想の時刻（自動取得）');assert.ok(k);assert.equal(k.check,'○');assert.match(k.actual,/5分前/);
   assert.equal(A.plan.find(x=>x.name==='貼る時刻').actual,'締切の中央90分前・直前は0/10R','貼る時刻は貼り付けのレースだけ');
   assert.match(who(pdca([...paste,...auto,mk(30,80,false)],{gap:24,sim:false})),/貼り直す/,'自動取得の後にも早く貼ったなら勧める');
+});
+// 6.13.0：回収率を最重視。収支で比べるときは的中率を条件にせず、回収率と収支の両方が上回ること。点数が少ないだけで勝たないよう、収支の差の大きさでも確かめる
+test('回収率を最重視（6.13.0）：的中が減っても回収率と収支が上回れば良い案。外れで点数が少ないだけでは確率が下がらない',()=>{
+  const ids=Array.from({length:40},(_,i)=>'r'+i);
+  // 比較案：的中は少ないが、当たると配当が大きい
+  const base=new Map(ids.map((id,i)=>[id,{hit:i%3===0,profit:i%3===0?200:-300,stake:300}]));
+  const cand=new Map(ids.map((id,i)=>[id,{hit:i%8===0,profit:i%8===0?2800:-200,stake:200}]));
+  const c=comparePolicy(base,cand,ids,'rate');assert.ok(c.candHitRate<c.baseHitRate);assert.ok(c.candROI>c.baseROI&&c.candProfit>c.baseProfit);assert.ok(better(c),'的中率が下がっても良い案');
+  // 点数を減らすだけ（外れで100円ずつ得をし、当たりを落とす）：勝ち負けの数では勝っても、収支の差の大きさで確かめる
+  const fewer=new Map(ids.map((id,i)=>[id,{hit:false,profit:-200,stake:200}]));
+  const c2=comparePolicy(base,fewer,ids,'rate');assert.ok(c2.candOnly>c2.baseOnly);assert.ok(!better(c2),'収支が下回る');assert.ok(c2.p>.5,'収支の差の大きさでは良くない');
 });

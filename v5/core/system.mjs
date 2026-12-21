@@ -20,7 +20,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.12.3';
+export const VERSION='6.13.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -90,7 +90,11 @@ export function emptyState(now=new Date().toISOString()){
 const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data:ev.data}));
 
 // 版の更新で変えた既定（後検証に登録する）
-const DEFAULT_CHANGES=[{id:'6.10.0',key:'typeBasis',prev:'1番人気の配当',
+const DEFAULT_CHANGES=[{id:'6.13.0',key:'pickMode',prev:'来やすい順',
+  change:'買い目の選び方の既定の変更（Ver.6.13.0）：荒れのレースは中穴（標準の配当）の組から来やすい順に買う（利用者の指示「回収率を最重視」。記録107Rの再現で、来やすい順3点 回収率94%→中穴3点 99%）'},
+  {id:'6.13.0-点数',key:'ptsCap',prev:3,
+  change:'点数の上限の既定の変更（Ver.6.13.0）：3点→2点（利用者の指示「回収率を最重視」。記録107Rの再現で、中穴3点 回収率99%→2点 109%）'},
+  {id:'6.10.0',key:'typeBasis',prev:'1番人気の配当',
   change:'区分の決め方の既定の変更（Ver.6.10.0）：結果が荒れ寄り（払戻がそれまでの上位3分の1）になる確率（荒れの見込み）を、同じ車立ての過去レースで3等分して決める（利用者の指示「確実性を完璧に」。記録の再現で、荒れの区分で買ったレースの的中33→38・回収率75%→88%、本当に荒れた割合は39%のまま）'},
   {id:'6.6.0',key:'buyBand',prev:{堅め:'堅め',標準:'標準',荒れ:'荒れ'},
   change:'買い方の既定の変更（Ver.6.6.0）：区分より1段人気寄りの帯から買う（標準の区分は「堅め」、荒れの区分は「標準」の帯。記録239Rの再現で回収率62%→89%）'},
@@ -489,7 +493,7 @@ export class System{
       {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
       {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限は1点＝見送りなし。利用者の決まり）',how:L},
       {name:'購入する区分（利用者の運用：荒れ専門）',value:(P.buyTypes||['荒れ']).join('・'),how:'利用者が決める（探索ループは動かさない）'},
-      {name:'買い目の選び方（来やすい順＝的中優先／帯）',value:P.pickMode||'帯',how:L},
+      {name:'買い目の選び方（帯で来やすい順＝買う帯の配当の組から来やすい順／来やすい順＝帯を問わない／帯）',value:P.pickMode||'帯',how:L+'（回収率で比べる）'},
       {name:'取りガミ防止のしかた（減らす／最大）',value:P.gamiPick||'減らす',how:L},
       {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の割合（区分・結果・買う帯で共通）',value:f(P.typeQ),how:L},
       {name:'買う帯の決め方',value:P.bandBy,how:L},

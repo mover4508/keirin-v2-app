@@ -83,6 +83,7 @@ const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率�
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
 // scaled：その案の大きさが step で決まったか（切り替えの案・決まった倍率の案・端で止まった案は false）。幅を直すときは scaled の案だけを数える（5.14.0）。
 // 区分の決め方の候補（6.7.0で「1番人気の配当」を加えた）
+export const PICK_MODES=['帯で来やすい順','来やすい順','帯'];
 export const TYPE_BASES=['荒れの見込み','1番人気の配当','混戦度','荒れ具合'];
 export const POLICY_KINDS=['pick','gpick','basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','buyBand'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
@@ -102,7 +103,8 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
   // 取りガミ防止のしかた（6.8.3）：減らす⇔最大
   if(kind==='gpick'){const old=next.gamiPick||'減らす';next.gamiPick=old==='減らす'?'最大':'減らす';return {value:next,change:'取りガミ防止のしかた 「'+old+'」→「'+next.gamiPick+'」'}}
   // 買い目の選び方（6.8.2）：来やすい順⇔帯
-  if(kind==='pick'){const old=next.pickMode||'来やすい順';next.pickMode=old==='来やすい順'?'帯':'来やすい順';return {value:next,change:'買い目の選び方 「'+old+'」→「'+next.pickMode+'」'}}
+  // 6.13.0：帯で来やすい順も加えた3つの間で動かす
+  if(kind==='pick'){const old=next.pickMode||'来やすい順',opts=PICK_MODES.filter(x=>x!==old);next.pickMode=opts[Math.floor(r()*opts.length)];return {value:next,change:'買い目の選び方 「'+old+'」→「'+next.pickMode+'」'}}
   if(kind==='type'){const old=next.typeBasis||'1番人気の配当',opts=TYPE_BASES.filter(x=>x!==old);next.typeBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'①区分の決め方 「'+old+'」→「'+next.typeBasis+'」'}}
   // 区分ごとに買う帯（6.5.0）：区分の帯を、ほかの帯に替える（見送りなし＝利用者の決まり）
   // 6.6.0：2つの区分を同時に変える案も出す（1つずつでは、組み合わせで初めて良くなる買い方に届かないため）
@@ -185,7 +187,9 @@ export function comparePolicy(base,cand,ids,mode='hit'){
     if(mode==='rate'){if(y.profit>x.profit)a++;if(x.profit>y.profit)b++}
     else{const X=mode==='agree'?x.agree:x.hit,Y=mode==='agree'?y.agree:y.hit;if(Y&&!X)a++;if(X&&!Y)b++}
     pa+=y.profit;pb+=x.profit;sa+=y.stake??0;sb+=x.stake??0;if(y.stake)ra++;if(x.stake)rb++;if(y.hit)ha++;if(x.hit)hb++}
-  return {n,mode,candOnly:a,baseOnly:b,candProfit:pa,baseProfit:pb,p:signTest(a,b),
+  // 6.13.0 回収率を最重視：収支で比べるときは、外れたレースで点数が少ない方が勝つだけで決まらないよう、1Rごとの収支の差の大きさ（対応のある検定）でも確かめ、大きい方の確率を使う
+  let p=signTest(a,b);if(mode==='rate'){const d=[];for(const id of ids){const x=base.get(id),y=cand.get(id);if(x&&y)d.push(x.profit-y.profit)}p=Math.max(p,pairedLess(d))}
+  return {n,mode,candOnly:a,baseOnly:b,candProfit:pa,baseProfit:pb,p,
     candROI:sa?(pa+sa)/sa:0,baseROI:sb?(pb+sb)/sb:0,candHitRate:ra?ha/ra:0,baseHitRate:rb?hb/rb:0};
 }
 // 比べ方：区分の決め方は「区分と結果の一致」、点数（上限・★ごとの範囲。見送りを含む）は「率」（的中率と回収率）、ほかは的中の数と収支
@@ -194,8 +198,10 @@ export function comparePolicy(base,cand,ids,mode='hit'){
 const skipsOf=p=>Object.entries(p.buyBand||{}).filter(([,b])=>b==='見送り').map(([t])=>t).sort();
 const ptsKey=p=>JSON.stringify([p.ptsCap??3,p.ptsMin||[1,1,1,1,1],p.ptsMax||[3,3,3,3,3],p.starBasis||'期待値',p.buyProb||'組み合わせ',skipsOf(p)]);
 // 区分の決め方（6.10.0）：買う区分が一部だけ（荒れ専門）のときは、買ったレースの的中率と回収率で比べる（区分が変わると買うレースが変わるため。堅め・標準の当たり外れはお金に関わらない）
-export const compareMode=(base,cand)=>(cand.typeBasis||'1番人気の配当')!==(base.typeBasis||'1番人気の配当')?((cand.buyTypes||base.buyTypes||['荒れ']).length<3?'rate':'agree'):ptsKey(cand)!==ptsKey(base)?'rate':'hit';
-export const better=cmp=>cmp.mode==='rate'?cmp.candOnly>cmp.baseOnly&&cmp.candROI>cmp.baseROI&&cmp.candHitRate>=cmp.baseHitRate
+// 6.13.0（利用者の指示「的中率よりも回収率を最重視」）：買い方の案は、区分の決め方（全区分を買うとき）以外はすべて「収支」で比べる（前は帯・選び方などは的中の数）
+export const compareMode=(base,cand)=>(cand.typeBasis||'1番人気の配当')!==(base.typeBasis||'1番人気の配当')&&(cand.buyTypes||base.buyTypes||['荒れ']).length>=3?'agree':'rate';
+// 6.13.0：収支で比べるときは、回収率と収支の両方が上回ること（的中率は条件にしない。前は的中率が下がらないことも求めていた）
+export const better=cmp=>cmp.mode==='rate'?cmp.candOnly>cmp.baseOnly&&cmp.candROI>cmp.baseROI&&cmp.candProfit>cmp.baseProfit
   :cmp.candOnly>cmp.baseOnly&&(cmp.mode==='agree'?cmp.candProfit>=cmp.baseProfit:cmp.candProfit>cmp.baseProfit);
 // 符号検定で、全部が片方の勝ちでも基準を下回れない件数か
 export const cannotPass=(m,alpha)=>binomUpper(m,m,.5)>=alpha;
