@@ -161,6 +161,12 @@ test('スマホ向けの出走表：タブごとの表（基本情報・予想/�
   assert.equal(o.odds.length,35);assert.deepEqual(o.missing,[]);assert.equal(o.votes,2345,'3連複の票数（3連単ではない）');assert.equal(o.at,'2026-12-20T22:55:00+09:00');
   assert.equal(o.odds.find(x=>x.k==='1-2-3').odds,+(1.3+((1*7+2*3+3)%37)*2.1).toFixed(1));
 });
+// ── 6.12.3 ギヤを替えた選手：1つの欄に「前のギヤ・替えた後」が入る（12/21川崎1Rの5番車で読めず、見送りになった）。替えた後を使う
+test('ギヤを替えた選手：前のギヤと替えた後が1つの欄にあっても読み、替えた後を使う（6.12.3）',()=>{
+  const S=F('kdreams-sp-card.html').replace('<td>3.93</td>','<td><span class="before">3.93</span><br><span class="after">4.00</span></td>');
+  const c=parseCard(S,{code:'8520261218030009',slug:'sasebo'});
+  assert.equal(c.riders.length,7);assert.equal(c.riders[0].gear,4,'替えた後のギヤ');assert.equal(c.riders[1].gear,3.92,'ほかの選手はそのまま');
+});
 // ── 6.10.3 結果：スマホ向けのページ（結果・払戻金の欄）。今場所成績の「着順」と取り違えない。払戻は文字の並びでも読む。同着
 test('結果：結果・払戻金の欄から着順と3連複の払戻（同着は2組）。今場所成績の表は使わない',()=>{
   const past='<table class="none"><tr><th>車<br>番</th><th>選手名</th><th>今場所成績<br>日付/種目/着順/上り</th></tr><tr class="n1"><td class="num"><span>1</span></td><td class="rider">山田</td><td>12/18 予選 4着</td></tr></table>';

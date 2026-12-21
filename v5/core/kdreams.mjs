@@ -6,7 +6,7 @@ import {venues} from './venues.mjs';
 
 export const SITE='楽天Kドリームス';
 // 読み取りの版（6.10.1）：変えたら、前の版で読み取れなかったレースを取り直す
-export const PARSER='2';
+export const PARSER='3';
 export const HOST='https://keirin.kdreams.jp';
 export const indexURL=day=>HOST+'/kaisai/'+day.replace(/-/g,'/')+'/';
 const base=r=>HOST+'/'+(r.slug?r.slug+'/':'')+'racedetail/'+r.code+'/';
@@ -64,6 +64,8 @@ function statsFrom(v){
 }
 // スマホ向けのページ（6.10.1、実物で確かめた作り）：div.racecard_table の中に、タブごとの表（基本情報・予想/ギヤ比・連対率・着度数・今場所成績…）が並ぶ。
 // 各表の見出しの名前で列を決め、車番で1人分にまとめる（選手名の列より後ろは、見出しと列が同じ並び。枠番は2車で1つの欄のことがあるので数えない）
+// ギヤを替えた選手は「前のギヤ（before）・替えた後（after）」の2つが1つの欄に入る（6.12.3、12/21川崎1Rの5番車で実物を確かめた）。替えた後を使う
+const cellText=c=>{const a=find(c,y=>hasClass(y,'after'));return a?textOf(a):textOf(c)};
 const LABELS={'競走得点':'score','S':'S','B':'B','逃':'nige','捲':'makuri','差':'sashi','マ':'marker','脚':'style','脚質':'style','ギヤ倍数':'gear','ギア倍数':'gear',
   '勝率':'win','2連対率':'top2','3連対率':'top3','1着':'c1','2着':'c2','3着':'c3','着外':'c4'};
 function spRoster(root,why){
@@ -81,7 +83,7 @@ function spRoster(root,why){
         const pm=profile.replace(/\s/g,'').match(/^([^/／]+)[/／](\d{1,2})[/／](\d{1,3})(?:[/／]([A-Z]{1,2}\d?))?/);
         x.pref=pm?.[1]||null;x.age=pm?+pm[2]:null;x.term=pm?+pm[3]:null;if(pm?.[4])x.cls=pm[4].toUpperCase()}
       const tip=cs.find(c=>hasClass(c,'tip'));if(tip){const m=textOf(tip).match(/[◎○▲△×注☆★]/);if(m)x.mark=m[0]}
-      for(let j=hi+1;j<head.length;j++){const cell=cs[ri+(j-hi)];if(!cell)continue;const lab=head[j],v=textOf(cell);
+      for(let j=hi+1;j<head.length;j++){const cell=cs[ri+(j-hi)];if(!cell)continue;const lab=head[j],v=cellText(cell);
         if(LABELS[lab])x['_'+LABELS[lab]]=v;
         // 今場所・前場所・前々場所の成績：着順（1〜9着）を直近の成績として使う（貼り付けの「3回前までの成績」と同じ役目）
         else if(/場所成績/.test(lab))(x._recent||(x._recent=[])).push(...[...v.matchAll(/(?:^|\s)([1-9])着/g)].map(m=>+m[1]))}
@@ -134,7 +136,7 @@ export function parseCard(html,ref={}){
       const pm=profile.replace(/\s/g,'').match(/^([^/／]+)[/／](\d{1,2})[/／](\d{1,3})/);
       const tip=cs.find(c=>hasClass(c,'tip')),mark=tip?textOf(tip).match(/[◎○▲△×注☆★]/)?.[0]||'':'';
       // 17列：決まった並び。合わなければ、級班の列を探して並びを合わせる
-      const after=cs.slice(ci+1).map(textOf);let st=statsFrom(after);
+      const after=cs.slice(ci+1).map(cellText);let st=statsFrom(after);
       if(!st)for(let i=0;i<after.length-16&&!st;i++)if(CLASS.has(clean(after[i]).toUpperCase()))st=statsFrom(after.slice(i));
       if(!st&&!gone)why(n+'番車の成績の列（級班・ギヤ・競走得点・着数・率）を読み取れません。');
       if(list.some(r=>r.n===n))why(n+'番車が重複しています。');

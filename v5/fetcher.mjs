@@ -46,7 +46,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     // 見本は、読み取りに要らない部分（script・style・注記・続く空白）を除いて小さくする
     html=String(html).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'').replace(/<!--(?![^>]*End)[\s\S]*?-->/g,'').replace(/\s{2,}/g,' ');
     // 大きいページは、頭・出走表・オッズの見出し・3連複の欄・結果と払戻を残す（6.10.2。前は頭から10万字で、3連複の欄が切れていた）
-    if(html.length>90000){const part=(re,len)=>{const i=html.search(re);return i<0?'':'\n<!-- 抜き出し -->\n'+html.slice(i,i+len)};
+    if(html.length>90000){const part=(re,len)=>{let i=html.search(re);if(i<0)return '';i=Math.max(0,html.lastIndexOf('<',i));return '\n<!-- 抜き出し -->\n'+html.slice(i,i+len)}; // タグの頭から抜き出す（6.12.3。前は属性の途中から切れて、見本が読めなかった）
       html=html.slice(0,12000)+part(/class="racecard_table/,30000)+part(/class="odds_header/,6000)+part(/id="JS_ODDSCONTENTS_3ren(?:h|p)uku/,30000)+part(/id="JS_CONTENTS_RESULT|class="result_table|class="refund_table/,20000)}
     try{fs.mkdirSync(SAMPLES,{recursive:true});const name=(error?'ng-':'ok-')+kind+'.html';
       fs.writeFileSync(path.join(SAMPLES,name),'<!-- '+now()+' '+(id||'')+' '+(error||'')+' -->\n'+String(html).slice(0,400000));
@@ -218,7 +218,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   function start(every=30000){stop();timer=setInterval(()=>tick().catch(e=>log('自動取得：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),5000)}
   function stop(){if(timer)clearInterval(timer);timer=null}
-  return {tick,status,set,start,stop,diag,_state:()=>st,_jobs:jobs};
+  return {tick,status,set,start,stop,diag,_state:()=>st,_jobs:jobs,_sample:sample};
 }
 // スマホの通知（ターマックスの「Termux:API」が入っているときだけ。無ければ何もしない）
 function defaultNotify(title,content){

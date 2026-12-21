@@ -19,6 +19,7 @@ import {pack,unpack} from './pack.mjs';
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
 const HOME=process.env.KEIRIN_HOME||path.join(os.homedir(),'keirin-data');
+const ALIVE=path.join(HOME,'alive.json'),STOPS=path.join(HOME,'stops.json'),stops=(()=>{try{return JSON.parse(fs.readFileSync(STOPS,'utf8'))}catch{return []}})();
 const SHARED=path.join(os.homedir(),'storage','shared','Documents','競輪予想Ver5');
 const LOOP_MS=+(process.env.KEIRIN_LOOP_MS||15000);
 fs.mkdirSync(HOME,{recursive:true,mode:0o700});
@@ -133,7 +134,7 @@ async function doBackup(reason){
   try{
     do{again=false;
       // ドライブの控えには、自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
-      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'_c'+sys.chain+'.json',pack({...sys.exportJSON(),自動取得:fetcher.diag()}).text);
+      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'_c'+sys.chain+'.json',pack({...sys.exportJSON(),自動取得:fetcher.diag(),サーバーの停止:stops.slice(0,10)}).text);
       if(r.ok){backup.drive={at:new Date().toISOString(),reason};backup.error=null}else{backup.error='ドライブ：'+r.error;log('ドライブ保存：',r.error)}
     }while(again);
   }finally{uploading=false}
@@ -212,7 +213,7 @@ function backupAuto(reason){if(autoTimer)return;const wait=Math.max(0,autoLast+F
   autoTimer=setTimeout(()=>{autoTimer=null;autoLast=Date.now();doBackup(reason).catch(e=>log('保存：',e.message))},wait);autoTimer.unref?.()}
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:backupAuto,now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
-const summary=()=>({...sys.summary(),fetch:fetcher.status(),update,backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied}});
+const summary=()=>({...sys.summary(),fetch:fetcher.status(),update,backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied,stops:stops.slice(0,5)}});
 
 http.createServer(async(req,res)=>{
   try{
@@ -283,8 +284,17 @@ http.createServer(async(req,res)=>{
   const cfg=driveConfig();backup.driveReady=!!cfg;backup.folder=cfg?.folder||null;
   log(cfg?'ドライブ保存：有効（'+cfg.folder+'）':'ドライブ保存：未設定（keirin drive で設定のしかたが出ます）');
 });
+// 6.12.3 止まっていた間の記録：1分ごとに「動いている」印を書く。起動したとき前の印が3分より前なら、その時刻から今までを「止まっていた間」として残す。
+// 止めた（keirin stop・更新）ときは印に「止めた」と書くので、スマホに止められた（終了の記録なし）のと区別できる
+function markAlive(clean){try{fs.writeFileSync(ALIVE,JSON.stringify({at:new Date().toISOString(),pid:process.pid,version:VERSION,clean:!!clean}))}catch{}}
+{let a=null;try{a=JSON.parse(fs.readFileSync(ALIVE,'utf8'))}catch{}
+  const gap=a?.at?Date.now()-Date.parse(a.at):0;
+  if(gap>3*60e3){const how=a.clean?'止めた（keirin stop・更新）':'終了の記録なし（スマホに止められた可能性）';
+    stops.unshift({from:a.at,to:new Date().toISOString(),min:Math.round(gap/60e3),how});stops.splice(20);try{fs.writeFileSync(STOPS,JSON.stringify(stops))}catch{}
+    log('前回は '+new Date(a.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' まで動いていました（約'+Math.round(gap/60e3)+'分止まっていた・'+how+'）')}}
+markAlive();setInterval(()=>markAlive(),60e3).unref();
 // 想定外の失敗でもサーバーを落とさない（記録して動き続ける）
 process.on('uncaughtException',e=>log('想定外の失敗：',e?.stack||e));
 process.on('unhandledRejection',e=>log('想定外の失敗：',e?.stack||e));
-process.on('SIGINT',()=>{save(true);log('記録を保存して終了します');process.exit(0)});
-process.on('SIGTERM',()=>{save(true);process.exit(0)});
+process.on('SIGINT',()=>{save(true);markAlive(true);log('記録を保存して終了します');process.exit(0)});
+process.on('SIGTERM',()=>{save(true);markAlive(true);process.exit(0)});

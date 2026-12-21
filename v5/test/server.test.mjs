@@ -168,3 +168,25 @@ test('サーバー：縮めた控え（スマホ内）から戻せる',async t=>
   const r2=await (await fetch(base+'/api/restore-local',{method:'POST',headers:H,body:JSON.stringify({where:'termux',name:files.at(-1)})})).json();
   assert.ok(!r2.error,r2.error);assert.equal(r2.summary.counts.events,1);
 });
+// 6.12.3：サーバーが止まっていた間を記録する。終了の記録が無ければ「スマホに止められた可能性」、keirin stop・更新なら「止めた」
+test('サーバー：止まっていた間を記録する（6.12.3）',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));
+  const env={...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'600000',PATH:'/nonexistent'};
+  const start=async()=>{const c=spawn(process.execPath,['server.mjs'],{cwd:root,env});let out='';c.stdout.on('data',d=>out+=d);
+    await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());c.on('exit',x=>ng(Error('exit '+x)));setTimeout(()=>ng(Error('起動しない')),5000)});return {c,out:()=>out}};
+  const ago=m=>new Date(Date.now()-m*60e3).toISOString(),A=path.join(home,'alive.json');
+  fs.writeFileSync(A,JSON.stringify({at:ago(60),clean:false}));
+  const s1=await start();t.after(()=>s1.c.kill('SIGKILL'));
+  const base='http://127.0.0.1:'+port,token=fs.readFileSync(path.join(home,'token'),'utf8').trim(),sum=async()=>(await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
+  let S=await sum();assert.equal(S.server.stops.length,1);assert.match(S.server.stops[0].how,/スマホに止められた/);assert.ok(Math.abs(S.server.stops[0].min-60)<=1);
+  assert.match(s1.out(),/約60分止まっていた/);
+  assert.ok(Date.now()-Date.parse(JSON.parse(fs.readFileSync(A,'utf8')).at)<10e3,'起動したら動いている印を書く');
+  s1.c.kill('SIGTERM');await new Promise(r=>s1.c.on('exit',r));
+  const a=JSON.parse(fs.readFileSync(A,'utf8'));assert.equal(a.clean,true,'止めたときは「止めた」と書く');
+  fs.writeFileSync(A,JSON.stringify({...a,at:ago(10)}));
+  const s2=await start();t.after(()=>s2.c.kill('SIGKILL'));
+  S=await sum();assert.equal(S.server.stops.length,2);assert.match(S.server.stops[0].how,/止めた/);
+  s2.c.kill('SIGTERM');await new Promise(r=>s2.c.on('exit',r));
+  const s3=await start();t.after(()=>s3.c.kill('SIGKILL'));
+  S=await sum();assert.equal(S.server.stops.length,2,'すぐ起動し直したとき（3分以内）は数えない');
+});
