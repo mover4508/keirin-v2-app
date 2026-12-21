@@ -36,7 +36,7 @@ export function raceLedger(r,winsOf,closeAt){
   const hit=back>0,mins=closeAt?(Date.parse(closeAt)-Date.parse(r.at))/60e3:null;
   const row={id:r.id,date:r.date,type:f.type,stars:f.stars,P:Math.min(1,Pm),Pq:Math.min(1,f.P??0),plan,stake:f.stake,hit,back,
     sim:f.tickets.map(t=>({p:pmOf(t),pay:t.odds*100})),
-    luck:atOdds-plan,drop:back-atOdds,gami:hit&&back<=f.stake,mins,repaste:r.versions?.length||0};
+    luck:atOdds-plan,drop:back-atOdds,gami:hit&&back<=f.stake,mins,repaste:r.versions?.length||0,fetched:!!r.fetched};
   // 貼り直したレース：同じレースの最初の予想と、数えた予想（締切前の最後）を比べる
   const v0=r.versions?.[0];
   if(v0?.frozen&&w.length){
@@ -62,7 +62,9 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   const n=rows.length,stake=sum(rows,x=>x.stake),plan=sum(rows,x=>x.plan),back=sum(rows,x=>x.back);
   const luck=sum(rows,x=>x.luck),drop=sum(rows,x=>x.drop),hits=rows.filter(x=>x.hit).length,gami=rows.filter(x=>x.gami).length;
   const hc=hitCheck(rows.map(x=>x.P),hits,level);
-  const timed=rows.filter(x=>x.mins!=null),near=gap?timed.filter(x=>x.mins<=gap):[],far=gap?timed.filter(x=>x.mins>gap):[];
+  const timed=rows.filter(x=>x.mins!=null&&!x.fetched),near=gap?timed.filter(x=>x.mins<=gap):[],far=gap?timed.filter(x=>x.mins>gap):[];
+  // 自動取得のレース（6.12.2）：締切の直前に自動で取り直すので、使う人に貼り直しを勧めるのは、自動取得を始めた後にも早い時刻に貼ったレースがあるときだけ
+  const autoTimed=rows.filter(x=>x.mins!=null&&x.fetched),firstAuto=rows.findIndex(x=>x.fetched),recentFar=firstAuto<0?far:far.filter(x=>rows.indexOf(x)>firstAuto);
   const dropOf=a=>{const h=a.filter(x=>x.hit);const atOdds=sum(h,x=>x.back-x.drop);return atOdds?sum(h,x=>x.back)/atOdds:null};
   const typeRows=TYPES3.map(t=>{const a=rows.filter(x=>x.type===t);return {type:t,n:a.length,hits:a.filter(x=>x.hit).length,planHits:sum(a,x=>x.P),
     stake:sum(a,x=>x.stake),plan:sum(a,x=>x.plan),back:sum(a,x=>x.back),luck:sum(a,x=>x.luck),drop:sum(a,x=>x.drop)}});
@@ -108,7 +110,10 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
     {name:'取りガミ',plan:'0回',actual:gami+'回',check:gami?'取りガミ防止の見込みを検証します':'○'},
     {name:'貼る時刻',plan:gap?'締切'+Math.round(gap)+'分前以降':'締切の直前',
       actual:timed.length?'締切の中央'+Math.round(med(timed.map(x=>x.mins)))+'分前・直前は'+near.length+'/'+timed.length+'R':'—',
-      check:'【'+J('repaste').judge.v+'】貼り直したレースで、最初と最後の予想を比べて確かめます（'+J('repaste').n+'）'}
+      check:'【'+J('repaste').judge.v+'】貼り直したレースで、最初と最後の予想を比べて確かめます（'+J('repaste').n+'）'},
+    ...(autoTimed.length?[{name:'予想の時刻（自動取得）',plan:'締切の直前に取り直す',
+      actual:'締切の中央'+Math.round(med(autoTimed.map(x=>x.mins)))+'分前'+(gap?'・'+Math.round(gap)+'分以内は'+autoTimed.filter(x=>x.mins<=gap).length+'/'+autoTimed.length+'R':''),
+      check:autoTimed.every(x=>!gap||x.mins<=gap)?'○':'取り直せなかったレースがあります（自動取得の記録を確かめます）'}]:[])
   ];
   if(lossCheck)kpi.push(lossCheck);
   // ── 評価：日ごと（計画と実績）と、原因の内訳（円）
@@ -126,7 +131,7 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   const focus={basis:1+strength(J('fav')),gami:1+strength(J('drop'))+Math.min(gami,3),bands:1+ws,tau:1,pts:1+ws,rank:1+strength(J('long')),type:1+strength(J('k_fav'))+strength(J('k_more')),bandBy:1+strength(J('k_fav')),buyBand:1+strength(J('fav'))+ws};
   const actions=[];
   const dj=J('drop');
-  if(far.length)actions.push({who:'使う人',text:'締切の直前'+(gap?'（あと'+Math.round(gap)+'分以内）':'')+'に、オッズ表を貼り直す。【'+J('repaste').judge.v+'】'+
+  if(recentFar.length)actions.push({who:'使う人',text:'締切の直前'+(gap?'（あと'+Math.round(gap)+'分以内）':'')+'に、オッズ表を貼り直す。【'+J('repaste').judge.v+'】'+
     (dj&&dj.judge.v!=='追加調査'?'根拠：的中組の払戻は予想時のオッズより下がる傾向（'+dj.n+'、'+pText(dj.p)+'）。':'')+'直前に貼る効果そのものは、貼り直したレースで確かめます。'});
   if(pendingLate)actions.push({who:'使う人',text:'締切を過ぎたレースの結果表を貼る（'+pendingLate+'R）。評価と学習に使います。'});
   if(dj&&dj.p<level||gami)actions.push({who:'システム',text:'取りガミ防止の見込み（締切までのオッズの下がり）を優先して検証'});

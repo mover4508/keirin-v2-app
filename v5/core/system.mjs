@@ -20,13 +20,15 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.12.1';
+export const VERSION='6.12.2';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
 const hm=iso=>iso?jst(iso).slice(11):'—';
 const pct=x=>(100*x).toFixed(1)+'%';
 // 自動取得の出走表とオッズを、貼り付けと同じ形（readRace の結果と同じ項目）にする（6.9.0）
+// 自動取得の結果を取りに行く間（締切の10分後から8分おきに12回＝約2時間）。この間は「結果表を貼る」を勧めない（6.12.2）
+const AUTO_RESULT_MS=120*60e3;
 export function fetchedBase(card,odds,ref,now){
   const active=card.riders.filter(r=>!r.scratched),gs=card.groups,lineOf=n=>gs?1+gs.findIndex(g=>g.includes(n)):'-';
   const rawRiders=active.map(r=>[r.n,r.name,r.score.toFixed(2),r.win,r.top2,r.top3,lineOf(r.n)].join(' ')).join('\n');
@@ -423,7 +425,7 @@ export class System{
       version:f?.version||null,outOfScope:!!f?.outOfScope,
       status:!res?'結果待ち':paid(r)?(!tickets.length?(f?.outOfScope?'購入なし':'見送り'):hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
       result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
-      review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[]};
+      review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[],fetched:!!r.fetched};
     const c=this.closeOf(r);if(c&&r.source==='v5')v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
     // 区分の見込みと当たり外れ：結果の荒れ具合（払戻を、それまでの記録で3等分した位置）と比べる
     const oP=f?.outlook||d?.oP;if(oP)v.outlook=oP.map(x=>Math.round(100*x));
@@ -599,7 +601,7 @@ export class System{
     ];
     // おすすめ：自信度の高い順、同じ★なら★の元の値（期待値など）の高い順
     const recommend=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&open(v)&&!v.outOfScope).sort((x,y)=>y.stars-x.stars||(y.starValue??0)-(x.starValue??0));
-    const gap=this.roundGap(),pendingLate=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&v.close&&Date.parse(v.close)<now).length;
+    const gap=this.roundGap(),pendingLate=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&v.close&&Date.parse(v.close)<now-(v.fetched?AUTO_RESULT_MS:0)).length;
     const binomLower=(n,k,q)=>k>=n?1:1-binomUpper(n,k+1,q),M=this.money();
     // ①区分の当たり外れ（全記録・その時点の学習で分けた区分）。見込みは補正つき（人気薄の過大評価と締切までの下がり）、理論は予想時のオッズのまま。
     const T3=['堅め','標準','荒れ'],kub={M:T3.map(()=>[0,0,0]),n:0,ok:0,ps:[],fav:0,favP:[],live:{n:0,ok:0}};
@@ -624,11 +626,11 @@ export class System{
     {const h=P.hyp.find(x=>x.key==='model'),k=P.plan.find(x=>x.name==='予想の確かさ');if(h&&k)k.check='【'+h.v+'】'+k.check}
     for(const d of diag){const h=d.key&&P.hyp.find(x=>x.key===d.key);if(h)d.text='【'+h.v+'】'+d.text}
     // 貼り直しどき：締切まで1レース分の間隔を切ったのに、早い時刻のオッズのままの予想
-    for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap&&!v.outOfScope}
+    for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap&&!v.outOfScope&&!v.fetched}
     // システム全体のOODA（いまの1周）
     const T=P.check.totals,worstCause=[...P.check.causes].sort((a,b)=>a.yen-b.yen)[0];
     const strong=P.hyp.filter(h=>h.v==='採用'||h.v==='条件付き採用');
-    const ooda={観察:'確定'+T.n+'R（的中'+T.hits+'・理論'+T.planHits.toFixed(1)+'）・結果待ち'+pending.length+'R・貼り直し'+P.do.repaste+'R',
+    const ooda={観察:'確定'+T.n+'R（的中'+T.hits+'・理論'+T.planHits.toFixed(1)+'）・結果待ち'+pending.length+'R・予想し直し'+P.do.repaste+'R',
       状況判断:(worstCause&&worstCause.yen<0?'理論との差が最も大きいもの：'+worstCause.name+'（−'+Math.abs(Math.round(worstCause.yen)).toLocaleString('ja-JP')+'円'+(worstCause.judge?'・'+worstCause.judge.v:'')+'）。':'理論どおり以上。')+
         (strong.length?'根拠のある所見：'+strong.map(h=>h.text+'【'+h.v+'】').join('／'):'根拠のある所見はまだありません'),
       意思決定:P.actions.filter(a=>a.who==='システム').map(a=>a.text).join('／')||'いまの方式を続ける',

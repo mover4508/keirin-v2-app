@@ -358,7 +358,7 @@ function seiseki(m0){
   m.append(t);
   m.append(el('p','note','計画は人が決めた数字ではなく、理論（市場のオッズから出した確率）が基準です。予想の確率は、市場より高い組を選ぶため選んだ買い目では高めに出るので、並べて示します。貼る時刻＝前後のレースの締切の間隔。'));
   m.append(el('h3',null,'実行'));
-  m.append(el('p','note','予想'+PD.do.predictions+'R・確定'+PD.do.settled+'R・結果待ち'+PD.do.pending+'R・貼り直し'+PD.do.repaste+'R'));
+  m.append(el('p','note','予想'+PD.do.predictions+'R・確定'+PD.do.settled+'R・結果待ち'+PD.do.pending+'R・予想し直し'+PD.do.repaste+'R'));
   m.append(el('h3',null,'評価：計画と実績の差（原因ごと）'));
   if(C.totals.n){
     m.append(hBars(C.causes.map(c=>({label:c.name,value:Math.abs(c.yen),cls:c.yen<0?'minus':'plus'})),{format:(v,it)=>(it.cls==='minus'?'−':'+')+Math.round(v).toLocaleString('ja-JP')+'円'}));

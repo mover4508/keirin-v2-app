@@ -990,3 +990,15 @@ test('区分の決め方「荒れの見込み」：結果が荒れ寄りにな�
   const ids=races.map(r=>r.id),o=policyOutcome(B.derived,withPolicyDefaults(policyDefaults),ids);
   assert.ok([...o.values()].length>0);
 });
+// 6.12.2：自動取得を始めた後は、使う人に「オッズ表を貼り直す」を勧めない。予想の時刻は自動取得の行で示す
+test('自動取得の後は、貼り直しを勧めない（6.12.2）',()=>{
+  const mk=(i,mins,fetched)=>({id:'r'+i,date:'2026-12-'+(10+i%10),type:'荒れ',P:.2,plan:100,stake:300,hit:false,back:0,luck:0,drop:0,gami:false,mins,repaste:0,fetched});
+  const paste=Array.from({length:10},(_,i)=>mk(i,90,false)),auto=Array.from({length:5},(_,i)=>mk(20+i,5,true));
+  const who=P=>P.actions.filter(a=>a.who==='使う人').map(a=>a.text).join('／');
+  assert.match(who(pdca(paste,{gap:24,sim:false})),/貼り直す/,'貼り付けだけなら勧める');
+  const A=pdca([...paste,...auto],{gap:24,sim:false});
+  assert.doesNotMatch(who(A),/貼り直す/,'自動取得を始めた後は勧めない');
+  const k=A.plan.find(x=>x.name==='予想の時刻（自動取得）');assert.ok(k);assert.equal(k.check,'○');assert.match(k.actual,/5分前/);
+  assert.equal(A.plan.find(x=>x.name==='貼る時刻').actual,'締切の中央90分前・直前は0/10R','貼る時刻は貼り付けのレースだけ');
+  assert.match(who(pdca([...paste,...auto,mk(30,80,false)],{gap:24,sim:false})),/貼り直す/,'自動取得の後にも早く貼ったなら勧める');
+});

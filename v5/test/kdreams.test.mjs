@@ -94,6 +94,10 @@ test('自動取得で予想→予想し直し→照合（記録の形は貼り�
   assert.equal((await sys.autoRace(c,o2,{})).state,'更新');
   clock='2026-12-10T11:53:00Z';
   assert.equal((await sys.autoRace(c,o2,{})).state,'締切後');
+  {const v=sys.summary().pending.find(x=>x.id===race.id);assert.equal(v.fetched,true);assert.ok(!v.repasteNow,'自動取得のレースに貼り直しどきは出さない（6.12.2）')}
+  clock='2026-12-10T12:30:00Z';
+  assert.ok(!sys.summary().pdca.actions.some(a=>/結果表を貼る/.test(a.text)),'自動取得が結果を取りに行っている間は、結果表を貼るよう勧めない（6.12.2）');
+  clock='2026-12-10T11:53:00Z';
   assert.equal(sys.autoResult(race.id,{state:'待ち'}).state,'待ち');
   clock='2026-12-10T12:10:00Z';
   const r=sys.autoResult(race.id,parseResult(RES));

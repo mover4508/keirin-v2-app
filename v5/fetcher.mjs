@@ -199,7 +199,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     return {cfg:st.cfg,last:st.last,pausedUntil:st.pausedUntil,count:st.count,site:K.SITE,
       today:{races:today.length,withClose:today.filter(x=>x.close).length,predicted:today.filter(x=>sys.races.get(x.id)?.frozen).length,results:list.filter(x=>sys.races.get(x.id)?.result&&x.resultAt).length,skipped:today.filter(x=>x.skip).length},
       next:next?{kind:next.kind,at:new Date(Math.max(next.due,Date.parse(now()))).toISOString(),race:next.x.venue+next.x.round+'R'}:upcoming?{kind:'first',at:new Date(upcoming).toISOString()}:null,
-      events:st.events.slice(0,12),errors:st.errors.slice(0,5),cross:st.cross||null,busy};
+      events:st.events.slice(0,12),errors:st.errors.filter(e=>Date.parse(now())-Date.parse(e.at)<2*864e5).slice(0,5),cross:st.cross||null,busy};
   }
   // ドライブの控えに入れる見本（読み取れなかったページ。次の版で直すため）
   function diag(){
