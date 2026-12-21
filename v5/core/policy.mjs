@@ -50,6 +50,9 @@ export const policyDefaults=Object.freeze({
   // 区分（1番人気の配当などを並べる）・結果（払戻を並べる）・買う帯（払戻の見込み）は同じ割合で分ける（利用者の指示：区分の割合・オッズ・配当の関係をしっかり組み込む）。
   // 例：[1/3,2/3]なら、区分も結果も3分の1ずつ。探索ループはこの1つの割合を動かす
   typeQ:[1/3,2/3],
+  // 6.14.0 区分の境目を決める履歴の長さ（直近のR数。0＝全部）。12/20〜21の自動取得では堅めが約半分・荒れが約2割と偏ったが、
+  //  再現（411R・各レースより前の結果だけ）で 全部 回収率104% ／ 直近60R 90% ／ 100R 96% ／ 150R 98% ／ 200R 100%。全部のまま。探索ループが回収率で確かめる
+  typeWin:0,
   payQ:[1/3,2/3],        // 結果（払戻）の境目の割合。区分の割合（typeQ）といつも同じ（withPolicyDefaults でそろえる）
   starQ:[.2,.4,.6,.8],   // ②自信度★の境目：これまでの★の元の値（期待値など）を並べた時の割合
   starInit:[.9,1,1.15,1.3], // 記録が少ない間の★の境目（★の元が有利さ＝予想÷市場のとき。ほかの元では★3）
@@ -118,12 +121,13 @@ export function outlookP(ctx,{gamma=1,drift=1,cuts}){
 export function outlook(ctx,opt){const P=outlookP(ctx,opt);return P?P[1]+2*P[2]:null}
 // 区分の境目の初めの値（Ver.4の記録87Rの混戦度を3等分した値）。記録がたまれば、その割合（typeQ）で決め直す。
 export const SEED=Object.freeze({all:[.8249,.8625],5:[.8249,.8625],6:[.8249,.8625],7:[.8152,.858],9:[.8621,.8933]});
-export function classify(h,history,field,seed,q=[1/3,2/3],min=9){
-  const same=history.filter(x=>x.field===field).map(x=>x.h);
-  const pool=same.length>=min?same:history.length>=min?history.map(x=>x.h):null;
+export function classify(h,history,field,seed,q=[1/3,2/3],min=9,win=0){
+  // 6.14.0 win：区分の境目を決める履歴の長さ（直近 win R。0＝全部）。取り込み方（貼り付け→自動取得）などで物差しの値の出方が変わっても、境目が追いつくように
+  const cut=a=>win>0?a.slice(-win):a,same=cut(history.filter(x=>x.field===field).map(x=>x.h)),hs=cut(history.map(x=>x.h));
+  const pool=same.length>=min?same:hs.length>=min?hs:null;
   const bounds=pool?[quant(pool,q[0]),quant(pool,q[1])]:(seed?.[field]||seed?.all||SEED.all);
   const type=h<bounds[0]?'堅め':h<bounds[1]?'標準':'荒れ';
-  return {type,bounds,basis:pool?(same.length>=min?'同じ車立て'+same.length+'R':'全車立て'+history.length+'R'):'初期値（Ver.4の記録から計算）'};
+  return {type,bounds,basis:pool?(same.length>=min?'同じ車立て'+same.length+'R':'全車立て'+hs.length+'R')+(win>0?'（直近'+win+'Rまで）':''):'初期値（Ver.4の記録から計算）'};
 }
 // 区分ごとの人気帯（重ならない）。人気順に並べたとき、その組より前にある確率の合計で決める。
 export function bandOf(type,cum,bands){

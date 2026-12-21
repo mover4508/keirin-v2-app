@@ -20,7 +20,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.13.0';
+export const VERSION='6.14.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -183,7 +183,7 @@ export class System{
   kubunScale(){
     const B=this.brain,N=this.pol.minN||policyDefaults.minN,tb=this.pol.typeBasis,key=tb==='荒れの見込み'?'are':'fav',hist=(B.hist||[]).filter(x=>x[key]!=null).map(x=>({field:x.field,h:x[key]}));
     const fields=[...new Set(hist.map(x=>x.field))].sort((a,b)=>a-b);
-    return {by:this.pol.typeBasis,rows:fields.map(fl=>{const n=hist.filter(x=>x.field===fl).length,c=hist.length>=N.hist?classify(0,hist,fl,null,this.pol.typeQ,N.hist):null,p=payCuts(B.kb?.pays||[],fl,this.pol.typeQ,N.pay);
+    return {by:this.pol.typeBasis,rows:fields.map(fl=>{const n=hist.filter(x=>x.field===fl).length,c=hist.length>=N.hist?classify(0,hist,fl,null,this.pol.typeQ,N.hist,this.pol.typeWin||0):null,p=payCuts(B.kb?.pays||[],fl,this.pol.typeQ,N.pay);
       return {field:fl,n,typeCuts:c?c.bounds.map(x=>key==='are'?Math.round(1000*x)/1000:Math.round(x)):null,typeBasis:c?.basis||null,payCuts:p?p.map(Math.round):null}})};
   }
   defaultChanges(){
@@ -495,7 +495,7 @@ export class System{
       {name:'購入する区分（利用者の運用：荒れ専門）',value:(P.buyTypes||['荒れ']).join('・'),how:'利用者が決める（探索ループは動かさない）'},
       {name:'買い目の選び方（帯で来やすい順＝買う帯の配当の組から来やすい順／来やすい順＝帯を問わない／帯）',value:P.pickMode||'帯',how:L+'（回収率で比べる）'},
       {name:'取りガミ防止のしかた（減らす／最大）',value:P.gamiPick||'減らす',how:L},
-      {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の割合（区分・結果・買う帯で共通）',value:f(P.typeQ),how:L},
+      {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の境目を決める履歴（直近のR数）',value:P.typeWin?'直近'+P.typeWin+'R':'全部',how:L},{name:'①区分の割合（区分・結果・買う帯で共通）',value:f(P.typeQ),how:L},
       {name:'買う帯の決め方',value:P.bandBy,how:L},
       {name:'確率の帯の境目',value:f(P.bands)+'（'+P.bandBasis+'）',how:L},
       {name:'帯の中の並べ方',value:P.rankBasis,how:L},{name:'買う基準（市場の何倍以上）',value:f(P.tau),how:L},
