@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createFetcher} from '../fetcher.mjs';
 import {System,emptyState} from '../core/system.mjs';
+import {PARSER} from '../core/kdreams.mjs';
 
 const F=n=>fs.readFileSync(new URL('./fixtures/'+n,import.meta.url),'utf8');
 const CARD=F('kdreams-card-toyohashi1.html'),ODDS=F('kdreams-odds-toyohashi1.html'),RES=F('kdreams-result-toyohashi1.html');
@@ -109,7 +110,7 @@ test('自動取得：読み取りの版が変わったら、前の版で読み�
   fs.writeFileSync(path.join(S.home,'fetch.json'),JSON.stringify({cfg:{enabled:true},parser:'1',races:{'2026-12-10|豊橋|1':{id:'2026-12-10|豊橋|1',venue:'豊橋',round:1,date:'2026-12-10',code:'4520261209020001',slug:'toyohashi',cardFails:3,cardError:'出走表の表を読み取れません。',fails:3,nextTry:'2026-12-10T12:00:00Z'}}}));
   const T=createFetcher({home:S.home,getSys:()=>S.sys,run:fn=>fn(),save:()=>{},now:()=>'2026-12-10T10:00:00Z',fetchImpl:async()=>{},sleep:async()=>{}});
   const x=T._state().races['2026-12-10|豊橋|1'];
-  assert.equal(x.cardFails,undefined);assert.equal(x.nextTry,undefined);assert.equal(T._state().parser,'2');
+  assert.equal(x.cardFails,undefined);assert.equal(x.nextTry,undefined);assert.equal(T._state().parser,PARSER);
   assert.equal(T._jobs()[0]?.kind,'card','出走表を取り直す');
 });
 // 6.12.1：読み取りの版が変わったら、前の版の「読めなかった」見本と失敗の記録を消し、控えにも入れない
@@ -124,6 +125,15 @@ test('自動取得：読み取りの版が変わったら、前の版の読め�
   assert.equal(T.diag().samples.length,0,'版が変わる前の見本は控えに入れない');
   fs.utimesSync(path.join(dir,'ng-odds.html'),new Date('2026-12-10T10:30:00Z'),new Date('2026-12-10T10:30:00Z'));
   assert.equal(T.diag().samples.length,1,'版が変わった後の見本は入れる');
+});
+// 6.12.3：大きいページの見本は、出走表の枠をタグの頭から抜き出す（前は属性の途中から切れて、見本そのものが読めなかった）
+test('自動取得：大きいページの見本は、出走表の枠をタグの頭から抜き出す（6.12.3）',()=>{
+  const S=setup(()=>404);
+  const T=createFetcher({home:S.home,getSys:()=>S.sys,run:fn=>fn(),save:()=>{},now:()=>'2026-12-10T10:00:00Z',fetchImpl:async()=>{},sleep:async()=>{}});
+  const big='<html><head><title>t</title></head><body>'+'<p>あ</p>'.repeat(20000)+'<div id="x" class="racecard_table"><table><tr><th>車番</th></tr></table></div></body></html>';
+  T._sample('card','2026-12-10|豊橋|1',big,'読めません');
+  const txt=fs.readFileSync(path.join(S.home,'fetch-samples','ng-card.html'),'utf8');
+  assert.match(txt,/<!-- 抜き出し -->\n<div id="x" class="racecard_table">/);
 });
 // 6.10.2：通信の失敗は日本語で。3連複のオッズが読めないときは黙らずに知らせ、見本を残す。初めの予想は締切60分前
 test('自動取得：通信の失敗は日本語。オッズが読めなければ知らせる。初めの予想は60分前',async()=>{

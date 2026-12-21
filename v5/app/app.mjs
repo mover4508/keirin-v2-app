@@ -220,6 +220,8 @@ function autoLine(m){
   const F=S.fetch;if(!F?.cfg?.enabled)return;
   const p=el('p','autoline');p.append(el('b',null,'自動取得：入'),' '+(F.next?'次 '+hm(F.next.at)+(F.next.race?' '+F.next.race:'')+' ':'')+'（入・切は保存タブ）');m.append(p);
   const e=F.errors?.[0];if(e&&Date.now()-Date.parse(e.at)<3*3600e3)m.append(el('p','msg due','直近の失敗：'+e.text));
+  // 6.12.3：サーバーが止まっていた間（その間に締切が来たレースは予想できない）
+  const sp=S.server?.stops?.[0];if(sp&&Date.now()-Date.parse(sp.to)<12*3600e3)m.append(el('p','msg due','サーバーが止まっていました：'+hm(sp.from)+'〜'+hm(sp.to)+'（約'+sp.min+'分・'+sp.how+'）。この間に締切のレースは予想できていません。'));
 }
 // 結果待ちのうち、買ったレースだけを1行ずつ（締切が近い順）。買っていないレースは数だけ
 function boughtPending(m){
@@ -531,6 +533,9 @@ function hozon(m){
     toast(r.out.restored!=null?'これまでの記録を復元しました'+(r.out.added?.races||r.out.added?.results?'（今の記録から足したレース '+r.out.added.races+'・結果 '+r.out.added.results+'）':''):'取り込み '+r.out.added+'R（重複 '+r.out.same+'R・読めない '+r.out.skipped.length+'R）')}catch(e){toast(e.message)}};
   m.append(f);
   m.append(el('h2',null,'動作'));
+  if(S.server.stops?.length){m.append(el('p','note','止まっていた間（新しい順）'));const ul=el('ul','plain');
+    for(const x of S.server.stops)ul.append(el('li',null,new Date(x.from).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+'〜'+hm(x.to)+'（約'+x.min+'分・'+x.how+'）'));m.append(ul);
+    m.append(el('p','note','「スマホに止められた可能性」が続くときは、スマホの設定で Termux の電池の使い方を「制限なし」にしてください。'))}
   // 6.6.0：新しい版をすぐ確かめる（合流した直後でも、知らせを待たずに更新できる）
   if(S.server.mode==='ターマックス'){const b=el('button','btn','新しい版を確かめる');
     b.onclick=async()=>{b.disabled=true;b.textContent='確かめています…';
