@@ -94,7 +94,7 @@ const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data
 
 // 版の更新で変えた既定（後検証に登録する）
 const DEFAULT_CHANGES=[{id:'6.17.0',key:'rankBasis',prev:'予想',
-  change:'帯の中の選び方の既定の変更（Ver.6.17.0）：3連単のオッズと見比べて、締切での見込みが高い順に買う（前は3連複で来やすい順。本物の締切5分前のオッズ7レースで、見込みの回収率 約65%→約75%。6.21.0で計算し直した値）'},
+  change:'帯の中の選び方の既定の変更（Ver.6.17.0）：3連単のオッズと見比べて、締切での見込みが高い順に買う（前は3連複で来やすい順。本物の締切5分前のオッズ12レースで、見込みの回収率 約69%→約80%。6.21.0で計算し直した値）'},
   {id:'6.13.0',key:'pickMode',prev:'来やすい順',
   change:'買い目の選び方の既定の変更（Ver.6.13.0）：荒れのレースは中穴（標準の配当）の組から来やすい順に買う（利用者の指示「回収率を最重視」。記録107Rの再現で、来やすい順3点 回収率94%→中穴3点 99%）'},
   {id:'6.13.0-点数',key:'ptsCap',prev:3,
@@ -308,7 +308,7 @@ export class System{
     if(!done.includes('6.21.0-比べ方')){done.push('6.21.0-比べ方');const old=Object.keys(L.scan?.model?.rows||{}).length;if(L.scan)delete L.scan.model;
       // 6.17.0の変更の説明に入れた見込み（76%→84%）は、代わりの値で出したもので高すぎたので、本物の値で計算し直した説明に替える
       for(const a of L.post||[])if(a.byVersion==='6.17.0')a.change=DEFAULT_CHANGES.find(c=>c.id==='6.17.0').change;
-      for(const m of L.metaLog||[])if(m.text?.includes('約76%→約84%'))m.text=m.text.replace(/実物11レースの締切5分前のオッズで、見込みの回収率 約76%→約84%/,'本物の締切5分前のオッズ7レースで、見込みの回収率 約65%→約75%。6.21.0で計算し直した値');
+      for(const m of L.metaLog||[])if(m.text?.includes('約76%→約84%'))m.text=m.text.replace(/実物11レースの締切5分前のオッズで、見込みの回収率 約76%→約84%/,'本物の締切5分前のオッズ12レースで、見込みの回収率 約69%→約80%。6.21.0で計算し直した値');
       if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'予想の案の比べ方を変えた（Ver.6.21.0）。前は「買う組を選ぶための確率」で比べていて、オッズの値がほとんどを占めるため、予想を良くする案かどうかが分からなかった。今は予想だけの外れ具合を、実際の結果で比べる。前の物差しで調べた'+old+'通りは調べ直す'}).slice(-50)}
     // 6.21.0：予想の初めの値の変更も、変えた後の新しい結果で前の値と比べる（学習のループが使い始めた値があるときは、そちらを優先して何もしない）
     if(!done.includes(MODEL_CHANGE.id)){done.push(MODEL_CHANGE.id);
