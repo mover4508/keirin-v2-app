@@ -13,6 +13,8 @@ const base=r=>HOST+'/'+(r.slug?r.slug+'/':'')+'racedetail/'+r.code+'/';
 export const cardURL=r=>base(r);
 // オッズのページは3連複を指定する（6.10.2：指定しないと3連単のページになり、3連複が載っていないことがある）
 export const oddsURL=r=>base(r)+'?pageType=odds&kakeshikiType=3renhuku';
+// 3連単のページ（6.17.0）。票数が3連複の10倍以上あり、来やすさがより正確に出る
+export const tanURL=r=>base(r)+'?pageType=odds&kakeshikiType=3rentan';
 export const resultURL=r=>base(r)+'?pageType=KS_RACE_CARD_PAGE_TYPE_SHOW_RESULT';
 export const meetingURL=m=>HOST+'/'+m.slug+'/racecard/'+m.code+'/';
 
@@ -221,6 +223,57 @@ export function parseOdds(html,cars){
   if(odds.some(o=>!(o.odds>=1)))throw Error('3連複のオッズに1倍未満があります。');
   return {odds,need:list.length,missing:list.filter(k=>!found.has(k)),votes:v?+v[1].replace(/,/g,''):null,
     at:at?at[1]+'-'+pad(at[2])+'-'+pad(at[3])+'T'+pad(at[4])+':'+at[5]+':00+09:00':null,final:/確定オッズ/.test(textOf(header||root).slice(0,400))};
+}
+// 3連単のオッズ（6.17.0）：3人の組ごとに、6通りの着順のオッズの逆数を足して、組の来やすさ（合計1）にする。
+// 作りは2通りを読む。①スマホ向け（取りに行くのはこちら。出走表と同じページに入っている）、②パソコン向け：1着ごとの表で、行と列が2着・3着（足し合わせるので、どちらが2着でも同じ値になる）。
+// 全部の着順がそろい、逆数の合計が控除率から考えておかしくないときだけ使う（そろわなければ使わない。推定で埋めない）
+function tanGrid(sec,cars,out){
+  let idx=-1;
+  for(const t of all(sec,x=>x.tag==='table'&&!all(x,y=>y.tag==='table').length)){
+    const R=rows(t).map(tr=>cells(tr).map(c=>textOf(c).replace(/,/g,'').trim())),data=R.filter(r=>r.length>=cars.length&&/^[1-9]$/.test(r[0])&&cars.includes(+r[0])&&r.slice(1).some(x=>/^\d+\.\d$/.test(x)));
+    if(data.length!==cars.length-1)continue;idx++;
+    const missing=cars.filter(n=>!data.some(r=>+r[0]===n));if(missing.length!==1)continue;
+    const first=missing[0],others=cars.filter(n=>n!==first);
+    for(const r of data){const row=+r[0];let v=r.slice(1);if(v.length>others.length&&v.at(-1)===String(row))v=v.slice(0,-1);
+      if(v.length===cars.length)v=v.filter((_,i)=>cars[i]!==first);if(v.length!==others.length)return false;
+      for(const [i,x] of v.entries()){const col=others[i],ok=/^\d+(?:\.\d+)?$/.test(x);if(col===row){if(ok)return false;continue}if(ok)out.set(first+'>'+col+'>'+row,+x)}}
+  }
+  return idx>=0;
+}
+// スマホ向け（実物で確かめた作り）：1着ごとに1つの表。見出しの行に1着（rowspan）と2着（num_header）が並び、下の行は「3着の見出し・オッズ」の組が2着の順に続く。途中でもう一度、残りの2着の見出しの行が来る
+function tanHeads(sec,out){
+  for(const t of all(sec,x=>x.tag==='table')){let first=null,second=[];
+    for(const tr of rows(t)){const cs=cells(tr);
+      if(cs.length&&cs.every(c=>c.tag==='th')){const n=cs.map(c=>+textOf(c)||0),head=cs.map(c=>hasClass(c,'num_header'));if(!head.some(Boolean))continue;
+        const f=n.filter((_,i)=>!head[i]);if(f.length===1)first=f[0];second=n.filter((_,i)=>head[i]);continue}
+      if(!first||!second.length)continue;let g=0,third=null;
+      for(const c of cs){if(c.tag==='th'){third=+textOf(c)||0;continue}
+        const v=textOf(c).replace(/,/g,''),b=second[g++];if(third&&b&&new Set([first,b,third]).size===3&&/^\d+(?:\.\d+)?$/.test(v))out.set(first+'>'+b+'>'+third,+v);third=null}}}
+}
+export function parseTan(html,cars){
+  const root=parse(html),need=cars.length*(cars.length-1)*(cars.length-2),sec=find(root,x=>/^JS_ODDSCONTENTS_3rentan$/i.test(x.attrs.id||''));
+  // 3連単の欄が無いページでは、ほかの賭式の欄を外して読む
+  const scope=sec||{tag:'#part',attrs:{},children:all(root,x=>x.tag==='table').filter(t=>{for(let p=t.parent;p;p=p.parent)if(/^JS_ODDSCONTENTS_/i.test(p.attrs?.id||''))return false;return true})};
+  let best=new Map();
+  for(const read of [m=>tanHeads(scope,m),m=>tanGrid(scope,cars,m),m=>{for(const t of all(scope,x=>x.tag==='table'))for(const tr of rows(t))for(const x of textOf(tr).matchAll(/(?:^|\s)([1-9])\s*[-－>]\s*([1-9])\s*[-－>]\s*([1-9])\s+(\d+(?:\.\d+)?)(?=\s|$)/g))if(new Set([x[1],x[2],x[3]]).size===3)m.set(x[1]+'>'+x[2]+'>'+x[3],+x[4])}]){
+    // 出走表に無い車番のオッズがあれば、別のレースか出走表の読み違いなので使わない
+    const m=new Map();read(m);if([...m.keys()].some(k=>!k.split('>').every(n=>cars.includes(+n))))return {p:null,n:m.size,need,why:'3連単の車番が出走表と合いません'};
+    if(m.size>best.size)best=m;if(best.size===need)break}
+  if(best.size!==need)return {p:null,n:best.size,need,why:best.size?'3連単のオッズがそろっていません（'+best.size+'/'+need+'通り）':'3連単のオッズの表が見つかりません'};
+  let sum=0;const w={};for(const [k,o] of best){if(!(o>=1))return {p:null,n:best.size,need,why:'3連単のオッズに1倍未満があります'};sum+=1/o;
+    // 9999.9倍は「それ以上」の印なので、来やすさには数えない（来やすく見えすぎないように）
+    const t=k.split('>').map(Number).sort((a,b)=>a-b).join('-');w[t]=(w[t]||0)+(o>=9999?0:1/o)}
+  if(!(sum>1.05&&sum<1.8))return {p:null,n:best.size,need,why:'3連単のオッズの合計が合いません（逆数の合計 '+sum.toFixed(2)+'）'};
+  const idOf=q=>find(root,x=>new RegExp('^JS_ODDS'+q+'_3rentan$','i').test(x.attrs.id||'')),header=find(root,x=>hasClass(x,'odds_header')),st=idOf('STATUS')||(header?byClass(header,'status').find(x=>/3連単/.test(textOf(x))):null),nb=idOf('NUMBER');
+  const ht=(nb?'発売票数 '+textOf(kids(nb,'dd')[0]||nb).replace(/発売票数/,'')+' ':'')+(st?textOf(st):''),v=ht.match(/発売票数\s*[:：]?\s*([\d,]+)/);
+  return {p:Object.fromEntries(Object.entries(w).map(([k,x])=>[k,+(x/sum).toPrecision(5)])),n:best.size,need,sum:+sum.toFixed(3),votes:v?+v[1].replace(/,/g,''):null};
+}
+// 締切後のオッズ（6.17.0）：結果のページにも、確定した3連複・3連単のオッズが載っている。選び方を過去のレースで確かめる材料にする（回数は増えない）。
+// 3連複の全部の組と、3連単の全部の着順がそろったときだけ返す
+export function closingOdds(html,cars){
+  let o,t;try{o=parseOdds(html,cars);t=parseTan(html,cars)}catch{return null}
+  if(!o.odds.length||o.missing.length||!t.p)return null;
+  return {odds:Object.fromEntries(o.odds.map(x=>[x.k,x.odds])),p:t.p,votes:o.votes??null,tanVotes:t.votes??null};
 }
 // 結果のページ：着順と3連複の払戻。まだなら「待ち」
 // 6.10.3：スマホ向けのページでは、結果・払戻は「結果・払戻金」の欄（id が JS_CONTENTS_RESULT）にある。今場所成績の表（見出しに「着順」を含む）と取り違えない。

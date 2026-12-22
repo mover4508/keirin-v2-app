@@ -453,7 +453,7 @@ test('採用の基準も変数：後検証の外れが多ければ厳しく、�
   const races=Array.from({length:60},(_,i)=>fake(i,7));
   const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
   sys.append('import',{from:'試験',races});sys.rebuild();
-  const L=sys.state.loop;L.params=loopParams({postMin:3,rel:{minFresh:1,zeroFresh:40,factor:2}});
+  const L=sys.state.loop;L.params=loopParams({postMin:3,postLooks:[1],rel:{minFresh:1,zeroFresh:40,factor:2}});
   // 前の値＝今の値の「外れ」後検証を3件（前の値より悪くない＝当たり）にして、基準が緩むことを確かめる
   L.post=[0,1,2].map(i=>({kind:i%2?'model':'policy',prev:i%2?sys.cfg:sys.pol,value:i%2?sys.cfg:sys.pol,change:'試験'+i,since:-1,done:false}));
   for(let i=0;i<6;i++)sys.exploreOnce();
@@ -1015,4 +1015,20 @@ test('区分の境目を決める履歴の長さ（6.14.0）：直近だけで�
   assert.equal(policyDefaults.typeWin,0);
   let n=0;for(let i=0;i<4000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/区分の境目を決める履歴/.test(c.change)){n++;assert.ok(c.value.typeWin>=0)}}
   assert.ok(n>10,String(n));
+});
+
+// ── 6.17.0 変えたことの確かめ：買ったレースだけを数え、偶然と区別できるときだけ良い・悪いと言う
+test('変えたことの確かめ：買っていないレースは数えない。50レース買うまでは判定しない。片方だけの当たりが少ないうちは良い・悪いと言わない（6.17.0）',()=>{
+  const now=()=>'2026-12-01T00:00:00Z',make=n=>{const s=new System(emptyState(now()),{now});s.append('import',{from:'試験',races:Array.from({length:n},(_,i)=>fake(i,7))});s.rebuild();return s};
+  const s=make(40),V={kind:'policy',value:structuredClone(s.pol),change:'試験の既定の変更（Ver.6.13.0）',since:-1,done:false,byVersion:'6.13.0-点数',prev:{...s.pol,ptsCap:3}};
+  const j=s.judgePost(V),bought=[...s.brain.derived.values()].filter(d=>d.decision?.stake&&d.lite).length;
+  assert.equal(j.n,bought,'買ったレースだけを数える');assert.ok(bought<40);
+  assert.ok(bought<50);assert.equal(j.state,'確かめ中');assert.equal(j.done,false);assert.equal(j.next,50);
+  const L=make(200),J=L.judgePost({...V,prev:{...L.pol,ptsCap:3},value:structuredClone(L.pol)});assert.ok(J.n>=50,String(J.n));assert.ok(J.was.stake>=J.now.stake,'3点の方が投資は多い');if(J.only<8)assert.ok(!['良い','悪い'].includes(J.state));
+  assert.equal(L.judgePost({...V,prev:{...L.pol,ptsMax:[2,2,2,2,2]},value:L.pol,byVersion:undefined}).state,'違いなし','今の買い方で効かない変数は「違いなし」');
+  assert.equal(L.judgePost({...V,byVersion:undefined,prev:structuredClone(L.pol)}).state,'比べられない');
+  assert.equal(L.judgePost({...V,value:{...L.pol,ptsCap:5},prev:{...L.pol,ptsCap:3}}).state,'比べられない','そのあと別の値に変えたもの');
+  // 前の数え方で済ませた分は、1回だけ数え直す
+  const st=structuredClone(L.state);st.loop.applied=st.loop.applied.filter(x=>x!=='6.17.0-数え直し');st.loop.post=[{...V,done:true,ok:true,n:20,prev:{...L.pol,ptsCap:3},value:structuredClone(L.pol)}];
+  const r=new System(st,{now});assert.equal(r.state.loop.post[0].done,false);assert.ok(r.state.loop.metaLog.some(m=>/数え直す/.test(m.text)));
 });

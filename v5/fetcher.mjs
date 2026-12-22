@@ -11,6 +11,7 @@ import {lacksOf} from './core/system.mjs';
 
 // 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
 export const FETCH_DEFAULTS={enabled:false,notify:true,
+  tan:true,       // 3連単のオッズも取る（6.17.0。買う組を選ぶ材料。1回の予想につき1ページ増える）
   leadFirst:60,   // 締切の何分前に初めて予想するか（6.10.2：30→60。おすすめを早めに出す。締切5分前に予想し直す）
   leadLast:5,     // 締切の何分前に予想し直すか（最新のオッズ）
   resultAfter:10, // 締切の何分後から結果を見に行くか
@@ -37,7 +38,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   // 読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）
   if(st.parser!==K.PARSER){for(const x of Object.values(st.races)){for(const k of ['cardFails','cardError','cardNet','predFails','skip','fails','nextTry','resultError','oddsWait','nextOdds'])delete x[k];
       if(x.skip==null&&!x.close)delete x.cardAt}
-    st.fill={};st.parser=K.PARSER;st.parserAt=now();st.oddsOk=false;st.resultOk=false;st.resultNgSaved=false;st.errors=[];
+    st.fill={};st.parser=K.PARSER;st.parserAt=now();st.tanNg=null;st.tanOk=false;st.oddsOk=false;st.resultOk=false;st.resultNgSaved=false;st.errors=[];
     // 前の読み取りの版で読めなかった見本は、もう直した後のものなので消す（6.12.1。残すと控えに約20万字ずつ入り続けた）
     try{for(const f of fs.readdirSync(SAMPLES).filter(f=>f.startsWith('ng-')))fs.unlinkSync(path.join(SAMPLES,f))}catch{}}
   const cards=new Map(),cardHtml=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
@@ -51,7 +52,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     html=String(html).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'').replace(/<!--(?![^>]*End)[\s\S]*?-->/g,'').replace(/\s{2,}/g,' ');
     // 大きいページは、頭・出走表・オッズの見出し・3連複の欄・結果と払戻を残す（6.10.2。前は頭から10万字で、3連複の欄が切れていた）
     if(html.length>90000){const part=(re,len)=>{let i=html.search(re);if(i<0)return '';i=Math.max(0,html.lastIndexOf('<',i));return '\n<!-- 抜き出し -->\n'+html.slice(i,i+len)}; // タグの頭から抜き出す（6.12.3。前は属性の途中から切れて、見本が読めなかった）
-      html=html.slice(0,12000)+part(/class="racecard_table/,30000)+part(/class="odds_header/,6000)+part(/id="JS_ODDSCONTENTS_3ren(?:h|p)uku/,30000)+part(/id="JS_CONTENTS_RESULT|class="result_table|class="refund_table/,20000)}
+      html=html.slice(0,12000)+part(/class="racecard_table/,30000)+part(/class="odds_header/,6000)+part(/id="JS_ODDSCONTENTS_3ren(?:h|p)uku/,30000)+(kind==='tan'?part(/id="JS_ODDSCONTENTS_3rentan/i,60000)+part(/kakeshikiType=3rentan|3連単/,20000):'')+part(/id="JS_CONTENTS_RESULT|class="result_table|class="refund_table/,20000)}
     try{fs.mkdirSync(SAMPLES,{recursive:true});const name=(error?'ng-':'ok-')+kind+'.html';
       fs.writeFileSync(path.join(SAMPLES,name),'<!-- '+now()+' '+(id||'')+' '+(error||'')+' -->\n'+String(html).slice(0,400000));
       if(error)fs.writeFileSync(path.join(SAMPLES,'ng-'+kind+'-'+String(id||'').replace(/[^\w-]/g,'_')+'.html'),String(html).slice(0,400000));
@@ -101,18 +102,32 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     try{const c=K.parseCard(html,r);cards.set(r.id,c);const x=st.races[r.id];x.close=c.close;x.cardAt=now();x.cardError=null;if(!x.cardOk){sample('card',r.id,html);x.cardOk=true}return c}
     catch(e){sample('card',r.id,html,e.message);const x=st.races[r.id];x.cardError=e.message;x.cardFails=(x.cardFails||0)+1;throw e}
   }
-  let lastOddsHtml='';
+  let lastOddsHtml='',lastOddsFor=null;
   async function readOddsOf(r,c){
     // 出走表のページに3連複のオッズも載っていれば、それを使う（6.10.1：取りに行く回数を減らす）。そろっていなければオッズのページを取りに行く
     const cars=c.riders.filter(x=>!x.scratched).map(x=>x.n),same=cardHtml.get(r.id);
     if(same)try{const o=K.parseOdds(same,cars);if(o.odds.length&&!o.missing.length)return o}catch{}
-    const html=await get(K.oddsURL(r));lastOddsHtml=html;
+    const html=await get(K.oddsURL(r));lastOddsHtml=html;lastOddsFor=r.id;
     try{const o=K.parseOdds(html,c.riders.filter(x=>!x.scratched).map(x=>x.n));if(o.odds.length&&!st.oddsOk){sample('odds',r.id,html);st.oddsOk=true}if(o.missing.length&&o.odds.length)sample('odds',r.id,html,'組がそろわない');return o}
     catch(e){sample('odds',r.id,html,e.message);throw e}
+  }
+  // 3連単のオッズ（6.17.0）：同じページに載っていればそれを使い、無ければ3連単のページを取りに行く。読めなくても予想は止めない（3連単なしの選び方になる）。
+  // 続けて読めないときは、その日は取りに行くのをやめて回数を使わない（見本は残す。次の日にまた試す）
+  async function readTanOf(r,c){
+    if(!st.cfg.tan)return null;const day=jstDay(now()),cars=c.riders.filter(x=>!x.scratched).map(x=>x.n),ng=st.tanNg?.day===day?st.tanNg:null;
+    if(ng&&ng.n>=5)return null;
+    // 出走表のページ（スマホ向けには、全部の賭式のオッズが入っている）→ 3連複のオッズのページ の順に見る
+    for(const h of [cardHtml.get(r.id),lastOddsFor===r.id?lastOddsHtml:null])if(h)try{const t=K.parseTan(h,cars);if(t.p){st.tanNg=null;return t}}catch{}
+    let html;try{html=await get(K.tanURL(r))}catch(e){if(e.stop)throw e;note('失敗',r.venue+r.round+'R：3連単のページを取れませんでした（'+e.message+'）。3連複だけで選びます',r.id);return null}
+    let t;try{t=K.parseTan(html,cars)}catch(e){t={p:null,why:e.message}}
+    if(t.p){if(!st.tanOk){sample('tan',r.id,html);st.tanOk=true}st.tanNg=null;return t}
+    st.tanNg={day,n:(ng?.n||0)+1};if(st.tanNg.n===1||st.tanNg.n===5)note('失敗',r.venue+r.round+'R：'+t.why+(st.tanNg.n===5?'。今日は3連単なしで選びます':'。3連複だけで選びます')+'（見本を保存しました）',r.id);
+    sample('tan',r.id,html,t.why);return null;
   }
   // 予想（初めて・予想し直し）
   async function predictRace(r,phase){
     const c=await readCardOf(r),o=await readOddsOf(r,c);
+    if(o.odds.length&&!o.missing.length&&c.close&&Date.parse(c.close)>Date.parse(now()))o.tan=await readTanOf(r,c);
     // 並びが読めないとき（6.15.0）：まだ発表前なら締切直前の予想し直しで読み直す。欄が見つからない・車番が合わないときは、作りの変化かもしれないので知らせて見本を残す（1日に1回）
     if(c.lineup&&c.lineup!=='あり'){const day=jstDay(now());st.races[r.id].lineup=c.lineup;
       if(c.lineup!=='未発表'&&st.lineupNg!==day){st.lineupNg=day;note('失敗',r.venue+r.round+'R：並び予想を読み取れません（'+c.lineup+'。見本を保存しました）',r.id);sample('lineup',r.id,cardHtml.get(r.id)||'','並び予想が'+c.lineup)}}
@@ -122,7 +137,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     // 照らし合わせ（6.9.1）：貼り付けた出走表と自動取得の出走表の違い
     if(out.cross){st.cross={n:(st.cross?.n||0)+1,same:(st.cross?.same||0)+(out.cross.same?1:0)};note(out.cross.same?'照合':'失敗','照らし合わせ：'+r.venue+r.round+'R の出走表は'+(out.cross.same?'貼り付けと一致':'貼り付けと違う（'+out.cross.diffs.slice(0,3).join('、')+'）'),r.id);if(!out.cross.same)sample('card',r.id+'-cross',cardHtml.get(r.id)||'','照らし合わせで違い')}
     if(out.state==='予想'||out.state==='更新'){x[phase==='first'?'predAt':'updAt']=now();
-      note(out.state,K.SITE+'：'+r.venue+r.round+'R を'+(out.state==='予想'?'予想':'予想し直し')+'（3連複'+o.odds.length+'組'+(o.votes!=null?'・票数'+o.votes:'')+'）',r.id);
+      note(out.state,K.SITE+'：'+r.venue+r.round+'R を'+(out.state==='予想'?'予想':'予想し直し')+'（3連複'+o.odds.length+'組'+(o.votes!=null?'・票数'+o.votes:'')+(o.tan?.p?'、3連単'+o.tan.n+'通り'+(o.tan.votes!=null?'・票数'+o.tan.votes:''):'')+'）',r.id);
       // おすすめの通知（6.9.1）：荒れの購入候補になったとき。予想し直しで初めて候補になったとき・買い目が変わったときも知らせる
       const v=out.race,keys=v?.tickets?.map(t=>t.k).join(' ')||'';
       if(st.cfg.notify&&v&&!v.outOfScope&&keys&&x.notified!==keys){notify((x.notified?'買い目が変わりました：':'おすすめ：')+r.venue+r.round+'R',(v.type||'')+'・締切'+(c.close||'').slice(11,16)+'・'+v.tickets.length+'点 '+keys);x.notified=keys}
@@ -139,6 +154,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     try{res=K.parseResult(html)}catch(e){sample('result',r.id,html,e.message);throw e}
     const x=st.races[r.id];x.resultTries=(x.resultTries||0)+1;
     if(res.state!=='確定'){x.resultNext=new Date(Date.parse(now())+st.cfg.resultEvery*min).toISOString();if(x.resultTries>=3&&!st.resultNgSaved){sample('result',r.id,html,'結果が読めないまま');st.resultNgSaved=true}return {state:'待ち'}}
+    // 結果のページに載っている、締切後のオッズも残す（6.17.0。無くても結果は記録する）
+    const race=getSys().races.get(r.id);if(race)res.closing=K.closingOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
     try{const out=await run(async()=>{const y=getSys().autoResult(r.id,res);save();return y});
       if(out.state==='照合'){x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result;note('照合',r.venue+r.round+'R の結果'+(rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
       else if(out.state==='照合済み'||out.state==='記録なし')x.resultAt=now();
@@ -146,7 +163,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       return out}
     catch(e){sample('result',r.id,html,e.message);x.resultError=e.message;x.resultAt=now();throw e}
   }
-  // 後から補う（6.15.0）：自動取得で結果まで出たレースのうち、並び・着順が抜けているもの（新しい順）
+  // 後から補う（6.15.0）：自動取得で結果まで出たレースのうち、並び・着順・締切後のオッズ（6.17.0）が抜けているもの（新しい順）
   function fills(){
     const t=Date.parse(now()),out=[];
     for(const r of getSys().races.values()){
@@ -163,14 +180,14 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     for(const r of fills().slice(0,FILL.per)){
       const slug=/kdreams\.jp\/([a-z0-9_-]+)\/racedetail\//.exec(r.sourcePages?.card||'')?.[1]||null,f=(st.fill||(st.fill={}))[r.id]||(st.fill[r.id]={n:0});
       try{const html=await get(K.resultURL({slug,code:r.fetched.code})),res=K.parseResult(html),lu=K.parseLineup(html,r.riders.map(x=>x.n));
-        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,lineup:lu.state})}
+        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,lineup:lu.state,closing:K.closingOdds(html,r.riders.map(x=>x.n))})}
       catch(e){if(e.stop){stop=e;break}f.n++;f.error=e.message}
       f.next=new Date(Date.parse(now())+(FILL.waits[f.n-1]??FILL.waits.at(-1))*min).toISOString();
     }
     if(got.length){
       const out=await run(async()=>{const x=getSys().autoFill(got);save();return x}),ok=out.filter(x=>x.added.length),ng=out.filter(x=>x.why);
       for(const x of out)if(!x.left?.length)delete st.fill[x.id];
-      if(ok.length)note('補い','並び・着順を補いました：'+ok.map(x=>x.id.split('|').slice(1).join('')+'R').join('・')+'（残り'+fills().length+'R）');
+      if(ok.length)note('補い','並び・着順・締切後のオッズを補いました：'+ok.map(x=>x.id.split('|').slice(1).join('')+'R').join('・')+'（残り'+fills().length+'R）');
       for(const x of ng.filter(x=>x.why==='払戻が記録と違う'))note('失敗',x.id.replace(/\|/g,' ')+'R：結果のページの払戻が、記録した払戻と違います',x.id);
       if(ok.length)backup?.('自動取得の補い');
     }
@@ -217,7 +234,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
         const r=j.x;
         try{
           if(j.kind==='card'){await readCardOf(r);n++}
-          else if(j.kind==='first'||j.kind==='last'){await predictRace(r,j.kind);n+=2}
+          else if(j.kind==='first'||j.kind==='last'){await predictRace(r,j.kind);n+=st.cfg.tan?3:2}
           else if(j.kind==='result'){await resultOf(r);n++}
           r.fails=0;r.nextTry=null;
         }catch(e){if(e.stop){note('休止',e.message);break}note('失敗',r.venue+r.round+'R（'+({card:'出走表',first:'予想',last:'予想し直し',result:'結果'}[j.kind])+'）：'+e.message,r.id);n++;

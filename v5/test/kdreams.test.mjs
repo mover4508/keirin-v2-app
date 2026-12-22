@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {parseIndex,parseCard,parseLineup,parseOdds,parseResult,sourceText,decode,cardURL,oddsURL,resultURL} from '../core/kdreams.mjs';
+import {parseIndex,parseCard,parseLineup,parseOdds,parseResult,sourceText,decode,cardURL,oddsURL,resultURL,parseTan,closingOdds} from '../core/kdreams.mjs';
+import {decide,withPolicyDefaults} from '../core/policy.mjs';
+import {tanSection,trioSection,tanGridPage,tanProb} from './odds.mjs';
 import {parse,rows,cells,textOf,byClass} from '../core/html.mjs';
 import {readCard} from '../core/card.mjs';
 import {extrasOf} from '../core/extras.mjs';
@@ -235,22 +237,27 @@ test('並びの補い（6.15.0）：後から並び・着順を足す。買い�
   const ref=parseIndex(IDX,'2026-12-10').races[0],id=ref.id,bare=CARD.replace(/<dl class="racecard_footer-contents"><dt>並び予想[\s\S]*?<\/dl>/,NOLINE),c=parseCard(bare,ref);
   assert.equal(c.groups,null);await sys.autoRace(c,parseOdds(ODDS,[1,2,3,4,5,6,7]),{code:ref.code,url:cardURL(ref)});
   clock='2026-12-10T12:10:00Z';const R=parseResult(RES);sys.autoResult(id,{...R,finish:[],weather:null});
-  const r=()=>sys.races.get(id),tk=JSON.stringify(r().frozen.tickets);assert.deepEqual(lacksOf(r()),['並び','着順']);assert.equal(sys.view(r()).lines,null);
+  const r=()=>sys.races.get(id),tk=JSON.stringify(r().frozen.tickets);assert.deepEqual(lacksOf(r()),['並び','着順','締切後のオッズ']);assert.equal(sys.view(r()).lines,null);
   const G=[[3,2],[4],[6],[1,5],[7]];
   assert.equal(sys.autoFill([{id,groups:[[3,2],[4],[6],[1]],finish:[]}])[0].why,'並びの車番が合わない');
   assert.equal(sys.autoFill([{id,finish:R.finish,trio:[{k:'1-2-4',pay:310}]}])[0].why,'払戻が記録と違う');
   assert.equal(sys.autoFill([{id,finish:R.finish.map(f=>({...f,n:({1:7,7:1})[f.n]||f.n})),trio:R.trio}])[0].why,'着順の上位3車と払戻の組が合わない');
   assert.equal(sys.state.events.filter(e=>e.type==='fill').length,0,'合わないものは記録しない');
   const out=sys.autoFill([{id,groups:G,finish:R.finish,weather:R.weather,trio:R.trio}]);
-  assert.deepEqual(out[0].added,['並び','着順']);assert.deepEqual(lacksOf(r()),[]);
+  assert.deepEqual(out[0].added,['並び','着順']);assert.deepEqual(lacksOf(r()),['締切後のオッズ']);
   assert.deepEqual(r().riders.map(x=>[x.line,x.lineSize,x.linePos]),[[4,2,1],[1,2,2],[1,2,1],[2,1,0],[4,2,2],[3,1,0],[5,1,0]]);
   assert.equal(r().result.finish.length,7);assert.deepEqual(r().result.observedWeather,{sky:'雨',wind:.2});assert.equal(r().result.pay,300);assert.equal(JSON.stringify(r().frozen.tickets),tk,'買い目は変えない');
   assert.deepEqual(sys.view(r()).lines,G);assert.ok(sys.verify().ok);
   assert.deepEqual(sys.autoFill([{id,groups:[[1,2,3,4,5,6,7]],finish:R.finish}])[0].added,[],'すでにある値は上書きしない');
+  // 締切後のオッズ（6.17.0）：記録した払戻と合うときだけ足す。3連単と3連複の比べに使う
+  const cars=[1,2,3,4,5,6,7],str={1:6,2:5,3:4,4:3,5:2.5,6:1.5,7:1},pg=o=>closingOdds('<html><body>'+trioSection(cars,k=>k==='1-2-4'?o:20)+tanSection(str)+'</body></html>',cars);
+  assert.deepEqual(sys.autoFill([{id,closing:pg(9.9)}])[0].added,[],'払戻（300円）と合わないオッズは足さない');
+  assert.deepEqual(sys.autoFill([{id,closing:pg(3)}])[0].added,['締切後のオッズ']);assert.deepEqual(lacksOf(r()),[]);assert.equal(r().result.closing.odds['1-2-4'],3);assert.equal(r().result.pay,300);
+  const T=sys.tanCheck();assert.equal(T.n,1);assert.ok(Number.isFinite(T.mean));
   // 書き出して戻しても同じ。補いの前の控えに今の記録を足し合わせても残る
   const ex=JSON.parse(JSON.stringify(sys.exportJSON())),back=System.restore(ex,{now:()=>clock});assert.deepEqual(back.races.get(id).groups,G);
   const before={...ex,events:ex.events.filter(e=>e.type!=='fill')},other=await (async()=>{const x=System.restore(before,{now:()=>clock});return x})();
-  const m=System.merge({...before,events:[...before.events]},{events:ex.events,drafts:{},loop:ex.loop},{now:()=>clock}).sys;assert.deepEqual(m.races.get(id).groups,G);assert.ok(other);
+  const m=System.merge({...before,events:[...before.events]},{events:ex.events,drafts:{},loop:ex.loop},{now:()=>clock}).sys;assert.deepEqual(m.races.get(id).groups,G);assert.equal(m.races.get(id).result.closing.odds['1-2-4'],3);assert.ok(other);
 });
 test('並びの引き継ぎ（6.15.0）：貼り付けにある並びを、並びの無い自動取得で消さない。並びが後から出たら、オッズが同じでも予想し直す',async()=>{
   let clock='2026-12-10T10:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
@@ -270,4 +277,47 @@ test('入力の見張り（6.15.0）：直近の自動取得で並びが抜け�
   assert.deepEqual(sys.exportJSON().自己分析.入力の見張り.抜け,H.ng);
   const full=parseCard(CARD,ref);for(let i=1;i<=6;i++){clock='2026-12-10T10:30:00Z';await sys.autoRace({...full,round:i},o,{code:ref.code})}
   H=sys.inputHealth();assert.ok(!H.ng.includes('並び（ライン）'));
+});
+
+// ── 6.17.0 3連単のオッズから、3人の組の来やすさを出す（スマホ向けの実物と同じ作り・パソコン向けの作り）
+test('3連単のオッズ：1着ごとの表の全部の着順を足して、組の来やすさ（合計1）にする。そろわなければ使わない（6.17.0）',()=>{
+  const s={1:6,2:5,3:4,4:3,5:2.5,6:1.5,7:1},cars=[1,2,3,4,5,6,7],want=k=>{const [a,b,c]=k.split('-').map(Number);return [[a,b,c],[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a]].reduce((x,t)=>x+tanProb(s,...t),0)};
+  for(const [name,html] of [['スマホ向け',F('kdreams-sp-card.html').replace(/<div class="odds_contents[^>]*id="JS_ODDSCONTENTS_3rentan"[\s\S]*?<\/div>/,'').replace(/id="JS_ODDSNUMBER_3rentan"/,'id="JS_OLD"').replace('</body>',tanSection(s)+'</body>')],['パソコン向け',tanGridPage(s)]]){
+    const t=parseTan(html,cars);assert.ok(t.p,name+'：'+t.why);assert.equal(t.n,210);assert.equal(Object.keys(t.p).length,35);
+    for(const [k,v] of Object.entries(t.p))assert.ok(Math.abs(v/want(k)-1)<.05,name+' '+k+' '+v+' '+want(k));
+    assert.ok(Math.abs(Object.values(t.p).reduce((a,x)=>a+x,0)-1)<.01);assert.ok(t.sum>1.3&&t.sum<1.4);assert.equal(t.votes,name==='スマホ向け'?200000:269621);
+  }
+  // 1つでも欠けたら使わない・表が無ければ理由を返す・欠車で6車でも読む
+  const miss=parseTan('<html><body>'+tanSection(s,{drop:'3>1>2'})+'</body></html>',cars);assert.equal(miss.p,null);assert.match(miss.why,/209\/210/);
+  assert.match(parseTan('<html><body><p>なし</p></body></html>',cars).why,/見つかりません/);
+  const six={1:6,2:5,3:4,4:3,6:1.5,7:1};assert.equal(Object.keys(parseTan('<html><body>'+tanSection(six)+'</body></html>',[1,2,3,4,6,7]).p).length,20);
+  assert.match(parseTan('<html><body>'+tanSection(s)+'</body></html>',[1,2,3,4,5,6]).why,/車番/,'車番が合わなければ使わない');
+  // 9999.9倍（それ以上の印）は、来やすさに数えない
+  const far={1:400,2:300,3:200,4:3,5:2,6:.02,7:.01},t=parseTan('<html><body>'+tanSection(far)+'</body></html>',cars);assert.ok(t.p['5-6-7']===0||t.p['5-6-7']<1e-4);
+});
+test('締切後のオッズ：結果のページから3連複と3連単の両方がそろったときだけ残す（6.17.0）',()=>{
+  const s={1:6,2:5,3:4,4:3,5:2.5,6:1.5,7:1},cars=[1,2,3,4,5,6,7],price=k=>k==='1-2-4'?12.4:20;
+  const c=closingOdds('<html><body>'+trioSection(cars,price)+tanSection(s)+'</body></html>',cars);assert.equal(Object.keys(c.odds).length,35);assert.equal(c.odds['1-2-4'],12.4);assert.equal(Object.keys(c.p).length,35);assert.equal(c.votes,20000);assert.equal(c.tanVotes,200000);
+  assert.equal(closingOdds('<html><body>'+trioSection(cars,price)+'</body></html>',cars),null);assert.equal(closingOdds('<html><body>'+tanSection(s)+'</body></html>',cars),null);
+});
+
+test('3連単で割安な組を選ぶ：帯（穴）の中から、来やすさ×オッズの高い順。3連単が無いレースは前と同じ選び方（6.17.0）',async()=>{
+  let clock='2026-12-10T10:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],id=ref.id,c=parseCard(CARD,ref),o=parseOdds(ODDS,[1,2,3,4,5,6,7]);
+  await sys.autoRace(c,o,{});const plain=sys.races.get(id);assert.equal(plain.tan,undefined);assert.equal(plain.frozen.tan,false);assert.equal(sys.view(plain).tan,null);
+  // 3連単が読めたら、オッズが同じでも予想し直して記録に残す
+  const inv=o.odds.reduce((a,x)=>a+1/x.odds,0),p=Object.fromEntries(o.odds.map(x=>[x.k,1/x.odds/inv])),cheap=o.odds.filter(x=>x.odds>30&&x.odds<60)[2].k;p[cheap]*=2;
+  clock='2026-12-10T10:20:00Z';const out=await sys.autoRace(c,{...o,tan:{p,votes:250000,n:210}},{});assert.equal(out.state,'更新');
+  const r=sys.races.get(id);assert.equal(r.tan.votes,250000);assert.equal(r.frozen.tan,true);assert.equal(sys.view(r).tan.votes,250000);
+  for(const t of r.frozen.tickets)assert.ok(Number.isFinite(t.cheap)&&t.pc>0);
+  clock='2026-12-10T10:25:00Z';assert.equal((await sys.autoRace(c,{...o,tan:{p,votes:260000,n:210}},{})).state,'記録済み','オッズが同じで3連単もあれば、予想し直さない');
+  // 選び方そのもの：穴の帯の中で、3連単から見て割安な組が先に来る。上の限り（帯の下の境目の10倍）より高い組は選ばない
+  const keys=o.odds.map(x=>x.k),odds=o.odds.map(x=>x.odds),pm=odds.map(x=>1/x/inv),lift=keys.map((k,i)=>k===cheap?pm[i]*2:pm[i]),z=lift.reduce((a,x)=>a+x,0),q=Float64Array.from(lift,x=>x/z);
+  const ctx={keys,odds,pm,cum:pm.map(()=>.9),cuts:[1500,2500],dmed:1,gamma:1,p3:true},pol=withPolicyDefaults({}),a=decide(ctx,q,'荒れ',pol),b=decide({...ctx,p3:null},q,'荒れ',pol);
+  assert.equal(a.rank,'割安');assert.equal(a.tickets[0].k,cheap);assert.equal(b.rank,'来やすい');assert.ok(a.tickets.concat(b.tickets).every(t=>t.odds*100>=2500));
+  const top=[...b.tickets].map(t=>q[keys.indexOf(t.k)]);assert.ok(top[0]>=top.at(-1),'3連単が無ければ来やすい順');
+  const far=decide({...ctx,odds:odds.map((x,i)=>keys[i]==='5-6-7'?900:x)},Float64Array.from(q,(x,i)=>keys[i]==='5-6-7'?.2:x),'荒れ',pol);assert.ok(!far.tickets.some(t=>t.k==='5-6-7'),'高すぎるオッズの組は選ばない');
+  // 結果が出たら、割安な順と前の選び方を、見込みと実績で比べる
+  clock='2026-12-10T12:10:00Z';sys.autoResult(id,parseResult(RES));const K=sys.rankCompare();assert.equal(K.races,1);assert.equal(K.rows.length,2);
+  const S=sys.summary();assert.equal(S.learning.comb.nTan,1);assert.ok(S.learning.comb.c>0);
 });

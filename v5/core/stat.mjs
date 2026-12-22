@@ -103,16 +103,19 @@ export class StatModel{
 // 買うための確率（5.17.0）：市場を使わない予想 q と、市場の確率 pm を、来た組の記録から統計的に組み合わせる。
 //   買う確率 ∝ q^a × pm^b。a・b はベイズの逐次更新で学ぶ（初めは a=0・b=1＝市場そのまま。予想に市場に無い情報があるほど a が育つ）。
 // 予想（q）には市場を入れない。これは「どれを買うか」を決める側の確率で、予想の画面の確率とは別。
+// 6.17.0：3連単のオッズから出した来やすさ p3 があれば、それも合わせる。買う確率 ∝ q^a × pm^b × (p3÷pm)^c。
+//   3連単は票数が3連複の10倍以上あり、同じ「3人の組」の来やすさをより正確に表す。だから初めの c は .9（ほぼ3連単の値を使う）とし、結果で直す。
+//   p3 が無いレース（貼り付け・前の版）では c の項は0になり、これまでと同じ値になる。
 export class Combiner{
-  constructor(o={}){this.o={lam:10,...o};this.mu=Float64Array.from([0,1]);this.P=mat(2,this.o.lam);this.n=0}
-  feats(q,pm){return Array.from(q,(v,i)=>[Math.log(Math.max(v,1e-12)),Math.log(Math.max(pm[i],1e-12))])}
-  probs(q,pm,w=this.mu){const F=this.feats(q,pm),z=F.map(f=>w[0]*f[0]+w[1]*f[1]),m=Math.max(...z),e=z.map(v=>Math.exp(v-m)),Z=e.reduce((a,b)=>a+b,0);return Float64Array.from(e,v=>v/Z)}
-  update(q,pm,y,newton=3){if(y<0)return;const F=this.feats(q,pm),v=Float64Array.from(this.mu);let H=null;
-    for(let it=0;it<newton;it++){const p=this.probs(q,pm,v),mf=[0,1].map(j=>F.reduce((a,f,i)=>a+p[i]*f[j],0)),g=zeros(2);H=mat(2);
-      for(let j=0;j<2;j++)g[j]=F[y][j]-mf[j];
-      F.forEach((f,i)=>{for(let a=0;a<2;a++)for(let b=0;b<2;b++)H[a][b]+=p[i]*(f[a]-mf[a])*(f[b]-mf[b])});
-      for(let a=0;a<2;a++){let s=0;for(let b=0;b<2;b++)s+=this.P[a][b]*(v[b]-this.mu[b]);g[a]-=s}
-      const st=solve(H.map((r,a)=>r.map((x,b)=>x+this.P[a][b])),g);v[0]+=st[0];v[1]+=st[1]}
-    for(let a=0;a<2;a++)for(let b=0;b<2;b++)this.P[a][b]+=H[a][b];this.mu=v;this.n++}
-  summary(){return {n:this.n,a:this.mu[0],b:this.mu[1],sa:1/Math.sqrt(this.P[0][0]),sb:1/Math.sqrt(this.P[1][1])}}
+  constructor(o={}){this.o={lam:10,tan:.9,...o};this.mu=Float64Array.from([0,1,this.o.tan]);this.P=mat(3,this.o.lam);this.n=0;this.nTan=0}
+  feats(q,pm,p3){return Array.from(q,(v,i)=>{const m=Math.log(Math.max(pm[i],1e-12));return [Math.log(Math.max(v,1e-12)),m,p3?Math.log(Math.max(p3[i],1e-6))-m:0]})}
+  probs(q,pm,p3=null,w=this.mu){const F=this.feats(q,pm,p3),z=F.map(f=>w[0]*f[0]+w[1]*f[1]+w[2]*f[2]),m=Math.max(...z),e=z.map(v=>Math.exp(v-m)),Z=e.reduce((a,b)=>a+b,0);return Float64Array.from(e,v=>v/Z)}
+  update(q,pm,y,p3=null,newton=3){if(y<0)return;const F=this.feats(q,pm,p3),v=Float64Array.from(this.mu),D3=[0,1,2];let H=null;
+    for(let it=0;it<newton;it++){const p=this.probs(q,pm,p3,v),mf=D3.map(j=>F.reduce((a,f,i)=>a+p[i]*f[j],0)),g=zeros(3);H=mat(3);
+      for(let j=0;j<3;j++)g[j]=F[y][j]-mf[j];
+      F.forEach((f,i)=>{for(let a=0;a<3;a++)for(let b=0;b<3;b++)H[a][b]+=p[i]*(f[a]-mf[a])*(f[b]-mf[b])});
+      for(let a=0;a<3;a++){let s=0;for(let b=0;b<3;b++)s+=this.P[a][b]*(v[b]-this.mu[b]);g[a]-=s}
+      const st=solve(H.map((r,a)=>r.map((x,b)=>x+this.P[a][b])),g);for(let a=0;a<3;a++)v[a]+=st[a]}
+    for(let a=0;a<3;a++)for(let b=0;b<3;b++)this.P[a][b]+=H[a][b];this.mu=v;this.n++;if(p3)this.nTan++}
+  summary(){const sd=j=>1/Math.sqrt(this.P[j][j]);return {n:this.n,nTan:this.nTan,a:this.mu[0],b:this.mu[1],c:this.mu[2],sa:sd(0),sb:sd(1),sc:sd(2)}}
 }
