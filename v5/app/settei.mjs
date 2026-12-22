@@ -26,7 +26,6 @@ export function guide(box,done,seen=true){
 
 export function settei(m,x){
   const {S,api,take,render,work}=x,F=S.fetch,b=S.backup||{},onServer=S.server.mode==='ターマックス';
-  if((b.sentSize||b.size)>30e6)m.append(el('p','msg due','控えが'+size(b.sentSize||b.size)+'になりました。ドライブの受け口は1回に約50MBまでです。このお知らせが出たら伝えてください。'));
   if(F){const s=section(m,'自動取得'),p=panel(s),C=F.cfg,T=F.today;
     p.append(toggle('自動取得','出走表・並び・オッズ（3連複と3連単）・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
       toggle('買い目の通知','追加アプリ「Termux:API」を入れているときだけ届きます',C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
@@ -44,9 +43,11 @@ export function settei(m,x){
   // 保存
   const s=section(m,'記録の保存'),p=panel(s);
   if(onServer){
-    p.append(add(el('div','line'),facts([['グーグルドライブ',b.driveReady?'つながっています（「'+(b.folder||'')+'」）':'まだつながっていません'],['ドライブへの保存',b.drive?hm(b.drive.at)+'に保存しました':null],['スマホの中の控え',b.local?hm(b.local.at)+'に保存しました':null],['控えの大きさ',b.packed?size(b.sentSize)+'（'+size(b.size)+'を縮めて保存）':null]]),
+    p.append(add(el('div','line'),facts([['グーグルドライブ',b.driveReady?'つながっています（「'+(b.folder||'')+'」）':'まだつながっていません'],['ドライブへの保存',b.drive?hm(b.drive.at)+'に保存しました':null],['スマホの中の控え',b.local?hm(b.local.at)+'に保存しました':null],['控えの大きさ',b.size?size(b.size.full)+(b.size.diff?'　＋増えた分 '+size(b.size.diff):''):null]]),
       button('今すぐ保存する',q=>work(q,'保存しています…',async()=>{await api.backup();take(await api.summary());render();toast('保存しました')}))));
     if(b.skipped)p.append(el('p','note in',b.skipped));
+    // 6.19.0までの控えがゴミ箱に残っている間（30日で自動で消える）だけの案内
+    if(b.driveReady&&Date.parse(S.now)<Date.parse('2027-01-23T00:00:00+09:00'))p.append(el('p','note in','前の版（6.19.0まで）の控えが、ドライブのゴミ箱に1GB以上残っていて、保存容量を使っています。ドライブのアプリで「ゴミ箱」を開き、「ゴミ箱を空にする」を押すと空きます（30日たつと自動で消えます）。'));
     if(!b.shared)p.append(el('p','msg ng','スマホの「ドキュメント」に控えを作れていません。ターマックスで termux-setup-storage と入力し、出た画面で「許可」を押してください。'));
     if(b.error)p.append(el('p','msg ng',b.error));
     fold(p,'d-setup',b.driveReady?'ドライブをつなぎ直す':'ドライブのつなぎ方',{open:!b.driveReady,lazy:z=>{const ol=el('ol','plain-ol');
@@ -55,11 +56,11 @@ export function settei(m,x){
       z.append(ol,button('受け口のコードをコピー',async()=>{try{await navigator.clipboard.writeText(await (await fetch('drive-uketuke.gs')).text());toast('受け口のコードをコピーしました')}catch{toast('コピーできませんでした')}}),inp,
         button('つなぐ',q=>work(q,'つないでいます…',async()=>{const r=await api.drive(inp.value.trim());take(r.summary);render();toast('つなぎました。「'+r.folder+'」へ保存します')}),'main'))}});
   }else p.append(el('p','note in','この画面だけで動いています。記録はこの端末のブラウザに入っています。下の「書き出す」でファイルに保存してください。'));
-  const f=el('input');f.type='file';f.accept='application/json,.json';f.hidden=true;
-  f.onchange=async()=>{const file=f.files[0];if(!file)return;toast('取り込んでいます。このままお待ちください…');
-    try{const r=await api.importJSON(JSON.parse(await file.text()));take(r.summary);render();toast(r.out.restored!=null?'記録を戻しました'+(r.out.added?.races||r.out.added?.results?'（今の記録から足したレース '+r.out.added.races+'・結果 '+r.out.added.results+'）':''):'取り込み '+r.out.added+'レース（重複 '+r.out.same+'・読めない '+r.out.skipped.length+'）')}catch(e){toast(e.message)}};
+  const f=el('input');f.type='file';f.accept='application/json,.json';f.multiple=true;f.hidden=true;
+  f.onchange=async()=>{const list=[...f.files];if(!list.length)return;toast('取り込んでいます。このままお待ちください…');
+    try{const js=[];for(const x of list)js.push(JSON.parse(await x.text()));f.value='';const r=await api.importJSON(js.length>1?{format:'keirin-v5-set',files:js}:js[0]);take(r.summary);render();toast(r.out.restored!=null?'記録を戻しました'+(r.out.added?.races||r.out.added?.results?'（今の記録から足したレース '+r.out.added.races+'・結果 '+r.out.added.results+'）':''):'取り込み '+r.out.added+'レース（重複 '+r.out.same+'・読めない '+r.out.skipped.length+'）')}catch(e){toast(e.message)}};
   p.append(add(el('div','line'),add(el('div','btns'),button('書き出す',async()=>{try{const u=await api.exportURL(),a=el('a');a.href=u;a.download='keirin-v5_'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}catch(e){toast(e.message)}}),button('取り込む',()=>f.click())),
-    el('p','note','取り込みは、書き出したファイルやVer.4の記録から。今ある記録は消えず、足し合わさります。'),f));
+    el('p','note','取り込みは、書き出したファイルやVer.4の記録から。今ある記録は消えず、足し合わさります。ドライブの控えから戻すときは、名前に zenbu と付くいちばん新しいものと、sabun と付くものの2つを、いっしょに選びます。'),f));
   // スマホの中の控えから戻す（今とは別の記録の控えがあるときだけ出る）
   if(b.files?.length){const r=panel(section(m,'控えから戻す',{note:'今とは別の記録の控えがあります。戻すと、今の記録と足し合わさります。どちらのレースも消えません。'}));
     for(const k of b.files)r.append(add(el('div','line'),facts([[when(k.at),(k.count!=null?num(k.count)+'件・':'')+size(k.size)+'　'+k.label]]),

@@ -1,0 +1,40 @@
+// 記録のファイル（6.20.0）：state.json（全体）と、その後に足した出来事の控え（events.add.jsonl）。
+// state.json は、出来事を1行に1件ずつ書く（ふつうの JSON のまま）。少しずつ書き、少しずつ読むので、記録が大きくなってもメモリをまとめて使わない。
+import fs from 'node:fs';
+// 途中で落ちても壊れないように、一時ファイルに書き切ってから置き換える
+export function writeAtomic(file,text){const tmp=file+'.tmp';fs.writeFileSync(tmp,text);fs.renameSync(tmp,file)}
+export function writeState(file,state,chunk=200){
+  const {events=[],...rest}=state,tmp=file+'.tmp',fd=fs.openSync(tmp,'w');
+  try{
+    fs.writeFileSync(fd,JSON.stringify(rest).slice(0,-1)+(Object.keys(rest).length?',':'')+'"events":[\n');
+    for(let i=0;i<events.length;i+=chunk)fs.writeFileSync(fd,events.slice(i,i+chunk).map(e=>JSON.stringify(e)).join(',\n')+(i+chunk<events.length?',\n':'\n'));
+    fs.writeFileSync(fd,']}\n');fs.fsyncSync(fd);
+  }finally{fs.closeSync(fd)}
+  fs.renameSync(tmp,file);
+}
+export function* lines(file,size=1<<20){
+  const fd=fs.openSync(file,'r');
+  try{const buf=Buffer.allocUnsafe(size);let rest=[],n;
+    while((n=fs.readSync(fd,buf,0,size,null))>0){let a=0,i;
+      while((i=buf.indexOf(10,a))>=0&&i<n){yield Buffer.concat([...rest,buf.subarray(a,i)]).toString('utf8');rest=[];a=i+1}
+      if(a<n)rest.push(Buffer.from(buf.subarray(a,n)))}
+    if(rest.length)yield Buffer.concat(rest).toString('utf8');
+  }finally{fs.closeSync(fd)}
+}
+export function readState(file){
+  const it=lines(file),head=it.next().value||'';
+  if(!head.endsWith('"events":[')){const next=it.next();it.return();return JSON.parse(next.done?head:fs.readFileSync(file,'utf8'))} // 6.19.0までの形（1行のJSON）
+  const st=JSON.parse(head+']}');
+  for(const l of it){if(l===']}')return st;st.events.push(JSON.parse(l.endsWith(',')?l.slice(0,-1):l))}
+  throw Error('記録のファイルが途中で切れています。');
+}
+// 追記の控えをつなぐ：番号と、前の出来事の指紋がつながるものだけ使う（途中で切れた行・つながらない行から先は使わない）。足した数を返す
+export function addJournal(state,file){
+  if(!fs.existsSync(file))return 0;
+  const ev=state.events||(state.events=[]);let added=0;
+  for(const line of lines(file)){if(!line.trim())continue;let e;try{e=JSON.parse(line)}catch{break}
+    if(e.seq<=ev.length){if(ev[e.seq-1]?.hash===e.hash)continue;break}
+    if(e.seq!==ev.length+1||(ev.length&&e.prev!==ev[ev.length-1].hash))break;
+    ev.push(e);added++}
+  return added;
+}

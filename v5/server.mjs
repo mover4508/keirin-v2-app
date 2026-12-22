@@ -14,7 +14,10 @@ import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
 import {createFetcher} from './fetcher.mjs';
-import {pack,unpack} from './pack.mjs';
+import {packEvents,unpack} from './pack.mjs';
+import {readState,writeState,writeAtomic,addJournal} from './store.mjs';
+import {createBackup} from './backup.mjs';
+import {join,isRecord,SET} from './core/hikae.mjs';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
@@ -24,29 +27,31 @@ const SHARED=path.join(os.homedir(),'storage','shared','Documents','競輪予想
 const LOOP_MS=+(process.env.KEIRIN_LOOP_MS||15000);
 fs.mkdirSync(HOME,{recursive:true,mode:0o700});
 const STATE=path.join(HOME,'state.json'),LOOP=path.join(HOME,'loop.json'),TOKEN_FILE=path.join(HOME,'token'),JOURNAL=path.join(HOME,'events.add.jsonl');
-const FULL_EVERY=+(process.env.KEIRIN_FULL_MS||30*60e3);
+// 記録全体（state.json）をまとめ直す間隔と、追記の控えの大きさの上限（この大きさか、記録全体の4分の1を超えたら、間隔を待たずにまとめる）
+const FULL_EVERY=+(process.env.KEIRIN_FULL_MS||24*3600e3),JOURNAL_MAX=+(process.env.KEIRIN_JOURNAL_MAX||5e6);
 const token=fs.existsSync(TOKEN_FILE)?fs.readFileSync(TOKEN_FILE,'utf8').trim():(()=>{const t=crypto.randomBytes(24).toString('hex');fs.writeFileSync(TOKEN_FILE,t,{mode:0o600});return t})();
 // 試験用：KEIRIN_TEST_NOW を指定すると、その時刻から時計を進める（本番では使わない）。
 const T0=process.env.KEIRIN_TEST_NOW?Date.parse(process.env.KEIRIN_TEST_NOW)-Date.now():0;
 const now=()=>new Date(Date.now()+T0).toISOString();
 const log=(...a)=>console.log(new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'}),...a);
 
-// 記録の読み込み（6.9.1）：state.json（全体）に、その後に足した出来事（追記の控え events.add.jsonl）をつなぐ。
-// 控えの行は、番号と前の出来事の指紋がつながるものだけ使う（途中で切れた行・つながらない行から先は使わない）
-function readState(){
-  const st=JSON.parse(fs.readFileSync(STATE,'utf8'));
-  if(fs.existsSync(JOURNAL)){const ev=st.events||(st.events=[]);let added=0;
-    for(const line of fs.readFileSync(JOURNAL,'utf8').split('\n')){if(!line.trim())continue;let e;try{e=JSON.parse(line)}catch{break}
-      if(e.seq<=ev.length){if(ev[e.seq-1]?.hash===e.hash)continue;break}
-      if(e.seq!==ev.length+1||(ev.length&&e.prev!==ev[ev.length-1].hash))break;
-      ev.push(e);added++}
-    if(added)log('追記の控えから'+added+'件の出来事をつなぎました')}
-  return st;
-}
+// 記録の読み込み（6.9.1）：state.json（全体）に、その後に足した出来事（追記の控え events.add.jsonl）をつなぐ（store.mjs）
+function loadState(){const st=readState(STATE),n=addJournal(st,JOURNAL);if(n)log('追記の控えから'+n+'件の出来事をつなぎました');return st}
 let sys;
-try{sys=fs.existsSync(STATE)?new System(readState(),{weather:forecast,now}):new System(emptyState(now()),{weather:forecast,now})}
-catch(e){log('記録を読めません：',e.message,'→ 空の記録で始め、元のファイルは state.broken.json に残します');
-  if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));sys=new System(emptyState(now()),{weather:forecast,now})}
+const DRIVE_FILE=path.join(HOME,'drive.json');
+const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))}catch{return null}};
+// 控え（backup.mjs）：全部の控えと、増えた分だけの控え（差分）。自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
+const backup=createBackup({home:HOME,shared:SHARED,getSys:()=>sys,driveConfig,send:sendDrive,log,extra:()=>({自動取得:fetcher.diag(),サーバーの停止:stops.slice(0,10)}),
+  // 重くなっていないかを、次の作業のときに読めるようにする（6.20.0）
+  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length}})});
+try{sys=fs.existsSync(STATE)?new System(loadState(),{weather:forecast,now}):new System(emptyState(now()),{weather:forecast,now})}
+catch(e){log('記録を読めません：',e.message,'→ 元のファイルは state.broken.json に残します');
+  if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));
+  try{if(fs.existsSync(JOURNAL))fs.copyFileSync(JOURNAL,path.join(HOME,'events.broken.jsonl'))}catch{}
+  // スマホの中のいちばん新しい控えと、追記の控えから戻す（6.20.0）。どれも使えなければ、空の記録で始める
+  for(const f of backup.files()){try{const st=backup.read(f.where,f.name),k=addJournal(st,JOURNAL),x=System.restore(st,{weather:forecast,now});
+    if(x.integrity.ok){sys=x;log('控え '+f.name+' と追記の控え'+k+'件から、記録を戻しました（'+x.state.events.length+'件）');break}}catch(e){log('控え '+f.name+' は使えません：',e.message)}}
+  sys||=new System(emptyState(now()),{weather:forecast,now})}
 // 学習のループの状態は別のファイル（loop.json）に小さく保存している。新しい方を使う。
 try{if(fs.existsSync(LOOP)){const L=JSON.parse(fs.readFileSync(LOOP,'utf8'));if(L&&(L.rounds||0)>=(sys.state.loop?.rounds||0))sys.state.loop=L}}catch(e){log('学習のループの記録を読めません：',e.message)}
 // 学習のループの記録を読み直した後にも、版の更新で変えた既定の後検証を登録する（6.7.1：前は読み直しで消えていた）
@@ -54,90 +59,31 @@ sys.defaultChanges();
 if(!sys.integrity.ok)log('注意：',sys.integrity.message);
 
 // 書き込みは一時ファイル→置き換え（途中で落ちても壊れない）。学習のループの状態は loop.json に小さく書く。
-// 記録（6.9.1）：足した出来事は追記の控え（events.add.jsonl）に1行ずつ足し、記録全体（state.json）は30分ごと・貼り付け途中が変わった時・終わる時に書き直す。
-// （自動取得で1日に数百の出来事が増えるため。毎回全体を書き直すと、記録が数十MBになったとき1日に数GBを書き、スマホの電池と記憶装置の負担になる）
-const writeAtomic=(file,text)=>{const tmp=file+'.tmp';fs.writeFileSync(tmp,text);fs.renameSync(tmp,file)};
+// 記録（6.9.1）：足した出来事は追記の控え（events.add.jsonl）に1行ずつ足す。記録全体（state.json）を書き直すのは、起動した時・終わる時・貼り付け途中が変わった時・1日に1回（6.20.0。前は30分ごと）と、
+//  追記の控えが大きくなった時だけ（毎回全体を書き直すと、記録が数十MBになったとき1日に数GBを書き、スマホの電池と記憶装置の負担になる）
 function saveLoop(){writeAtomic(LOOP,JSON.stringify(sys.state.loop))}
-const saved={n:-1,hash:'',drafts:null,fullAt:0,fullN:-1};
+const saved={n:-1,hash:'',drafts:null,fullAt:0,fullN:-1,size:0,added:0};
 function save(full){
   const ev=sys.state.events,n=ev.length,drafts=JSON.stringify(sys.state.drafts);
   const same=saved.n>=0&&saved.n<=n&&(saved.n===0||ev[saved.n-1]?.hash===saved.hash);
-  if(full||!same||drafts!==saved.drafts||(n>saved.fullN&&Date.now()-saved.fullAt>=FULL_EVERY)){
-    if(full||!same||drafts!==saved.drafts||n!==saved.fullN){writeAtomic(STATE,JSON.stringify(sys.state));try{fs.writeFileSync(JOURNAL,'')}catch{}}
+  if(full||!same||drafts!==saved.drafts||(n>saved.fullN&&(Date.now()-saved.fullAt>=FULL_EVERY||saved.added>Math.max(JOURNAL_MAX,saved.size/4)))){
+    if(full||!same||drafts!==saved.drafts||n!==saved.fullN){writeState(STATE,sys.state);saved.size=fs.statSync(STATE).size;saved.added=0;try{fs.writeFileSync(JOURNAL,'')}catch{}}
     saved.fullAt=Date.now();saved.fullN=n;
-  }else if(n>saved.n)fs.appendFileSync(JOURNAL,ev.slice(saved.n).map(e=>JSON.stringify(e)).join('\n')+'\n');
+  }else if(n>saved.n){const t=ev.slice(saved.n).map(e=>JSON.stringify(e)).join('\n')+'\n';fs.appendFileSync(JOURNAL,t);saved.added+=Buffer.byteLength(t)}
   saved.n=n;saved.hash=ev[n-1]?.hash||'';saved.drafts=drafts;
   saveLoop();
 }
 save(true);
-// 追記の控えがたまっていれば、30分ごとに記録全体へまとめる
+// 追記の控えがたまっていれば、1日に1回、記録全体へまとめる
 setInterval(()=>{if(saved.n>saved.fullN&&Date.now()-saved.fullAt>=FULL_EVERY)serial(()=>save(true)).catch(e=>log('保存：',e.message))},Math.min(FULL_EVERY,5*60e3)).unref();
-const backup={local:null,drive:null,driveReady:false,folder:null,error:null,shared:false,files:[]};
-// 控えのファイル名には記録の目印（_c＋8文字）を付ける。古い控えを消すのは同じ目印のものだけ（入れ直した後の新しい記録で、前の記録の控えを消さない・上書きしない）。
-const BACKUP_NAME=/^keirin-v5_[\w.\-]+\.json$/;
-const backupDirs=()=>[{key:'termux',label:'ターマックスの中',dir:path.join(HOME,'backups')},...(fs.existsSync(path.dirname(SHARED))?[{key:'shared',label:'スマホの「ドキュメント／競輪予想Ver5」',dir:SHARED}]:[])];
-// 控えの中身の目印（最初の出来事の指紋の先頭8文字）と出来事の数。名前に目印が無い古い形式の控えは、中身を読んで調べる（1回読んだら覚えておく）
-const fileInfo=new Map();
-function infoOf(file,name,st){
-  const key=file+'|'+st.mtimeMs+'|'+st.size;if(fileInfo.has(key))return fileInfo.get(key);
-  let chain=/_c([0-9a-f]{8})\.json$/.exec(name)?.[1]||null,count=null;
-  try{const fd=fs.openSync(file,'r'),buf=Buffer.alloc(600);fs.readSync(fd,buf,0,600,0);fs.closeSync(fd);count=+(/"integrity":\{"ok":(?:true|false),"count":(\d+)/.exec(buf.toString('utf8'))?.[1]??NaN)}catch{}
-  if(!chain){try{chain=/"hash":"([0-9a-f]{8})[0-9a-f]{56}"/.exec(fs.readFileSync(file,'utf8'))?.[1]||null}catch{}}
-  const v={chain,count:Number.isFinite(count)?count:null};fileInfo.set(key,v);return v;
-}
-// 復元に使える控え：記録の目印ごとに新しいものを1つずつ（今の記録のもの・中身が空のものは除く）。新しい順に5つまで
-function localBackups(){
-  const all=[],cur=sys.chain;
-  for(const d of backupDirs()){try{for(const name of fs.readdirSync(d.dir)){if(!BACKUP_NAME.test(name))continue;const file=path.join(d.dir,name),st=fs.statSync(file),i=infoOf(file,name,st);
-    if(!i.chain||i.count===0)continue;
-    all.push({where:d.key,label:d.label,name,at:st.mtime.toISOString(),size:st.size,chain:i.chain,count:i.count})}}catch{}}
-  all.sort((a,b)=>b.at.localeCompare(a.at));
-  const seen=new Set(),out=[];
-  for(const f of all){if(f.chain===cur||seen.has(f.chain))continue;seen.add(f.chain);out.push(f);if(out.length>=5)break}
-  return out;
-}
 // 復元：記録が空なら控えをそのまま使い、記録があれば今の記録を脇に残してから、控えに今の記録を足し合わせる（System.merge）
 function restoreFrom(json){
   if(!sys.state.events.length){sys=System.restore(json,{weather:forecast,now});save(true);return {restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}
   const aside=path.join(HOME,'state.before-restore-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
-  writeAtomic(aside,JSON.stringify(sys.state));
+  writeState(aside,sys.state);
   const r=System.merge(json,sys.state,{weather:forecast,now});sys=r.sys;save(true);
   log('復元：控えに今の記録を足しました（レース'+r.added.races+'・結果'+r.added.results+'）。前の記録は '+aside+' に残しました');
   return {restored:sys.state.events.length,added:r.added,aside};
-}
-const DRIVE_FILE=path.join(HOME,'drive.json');
-const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))}catch{return null}};
-const jstDay=()=>new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
-let uploading=false,again=false;
-async function doBackup(reason){
-  backup.shared=fs.existsSync(path.dirname(SHARED));
-  // 記録が空のときは保存しない（入れ直した直後などに、空の記録で控えを上書きしない）
-  if(!sys.state.events.length){backup.skipped='記録が空のため、保存していません';return}
-  backup.skipped=null;
-  const c=sys.chain,stamp=new Date().toISOString().replace(/[:.]/g,'-'),name='keirin-v5_'+stamp+'_c'+c+'.json',plain=JSON.stringify(sys.exportJSON());
-  // 控えの大きさ（6.9.1）：ドライブの受け口（グーグルのアプリスクリプト）は1回に約50MBまで。大きくなったら縮めて保存する（6.11.0）
-  const P=pack(JSON.parse(plain)),body=P.text;backup.size=Buffer.byteLength(plain);backup.packed=P.packed;backup.sentSize=Buffer.byteLength(body);
-  for(const {dir} of backupDirs()){
-    try{fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,name),body);
-      // 残すのは、新しい10個と、30日分の各日の最後の1個（6.9.1。前は新しい30個だけで、自動取得では1日分も残らなかった）
-      const old=fs.readdirSync(dir).filter(f=>f.startsWith('keirin-v5_')&&f.endsWith('_c'+c+'.json')).sort(),keep=new Set(old.slice(-10)),days=new Map();
-      for(const f of old)days.set(f.slice(10,20),f);
-      for(const [d,f] of [...days].slice(-30))keep.add(f);
-      for(const f of old)if(!keep.has(f))fs.unlinkSync(path.join(dir,f));
-      backup.local={at:new Date().toISOString(),dir}}catch(e){backup.error='スマホ内の控え：'+e.message}
-  }
-  const cfg=driveConfig();backup.driveReady=!!cfg;backup.folder=cfg?.folder||null;
-  if(!cfg)return;
-  // ドライブには、その日の分を1つのファイルにまとめる（最新版も受け口が残す）。送信中なら終わってからもう一度送る。
-  if(uploading){again=true;return}
-  uploading=true;
-  try{
-    do{again=false;
-      // ドライブの控えには、自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
-      const r=await sendDrive(cfg,'keirin-v5_'+jstDay()+'_c'+sys.chain+'.json',pack({...sys.exportJSON(),自動取得:fetcher.diag(),サーバーの停止:stops.slice(0,10)}).text);
-      if(r.ok){backup.drive={at:new Date().toISOString(),reason};backup.error=null}else{backup.error='ドライブ：'+r.error;log('ドライブ保存：',r.error)}
-    }while(again);
-  }finally{uploading=false}
 }
 // 操作は1つずつ順番に（同時に書き換えない）
 let queue=Promise.resolve();
@@ -150,7 +96,7 @@ async function loopTick(){
   const cur=sys;
   try{const e=await cur.explore(breath);if(sys!==cur)return;
     loopInfo.last=e.busy||0;loopInfo.rest=!!e.rest;loopInfo.every=Math.max(e.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,loopInfo.last/Math.max(.001,cur.state.loop.params?.share??.05));
-    if(e.adopt){await serial(()=>save());doBackup('採用').catch(x=>log('保存：',x.message));log('学習のループ：',e.text)}
+    if(e.adopt){await serial(()=>save());backup.run('採用');log('学習のループ：',e.text)}
     else if(!e.rest&&Date.now()-lastLoopSave>60000){saveLoop();lastLoopSave=Date.now()}}
   catch(e){log('学習のループ：',e.message);loopInfo.every=Math.max(LOOP_MS,60e3)}
   finally{setTimeout(loopTick,loopInfo.every)}
@@ -207,13 +153,9 @@ async function doUpdate(){
   }finally{update.busy=false}
 }
 // 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
-// 自動取得の控え（スマホ内・ドライブ）は、まとめて30分に1回（6.9.1。予想・結果のたびに記録全体を送らない）
-let autoTimer=null,autoLast=0;
-function backupAuto(reason){if(autoTimer)return;const wait=Math.max(0,autoLast+FULL_EVERY-Date.now());
-  autoTimer=setTimeout(()=>{autoTimer=null;autoLast=Date.now();doBackup(reason).catch(e=>log('保存：',e.message))},wait);autoTimer.unref?.()}
-const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:backupAuto,now,log});
+const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
-const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',denied,stops:stops.slice(0,5)}});
+const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',denied,stops:stops.slice(0,5)}});
 
 http.createServer(async(req,res)=>{
   try{
@@ -227,44 +169,45 @@ http.createServer(async(req,res)=>{
       if(!tokenOK(req.headers['x-keirin']))return deny(res,'許可されていない操作です');
       if(req.method==='GET'&&url.pathname==='/api/summary'){checkSoon();return send(res,200,summary())}
       if(req.method==='GET'&&url.pathname==='/api/export')
-        return send(res,200,JSON.stringify(sys.exportJSON()),'application/json; charset=utf-8',{'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('keirin-v5_'+new Date().toISOString().slice(0,10)+'.json')});
+        // 記録が大きいときは、縮めた形で書き出す（取り込みで、そのまま戻せる）
+        return send(res,200,saved.size>20e6?(await packEvents(sys.state.events,{max:Infinity,head:{version:VERSION,exportedAt:now(),integrity:sys.integrity,自己分析:sys.analysis()},tail:{loop:sys.state.loop,drafts:sys.state.drafts}}))[0].text:JSON.stringify(sys.exportJSON()),'application/json; charset=utf-8',{'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('keirin-v5_'+new Date().toISOString().slice(0,10)+'.json')});
       if(req.method==='POST'&&url.pathname==='/api/paste'){
         const {text}=JSON.parse(await readBody(req,5e6));
         const out=await serial(async()=>{const r=await sys.paste(text);save();return r});
         for(const it of out.items||[])if(it.state==='読み取れない')log('読み取れない：'+it.label+'　'+it.error);
-        doBackup(out.kind).catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
+        backup.run(out.kind);return send(res,200,{out,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/import'){
-        const json=unpack(JSON.parse(await readBody(req)));
+        // 控えは、いくつかいっしょに取り込める（全部の控え＋差分）
+        const body=JSON.parse(await readBody(req,150e6)),list=(body?.format===SET?body.files||[]:[body]).map(unpack),json=list.some(isRecord)?join(list):list[0];
+        if(list.length>1&&!list.some(isRecord))throw Error('いっしょに取り込めるのは、この記録の控えだけです。Ver.4の記録は1つずつ選んでください。');
         log('取り込みを始めます（'+(Array.isArray(json?.races)?json.races.length+'R':Array.isArray(json?.events)?json.events.length+'件':'形式不明')+'）');
         const out=await serial(()=>{
           if(json?.format==='keirin-v5')return restoreFrom(json);
           const r=sys.importV4(json);save();log('取り込み：'+r.added+'R（重複'+r.same+'R・読めない'+r.skipped.length+'R）');return r;
         });
-        doBackup('取り込み').catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
+        backup.run('取り込み');return send(res,200,{out,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/drive'){
         const {url:u}=JSON.parse(await readBody(req,1e4));
         const r=await setupDrive(HOME,u,process.env.KEIRIN_TEST_DRIVE?{allow:/^http:\/\/127\.0\.0\.1:\d+\/exec$/}:undefined);
         if(!r.ok)return send(res,400,{error:r.error});
-        log('ドライブ保存：設定しました（'+r.folder+'）');doBackup('設定').catch(e=>log('保存：',e.message));
+        log('ドライブ保存：設定しました（'+r.folder+'）');backup.run('設定');
         return send(res,200,{folder:r.folder,summary:summary()});
       }
       if(req.method==='GET'&&url.pathname==='/api/fetch')return send(res,200,fetcher.status());
       if(req.method==='POST'&&url.pathname==='/api/fetch'){const body=JSON.parse(await readBody(req,1e4));const st=fetcher.set(body);if(body.enabled)fetcher.tick().catch(()=>{});return send(res,200,{fetch:st,summary:summary()})}
       if(req.method==='POST'&&url.pathname==='/api/fetch/run'){const st=await fetcher.tick(true);return send(res,200,{fetch:st,summary:summary()})}
-      if(req.method==='POST'&&url.pathname==='/api/backup'){await doBackup('手動');return send(res,200,{backup})}
+      if(req.method==='POST'&&url.pathname==='/api/backup'){await backup.run('手動');return send(res,200,{backup:backup.state})}
       if(req.method==='POST'&&url.pathname==='/api/update-check'){await checkUpdate();return send(res,200,{update})}
       if(req.method==='POST'&&url.pathname==='/api/update'){await serial(()=>doUpdate());return send(res,200,{ok:true})}
       // スマホ内の控えから戻す（ファイルを選ばずに、画面のボタンだけで）
       if(req.method==='POST'&&url.pathname==='/api/restore-local'){
         const {where,name}=JSON.parse(await readBody(req,1e4));
-        const d=backupDirs().find(x=>x.key===where);
-        if(!d||!BACKUP_NAME.test(String(name||'')))return send(res,400,{error:'その控えはありません'});
-        const file=path.join(d.dir,name);if(!fs.existsSync(file))return send(res,400,{error:'その控えはありません'});
+        const json=backup.read(where,name);if(!json)return send(res,400,{error:'その控えはありません'});
         log('控えから戻します：'+name);
-        const out=await serial(()=>restoreFrom(unpack(JSON.parse(fs.readFileSync(file,'utf8')))));
-        doBackup('復元').catch(e=>log('保存：',e.message));return send(res,200,{out,summary:summary()});
+        const out=await serial(()=>restoreFrom(json));
+        backup.run('復元');return send(res,200,{out,summary:summary()});
       }
       return send(res,404,{error:'ありません'});
     }
@@ -282,7 +225,9 @@ http.createServer(async(req,res)=>{
 }).on('error',e=>{if(e.code==='EADDRINUSE'){log('すでに起動しています（'+PORT+'番）');process.exit(3)}log('サーバーの失敗：',e.message)}).listen(PORT,HOST,()=>{
   log('競輪予想 Ver.'+VERSION+' を起動しました → http://127.0.0.1:'+PORT);
   log('記録：'+STATE+'（'+sys.state.events.length+'件の出来事）');
-  const cfg=driveConfig();backup.driveReady=!!cfg;backup.folder=cfg?.folder||null;
+  const cfg=backup.refresh();
+  // 新しい作りの控えがまだ無ければ（この版にした直後など）、少したってから全部の控えを作る
+  if(backup.first())setTimeout(()=>backup.auto('起動'),60e3).unref();
   log(cfg?'ドライブ保存：有効（'+cfg.folder+'）':'ドライブ保存：未設定（keirin drive で設定のしかたが出ます）');
 });
 // 6.12.3 止まっていた間の記録：1分ごとに「動いている」印を書く。起動したとき前の印が3分より前なら、その時刻から今までを「止まっていた間」として残す。
