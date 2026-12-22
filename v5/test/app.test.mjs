@@ -51,7 +51,7 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
   S.yardCheck={n:60,hits:2,expected:1.6,stake:12000,ev:10900,back:9000,low:.7,high:.5,few:false,races:130};for(const x of S.bandCompare.rows)x.exp={n:60,stake:12000,ev:10900};
   S.postChecks=[{change:'試験の変更',done:true,ok:true,state:'差は偶然の範囲',n:100,need:null,was:{stake:200,back:100,hit:1},now:{stake:200,back:180,hit:1}},{change:'試験の変更2',done:false,ok:null,state:'確かめ中',n:4,need:50,was:null,now:null}];
   const base={server:{mode:'ターマックス',loopMs:20000,loopLast:300,stops:[{from:at(last,-300),to:at(last,-200),min:100,how:'終了の記録なし（スマホに止められた可能性）'}],denied:{count:1,last:clock,reason:'合言葉なし'}},backup:{driveReady:true,folder:'試験',shared:true,files:[{where:'x',name:'y',at:clock,count:99999,size:3e6,label:'スマホの中'}]},update:{available:true,latest:'9.9.9'}};
-  const F=enabled=>({cfg:{enabled,notify:true,leadFirst:60,leadLast:5,gapMs:3000,dailyMax:1500},site:'楽天Kドリームス',today:{races:3,withClose:3,predicted:1,results:0},next:{at:clock,race:last.venue+last.round+'R'},nextFirst:null,fill:{left:4,failed:0},count:{n:12},errors:[{at:clock,text:'試験の失敗'}],events:[{at:clock,kind:'予想',text:'試験'}],cross:{n:2,same:2}});
+  const F=enabled=>({cfg:{enabled,notify:true,leadFirst:60,leadLast:5,gapMs:3000,dailyMax:1500},site:'楽天Kドリームス',today:{races:3,withClose:3,predicted:1,results:0},next:{at:clock,race:last.venue+last.round+'R'},nextFirst:null,fill:{left:4,failed:0},count:{n:12},errors:[{at:clock,text:'取り直せた失敗'}],trouble:['試験の失敗。19:32に、自動で取り直します。'],events:[{at:clock,kind:'予想',text:'試験'}],cross:{n:2,same:2}});
   for(const enabled of [true,false]){
     const sum={...structuredClone(S),...base,fetch:F(enabled)};for(const v of [...sum.pending,...sum.races])if(v.id===last.id)Object.assign(v,structuredClone(wait),enabled?{close:last.close,closeBasis:'公式',before:30}:{close:null,before:null});
     const a=await open({mode:'server',summary:sum});
@@ -59,7 +59,7 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
       const T=allTabs(a);for(const t of TABS){clean(T[t].text);assert.ok(T[t].folds>=1,t+'の折りたたみ')}
       assert.match(T.yoso.text,/次に買うレース/);assert.ok(T.yoso.text.includes(last.venue+' '+last.round+'R'));assert.match(T.yoso.text,/点で\d+円/);assert.match(T.yoso.text,/約\d+回に1回/);
       assert.match(T.yoso.text,/新しい版（Ver\.9\.9\.9）/);
-      if(enabled){assert.match(T.yoso.text,/試験の失敗/);assert.match(T.yoso.text,/に、最新のオッズで買い目を決め直します/);assert.match(T.yoso.text,/サーバーが止まっていました/)}
+      if(enabled){assert.match(T.yoso.text,/試験の失敗。19:32に、自動で取り直します。/);assert.doesNotMatch(T.yoso.text,/取り直せた失敗/);assert.match(T.yoso.text,/に、最新のオッズで買い目を決め直します/);assert.match(T.yoso.text,/サーバーが止まっていました/)}
       assert.match(T.yoso.text,/割安 21％/);assert.match(T.yoso.text,/約2,180円/);assert.match(T.yoso.text,/いま24\.5倍/);assert.match(T.gakushu.text,/締切のオッズの見込み/);assert.match(T.gakushu.text,/締切まで残るのは約80％とみています/);assert.match(T.gakushu.text,/買う時79円締切後に計算し直すと76円/);assert.match(T.gakushu.text,/見込みの案/);assert.match(T.gakushu.text,/来た組をより高く見ていたのは3連単です/);assert.match(T.gakushu.text,/予想の重みは0から始め/);assert.match(T.seiseki.text,/選び方の見比べ/);assert.match(T.gakushu.text,/3連単と3連複、どちらが正確か/);assert.match(T.gakushu.text,/変えた後に買った4レース（50レースで判定）/);
       assert.match(T.gakushu.text,/169通りのうち42通りが済みました。/);assert.match(T.gakushu.text,/新しい結果 12／86レース。これまでの記録では、見込みの回収率 91\.0％→97\.0％/);assert.match(T.gakushu.text,/見込みと実際の差は、偶然の範囲です/);assert.match(T.gakushu.text,/答えが変わらない案は39通り/);assert.match(T.seiseki.text,/締切後のオッズがある60レースで/);
       assert.match(T.gakushu.text,/①必要なもの/);assert.match(T.gakushu.text,/⑥メタループ/);assert.match(T.hozon.text,/異常なし/);assert.match(T.hozon.text,/この控えから戻す/);

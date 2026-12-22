@@ -54,9 +54,9 @@ function notices(m){
 }
 function alerts(m){
   // 予想に差しさわることだけを上に出す（抜けを補っている途中などは、設定と自己分析に出す）
-  if(!auto())return;const F=S.fetch,e=F.errors?.[0],H=S.health,sp=S.server?.stops?.[0],t=now(),put=x=>m.append(el('p','msg due',x));
+  if(!auto())return;const F=S.fetch,H=S.health,sp=S.server?.stops?.[0],t=now(),put=x=>m.append(el('p','msg due',x));
   if(F.pausedUntil&&Date.parse(F.pausedUntil)>t)put('自動取得は'+hm(F.pausedUntil)+'まで休んでいます。');
-  if(e&&t-Date.parse(e.at)<3600e3)put('自動取得の失敗（'+hm(e.at)+'）：'+e.text);
+  for(const x of F.trouble||[])put(x);
   if(H?.ng?.length&&!H.left)put('自動取得で抜けている項目があります：'+H.ng.join('・')+'。');
   if(sp&&t-Date.parse(sp.to)<6*3600e3)put(hm(sp.from)+'から'+hm(sp.to)+'まで、サーバーが止まっていました（'+sp.how+'）。この間のレースは予想していません。');
 }
