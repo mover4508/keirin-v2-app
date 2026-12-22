@@ -12,7 +12,8 @@ export const pingDrive=({url,token})=>post(url,{token,ping:true},30000);
 // 鍵が違う：ターマックスを入れ直すと、この端末の鍵が新しくなる。受け口は最初に届いた鍵だけを受け付けるため、どうすればよいかも返す
 const KEY_HELP='鍵が違います。ターマックスを入れ直すと鍵が変わります。受け口を新しく作ってつなぎ直すか、受け口のエディタで resetKey を1回実行してから「つなぐ」を押してください。';
 const help=r=>r&&!r.ok&&r.error==='鍵が違います'?{...r,error:KEY_HELP}:r;
-export const sendDrive=async({url,token},name,content)=>help(await post(url,{token,name,content}));
+// 待つ長さは、送る大きさに合わせてのばす（遅い回線でも毎秒50KBは出るとみなす）
+export const sendDrive=async({url,token},name,content)=>help(await post(url,{token,name,content},90e3+content.length/50));
 
 // 受け口の設定（画面からでもターマックスからでも同じ処理）。鍵はスマホの中だけ（drive.json）に保存する。
 import fs from 'node:fs';

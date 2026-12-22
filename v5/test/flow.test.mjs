@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {System,emptyState} from '../core/system.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 const file=process.env.V4_RECORDS||'';
 const has=!!file&&fs.existsSync(file);
 const v4=has?JSON.parse(fs.readFileSync(file,'utf8')):null;
@@ -42,7 +43,7 @@ test('取り込み→予想→結果→検出→復元',{skip:!has},async()=>{
   const s=sys.summary();
   assert.equal(s.counts.live,3);assert.equal(s.pending.length,0);
   assert.ok(s.learning.meta.levels>=4);
-  // 探索ループを回しても壊れない
+  // 学習のループを回しても壊れない
   for(let i=0;i<6;i++)sys.exploreOnce();
   assert.equal(sys.state.loop.rounds,6);
   // 書き出し→復元で同じ状態

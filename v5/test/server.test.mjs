@@ -24,8 +24,8 @@ test('サーバー',async t=>{
   t.after(()=>child.kill());
   await new Promise((ok,ng)=>{child.stdout.on('data',d=>String(d).includes('起動しました')&&ok());child.on('exit',c=>ng(Error('exit '+c)));setTimeout(()=>ng(Error('起動しない')),5000)});
   const base='http://127.0.0.1:'+port,token=fs.readFileSync(path.join(home,'token'),'utf8').trim();
-  // 探索ループが回っても、記録（出来事）が変わらなければ state.json は書き直さない。ループの状態は loop.json に書く。
-  assert.ok(fs.existsSync(path.join(home,'loop.json')),'探索ループの状態は別のファイル');
+  // 学習のループが回っても、記録（出来事）が変わらなければ state.json は書き直さない。ループの状態は loop.json に書く。
+  assert.ok(fs.existsSync(path.join(home,'loop.json')),'学習のループの状態は別のファイル');
   const m0=fs.statSync(path.join(home,'state.json')).mtimeMs;await new Promise(r=>setTimeout(r,1500));
   assert.equal(fs.statSync(path.join(home,'state.json')).mtimeMs,m0,'記録が変わらない間は、記録全体を書き直さない');
   assert.equal((fs.statSync(path.join(home,'token')).mode&0o777).toString(8),'600');
@@ -55,8 +55,8 @@ test('サーバー',async t=>{
   const s=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
   assert.ok(s.server.denied.count>=2,'断った回数を記録する');
   assert.equal(s.update.available,false,'新しい版を確かめられないときは、更新を出さない');
-  assert.equal(s.counts.events,1);assert.ok(s.learning.loop.rounds>=1);assert.equal(s.backup.driveReady,true);
-  assert.ok(got.some(x=>/^keirin-v5_\d{4}-\d{2}-\d{2}_c[0-9a-f]{8}\.json$/.test(x)),'ドライブの受け口に届く（記録の目印つき）');
+  assert.equal(s.counts.events,1);assert.equal(s.server.loopRest,true,'結果が少ないうちは、学習のループは休む');assert.equal(s.backup.driveReady,true);
+  assert.ok(got.length&&got.every(x=>/^keirin-v5_(zenbu-1|sabun)_c[0-9a-f]{8}\.json$/.test(x))&&got[0].includes('zenbu-1'),'ドライブの受け口に、まず全部の控えが届く（記録の目印つき）');
   assert.ok(fs.existsSync(path.join(home,'state.json')));
   assert.ok(fs.readdirSync(path.join(home,'backups')).some(f=>f.startsWith('keirin-v5_')));
   assert.equal((await fetch(base+'/api/export')).status,403,'合言葉なしでは書き出せない');
@@ -89,14 +89,14 @@ test('サーバー',async t=>{
   const rr=await api('/api/restore-local',{where:'termux',name:bname});const rj=await rr.json();
   assert.equal(rr.status,200,rj.error);assert.equal(rj.out.added.races,1);assert.equal(rj.summary.counts.races,2,'控えのレースと今のレースの両方');
   assert.ok(fs.readdirSync(home).some(f=>f.startsWith('state.before-restore-')),'戻す前の記録を残す');
-  // 古い控えを消すのは同じ記録の控えだけ（戻す前の記録の控えは消さない）。同じ記録の控えは新しい10個と、各日の最後の1個（30日分）を残す（6.9.1）
+  // 古い控えを消すのは同じ記録の控えだけ（戻す前の記録の控えは消さない）。何度保存しても、全部の控えは5つまで・差分は1つだけ（6.20.0）
   for(let i=0;i<35;i++)await api('/api/backup',{});
   for(const f of before)assert.ok(fs.existsSync(path.join(home,'backups',f)),'別の記録の控えは消さない：'+f);
-  const kept=fs.readdirSync(path.join(home,'backups')).filter(f=>f.endsWith('_c'+other.chain+'.json'));
-  assert.equal(kept.length,11,'新しい10個＋12/01の日の1個');assert.ok(kept.includes(bname),'前の日の控えは、その日の最後の1個を残す');
+  const kept=fs.readdirSync(path.join(home,'backups')).filter(f=>f.endsWith('_c'+other.chain+'.json')),full=kept.filter(f=>!f.includes('_sabun_'));
+  assert.ok(full.length>=1&&full.length<=5,'全部の控えは5つまで '+full.length);assert.ok(kept.length-full.length<=1,'差分は1つ');
 });
 
-// 6.7.1：探索ループの記録（loop.json）を読み直しても、版の更新で変えた既定の後検証が消えない
+// 6.7.1：学習のループの記録（loop.json）を読み直しても、版の更新で変えた既定の後検証が消えない
 test('サーバー：loop.json を読み直した後も、既定の変更の後検証を登録する（起点はその版で最初に予想した時点）',async t=>{
   const {System,emptyState}=await import('../core/system.mjs');
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));
@@ -140,33 +140,6 @@ test('サーバー：追記の控え（events.add.jsonl）から記録をつな�
   assert.match(s2.out(),/追記の控えから1件/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(home,'state.json'),'utf8')).events.length,1,'起動したら記録全体にまとめる');
   assert.equal(fs.readFileSync(path.join(home,'events.add.jsonl'),'utf8'),'');
-});
-// 6.11.0：記録が大きくなったら、控えを縮めて保存する（JSONのまま）。縮めた控えから戻せる・取り込める
-import {pack,unpack} from '../pack.mjs';
-test('控えを縮める：大きいときだけ縮め、ほどくと元の記録に戻る',()=>{
-  const obj={format:'keirin-v5',version:'6.11.0',exportedAt:'2026-12-21T00:00:00Z',integrity:{ok:true},自己分析:{a:1},events:Array.from({length:200},(_,i)=>({seq:i+1,data:'あ'.repeat(200)}))};
-  assert.equal(pack(obj,1e9).packed,false);
-  const p=pack(obj,1000);assert.equal(p.packed,true);const j=JSON.parse(p.text);
-  assert.equal(j.format,'keirin-v5-gz');assert.deepEqual(j.自己分析,{a:1},'要点は縮めずに残す');assert.ok(p.text.length<JSON.stringify(obj).length/5);
-  assert.deepEqual(unpack(j),obj);assert.equal(unpack(obj),obj,'縮めていない控えはそのまま');
-});
-test('サーバー：縮めた控え（スマホ内）から戻せる',async t=>{
-  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));
-  const p=pages[0],now=new Date(Date.parse(p.close)-3600e3).toISOString();
-  const env={...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:now,KEIRIN_LOOP_MS:'600000',KEIRIN_PACK_MIN:'1000',PATH:'/nonexistent'};
-  const c=spawn(process.execPath,['server.mjs'],{cwd:root,env});t.after(()=>c.kill('SIGKILL'));
-  await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());c.on('exit',x=>ng(Error('exit '+x)));setTimeout(()=>ng(Error('起動しない')),5000)});
-  const base='http://127.0.0.1:'+port,token=fs.readFileSync(path.join(home,'token'),'utf8').trim(),H={'Content-Type':'application/json','X-Keirin':token};
-  assert.equal((await fetch(base+'/api/paste',{method:'POST',headers:H,body:JSON.stringify({text:p.card+'\n'+p.odds})})).status,200);
-  const b=await (await fetch(base+'/api/backup',{method:'POST',headers:H,body:'{}'})).json();
-  const files=fs.readdirSync(path.join(home,'backups')).filter(f=>f.endsWith('.json'));assert.ok(files.length>=1);
-  const saved=JSON.parse(fs.readFileSync(path.join(home,'backups',files.at(-1)),'utf8'));assert.equal(saved.format,'keirin-v5-gz','大きい控えは縮めて保存');
-  const sum=b.summary||await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();assert.equal(sum.backup.packed,true);
-  // 縮めた控えを取り込むと、同じ記録（重複なし）
-  const r=await (await fetch(base+'/api/import',{method:'POST',headers:H,body:JSON.stringify(saved)})).json();
-  assert.equal(r.out.restored,1);assert.equal(r.summary.counts.events,1);
-  const r2=await (await fetch(base+'/api/restore-local',{method:'POST',headers:H,body:JSON.stringify({where:'termux',name:files.at(-1)})})).json();
-  assert.ok(!r2.error,r2.error);assert.equal(r2.summary.counts.events,1);
 });
 // 6.12.3：サーバーが止まっていた間を記録する。終了の記録が無ければ「スマホに止められた可能性」、keirin stop・更新なら「止めた」
 test('サーバー：止まっていた間を記録する（6.12.3）',async t=>{

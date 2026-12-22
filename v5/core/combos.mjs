@@ -5,6 +5,9 @@ export function combosOf(nums){
   return out;
 }
 export const keyOf=c=>c.join('-');
+// 同じ車番の並びなら、組の一覧は同じものを使い回す（6.18.0。レースごとに作ると、記録が増えたときの置き場所を取るため）
+const SETS=new Map();
+export function comboSet(nums){const id=nums.join(',');let s=SETS.get(id);if(!s){const combos=combosOf(nums);SETS.set(id,s={combos,keys:combos.map(keyOf)})}return s}
 export function normalize(a){
   let s=0;for(const x of a)s+=x;
   const out=new Float64Array(a.length);

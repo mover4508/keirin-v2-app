@@ -1,0 +1,86 @@
+// 学習のループが試す「1手」の一覧（6.18.0）。今の値から、変数を1つだけ動かした案を、もれなく・同じものを二度出さずに並べる。
+//  前は、でたらめに1つずつ選んでいたので、同じ案を何百回も試し、答えが変わらない案（効かない変数）も「失敗」と数えていた。
+//  固定は「1点100円」と「見送りなし」。買う区分（荒れ専門）と買う帯（区分通り）は利用者が決めた運用なので、ここには入れない。
+//  値として意味がある範囲（正の数・割合は0〜1・整数は1以上）のほかに、上限・下限は置かない。
+//  id：変数の名前＋向き。W：変数ごとの動かす幅（ループが自分で直す。無ければ初めの幅）
+import {engines,withDefaults} from './engines.mjs';
+import {grid} from './meta.mjs';
+import {withPolicyDefaults,STAR_BASES} from './policy.mjs';
+
+const sig=x=>+x.toPrecision(4);
+export const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率の上限',top3Floor10:'3連対率0の選手に残す確率',lineSize13:'ラインの人数の上乗せ',solo14:'単騎の差し引き',notNige14:'先頭が自力でないときの差し引き',
+  jiriki16:'自力の度合いの効き',prior16:'自力の度合いの事前の件数',prior17:'位置取りの事前の件数',consTop36:'合意を数える上位の組の数',consPow36:'合意の強め方',selfBands:'自己較正の帯の数'};
+const K_ENGINE={top3Floor10:[10],lineSize13:[13],solo14:[14],notNige14:[14],jiriki16:[16],prior16:[16],prior17:[17],consTop36:[36],consPow36:[36],selfBands:[1,2,3,5]};
+const K_INT=new Set(['consTop36','selfBands']);
+export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
+// 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
+export const widthOf=v=>/^(typeQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
+
+// 予想の案
+export function modelMoves(cfg,W={}){
+  const c=withDefaults(cfg),out=[],put=(id,change,edit)=>{const v=structuredClone(c);edit(v);out.push({id,change,value:v})};
+  const name=id=>'「'+engines[id-1].name+'」',w=id=>W[id]??widthOf(id);
+  // 大きさを何倍・何分の1にする（ok：意味のある範囲か）
+  const scale=(id,label,old,set,ok=v=>v>0)=>{const f=w(id);for(const [d,v] of [['+',sig(old*f)],['-',sig(old/f)]])if(v!==old&&ok(v))put(id+d,label+' '+old+'→'+v,x=>set(x,v))};
+  // エンジンを使い始める・やめる（最低1つは残す）
+  for(const e of engines){const on=c.use.includes(e.id);if(on&&c.use.length<2)continue;
+    put('use.'+e.id,name(e.id)+(on?'を予想に使うのをやめる':'を予想に使い始める'),x=>{x.use=on?x.use.filter(i=>i!==e.id):[...x.use,e.id].sort((a,b)=>a-b)})}
+  for(const id of c.use){if(id===34)continue; // 全組均等は、強さを変えても同じ
+    scale('sharpen.'+id,name(id)+'の確信の強さ',c.sharpen[id]??1,(x,v)=>{x.sharpen[id]=v});
+    if(c.beta[id]>0)scale('beta.'+id,name(id)+'の効き',c.beta[id],(x,v)=>{x.beta[id]=v})}
+  for(const [k,old] of Object.entries(c.k)){const need=K_ENGINE[k];if(need&&!need.some(i=>c.use.includes(i)))continue;const label='エンジンの中の数「'+(K_NAMES[k]||k)+'」';
+    if(K_INT.has(k)){for(const [d,v] of [['+',old+1],['-',old-1]])if(v>=1)put('k.'+k+d,label+' '+old+'→'+v,x=>{x.k[k]=v})}
+    else scale('k.'+k,label,old,(x,v)=>{x.k[k]=v},v=>v>0&&(!/floor|cap/i.test(k)||v<1))}
+  scale('smooth','学習データの控えめさ',c.smooth,(x,v)=>{x.smooth=v});
+  scale('line','同じラインの上乗せ',c.lineBonus,(x,v)=>{x.lineBonus=v});
+  // 統計の模型
+  c.stat.lams.forEach((old,i)=>scale('stat.lams'+i,'統計の模型の事前の強さ（'+['ゆるめ','ふつう','かため'][i]+'）',old,(x,v)=>{x.stat.lams[i]=v}));
+  scale('stat.lam2','統計の模型の2段目（ラインの結びつき）の事前の強さ',c.stat.lam2,(x,v)=>{x.stat.lam2=v});
+  scale('stat.lamT','統計の模型の確率の鋭さの事前の強さ',c.stat.lamT,(x,v)=>{x.stat.lamT=v});
+  put('stat.depth','統計の模型が使う着順 '+(c.stat.depth>=9?'全部→上位3着':'上位'+c.stat.depth+'着→全部'),x=>{x.stat.depth=c.stat.depth>=9?3:99});
+  // 買うための確率（予想・3連複・3連単の合わせ方）
+  scale('comb.lam','買うための確率の事前の強さ',c.comb.lam,(x,v)=>{x.comb.lam=v});
+  for(const [d,v] of [['+',sig(c.comb.tan+.2)],['-',sig(c.comb.tan-.2)]])if(v>=0)put('comb.tan'+d,'3連単のオッズをどれだけ使うかの初めの値 '+c.comb.tan+'→'+v,x=>{x.comb.tan=v});
+  scale('comb.tanK','3連単のオッズを半分信じる票数',c.comb.tanK,(x,v)=>{x.comb.tanK=v});
+  // メタループ
+  const m={...grid,...c.meta},list=a=>a.join('・');
+  for(const k of SCOPES){const on=m.scope.includes(k);if(on&&m.scope.length<2)continue;put('scope.'+k,'学習者の分け方'+(on?'から「'+k+'」を外す':'に「'+k+'」を戻す'),x=>{x.meta.scope=on?m.scope.filter(s=>s!==k):[...m.scope,k]})}
+  for(const [k,label] of [['eta','直す速さ'],['sharp','確信の強さの候補'],['mix','まとめ役の直す速さ']]){const f=w('meta.'+k);
+    for(const [d,v] of [['+',m[k].map(x=>sig(x*f))],['-',m[k].map(x=>sig(x/f))]])put('meta.'+k+d,label+' '+list(m[k])+'→'+list(v),x=>{x.meta[k]=v})}
+  scale('meta.share','信じなくなった学習者へ戻す割合',m.share,(x,v)=>{x.meta.share=v},v=>v>0&&v<1);
+  scale('meta.floor','確率の下限',m.floor,(x,v)=>{x.meta.floor=v},v=>v>0&&v<1/engines.length);
+  scale('meta.levelEvery','メタループの段を増やす間隔（R）',m.levelEvery,(x,v)=>{x.meta.levelEvery=Math.round(v)},v=>v>=1);
+  return out;
+}
+
+export const TYPE_BASES=['荒れの見込み','1番人気の配当','混戦度','荒れ具合'];
+export const RANKS=['割安','予想','期待値','補正','市場'];
+export const PICK_MODES=['帯で来やすい順','帯'];
+// 2点目からの条件の段：競輪の見込みは100円あたり75円がふつうなので、その前後を細かくする（100円以上だけでは、ほとんどのレースが1点になる）
+export const EV_STEPS=[0,.7,.75,.8,.85,.9,1];
+// 買い方の案。どれも「見込みの回収率」（締切後のオッズから出す）で比べる。
+//  固定（1点100円・見送りなし）と利用者の運用（買う区分・買う帯）のほかは、すべての変数を動かす。今の買い方では答えが変わらない変数は、ループが「効かない」と見分けて飛ばす
+export function policyMoves(pol,W={}){
+  const p=withPolicyDefaults(pol),out=[],put=(id,change,ch)=>out.push({id,change,value:withPolicyDefaults({...structuredClone(p),...ch})}),w=id=>W[id]??widthOf(id),pt=x=>Math.round(1000*x)/10+'％';
+  const swap=(id,label,key,list)=>{for(const t of list)if(t!==p[key])put(id+'.'+t,label+' 「'+p[key]+'」→「'+t+'」',{[key]:t})};
+  // 並んだ境目の1つを、±d 動かす（順番が入れ替わらず、0〜1の中にあるときだけ）
+  const edge=(id,label,arr,i,set)=>{const d=w(id);for(const [k,v] of [['+',sig(arr[i]+d)],['-',sig(arr[i]-d)]]){const a=[...arr];a[i]=v;if(a.every((x,j)=>x>0&&x<1&&(j===0||x>a[j-1])))put(id+k,label+' '+pt(arr[i])+'→'+pt(v),set(a))}};
+  // どのレースを買うか
+  swap('type','①区分の決め方','typeBasis',TYPE_BASES);
+  edge('typeQ1','①「標準」と「荒れ」の境目',p.typeQ,1,a=>({typeQ:a}));edge('typeQ0','①「堅め」と「標準」の境目',p.typeQ,0,a=>({typeQ:a}));
+  {const v0=p.typeWin||0,t=v=>v?'直近'+v+'R':'全部';for(const v of v0?[Math.round(v0/2),v0*2,0]:[100,300])if(v!==v0&&(v===0||v>=30))put('typeWin.'+v,'①区分の境目を決める履歴 '+t(v0)+'→'+t(v),{typeWin:v})}
+  // 何点買うか（下限は1点＝見送りなし。上限に天井なし）
+  for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v,ptsMin:p.ptsMin.map(x=>Math.min(x,v)),ptsMax:p.ptsMax.map(x=>v>p.ptsCap?Math.max(x,v):Math.min(x,v))});
+  {const i=EV_STEPS.indexOf(p.evMin),t=v=>v?Math.round(100*v)+'円以上':'なし';if(p.ptsCap>1)for(const v of new Set([EV_STEPS[i+1],EV_STEPS[i-1],i===0?.8:null]))if(v!=null&&v!==p.evMin)put('evMin.'+v,'2点目からの条件（100円あたりの見込み） '+t(p.evMin)+'→'+t(v),{evMin:v})}
+  for(let k=0;k<5;k++)for(const [d,lo,hi] of [['+',p.ptsMin[k]+1,p.ptsMax[k]],['-',p.ptsMin[k],p.ptsMax[k]-1]])if(lo>=1&&hi>=lo&&hi<=Math.max(p.ptsCap,p.ptsMax[k]))put('star'+(k+1)+'.pts'+d,'自信度★'+(k+1)+'の点数 '+p.ptsMin[k]+'〜'+p.ptsMax[k]+'点→'+lo+'〜'+hi+'点',{ptsMin:p.ptsMin.map((x,j)=>j===k?lo:x),ptsMax:p.ptsMax.map((x,j)=>j===k?hi:x)});
+  // どの組を買うか（買う帯の中で）
+  swap('rank','帯の中の選び方','rankBasis',RANKS);swap('pick','買い目の選び方','pickMode',PICK_MODES);swap('buyProb','買うための確率','buyProb',['組み合わせ','予想']);
+  {const f=w('valueMax');for(const v of [sig(p.valueMax*f),sig(p.valueMax/f)])if(v>1)put('valueMax.'+v,'割安の順で見るオッズの上の限り（帯の下の境目の何倍） '+p.valueMax+'→'+v,{valueMax:v})}
+  {const f=w('gamiQ');for(const v of [sig(Math.min(.99,p.gamiQ*f)),sig(p.gamiQ/f)])if(v!==p.gamiQ)put('gamiQ.'+v,'取りガミ防止で見込むオッズの下がり幅（下から） '+pt(p.gamiQ)+'→'+pt(v),{gamiQ:v})}
+  for(const v of [sig(p.tau*1.1),sig(p.tau/1.1)])put('tau.'+v,'買う基準（市場の何倍以上） '+p.tau+'→'+v,{tau:v});
+  swap('bandBy','帯の決め方','bandBy',['払戻','確率']);swap('bandBasis','帯を3等分する確率','bandBasis',['市場','予想']);for(const i of [0,1])edge('bands'+i,(i?'標準と荒れ':'堅めと標準')+'の、確率の帯の境目',p.bands,i,a=>({bands:a}));
+  // 自信度★と、記録の割合を使い始める件数
+  swap('starBasis','②自信度★の元','starBasis',STAR_BASES);p.starQ.forEach((_,i)=>edge('starQ'+i,'②★'+(i+1)+'と★'+(i+2)+'の境目',p.starQ,i,a=>({starQ:a})));
+  for(const [k,nm] of [['hist','区分'],['pay','払戻の境目'],['drift','オッズの下がり'],['star','自信度']])for(const v of [p.minN[k]*2,Math.round(p.minN[k]/2)])if(v>=1&&v!==p.minN[k])put('minN.'+k+'.'+v,nm+'を記録の割合で決め始める件数 '+p.minN[k]+'R→'+v+'R',{minN:{...p.minN,[k]:v}});
+  return out;
+}

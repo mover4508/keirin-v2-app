@@ -1,29 +1,31 @@
 // 指針Ver.6：36のエンジン。どれも「3連複の全組それぞれが来る確率」を出す。どのエンジンをどれだけ信じるかは meta.mjs が結果から決める。
 // 6.0.0：36のエンジンは、どれも市場（オッズ・人気・票数）を使わない（利用者の指示「予想から、市場を取り除く。」）。
 //   5.17.1までの市場を使う12エンジン（重み0で計算だけしていた）を外し、市場を使わない新しい9エンジンを入れた。
-//   新しい9エンジンは、初めは予想に使わない（cfg.use に入っていない）。探索ループが「使い始める」案として、これまでの記録で選別し、その後の新しい結果で確かめてから使う。
+//   新しい9エンジンは、初めは予想に使わない（cfg.use に入っていない）。学習のループが「使い始める」案として、これまでの記録で選別し、その後の新しい結果で確かめてから使う。
 // 市場は、買うかどうかを決める側（区分・帯・買う基準・期待値・取りガミ防止）と、予想の確かさを比べる物差しにだけ使う。
 // 入力項目：①出走表の項目 ②①から派生する項目 ③学習データの項目 ④外部の項目（競輪場・天候・風）。
-import {combosOf,keyOf,normalize,floor,trioFromStrength,trioFromTop3,zscores,entropyRatio} from './combos.mjs';
+import {comboSet,normalize,floor,trioFromStrength,trioFromTop3,zscores,entropyRatio} from './combos.mjs';
 import {venueOf,bankClass,straightClass} from './venues.mjs';
 import {extrasOf,voteClass,dayClass} from './extras.mjs';
 import {StatModel,PREF} from './stat.mjs';
 
 export const defaults=Object.freeze({
-  // ルールで動くエンジンの効きの強さ（変数。探索ループが試して、良ければ候補に加える）
+  // ルールで動くエンジンの効きの強さ（変数。学習のループが試して、良ければ候補に加える）
   beta:{7:1.2,8:1,9:1,11:.8,12:1,13:1,14:1,16:1,17:.7,18:.5,32:.8,33:.5},
   smooth:4,      // 学習データの補正をどれだけ控えめにするか（件数換算）
   lineBonus:.5,  // 同じラインの2車が組に入るときの上乗せ
-  meta:{},       // メタループの変数（空なら meta.mjs の初期値）。探索ループが変えて試す
+  meta:{},       // メタループの変数（空なら meta.mjs の初期値）。学習のループが変えて試す
   gamma:{lo:.8,hi:2,step:.05,min:20}, // 人気薄の過大評価の補正 γ の候補の範囲と刻み、使い始める件数
-  sharpen:{},    // エンジンそれぞれの確信の強さ（出した確率を何乗するか。無ければ1）。探索ループが1つずつ試す
+  sharpen:{},    // エンジンそれぞれの確信の強さ（出した確率を何乗するか。無ければ1）。学習のループが1つずつ試す
   // 統計の模型（5.16.0、stat.mjs）：事前の強さ（重みを0にどれだけ引き寄せるか）を3通り持ち、それぞれを1つのエンジンにする。
-  // 初めの値は12/16朝までの207Rで、それより前の結果だけで予想して比べた時に良かった範囲（10・30・100）。探索ループが新しい結果で直す
+  // 初めの値は12/16朝までの207Rで、それより前の結果だけで予想して比べた時に良かった範囲（10・30・100）。学習のループが新しい結果で直す
   stat:{lams:[10,30,100],lam2:5,lamT:20,newton:3,depth:99},
-  comb:{lam:10,tan:.9}, // 買うための確率の組み合わせ（stat.mjs の Combiner）の事前の強さと、3連単の来やすさをどれだけ使うかの初めの値（6.17.0）
-  // 予想に使うエンジンの番号（変数）。初めは5.17.1で使っていた27（6.0.0の新しい9つは入れない）。探索ループが1つずつ「使い始める／やめる」を試す
+  // 買うための確率の組み合わせ（stat.mjs の Combiner）の事前の強さと、3連単の来やすさをどれだけ使うかの初めの値（6.17.0）。
+  // 6.19.0 tanK：3連単の票数がこれだけあれば半分信じる。flow・flowLam：締切5分前に、締切の票のどれだけが入っているかの初めの値と、その強さ（closing.mjs）
+  comb:{lam:10,tan:.9,tanK:1e4,flow:.4,flowLam:1},
+  // 予想に使うエンジンの番号（変数）。初めは5.17.1で使っていた27（6.0.0の新しい9つは入れない）。学習のループが1つずつ「使い始める／やめる」を試す
   use:null,
-  // エンジンの中の数（6.3.0で変数にした。初めの値は前と同じなので、予想は変わらない）。探索ループが1つずつ試す
+  // エンジンの中の数（6.3.0で変数にした。初めの値は前と同じなので、予想は変わらない）。学習のループが1つずつ試す
   k:{floor:.01,       // どのエンジンも、全組にこれだけは確率を残す（均等に混ぜる割合）
      capTop3:.97,     // 学習で出す「3着内の確率」の上限
      top3Floor10:.02, // 3連対率が0の選手に残す3着内の確率（エンジン10）
@@ -57,6 +59,7 @@ export class Memory{
   // 実際÷基準 の比。件数が少ないうちは prior に近い値になる（過学習を防ぐ）。
   ratio(key,k,prior=1){const e=this.t.get(key);return e?(e.h+k*prior)/(e.b+k):prior}
   toJSON(){return {races:this.races,keys:this.t.size}}
+  copy(){const c=new Memory();c.races=this.races;for(const [k,e] of this.t)c.t.set(k,{h:e.h,b:e.b,n:e.n});if(this.stats)c.stats=this.stats.map(S=>S.copy());return c}
 }
 
 const STYLE=s=>s==='逃'?'逃':s==='追'?'追':s==='両'?'両':'他';
@@ -64,7 +67,7 @@ const windClass=w=>w==null?'不明':w<2?'弱':w<4?'中':'強';
 const skyClass=s=>!s||s==='不明'?'不明':/雨|雪/.test(s)?'雨':s;
 
 export function context(race,weather){
-  const riders=race.riders,nums=riders.map(r=>r.n),combos=combosOf(nums),keys=combos.map(keyOf);
+  const riders=race.riders,nums=riders.map(r=>r.n),{combos,keys}=comboSet(nums);
   const oddsMap=new Map(race.odds.map(o=>[o.k,o.odds]));
   const odds=keys.map(k=>oddsMap.get(k));
   if(odds.some(v=>!(v>=1)))throw Error('全組のオッズがそろっていません。');

@@ -239,7 +239,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
           r.fails=0;r.nextTry=null;
         }catch(e){if(e.stop){note('休止',e.message);break}note('失敗',r.venue+r.round+'R（'+({card:'出走表',first:'予想',last:'予想し直し',result:'結果'}[j.kind])+'）：'+e.message,r.id);n++;
           // 失敗したら、そのレースは間をあけて取り直す（2・4・8…分、上限30分）。前は30秒ごとに取り直し、1日の上限を使い切ることがあった（6.9.2）
-          r.fails=(r.fails||0)+1;r.nextTry=new Date(Date.parse(now())+Math.min(30,2**r.fails)*min).toISOString();
+          // 締切直前の決め直しで通信に失敗したときは、1分後に取り直す（6.20.0。前は2・4分あけていて、締切に間に合わないことがあった。締切1分前まで）
+          r.fails=(r.fails||0)+1;r.nextTry=new Date(Date.parse(now())+(j.kind==='last'&&e.net?1:Math.min(30,2**r.fails))*min).toISOString();
           // 読み取りの失敗（通信ではない）は3回で諦める。通信の失敗は締切まで取り直す
           if(!e.net&&(j.kind==='first'||j.kind==='last')){r.predFails=(r.predFails||0)+1;if(r.predFails>=3){r.predAt=r.predAt||now();r.updAt=r.updAt||now();r.skip='読み取れない'}}
           if(e.net&&j.kind==='card'){r.cardNet=(r.cardNet||0)+1;if(r.cardNet>=8)r.cardFails=3}

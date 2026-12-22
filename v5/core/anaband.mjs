@@ -9,6 +9,7 @@
 //    帯の境界は固定の人気順位でなく払戻の水準（オッズ×100円）で決めるので、同じオッズの組は同じ帯に入る。
 //  割合（荒れ・大穴・堅め）は予想に使う境界の変数。いくつかの設定を締切前に同時に固定して比べる。割合は買い目の数のノルマではない。
 import {calProbs} from './money.mjs';
+import {Hist,quant,lower,upper} from './ranked.mjs';
 
 export const YARDSTICK={katame:.25,are:.25,oana:.05};        // 結果の物差し（固定）
 // 予想に使う境界（変数）と選ぶ価値の条件。同じレースで同時に固定して比べる。
@@ -23,13 +24,13 @@ export const VT_CAP=3;      // 1点100円・最大3点
 export const LABELS=['堅め','標準','穴','大穴'];
 
 export const groupKey=(div,field)=>(div==='ガールズ'?'ガールズ':'男子')+field+'車';
-const quant=(a,p)=>{const x=[...a].sort((p,q)=>p-q);if(!x.length)return null;const i=(x.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return x[lo]+(x[hi]-x[lo])*(i-lo)};
 
 // 物差しや境界に使う過去の払戻：同じ組→同じ車立て→全体（VT_MIN件に足りなければ広げる）
 export function poolFor(hist,key,field,min=VT_MIN){
-  const same=hist.filter(x=>x.key===key);if(same.length>=min)return {pays:same.map(x=>x.pay),basis:key};
-  const f=hist.filter(x=>x.field===field);if(f.length>=min)return {pays:f.map(x=>x.pay),basis:field+'車（'+key+'は'+same.length+'R）'};
-  if(hist.length>=min)return {pays:hist.map(x=>x.pay),basis:'全体（'+key+'は'+same.length+'R）'};
+  const fast=hist instanceof Hist,[own,byField,all]=fast?[hist.of(key),hist.of(field),hist.all]:[hist.filter(x=>x.key===key).map(x=>x.pay),hist.filter(x=>x.field===field).map(x=>x.pay),hist.map(x=>x.pay)];
+  if(own.length>=min)return {pays:own,basis:key};
+  if(byField.length>=min)return {pays:byField,basis:field+'車（'+key+'は'+own.length+'R）'};
+  if(all.length>=min)return {pays:all,basis:'全体（'+key+'は'+own.length+'R）'};
   return null;
 }
 // 境界（円）：k＝堅めの上限、a＝荒れの下限、o＝大穴の下限
@@ -55,16 +56,16 @@ export const CAL_LAMBDA=5,CAL_MAX=600,CAL_MIN=10;
 export const newCal=()=>({pts:[]});
 const lgt=p=>{const q=Math.max(1e-4,Math.min(1-1e-4,p));return Math.log(q/(1-q))},sig=z=>1/(1+Math.exp(-z));
 export function calFit(pts,lam=CAL_LAMBDA){
-  let a=0,b=1;const P=pts.slice(-CAL_MAX);
+  let a=0,b=1;const P=pts.slice(-CAL_MAX).map(x=>({z:lgt(x.p),y:x.y}));
   for(let it=0;it<30;it++){let ga=-lam*a,gb=-lam*(b-1),haa=lam,hab=0,hbb=lam;
-    for(const x of P){const z=lgt(x.p),p=sig(a+b*z),r=p*(1-p),e=x.y-p;ga+=e;gb+=e*z;haa+=r;hab+=r*z;hbb+=r*z*z}
+    for(const x of P){const z=x.z,p=sig(a+b*z),r=p*(1-p),e=x.y-p;ga+=e;gb+=e*z;haa+=r;hab+=r*z;hbb+=r*z*z}
     const det=haa*hbb-hab*hab;if(!(det>0))break;const da=(hbb*ga-hab*gb)/det,db=(haa*gb-hab*ga)/det;a+=da;b+=db;if(Math.abs(da)+Math.abs(db)<1e-7)break}
   return {a,b};
 }
 export function calibrate(cal,p){if(!cal?.pts||cal.pts.length<CAL_MIN)return p;const {a,b}=calFit(cal.pts);return sig(a+b*lgt(p))}
 export function calAdd(cal,p,isAre){cal.pts.push({p,y:isAre?1:0});if(cal.pts.length>CAL_MAX*2)cal.pts.splice(0,cal.pts.length-CAL_MAX)}
 // 見分ける力（AUC）：荒れだったレースの見込みが、荒れでなかったレースより高い割合（0.5＝見分けられない）
-export function aucOf(list){const pos=list.filter(x=>x.y),neg=list.filter(x=>!x.y);if(!pos.length||!neg.length)return null;let s=0;for(const p of pos)for(const q of neg)s+=p.p>q.p?1:p.p===q.p?.5:0;return s/(pos.length*neg.length)}
+export function aucOf(list){const pos=list.filter(x=>x.y).map(x=>x.p),neg=list.filter(x=>!x.y).map(x=>x.p).sort((a,b)=>a-b);if(!pos.length||!neg.length)return null;let s=0;for(const p of pos){const lo=lower(neg,p);s+=lo+.5*(upper(neg,p)-lo)}return s/(pos.length*neg.length)}
 
 // 区分→人気帯の予想目：区分の帯の中で、選ぶ価値（買うための確率×オッズ×下がり≧1）がある組を価値の高い順に最大3点。無ければ候補なし
 export function picks(L,qb,type,c,value='有利'){

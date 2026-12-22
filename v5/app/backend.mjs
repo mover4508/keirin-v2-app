@@ -1,6 +1,7 @@
 // 画面とシステムのつなぎ。ターマックスのサーバーがあればそこへ、無ければこの画面の中で同じシステムを動かす。
 import {System,emptyState} from '../core/system.mjs';
 import {forecast} from '../core/weather.mjs';
+import {join,isRecord,SET} from '../core/hikae.mjs';
 
 const meta=n=>document.querySelector('meta[name="'+n+'"]')?.content||'';
 
@@ -36,15 +37,18 @@ export async function connect(){
   try{const raw=localStorage.getItem(KEY);sys=raw?new System(JSON.parse(raw),{weather:forecast}):new System(emptyState(),{weather:forecast})}
   catch{sys=new System(emptyState(),{weather:forecast})}
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(sys.state))}catch(e){throw Error('この端末の保存領域がいっぱいです。設定タブから書き出してください。')}};
-  const sum=()=>({...sys.summary(),backup:{local:null,drive:null,driveReady:false},server:{mode:'この画面のみ',loopMs:15000}});
-  setInterval(()=>{if(document.visibilityState!=='visible')return;try{const n=sys.state.events.length;sys.exploreOnce();save();if(sys.state.events.length>n)window.dispatchEvent(new Event('keirin-changed'))}catch{}},15000);
+  const sum=()=>({...sys.screen(),backup:{local:null,drive:null,driveReady:false},server:{mode:'この画面のみ',loopMs:15000}});
+  let busy=false;setInterval(async()=>{if(busy||document.visibilityState!=='visible')return;busy=true;try{const e=await sys.explore(()=>new Promise(r=>setTimeout(r)));if(!e.rest)save();if(e.adopt)window.dispatchEvent(new Event('keirin-changed'))}catch{}finally{busy=false}},15000);
   return {mode:'local',
     summary:async()=>sum(),
     paste:async text=>{const out=await sys.paste(text);save();return {out,summary:sum()}},
     // 記録があっても復元できる（控えを土台に、今の記録にしかないレース・結果を足す）
     importJSON:async json=>{let out;
-      // 縮めた控え（6.11.0）は、ブラウザの中でほどく
-      if(json?.format==='keirin-v5-gz'){const ds=new Blob([Uint8Array.from(atob(json.data),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));json=JSON.parse(await new Response(ds).text())}
+      // 縮めた控え（6.11.0）は、ブラウザの中でほどく。いくつかいっしょに選んだら、つなぐ（6.20.0）
+      const open=async j=>{const how={'keirin-v5-gz':'gzip','keirin-v5-pack':j?.縮め方==='br'?'brotli':'gzip'}[j?.format];if(!how)return j;
+        let ds;try{ds=new DecompressionStream(how)}catch{throw Error('この控えは、ターマックスで動かしているときに戻せます。')}
+        return JSON.parse(await new Response(new Blob([Uint8Array.from(atob(j.data),c=>c.charCodeAt(0))]).stream().pipeThrough(ds)).text())};
+      const list=await Promise.all((json?.format===SET?json.files:[json]).map(open));json=list.some(isRecord)?join(list):list[0];
       if(json?.format==='keirin-v5'){if(sys.state.events.length){const r=System.merge(json,sys.state,{weather:forecast});sys=r.sys;out={restored:sys.state.events.length,added:r.added}}else{sys=System.restore(json,{weather:forecast});out={restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}}else out=sys.importV4(json);save();return {out,summary:sum()}},
     restoreLocal:async()=>{throw Error('スマホ内の控えからの復元は、ターマックスで動かしているときに使えます。')},
     update:async()=>{throw Error('更新は、ターマックスで動かしているときに使えます。')},

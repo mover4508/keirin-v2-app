@@ -9,6 +9,7 @@ import {parse,rows,cells,textOf,byClass} from '../core/html.mjs';
 import {readCard} from '../core/card.mjs';
 import {extrasOf} from '../core/extras.mjs';
 import {System,emptyState,lacksOf} from '../core/system.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 
 const F=n=>fs.readFileSync(new URL('./fixtures/'+n,import.meta.url),'utf8');
 const IDX=F('kdreams-index-2026-12-10.html'),CARD=F('kdreams-card-toyohashi1.html'),ODDS=F('kdreams-odds-toyohashi1.html'),RES=F('kdreams-result-toyohashi1.html');
