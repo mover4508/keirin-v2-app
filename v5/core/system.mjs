@@ -92,7 +92,7 @@ export const LOOP_DEFAULTS=Object.freeze({
   wait:5,idleMax:200,                                // 検証の枠：待っている良い案がこの数で1つ増やし、空きがこの周数で1つ減らす
   rel:{minFresh:20,zeroFresh:40,factor:2},modelMin:10,maxFresh:200, // 長引く検証の見送り・予想の案の最少件数
   mv:{model:1.3,edge:.05,tau:1.1,gami:2},            // 案を動かす元の幅
-  postLooks:[20,50,100],postP:.05,                   // 変えたことの確かめ（後検証）：買ったレースがこの件数になったときに判定する・偶然と区別する基準（6.17.0）
+  postLooks:[50,100,200,400],postP:.05,postHits:8,   // 変えたことの確かめ（後検証）：買ったレースがこの件数になったときに判定する・偶然と区別する基準・片方だけの当たりがこの件数になるまでは良い・悪いと言わない（6.17.0）
   level:.05,                                         // 検証の判定の基準（成績の表）
   share:.05,                                         // 探索ループが使う計算の割合（スマホの負担）
   measure:{sims:20000,boot:5000,horizon:100,horizonSims:4000}  // 資金管理の試算の回数と見通しのレース数
@@ -244,7 +244,8 @@ export class System{
   }
   // 変えたことの確かめ（後検証）の判定（6.17.0で数え方を直した）。
   //  前は「変えた後に結果が出た20レース」を、買っていないレースも含めて数え、差の向きだけで合格・不合格にしていた（買ったのは2レースだけでも「合格」と出ていた）。
-  //  今は、変える前か後のどちらかで買うレースだけを数え（20・50・100レースのとき）、収支の差が偶然と区別できるときだけ「良い」「悪い」と言う。100レースでも区別できなければ「差は偶然の範囲」
+  //  今は、変える前か後のどちらかで買うレースだけを数え（50・100・200・400レースのとき）、回収率の差が偶然と区別できるときだけ「良い」「悪い」と言う。
+  //  穴の組はめったに当たらないので、片方だけが当たったレースが8件たまるまでは、数字に差があっても判定しない（当たり1〜2回の運で決めないため）
   judgePost(a){
     const P=loopParams(this.state.loop.params),looks=P.postLooks,last=looks.at(-1);
     const fresh=[...this.races.values()].filter(r=>settled(r)&&(this.resultSeq.get(r.id)||0)>a.since).map(r=>r.id);
@@ -253,15 +254,17 @@ export class System{
       const cmp=compareModel(replay([...this.races.values()],{cfg:a.prev,pol:this.pol,keep:false}).loss,this.brain.loss,fresh),worse=1-cmp.p,better=cmp.p;
       const state=cmp.sd===0?'違いなし':worse<P.postP?'悪い':better<P.postP?'良い':look===last?'差は偶然の範囲':'確かめ中';return {state,done:state!=='確かめ中',look,n,next:3*(looks.find(x=>3*x>n)||last)}}
     // 買い方の変更：変えた変数だけを前の値に戻した買い方と比べる（ほかの変数は今の値）
-    const key=DEFAULT_CHANGES.find(c=>c.id===a.byVersion)?.key,same=(x,y)=>canonical(withPolicyDefaults(x))===canonical(withPolicyDefaults(y));
+    const key=DEFAULT_CHANGES.find(c=>c.id===a.byVersion||c.change===a.change)?.key,same=(x,y)=>canonical(withPolicyDefaults(x))===canonical(withPolicyDefaults(y));
     const prev=withPolicyDefaults(key?{...this.pol,[key]:structuredClone(a.prev?.[key])}:a.prev);
     if(same(prev,this.pol)||(key&&!same({...this.pol,[key]:structuredClone(a.value?.[key])},this.pol)))return {state:'比べられない',done:true,n:0,next:null};
     const B=policyOutcome(this.brain.derived,prev,fresh),C=policyOutcome(this.brain.derived,this.pol,fresh),rows=fresh.map(id=>[B.get(id),C.get(id)]).filter(([x,y])=>x&&y&&(x.stake||y.stake)),n=rows.length;
     const sum=k=>rows.reduce((t,r)=>({stake:t.stake+r[k].stake,back:t.back+r[k].profit+r[k].stake,hit:t.hit+(r[k].hit?1:0)}),{stake:0,back:0,hit:0}),was=sum(0),now=sum(1),next=looks.find(x=>x>n)||null;
     const look=[...looks].reverse().find(x=>n>=x)||0;if(look<=(a.look||0))return {state:'確かめ中',done:false,n,next,was,now};
-    const d=rows.map(([x,y])=>y.profit-x.profit),differ=rows.some(([x,y])=>x.tk!==y.tk),worse=pairedLess(d),better=pairedLess(d.map(x=>-x));
-    const state=!differ?'違いなし':worse<P.postP?'悪い':better<P.postP?'良い':look===last?'差は偶然の範囲':'確かめ中';
-    return {state,done:state!=='確かめ中',look,n,next,was,now};
+    // 点数が違うこともあるので、回収率で比べる：同じ回収率（両方を合わせた値）なら0になる差を、レースごとに出す
+    const roi=(was.back+now.back)/Math.max(1,was.stake+now.stake),d=rows.map(([x,y])=>(y.profit+y.stake-x.profit-x.stake)-roi*(y.stake-x.stake)),differ=rows.some(([x,y])=>x.tk!==y.tk),only=rows.filter(([x,y])=>x.hit!==y.hit).length;
+    const worse=pairedLess(d),better=pairedLess(d.map(x=>-x)),end=look===looks.at(-1)?'差は偶然の範囲':'確かめ中';
+    const state=!differ?'違いなし':only<P.postHits?end:worse<P.postP?'悪い':better<P.postP?'良い':end;
+    return {state,done:state!=='確かめ中',look,n,next,was,now,only};
   }
   postChecks(){
     const L=this.state.loop,key=this.state.events.length+'|'+canonical(this.pol)+'|'+(L.post||[]).map(a=>[a.done?1:0,a.look||0,a.state||'']).join(',');if(this._posts?.key===key)return this._posts.v;
