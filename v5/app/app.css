@@ -59,6 +59,7 @@ h2+.note{margin:-4px 0 12px}
 h3{font-size:1.06rem;margin-bottom:8px}
 h4{margin:22px 0 8px;font-size:.94rem}
 .note{font-size:.84rem;line-height:1.65;color:var(--usu)}
+.facts+.note,.panel+.note,.btns+.note{margin-top:10px}
 .note.in{padding:0 16px 12px}
 .note.center{text-align:center}
 .lead{margin-bottom:12px}
@@ -223,7 +224,7 @@ textarea::placeholder{color:var(--usu)}
 /* 図 */
 .chart{width:100%;height:auto;font-family:inherit;touch-action:pan-y}
 .chart text{font-size:11.5px;fill:var(--usu)}.chart .axis.strong{font-size:12px;fill:var(--sumi)}.chart .axis.small{font-size:10.5px}
-.chart .val{font-size:12.5px;font-weight:700;fill:var(--sumi)}.chart .val.small{font-size:11px}
+.chart .val{font-size:12.5px;font-weight:700;fill:var(--sumi)}.chart .val.small{font-size:11px}.chart .val.edge{paint-order:stroke;stroke:var(--men);stroke-width:5px;stroke-linejoin:round}
 .chart .grid{stroke:var(--keisen)}.chart .zero{stroke:var(--usu);stroke-opacity:.6}.chart .cross{stroke:var(--sumi)}.chart .ref{stroke:var(--usu);stroke-width:1.5;stroke-dasharray:6 4}
 .chart .line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.chart .area{opacity:.1}.chart .dot{stroke:var(--ji);stroke-width:2}.panel .chart .dot{stroke:var(--men)}
 .chart .line.s1{stroke:var(--s1)}.chart .line.s2{stroke:var(--s2)}.chart .line.s3{stroke:var(--s3)}
@@ -234,4 +235,5 @@ textarea::placeholder{color:var(--usu)}
 .key::before{content:"";display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;vertical-align:-1px;background:var(--s1)}
 .key.s2::before{background:var(--s2)}.key.s3::before{background:var(--s3)}.key.s0::before{background:var(--s0)}.key.plus::before{background:var(--g-plus)}.key.minus::before{background:var(--g-minus)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+@media (max-width:379px){th,td{padding-left:6px;padding-right:6px}}
 @media (max-width:350px){main{padding-left:12px;padding-right:12px}}

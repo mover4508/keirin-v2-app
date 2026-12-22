@@ -320,5 +320,5 @@ test('3連単で割安な組を選ぶ：帯（穴）の中から、来やすさ�
   const far=decide({...ctx,odds:odds.map((x,i)=>keys[i]==='5-6-7'?900:x)},Float64Array.from(q,(x,i)=>keys[i]==='5-6-7'?.2:x),'荒れ',pol);assert.ok(!far.tickets.some(t=>t.k==='5-6-7'),'高すぎるオッズの組は選ばない');
   // 結果が出たら、割安な順と前の選び方を、見込みと実績で比べる
   clock='2026-12-10T12:10:00Z';sys.autoResult(id,parseResult(RES));const K=sys.rankCompare();assert.equal(K.races,1);assert.equal(K.rows.length,2);
-  const S=sys.summary();assert.equal(S.learning.comb.nTan,1);assert.ok(S.learning.comb.c>0);
+  const S=sys.summary();assert.equal(S.learning.kau.plain.n,1);assert.ok(S.learning.kau.tan.c>0);
 });

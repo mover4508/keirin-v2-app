@@ -67,6 +67,6 @@ export function settei(m,x){
       button('この控えから戻す',q=>work(q,'戻しています…',async()=>{const o=await api.restoreLocal(k.where,k.name);take(o.summary);render();const a=o.out.added||{};toast('戻しました（今の記録から足したレース '+(a.races||0)+'・結果 '+(a.results||0)+'）')}))))}
   // 安全
   const dn=S.server?.denied,g=panel(section(m,'安全'));
-  g.append(add(el('div','line'),facts([['記録の書き換え',S.integrity.ok?el('span','plus','異常なし（'+num(S.integrity.count)+'件を検査）'):el('span','minus',S.integrity.message)],['不正なアクセス',dn?(dn.count?dn.count+'回断りました'+(dn.last?'（最後 '+hm(dn.last)+'・'+dn.reason+'）':''):'ありません'):null]]),
-    el('p','note','このスマホの中からだけ使えます。操作にも読み取りにも、このスマホだけの合言葉が要ります。記録は1件ごとに前の記録の印を含み、書き換えると分かります。')));
+  g.append(add(el('div','line'),facts([['記録の書き換え',S.integrity.ok?el('span','plus','異常なし（'+num(S.integrity.count)+'件を検査）'):el('span','minus',S.integrity.message)],['不正なアクセス',dn?(dn.count?dn.count+'回断りました'+(dn.last?'（最後 '+hm(dn.last)+'・'+dn.reason+'）':''):'ありません'):null],['画面の鍵',S.server?.paired?'このブラウザだけが持っています':null]]),
+    el('p','note','このスマホの中からだけ使えます。操作にも読み取りにも鍵が要り、ほかのアプリやサイトからは開けません。画面が開けなくなったら、ターマックスで keirin と入力すると、鍵つきで開き直します。記録は1件ごとに前の記録の印を含み、書き換えると分かります。')));
 }

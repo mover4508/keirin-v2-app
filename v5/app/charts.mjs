@@ -53,11 +53,12 @@ export function barChart(items,{max,format=v=>v,height=168}={}){
 export function hBars(items,{format=v=>v,max,left=112,ref}={}){
   const row=28,H=items.length*row+(ref?22:4),top=Math.max(max??0,...items.map(i=>i.value),ref?.v??0,1e-9),room=W-left-74;
   const root=svg('svg',{viewBox:`0 0 ${W} ${H}`,class:'chart',role:'img','aria-label':items.map(it=>it.label+' '+format(it.value,it)).join('、')}),y1=ref?18:0;
+  // 目安の線は、棒と数字の下に敷く（数字に線が重なると読めないので、数字は地の色で縁取る）
+  if(ref){const x=left+room*ref.v/top;svg('line',{x1:x,x2:x,y1:y1,y2:y1+items.length*row,class:'ref'},root);svg('text',{x,y:12,class:'axis','text-anchor':'middle'},root).textContent=ref.name}
   items.forEach((it,i)=>{const y=y1+i*row,w=Math.max(0,room*it.value/top);
     svg('text',{x:left-8,y:y+18,class:'axis strong','text-anchor':'end'},root).textContent=it.label;
     if(w>.5)svg('path',{d:barRight(left,y+7,w,14),class:'bar '+(it.cls||'s1')},root);
-    svg('text',{x:left+w+6,y:y+18.5,class:'val'},root).textContent=format(it.value,it)});
+    svg('text',{x:left+w+6,y:y+18.5,class:'val edge'},root).textContent=format(it.value,it)});
   svg('line',{x1:left,x2:left,y1:y1+2,y2:y1+items.length*row-2,class:'zero'},root);
-  if(ref){const x=left+room*ref.v/top;svg('line',{x1:x,x2:x,y1:y1,y2:y1+items.length*row,class:'ref'},root);svg('text',{x,y:12,class:'axis','text-anchor':'middle'},root).textContent=ref.name}
   return root;
 }

@@ -3,6 +3,8 @@
 APP="$HOME/keirin-app/v5"
 DATA="$HOME/keirin-data"
 URL="http://127.0.0.1:${KEIRIN_PORT:-5555}/app/"
+# 画面に鍵を渡してよい印（2分だけ有効。server.mjs）。この端末でこの命令を打てる人＝持ち主だけが、画面を開き直せる
+open_page(){ mkdir -p "$DATA"; touch "$DATA/open"; termux-open-url "$URL"; }
 running(){ pgrep -f "$APP/supervise.sh" >/dev/null || pgrep -f "node $APP/server.mjs" >/dev/null; }
 case "$1" in
   stop)
@@ -10,7 +12,7 @@ case "$1" in
   update)
     # 更新して、動いていれば自動で起動し直す（見張り役が新しい版で立ち上げる）。記録には触れない
     git -C "$HOME/keirin-app" pull --ff-only && install -m 755 "$APP/keirin" "$PREFIX/bin/keirin" || exit 1
-    if pgrep -f "node $APP/server.mjs" >/dev/null; then pkill -f "node $APP/server.mjs"; sleep 4; echo "更新して、新しい版で起動し直しました。"; termux-open-url "$URL"
+    if pgrep -f "node $APP/server.mjs" >/dev/null; then pkill -f "node $APP/server.mjs"; sleep 4; echo "更新して、新しい版で起動し直しました。"; open_page
     else echo "更新しました。keirin で起動します。"; fi ;;
   drive)
     if [ -z "$2" ]; then
@@ -30,6 +32,6 @@ case "$1" in
       nohup bash "$APP/supervise.sh" >> "$DATA/server.log" 2>&1 &
       sleep 1.5
     fi
-    termux-open-url "$URL"
+    open_page
     echo "起動中です：$URL（画面を閉じても、学習のループは回り続けます。止めるときは keirin stop）" ;;
 esac

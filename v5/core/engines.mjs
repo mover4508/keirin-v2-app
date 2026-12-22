@@ -8,6 +8,7 @@ import {comboSet,normalize,floor,trioFromStrength,trioFromTop3,zscores,entropyRa
 import {venueOf,bankClass,straightClass} from './venues.mjs';
 import {extrasOf,voteClass,dayClass} from './extras.mjs';
 import {StatModel,PREF} from './stat.mjs';
+import {KAU} from './closing.mjs';
 
 export const defaults=Object.freeze({
   // ルールで動くエンジンの効きの強さ（変数。学習のループが試して、良ければ候補に加える）
@@ -18,12 +19,10 @@ export const defaults=Object.freeze({
   gamma:{lo:.8,hi:2,step:.05,min:20}, // 人気薄の過大評価の補正 γ の候補の範囲と刻み、使い始める件数
   sharpen:{},    // エンジンそれぞれの確信の強さ（出した確率を何乗するか。無ければ1）。学習のループが1つずつ試す
   // 統計の模型（5.16.0、stat.mjs）：事前の強さ（重みを0にどれだけ引き寄せるか）を3通り持ち、それぞれを1つのエンジンにする。
-  // 初めの値は12/16朝までの207Rで、それより前の結果だけで予想して比べた時に良かった範囲（10・30・100）。学習のループが新しい結果で直す
-  stat:{lams:[10,30,100],lam2:5,lamT:20,newton:3,depth:99},
-  // 買うための確率の組み合わせ（stat.mjs の Combiner）の事前の強さと、3連単の来やすさをどれだけ使うかの初めの値（6.17.0）。
-  // 6.19.0 tanK：3連単の票数がこれだけあれば半分信じる。flow・flowLam：締切5分前に、締切の票のどれだけが入っているかの初めの値と、その強さ（closing.mjs）
-  comb:{lam:10,tan:.9,tanK:1e4,flow:.4,flowLam:1},
-  // 予想に使うエンジンの番号（変数）。初めは5.17.1で使っていた27（6.0.0の新しい9つは入れない）。学習のループが1つずつ「使い始める／やめる」を試す
+  // 初めの値は5.16.0で10・30・100（207R）、6.21.0で1・10・100（450R。記録が増えて、もっとゆるくしても当てはめ過ぎなくなった）。学習のループが新しい結果で直す
+  stat:{lams:[1,10,100],lam2:5,lamT:20,newton:3,depth:99},
+  comb:KAU,      // 買う側の見込みの変数（6.21.0、closing.mjs）。予想には関わらない。学習のループが「見込みの回収率」で比べて動かす
+  // 予想に使うエンジンの番号（変数）。初めは36個全部（6.21.0）。学習のループが1つずつ「使うのをやめる／使い始める」を試す
   use:null,
   // エンジンの中の数（6.3.0で変数にした。初めの値は前と同じなので、予想は変わらない）。学習のループが1つずつ試す
   k:{floor:.01,       // どのエンジンも、全組にこれだけは確率を残す（均等に混ぜる割合）
@@ -40,8 +39,6 @@ export const defaults=Object.freeze({
 // 5.17.1まで市場を使っていた番号と、統計の模型の番号の移り先（古い記録の「確信の強さ」「効き」を、6.0.0の番号に読み替える）
 export const OLD_MARKET_IDS=Object.freeze([1,2,3,4,5,6,19,20,29,30,31,35]);
 export const ID_MOVE=Object.freeze({37:30,38:31,39:35});
-// 6.0.0で加えたエンジン（初めは予想に使わない）
-export const NEW_IDS=Object.freeze([1,2,3,4,5,6,19,20,29]);
 export const ENGINE_SET=6;
 export function migrate(cfg){
   if(!cfg||cfg.engineSet===ENGINE_SET)return cfg;
@@ -50,7 +47,9 @@ export function migrate(cfg){
   return c;
 }
 // 以前に採用された値に、新しく増えた変数の初期値を足す（古い記録もそのまま使える）。
-export const withDefaults=raw=>{const cfg=migrate(raw);return {...structuredClone(defaults),...structuredClone(cfg||{}),k:{...defaults.k,...(cfg?.k||{})},beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:{...defaults.comb,...(cfg?.comb||{})},sharpen:{...(cfg?.sharpen||{})},use:useOf(cfg),engineSet:ENGINE_SET}};
+// 買う側の変数：今ある名前だけを受け取る（6.19.0までの tan・flow は、式を作り直したので使わない）
+const combOf=c=>Object.fromEntries(Object.entries(defaults.comb).map(([k,v])=>[k,c?.[k]!==undefined?structuredClone(c[k]):structuredClone(v)]));
+export const withDefaults=raw=>{const cfg=migrate(raw);return {...structuredClone(defaults),...structuredClone(cfg||{}),k:{...defaults.k,...(cfg?.k||{})},beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:combOf(cfg?.comb),sharpen:{...(cfg?.sharpen||{})},use:useOf(cfg),engineSet:ENGINE_SET}};
 
 // 学習データ（③）：結果が出たレースから、項目ごとに「実際に3着以内に入った数」と「基準の数」をためる。
 export class Memory{
@@ -237,8 +236,8 @@ export const engines=[
 function statOf(m,cfg,i){const S={...defaults.stat,...(cfg?.stat||{})};if(!m.stats)m.stats=S.lams.map(lam=>new StatModel({...S,lam}));return m.stats[i]||m.stats[0]}
 // 市場（オッズ・人気・票数）を使うエンジン。6.0.0から0個（36のエンジンは、どれも市場を使わない）
 export const MARKET=new Set(engines.filter(e=>e.market).map(e=>e.id));
-// 予想に使うエンジン（変数 cfg.use）。初めは5.17.1で使っていた27
-export const DEFAULT_USE=Object.freeze(engines.map(e=>e.id).filter(id=>!NEW_IDS.includes(id)));
+// 予想に使うエンジン（変数 cfg.use）。6.21.0から初めは36個全部（前は6.0.0で加えた9個を外していた）。重なる分・効かない分は、まとめて学ぶ重み（meta.mjs の Stack）が引く
+export const DEFAULT_USE=Object.freeze(engines.map(e=>e.id));
 export function useOf(cfg){const u=Array.isArray(cfg?.use)?[...new Set(cfg.use.map(Number))].filter(id=>engines.some(e=>e.id===id)&&!MARKET.has(id)).sort((a,b)=>a-b):null;return u&&u.length?u:[...DEFAULT_USE]}
 export const useMask=cfg=>{const u=new Set(useOf(cfg));return engines.map(e=>u.has(e.id))};
 // 5.17.1までに記録した予想（凍結）のエンジン番号は、その時の名前で出す（番号の並びが6.0.0で変わったため）
