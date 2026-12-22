@@ -21,7 +21,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.21.1';
+export const VERSION='6.22.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -113,6 +113,13 @@ const DEFAULT_CHANGES=[{id:'6.17.0',key:'rankBasis',prev:'予想',
 const MODEL_CHANGE={id:'6.21.0',prev:{use:[7,8,9,10,11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,30,31,32,33,34,35,36],meta:{eta:[.01,.03,.1,.3],sharp:[.8,1,1.25],scope:['全体','車立','グレード','種別','日目'],stack:[]},stat:{lams:[10,30,100]}},
   change:'予想の混ぜ方の既定の変更（Ver.6.21.0）：36エンジンの重みを、少しずつ直すのに加えて、それまでの結果全体に合うようにまとめて学ぶ（454Rの再現で、外れ具合は少し小さい。偶然と区別できない差なので、新しい結果で確かめる）'};
 const verGE=(a,b)=>{const p=String(a||'0').split('.').map(Number),q=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((p[i]||0)!==(q[i]||0))return (p[i]||0)>(q[i]||0)}return true};
+// 予想の点数（6.22.0）：でたらめに選んだとき＝0点、買う時のオッズどおりに選んだとき＝100点。来た組に付けていた確率の「外れ具合」を、この2つの間のどこにいるかで言いかえたもの。
+//  all：全部のレース、by：古い順に100レースごと（最後の半端は50レースから出す）、sd：100レースの点数が、運だけで動く幅のまん中
+export function pointsOf(L,size=100){
+  const at=a=>{const g=a.reduce((t,x)=>t+x.u-x.k,0);if(!(g>0))return null;const v=a.reduce((t,x)=>t+x.u-x.m,0)/g;return {v:100*v,sd:100*Math.sqrt(a.reduce((t,x)=>t+((x.u-x.m)-v*(x.u-x.k))**2,0))/g}};
+  if(L.length<30)return null;const by=[];for(let i=0;i<L.length;i+=size){const a=L.slice(i,i+size),x=a.length>=size/2&&at(a);if(x)by.push({from:i+1,to:i+a.length,v:x.v,sd:x.sd})}
+  const A=at(L),sd=by.map(x=>x.sd).sort((x,y)=>x-y);return A&&{n:L.length,all:A.v,by,sd:sd.length?sd[sd.length>>1]:null};
+}
 const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
 const freeze=o=>{if(o&&typeof o==='object'&&!Object.isFrozen(o)){Object.freeze(o);for(const v of Object.values(o))freeze(v)}return o};
 export class System{
@@ -757,6 +764,7 @@ export class System{
       curve.push({id:r.id,live:a,recalc:b,v4:c})}
     const loss=this.brain.loss,diffs=loss.map(x=>x.model-x.market),mean=diffs.length?diffs.reduce((s,x)=>s+x,0)/diffs.length:0;
     const lossP=pairedLess(diffs);
+    const points=pointsOf(loss.map(x=>({m:x.model,k:x.market,u:Math.log(this.brain.derived.get(x.id)?.lite?.keys.length||0)})).filter(x=>x.u>0));
     const meta=this.brain.meta.summary();
     const latest=all.find(r=>!r.error)||null;
     const w=latest&&this.brain.derived.get(latest.id)?.tags?this.brain.meta.engineWeights(latest,this.brain.derived.get(latest.id).tags):new Float64Array(engines.length);
@@ -839,7 +847,7 @@ export class System{
     return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,bandCompare:this.bandCompare(),rankCompare:this.rankCompare(),tanCheck:this.tanCheck(),yardCheck:this.yardCheck(),flowCheck:this.flowCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
-      learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
+      learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
         loop:this.loopView()},
       pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},ooda,
       kubun:{M:kub.M,n:kub.n,ok:kub.ok,exp:kub.exp,live:kub.live,scale:this.kubunScale(),rel:relTable(this.brain.rel).map(x=>({...x,buy:this.pol.buyBand?.[x.type]||x.type}))},

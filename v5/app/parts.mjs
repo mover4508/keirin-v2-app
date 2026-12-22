@@ -25,6 +25,9 @@ export function caps(list,cls=''){
 // 並び（ライン）：いっしょに走る組ごとに帽子をつなげる。左が先頭
 export function lineup(lines){const b=el('span','lineup');for(const g of lines)b.append(caps(g,'small'));return b}
 
+// 図を動かして見せる合図：少しの間だけ印を付ける（動き方は app.css の .ugoku）
+export function move(node){if(!node?.classList)return;node.classList.add('ugoku');setTimeout(()=>node.classList.remove('ugoku'),1300)}
+
 // 折りたたみ。30秒ごとに画面を描き直すので、開いた・閉じたを覚えておき、読んでいる途中で閉じないようにする
 const opened=new Map();
 export const setOpen=(key,on)=>opened.set(key,on);
@@ -34,7 +37,9 @@ export function fold(parent,key,title,{open=false,cls='',note='',lazy}={}){
   d.append(s,box);
   const fill=()=>{if(lazy&&!box.childNodes.length)lazy(box)};
   if(opened.has(key)?opened.get(key):open){d.open=true;fill()}
-  d.addEventListener('toggle',()=>{opened.set(key,d.open);if(d.open)fill()});
+  // 自分で押して開いた時だけ、図を動かして見せる（30秒ごとの描き直しでは動かさない）
+  let tapped=false;s.onclick=()=>{tapped=true};
+  d.addEventListener('toggle',()=>{opened.set(key,d.open);if(!d.open)return;if(tapped)move(box);tapped=false;fill()});
   parent.append(d);return box;
 }
 // 見出しと、その下の面（白い板）。面の中は罫線で区切る
