@@ -6,7 +6,7 @@ import {venues} from './venues.mjs';
 
 export const SITE='楽天Kドリームス';
 // 読み取りの版（6.10.1）：変えたら、前の版で読み取れなかったレースを取り直す
-export const PARSER='3';
+export const PARSER='4';
 export const HOST='https://keirin.kdreams.jp';
 export const indexURL=day=>HOST+'/kaisai/'+day.replace(/-/g,'/')+'/';
 const base=r=>HOST+'/'+(r.slug?r.slug+'/':'')+'racedetail/'+r.code+'/';
@@ -98,6 +98,31 @@ function spRoster(root,why){
   }
   return list;
 }
+// 並び予想（ライン）。「並び予想」の欄（dl）を読む。
+//  スマホ向け（6.15.0、実物で確かめた作り）：div.one_line_info の中に span.num（車番）が並び、span.space（空き）でラインが分かれる
+//  パソコン向け：div.line_position の中に .icon_p が並び、.icon_p.space でラインが分かれる
+// state：'あり'＝全員の並びが読めた／'未発表'＝ページに「並び予想がありません」とある／'不一致'＝車番が出走する選手と合わない（推定で埋めない）／'欄なし'＝欄が見つからない（作りの変化。見張りで気づけるようにする）
+export function lineupOf(root,cars){
+  let state='欄なし',groups=null;
+  for(const dl of all(root,x=>x.tag==='dl')){
+    const dt=kids(dl,'dt')[0];if(!dt||textOf(dt).replace(/\s/g,'')!=='並び予想')continue;
+    const dd=kids(dl,'dd')[0]||dl,gs=[];let cur=[];
+    const sep=()=>{if(cur.length)gs.push(cur);cur=[]},one=find(dd,x=>hasClass(x,'one_line_info')),pc=find(dd,x=>hasClass(x,'line_position'));
+    if(one)for(const x of all(one,x=>hasClass(x,'num')||hasClass(x,'space'))){if(hasClass(x,'space')){sep();continue}const n=textOf(x).match(/^([1-9])$/)?.[1];if(n)cur.push(+n)}
+    else if(pc)for(const ic of all(pc,x=>hasClass(x,'icon_p'))){if(hasClass(ic,'space')){sep();continue}
+      const car=kids(ic).map(textOf).find(t=>/^[1-9]$/.test(t))||(textOf(ic).match(/^([1-9])(?:\D|$)/)?.[1]);if(car)cur.push(+car)}
+    sep();
+    // 欠車の選手が並びに残っていれば外す
+    const g=gs.map(a=>a.filter(n=>cars.includes(n))).filter(a=>a.length),flat=g.flat();
+    if(!gs.length)state=/ありません|未定|発表前/.test(textOf(dd))?'未発表':'欄なし';
+    else if(flat.length===cars.length&&new Set(flat).size===flat.length){groups=g;state='あり'}
+    else state='不一致';
+    break;
+  }
+  return {groups,state};
+}
+// 結果や出走表のページから、並びだけを読む（後から補うとき。6.15.0）
+export const parseLineup=(html,cars)=>lineupOf(parse(html),cars);
 // 出走表のページ
 export function parseCard(html,ref={}){
   const root=parse(html),page=textOf(root),why=m=>{throw Error(m)};
@@ -149,25 +174,11 @@ export function parseCard(html,ref={}){
   if(roster.length>9)why('出走表から読み取れた選手は'+roster.length+'人です。');
   const active=roster.filter(r=>!r.scratched);
   const div=active.every(r=>r.cls==='L1')?'ガールズ':active.every(r=>!r.cls.startsWith('L'))?'男子':why('種別が混在しています。');
-  // 並び予想：「並び予想」の欄の icon_p を順に。space の印でラインを区切る
-  let groups=null;
-  for(const dl of all(root,x=>x.tag==='dl')){
-    const dt=kids(dl,'dt')[0];if(!dt||textOf(dt)!=='並び予想')continue;
-    const box=find(kids(dl,'dd')[0]||dl,x=>hasClass(x,'line_position'));if(!box)continue;
-    const gs=[];let cur=[];
-    for(const ic of all(box,x=>hasClass(x,'icon_p'))){
-      if(hasClass(ic,'space')){if(cur.length)gs.push(cur);cur=[];continue}
-      const car=kids(ic).map(textOf).find(t=>/^[1-9]$/.test(t))||(textOf(ic).match(/^([1-9])(?:\D|$)/)?.[1]);
-      if(car)cur.push(+car);
-    }
-    if(cur.length)gs.push(cur);
-    const flat=gs.flat(),want=active.map(r=>r.n);
-    if(gs.length&&flat.length===want.length&&new Set(flat).size===flat.length&&want.every(n=>flat.includes(n)))groups=gs;
-    break;
-  }
+  // 並び予想（6.15.0：スマホ向けのページの作りも読む。前はパソコン向けだけを読んでいて、12/20〜22の自動取得はすべて並びが抜けていた）
+  const line=lineupOf(root,active.map(r=>r.n)),groups=line.groups;
   return {site:SITE,venue,date,round,grade,dayLabel,div,
     close:close?date+'T'+pad(close[1])+':'+close[2]+':00+09:00':null,start:start?date+'T'+pad(start[1])+':'+start[2]+':00+09:00':null,
-    riders:roster,groups,scratched:roster.filter(r=>r.scratched).map(r=>({n:r.n,name:r.name}))};
+    riders:roster,groups,lineup:line.state,scratched:roster.filter(r=>r.scratched).map(r=>({n:r.n,name:r.name}))};
 }
 // オッズのページ：3連複の全組（人気順と高配当順の表を合わせると全組になる）。発売前なら空
 // 3連複のオッズ表（6.10.1、実物で確かめた作り）：1車目・2車目は rowspan の見出しで続き、3車目の見出しの次の欄がオッズ。

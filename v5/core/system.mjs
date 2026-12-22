@@ -20,7 +20,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify} from './policy.mjs';
 
-export const VERSION='6.14.0';
+export const VERSION='6.15.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -29,6 +29,15 @@ const pct=x=>(100*x).toFixed(1)+'%';
 // 自動取得の出走表とオッズを、貼り付けと同じ形（readRace の結果と同じ項目）にする（6.9.0）
 // 自動取得の結果を取りに行く間（締切の10分後から8分おきに12回＝約2時間）。この間は「結果表を貼る」を勧めない（6.12.2）
 const AUTO_RESULT_MS=120*60e3;
+// 並び（ライン）を選手の項目に入れる（出走表の読み取り readCard と同じ決め方：0＝単騎・1＝先頭・2＝番手…）
+export function applyLines(race,groups){
+  race.groups=groups.map(g=>g.map(Number));
+  for(const r of race.riders){const i=race.groups.findIndex(g=>g.includes(+r.n));if(i<0)continue;const g=race.groups[i];r.team=i+1;r.line=i+1;r.lineSize=g.length;r.linePos=g.length===1?0:g.indexOf(+r.n)+1}
+  return race;
+}
+export const hasLines=r=>Array.isArray(r?.groups)&&r.groups.length>0;
+// 後から補えるもの（6.15.0）：自動取得のレースで、並びと、結果の着順が抜けていないか
+export const lacksOf=r=>[...(!hasLines(r)?['並び']:[]),...((r?.result?.kind==='normal'||r?.result?.kind==='deadheat')&&!(r.result.finish?.length>=3)?['着順']:[])];
 export function fetchedBase(card,odds,ref,now){
   const active=card.riders.filter(r=>!r.scratched),gs=card.groups,lineOf=n=>gs?1+gs.findIndex(g=>g.includes(n)):'-';
   const rawRiders=active.map(r=>[r.n,r.name,r.score.toFixed(2),r.win,r.top2,r.top3,lineOf(r.n)].join(' ')).join('\n');
@@ -48,7 +57,9 @@ function crossCheck(old,base,byN,by){
     for(const [k,lab] of [['cls','級班'],['style','脚質']])if(o[k]&&x[k]&&o[k]!==x[k])diffs.push(r.n+'番車の'+lab+' '+o[k]+'／'+x[k]);
   }
   for(const n of olds.keys())if(!base.riders.some(r=>r.n===n))diffs.push(n+'番車：今の取り込みに無い（欠車？）');
-  return {by,at:base.at,same:!diffs.length,diffs:diffs.slice(0,12)};
+  // 並び（6.15.0）：提供元が違うと予想も違うことがあるので、読み取りの一致・不一致には数えず、別に残す
+  const ln=g=>Array.isArray(g)&&g.length?g.map(x=>x.join('-')).sort().join('/'):null,a=ln(old.groups),b=ln(base.lines);
+  return {by,at:base.at,same:!diffs.length,diffs:diffs.slice(0,12),lines:a&&b?(a===b?'同じ':'違う（'+a+'｜'+b+'）'):'比べられない'};
 }
 export const label=r=>r.date.slice(5).replace('-','/')+' '+r.venue+' '+r.round+'R';
 // 的中した組と払戻（同着なら2組以上）。収支はこれで数える。学習（予想の確かさ）は同着を使わない。
@@ -160,6 +171,16 @@ export class System{
     const num=v=>v.split('.').map(Number);
     return [...g.values()].sort((a,b)=>{const p=num(a.ver),q=num(b.ver);return (q[0]-p[0])||(q[1]-p[1])});
   }
+  // 買う帯の見比べ（6.15.0）：荒れの区分のレースを、区分通り（荒れの配当＝穴）・中穴（標準の配当）・本命（堅めの配当）の組から、同じ点数・同じ選び方で買っていたら。
+  //  買う帯は利用者が決める運用なので、購入には使わない試算（各レースより前の結果だけ）。どの帯が良いかを、使う人が数字で見比べるため
+  bandCompare(){
+    const key=this.state.events.length+'|'+canonical(this.pol)+'|'+canonical(this.cfg);if(this._bands?.key===key)return this._bands.v;
+    const list=[...this.races.values()].filter(settled),ids=list.map(r=>r.id),since=new Set(list.filter(r=>r.frozen&&verGE(r.frozen.version,'6.15.0')).map(r=>r.id));
+    const rows=['荒れ','標準','堅め'].map(band=>{const o=policyOutcome(this.brain.derived,{...this.pol,pickMode:'帯で来やすい順',buyBand:{...this.pol.buyBand,荒れ:band}},ids),z=()=>({n:0,hit:0,stake:0,back:0}),all=z(),now=z();
+      for(const [id,x] of o){if(!x.stake)continue;for(const t of since.has(id)?[all,now]:[all]){t.n++;t.hit+=x.hit?1:0;t.stake+=x.stake;t.back+=x.profit+x.stake}}
+      return {band,name:{荒れ:'区分通り（穴の配当）',標準:'中穴の配当',堅め:'本命の配当'}[band],all,since:now}});
+    const v={rows,own:this.pol.buyBand?.荒れ||'荒れ'};this._bands={key,v};return v;
+  }
   // 取り込み方ごとの成績（6.9.1）：貼り付けと自動取得で、予想の時刻（オッズの時刻）が違う。実際のお金で比べる
   bySource(){
     const g=new Map();
@@ -167,6 +188,23 @@ export class System{
       const src=r.fetched?'自動取得':'貼り付け',{hit,back}=payOf(r.result,f.tickets),x=g.get(src)||{src,n:0,hit:0,stake:0,back:0};
       x.n++;x.hit+=hit?1:0;x.stake+=100*f.tickets.length;x.back+=back;g.set(src,x)}
     return [...g.values()];
+  }
+  // 入力の見張り（6.15.0）：直近のレースで、予想と学習に使う項目がどれだけ埋まっているか（取り込み方ごと）。
+  //  ページの作りの変化や読み落としに、すぐ気づくため（12/20〜22の自動取得で、並びが1件も入っていないことに2日気づけなかった）。
+  //  6割に満たない項目を「抜け」として、画面と自己分析の①必要なもの・③直すべきものに出す
+  inputHealth(n=40){
+    const has=f=>r=>r.riders.filter(f).length>=r.riders.length*.6;
+    const card=[['並び（ライン）',hasLines],['予想の印',r=>r.riders.some(x=>x.mark)],['競走得点',has(x=>x.score!=null)],['決まり手（逃・捲・差・マ）',has(x=>x.nige!=null)],['S・B',has(x=>x.S!=null)],['近走の着',has(x=>x.recent?.length)],['府県・期別',has(x=>x.pref&&x.term)],
+      ['天候の予報',r=>!!r.weather?.sky],['発売票数',r=>/発売票数/.test(r.sourcePages?.odds||'')]],res=[['着順',r=>r.result.finish?.length>=3]];
+    const all=[...this.races.values()].filter(r=>r.source==='v5'&&r.frozen).sort((a,b)=>timeOf(b)-timeOf(a)),out=[];
+    for(const src of ['自動取得','貼り付け']){
+      const list=all.filter(r=>!!r.fetched===(src==='自動取得')).slice(0,n),done=list.filter(paid);if(list.length<5)continue;
+      const row=(set,rows)=>set.map(([name,f])=>{const have=rows.filter(f).length;return {name,have,n:rows.length,rate:rows.length?have/rows.length:null,ng:rows.length>=5&&have/rows.length<.6}});
+      const rows=[...row(card,list),...row(res,done)];
+      out.push({src,n:list.length,rows,ng:rows.filter(x=>x.ng).map(x=>x.name)});
+    }
+    const lack=all.filter(r=>r.fetched&&r.result&&lacksOf(r).length);
+    return {list:out,left:lack.length,ng:[...new Set((out.find(x=>x.src==='自動取得')?.ng)||[])]};
   }
   // 照らし合わせの集計（6.9.1）：貼り付けと自動取得で出走表の値が一致したか
   crossChecks(){
@@ -191,11 +229,17 @@ export class System{
     // 6.8.4：版の更新の後検証で下がった採用の基準を戻す（探索ループ自身の採用の後検証がまだ無いとき）
     if(!done.includes('6.8.4-基準')){done.push('6.8.4-基準');const Pm=loopParams(L.params),def=loopParams({}).alpha,own=(L.post||[]).filter(x=>x.done&&!isVersionPost(x));
       if(L.params&&Pm.alpha<def&&!own.length){const old=Pm.alpha;L.params.alpha=def;L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,text:'採用の基準 '+old+'→'+def+'（版の更新の後検証で下がっていたのを戻す。基準は探索ループ自身の採用の後検証だけで動かす）'}).slice(-50)}}
+    // 6.15.0 一度だけ：買う帯を区分通りにした（利用者の運用）。もう効かない案（買う帯・来やすい順・取りガミ防止のしかただけを変える案）を外し、記録に残す
+    if(!done.includes('6.15.0-区分通り')){done.push('6.15.0-区分通り');
+      if(this.state.events.length){const cur=canonical(this.pol);L.trials=(L.trials||[]).filter(t=>t.kind!=='policy'||canonical(withPolicyDefaults(t.value))!==cur);
+        L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,text:'買う帯の変更（Ver.6.15.0・利用者の指示「買う帯を、区分通りに」）：荒れのレースは荒れ（穴）の配当の組だけから来やすい順に買う。買う帯は利用者の運用として探索ループは動かさない'}).slice(-50)}}
     for(const c of DEFAULT_CHANGES){
       if(done.includes(c.id))continue;done.push(c.id);
       // 同じ変数を後の版でまた変えたときは、古い方は後検証に登録しない（6.10.0。新しい方の後検証の比べる相手を消さないため）
       if(DEFAULT_CHANGES.some(x=>x.key===c.key&&x.id!==c.id&&verGE(x.id,c.id)))continue;
       if(!this.state.events.length||canonical(this.pol[c.key])!==canonical(policyDefaults[c.key]))continue;
+      // 利用者の運用でそろえる値（買う帯など）は、前の値に戻しても今と同じになるので、後検証に登録しない（6.15.0）
+      if(canonical(withPolicyDefaults({...this.pol,[c.key]:structuredClone(c.prev)}))===canonical(this.pol))continue;
       L.trials=(L.trials||[]).filter(t=>{if(t.kind!=='policy')return true;const raw=t.value?.[c.key];if(raw==null||canonical(raw)===canonical(policyDefaults[c.key]))return true;
         if(canonical(raw)!==canonical(c.prev))return false;t.value={...t.value,[c.key]:structuredClone(policyDefaults[c.key])};return true});
       // 後検証中のほかの変更は、この変数を新しい既定にそろえて比べる（変えた変数の分だけを見るため）
@@ -227,6 +271,12 @@ export class System{
     if(ev.type==='result'){const r=this.races.get(d.id);if(r&&!r.result){r.result=structuredClone(d.result);this.resultSeq.set(d.id,ev.seq);activate(r)}}
     if(ev.type==='import')for(const r of d.races)if(r.result&&!this.resultSeq.has(r.id))this.resultSeq.set(r.id,ev.seq);
     if(ev.type==='result-fix'){const r=this.races.get(d.id);if(r){r.result=structuredClone(d.result);this.resultSeq.set(d.id,ev.seq);activate(r)}}
+    // 補い（6.15.0）：後から取れた並び・着順・天候を足す。買い目・払戻・収支は変えない。すでにある値は上書きしない
+    if(ev.type==='fill'){const r=this.races.get(d.id);if(r){
+      if(d.groups?.length&&!hasLines(r))applyLines(r,d.groups);
+      if(r.result&&d.finish?.length&&!(r.result.finish?.length>=3))r.result.finish=structuredClone(d.finish);
+      if(r.result&&d.weather?.sky&&!r.result.observedWeather)r.result.observedWeather={...d.weather};
+      r.filled=ev.at}}
     if(ev.type==='adopt'){if(d.kind==='model')this.cfg=withDefaults(d.value);if(d.kind==='policy')this.pol=withPolicyDefaults(d.value);this.adoptions.push({seq:ev.seq,at:ev.at,...d,value:undefined})}
   }
   append(type,data){
@@ -309,13 +359,16 @@ export class System{
     const id=base.id;
     const card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
     // 照らし合わせ（6.9.1）：貼り付け（チャリロト）と自動取得（Kドリームス）の両方があるレースは、出走表の値を比べる（自動取得の読み取りの確かめ）
-    const cross=old&&!!old.fetched!==!!extra.fetched?crossCheck(old,base,byN,extra.fetched?'自動取得':'貼り付け'):null;
-    if(old&&canonical(base.odds)===canonical(old.odds))return {id,state:'記録済み',race:this.view(old),cross};
+    const cross=old&&!!old.fetched!==!!extra.fetched?crossCheck(old,{...base,lines:card.groups},byN,extra.fetched?'自動取得':'貼り付け'):null;
+    // オッズが同じでも、前に無かった並びが読めたときは予想し直す（6.15.0）
+    if(old&&canonical(base.odds)===canonical(old.odds)&&!(card.groups?.length&&!hasLines(old)))return {id,state:'記録済み',race:this.view(old),cross};
     const race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
       riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team})),odds:base.odds,at:now,close:base.close,
       // 欠車の選手は並び（ライン）からも外す
       groups:(card.groups||[]).map(g=>Array.isArray(g)?g.filter(n=>base.riders.some(r=>r.n===+n)):g).filter(g=>!Array.isArray(g)||g.length),
       scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages,...extra,...(cross?{crossCheck:cross}:{})};
+    // 今の取り込みに並びが無く、前の取り込みにはあるとき（同じ選手のとき）は、前の並びを使う（6.15.0。前は並びの無い方で上書きしていた）
+    if(!race.groups.length&&hasLines(old)){const g=old.groups.map(x=>x.map(Number).filter(n=>race.riders.some(r=>r.n===n))).filter(x=>x.length),f=g.flat();if(f.length===race.riders.length)applyLines(race,g)}
     const est=this.closeOf(race);
     race.weather=await this.weather(base.venue,est?.at||null);
     for(const r of race.riders){for(const k of ['score','win','top2','top3'])if(byN.get(r.n)?.[k]===null)r[k]=null}
@@ -369,6 +422,29 @@ export class System{
     if(result.kind==='deadheat')result.wins=pays.map(p=>({k:p.k,pay:p.pay}));
     this.append('result',{id,result});this.rebuild();
     return {id,state:'照合',race:this.view(this.races.get(id))};
+  }
+  // 後から補う（6.15.0）：並び（出走表の項目）や着順（結果の項目）が抜けているレースに、後で取れた値を足す。list：[{id,groups,finish,weather,trio}]
+  //  足すのは、出走した選手と車番がぴったり合う並びと、記録した払戻の組と上位3着が合う着順だけ（推定で埋めない）。払戻が記録と違うときは足さずに知らせる
+  autoFill(list){
+    if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
+    const out=[];
+    for(const {id,groups,finish,weather,trio} of list||[]){
+      const r=this.races.get(id);if(!r){out.push({id,added:[],why:'記録なし'});continue}
+      const d={id,source:SITE},added=[],cars=r.riders.map(x=>+x.n);let why=null;
+      if(!hasLines(r)&&groups?.length){const g=groups.map(x=>x.map(Number)),f=g.flat();
+        if(f.length===cars.length&&new Set(f).size===f.length&&cars.every(n=>f.includes(n))){d.groups=g;added.push('並び')}else why='並びの車番が合わない'}
+      const w=winsOf(r.result),fin=(finish||[]).filter(f=>cars.includes(+f.n)),ranks=fin.filter(f=>/^\d+$/.test(f.rank));
+      if(w.length&&!(r.result.finish?.length>=3)&&ranks.length>=3){
+        const top=new Set(ranks.filter(f=>+f.rank<=3).map(f=>+f.n)),pays=(trio||[]).map(t=>({k:comboKey(t.k),pay:+t.pay}));
+        if(pays.length&&!(pays.length===w.length&&pays.every(p=>w.some(x=>x.k===p.k&&+x.pay===p.pay))))why='払戻が記録と違う';
+        else if(!w.every(x=>x.k.split('-').every(n=>top.has(+n))))why='着順の上位3車と払戻の組が合わない';
+        else{d.finish=fin.map(f=>({rank:String(f.rank),n:+f.n}));added.push('着順');if(!r.result.observedWeather&&weather?.sky)d.weather={sky:weather.sky,wind:weather.wind??null}}
+      }
+      if(added.length)this.append('fill',d);
+      out.push({id,added,why,left:lacksOf(this.races.get(id))});
+    }
+    if(out.some(x=>x.added.length))this.rebuild();
+    return out;
   }
   results(s){
     const at=this.now(),pages=resultPages(s),items=[],hist=[...this.races.values()];
@@ -429,7 +505,7 @@ export class System{
       version:f?.version||null,outOfScope:!!f?.outOfScope,
       status:!res?'結果待ち':paid(r)?(!tickets.length?(f?.outOfScope?'購入なし':'見送り'):hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
       result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
-      review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[],fetched:!!r.fetched};
+      review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[],fetched:!!r.fetched,lines:hasLines(r)?r.groups:null};
     const c=this.closeOf(r);if(c&&r.source==='v5')v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
     // 区分の見込みと当たり外れ：結果の荒れ具合（払戻を、それまでの記録で3等分した位置）と比べる
     const oP=f?.outlook||d?.oP;if(oP)v.outlook=oP.map(x=>Math.round(100*x));
@@ -489,12 +565,12 @@ export class System{
     const L='探索ループ',R='記録から',S='ループ自身';
     return [
       {name:'1点の金額',value:'100円',how:'固定'},
-      {name:'区分ごとに買う帯',value:Object.entries({堅め:'堅め',標準:'標準',荒れ:'荒れ',...(P.buyBand||{})}).map(([k,v])=>k+'→'+v).join('・'),how:L},
+      {name:'区分ごとに買う帯（利用者の運用：区分通り）',value:Object.entries(P.buyBand||{}).map(([k,v])=>k+'→'+v).join('・'),how:'利用者が決める（探索ループは動かさない）'},
       {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
       {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限は1点＝見送りなし。利用者の決まり）',how:L},
       {name:'購入する区分（利用者の運用：荒れ専門）',value:(P.buyTypes||['荒れ']).join('・'),how:'利用者が決める（探索ループは動かさない）'},
       {name:'買い目の選び方（帯で来やすい順＝買う帯の配当の組から来やすい順／来やすい順＝帯を問わない／帯）',value:P.pickMode||'帯',how:L+'（回収率で比べる）'},
-      {name:'取りガミ防止のしかた（減らす／最大）',value:P.gamiPick||'減らす',how:L},
+      
       {name:'①区分の決め方',value:P.typeBasis,how:L},{name:'①区分の境目を決める履歴（直近のR数）',value:P.typeWin?'直近'+P.typeWin+'R':'全部',how:L},{name:'①区分の割合（区分・結果・買う帯で共通）',value:f(P.typeQ),how:L},
       {name:'買う帯の決め方',value:P.bandBy,how:L},
       {name:'確率の帯の境目',value:f(P.bands)+'（'+P.bandBasis+'）',how:L},
@@ -588,7 +664,9 @@ export class System{
     const drift=this.brain.pools.get('all')||[];
     const dq=p=>{const x=[...drift].sort((a,b)=>a-b);return x[Math.floor(p*(x.length-1))]};
     const lowVotes=this.brain.pools.get('〜300票')||[];
+    const health=this.inputHealth(),hAuto=health.list.find(x=>x.src==='自動取得');
     const diag=[
+      ...(hAuto?.ng.length?[{cat:'①必要なもの',text:'自動取得の直近'+hAuto.n+'Rで、抜けている項目：'+hAuto.rows.filter(x=>x.ng).map(x=>x.name+'（'+x.have+'/'+x.n+'R）').join('・')+'。'+(health.left?'結果のページから取り直して補っています（残り'+health.left+'R）。':'ページの作りが変わった可能性があります。')}]:[]),
       ...(drift.length>=10?[{cat:'①必要なもの',key:'drop',text:'締切までのオッズの動き（的中組'+drift.length+'件）：確定の払戻は予想時のオッズの中央'+dq(.5).toFixed(2)+'倍、下位5%で'+dq(.05).toFixed(2)+'倍。取りガミ防止はこの動きを見込みます。締切に近いほどオッズが確かかどうかは、貼り直したレースで確かめます。'}]:[]),
       ...(staleDays?[{cat:'①必要なもの',text:'前の日までのレースで、結果を貼っていないものが'+staleDays+'Rあります。'}]:[]),
       ...(noWeather?[{cat:'①必要なもの',text:'天候を取れなかった予想が'+noWeather+'Rあります（通信できないときは不明として扱います）。'}]:[]),
@@ -639,7 +717,7 @@ export class System{
         (strong.length?'根拠のある所見：'+strong.map(h=>h.text+'【'+h.v+'】').join('／'):'根拠のある所見はまだありません'),
       意思決定:P.actions.filter(a=>a.who==='システム').map(a=>a.text).join('／')||'いまの方式を続ける',
       実行:'探索ループ'+this.state.loop.rounds+'周・検証中'+this.state.loop.trials.length+'件・採用'+this.adoptions.length+'件'};
-    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
+    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,bandCompare:this.bandCompare(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,comb:this.brain.comb?.summary()||null,cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
@@ -784,6 +862,8 @@ export class System{
       件数:sum.counts,成績:f(st.live),区分別:Object.fromEntries(Object.entries(st.byType||{}).map(([k,x])=>[k,f(x)])),自信度別:(st.byStar||[]).map(x=>({星:x.s,...f(x)})),
       グレード別:by('grade'),車立別:by('field'),再現:f(st.recalc),再現の区分別:Object.fromEntries(Object.entries(st.recType||{}).map(([k,x])=>[k,f(x)])),
       取り込み方:(()=>{const c=this.crossChecks();return {説明:'貼り付け（チャリロト）と自動取得（楽天Kドリームス、6.9.0から）の成績と、両方があるレースの出走表の照らし合わせ',成績:this.bySource().map(x=>({取り込み:x.src,R:x.n,的中:x.hit,回収率:x.stake?Math.round(1000*x.back/x.stake)/10:null})),照らし合わせ:{件数:c.n,一致:c.same,違い:c.recent}}})(),
+      買う帯の見比べ:{説明:'荒れの区分のレースを別の配当の帯から買っていたら（試算。的中/R・回収率、全記録｜Ver.6.15から）',...Object.fromEntries(sum.bandCompare.rows.map(x=>[x.name,[x.all,x.since].map(y=>y.hit+'/'+y.n+'・'+(y.stake?pct(y.back/y.stake):'—')).join('｜')]))},
+      入力の見張り:{説明:'直近のレースで、予想と学習に使う項目が埋まっている割合（6割に満たなければ抜け）',抜け:sum.health.ng,補う残り:sum.health.left,...Object.fromEntries(sum.health.list.map(x=>[x.src,Object.fromEntries(x.rows.map(y=>[y.name,y.have+'/'+y.n]))]))},
       並行記録:(()=>{const V=this.vtSummary(),r3=x=>x==null?null:Math.round(1000*x)/1000;return {説明:'区分→人気帯の並行記録（検証用、購入とは別）。結果の物差しは固定（下位25％堅め・中央50％標準・上位25％荒れ、うち上位5％大穴）。再現＝各レースより前の結果だけで作り直した試算、実際＝予想の時に固定した記録（6.8.0から）',結果の物差し:V.yard,荒れ見込みの確かさ:{幅:V.cal.map(c=>({幅:c.lo+'〜'+c.hi,R:c.n,見込み:r3(c.pred),実際:r3(c.real)})),荒れの割合:r3(V.base),外れ具合:{見込み:r3(V.brier.model),いつも同じ割合:r3(V.brier.base)},見分ける力:{較正後:r3(V.auc.cal),較正前:r3(V.auc.raw)}},再現:V.recalc,実際:V.live,実際のR:V.liveN}})(),
       区分と配当の関係:{説明:'区分ごとの、レースの割合・結果（払戻の3等分）の割合・払戻の中央・買う帯。結果は予想の時点の境目で分けた位置',表:relTable(this.brain.rel).map(x=>({区分:x.type,レース数:x.n,レースの割合:r3(x.ratio),結果の割合:x.share&&{堅め寄り:r3(x.share[0]),標準寄り:r3(x.share[1]),荒れ寄り:r3(x.share[2])},払戻の中央:x.payMed,買う帯:this.pol.buyBand?.[x.type]||x.type}))},
       区分と配当の物差し:{説明:'区分は区分の決め方の値（1番人気の配当＝いちばん低いオッズ×100円など）、結果は払戻。どちらも同じ車立ての過去レースを3等分した境目（円）',...this.kubunScale()},
@@ -830,9 +910,10 @@ export class System{
       else if(ev.type==='update'){const r=sys.races.get(d.race.id);if(r&&!r.result){sys.append('update',d);added.updates++}}
       else if(ev.type==='result'){const r=sys.races.get(d.id);if(r&&!r.result){sys.append('result',d);added.results++}}
       else if(ev.type==='result-fix'){if(sys.races.has(d.id)){sys.append('result-fix',d);added.results++}}
+      else if(ev.type==='fill'){const r=sys.races.get(d.id);if(r&&((d.groups?.length&&!hasLines(r))||(d.finish?.length&&r.result&&!(r.result.finish?.length>=3)))){sys.append('fill',d);added.fills=(added.fills||0)+1}}
     }
     sys.state.drafts={...(json.drafts||{}),...(current?.drafts||{})};
-    if(added.races||added.updates||added.results)sys.rebuild();
+    if(added.races||added.updates||added.results||added.fills)sys.rebuild();
     return {sys,added};
   }
   // 記録の目印：最初の出来事の指紋の先頭8文字（同じ記録から復元すれば同じ目印になる）。控えのファイル名に付け、別の記録で上書きしないようにする

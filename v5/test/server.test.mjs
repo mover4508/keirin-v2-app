@@ -111,7 +111,7 @@ test('サーバー：loop.json を読み直した後も、既定の変更の後�
   const token=fs.readFileSync(path.join(home,'token'),'utf8').trim();
   const S=await (await fetch('http://127.0.0.1:'+port+'/api/summary',{headers:{'X-Keirin':token}})).json();
   const P=S.summary?.postChecks||S.postChecks;
-  assert.ok(P.some(a=>a.change.includes('6.6.0'))&&P.some(a=>a.change.includes('6.10.0')),JSON.stringify(P));
+  assert.ok(P.some(a=>/点数の上限.*6\.13\.0/.test(a.change))&&P.some(a=>a.change.includes('6.10.0')),JSON.stringify(P));
   await new Promise(r=>setTimeout(r,1500));
   const L=JSON.parse(fs.readFileSync(path.join(home,'loop.json'),'utf8'));
   assert.ok(L.applied?.includes('6.6.0')&&L.post.some(a=>a.change.includes('6.10.0')),'loop.json にも残る');

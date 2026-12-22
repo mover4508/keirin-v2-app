@@ -155,3 +155,29 @@ test('自動取得：通信の失敗は日本語。オッズが読めなけれ�
   assert.ok(T.f.status().events.some(e=>/3連複のオッズを読み取れません/.test(e.text)),'黙らずに知らせる');
   assert.ok(fs.existsSync(path.join(T.home,'fetch-samples','ng-odds.html')));
 });
+// 6.15.0：並び・着順が抜けたまま結果まで出たレースを、手のあいた見回りで結果のページから補う
+test('自動取得：並び・着順の抜けを、締切40分後から結果のページ1回で補う。失敗は3回まで（6.15.0）',async()=>{
+  const LINE=/<dl class="racecard_footer-contents"><dt>並び予想[\s\S]*?<\/dl>/,NO='<dl class="racecard_footer-contents"><dt>並び予想</dt><dd>一行並び予想がありません。</dd></dl>',dl=LINE.exec(CARD)[0];
+  const early=RES.replace(/<table class="result_table">[\s\S]*?<\/table>/,'').replace(/<p class="weather">[^<]*<\/p>/,''),late=RES.replace('</body>',dl+'</body>');let res=early;
+  const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('SHOW_RESULT')?res:url.includes('/racedetail/')?CARD.replace(LINE,NO):404),id='2026-12-10|豊橋|1';
+  S.f.set({enabled:true,leadFirst:30});await S.f.tick();S.at('2026-12-10T11:23:00Z');await S.f.tick();
+  assert.equal(S.f._state().races[id].lineup,'未発表');
+  S.at('2026-12-10T12:03:00Z');await S.f.tick();
+  const r=()=>S.sys.races.get(id);assert.equal(r().result.k,'1-2-4','着順の表がまだ無くても、払戻で照合する');assert.equal(r().result.finish.length,0);
+  const n=S.seen.length;S.at('2026-12-10T12:20:00Z');await S.f.tick();assert.equal(S.seen.length,n,'締切40分後までは待つ');
+  assert.equal(S.f.status().fill.left,0);
+  S.at('2026-12-10T12:33:00Z');assert.equal(S.f.status().fill.left,1);await S.f.tick();
+  assert.equal(S.seen.length,n+1);assert.equal(r().groups.length,0,'まだ載っていない');assert.equal(S.f._state().fill[id].n,1);
+  await S.f.tick();assert.equal(S.seen.length,n+1,'1時間あけて取り直す');
+  res=late;S.at('2026-12-10T13:40:00Z');await S.f.tick();
+  const rs=()=>S.seen.filter(u=>u.includes('SHOW_RESULT'));assert.equal(rs().length,3,'結果1回＋補い2回');assert.match(rs().at(-1),/toyohashi\/racedetail\/4520261209020001\/\?pageType=.*SHOW_RESULT$/);
+  assert.equal(r().groups.length,7);assert.equal(r().result.finish.length,7);assert.equal(r().result.observedWeather.sky,'雨');assert.equal(S.f._state().fill[id],undefined);
+  assert.ok(S.f.status().events.some(e=>e.kind==='補い'&&/豊橋1R/.test(e.text)));assert.equal(S.f.status().fill.left,0);
+  S.at('2026-12-10T14:30:00Z');await S.f.tick();assert.equal(rs().length,3,'そろったら取りに行かない');
+  // ずっと載らないときは3回で諦める
+  const T=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('SHOW_RESULT')?early:url.includes('/racedetail/')?CARD.replace(LINE,NO):404);
+  T.f.set({enabled:true,leadFirst:30});await T.f.tick();T.at('2026-12-10T11:23:00Z');await T.f.tick();T.at('2026-12-10T12:03:00Z');await T.f.tick();const k=T.seen.length;
+  for(const t of ['12:33','13:40','14:20','14:55'])  {T.at('2026-12-10T'+t+':00Z');await T.f.tick()}
+  for(const t of ['2026-12-10T20:00:00Z','2026-12-11T03:00:00Z','2026-12-11T12:00:00Z']){T.at(t);await T.f.tick()}
+  assert.equal(T.seen.filter(u=>u.includes('SHOW_RESULT')).length,1+3);assert.equal(T.f.status().fill.failed,1);assert.ok(k>0);
+});
