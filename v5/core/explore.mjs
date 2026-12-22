@@ -20,13 +20,13 @@ export function policyOutcome(derived,pol,ids){
     if(d.lite&&type){
       const dmed=midDrift(pools,N.drift);
       // noTan（6.17.0）：3連単を使わない前の選び方なら、という見比べ
-      const cuts=payCuts(pays,d.field,tq,N.pay),L={...d.lite,cuts,dmed,...(pol.noTan?{p3:null,qc:d.lite.qc0||d.lite.qc}:{})},real=d.lite.qc||d.lite.q;
+      const cuts=payCuts(pays,d.field,tq,N.pay),L={...d.lite,cuts,dmed,...(pol.noTan?{p3:null,oc:null,qc:d.lite.qc0||d.lite.qc}:{})},real=d.lite.qc||d.lite.q;
       const qb=pol.buyProb==='予想'||!L.qc?L.q:L.qc;
       const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,qb,type,pol,drift);e0=starValues(first,L)[sb];
       if(want.has(id)){const dec=applyScope(decide(L,qb,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),type,pol),hit=dec.tickets.some(t=>t.k===L.result.k);
         const c=payClass(+L.result.pay,cuts);
-        // exp：100円ずつ買ったときの払戻の見込み（買うための確率×オッズ×締切までの下がり）。実際の払戻より、運のばらつきがずっと小さい物差し
-        out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c,tk:dec.tickets.map(t=>t.k).join(' '),exp:dec.tickets.reduce((a,t)=>a+100*real[L.keys.indexOf(t.k)]*t.odds*dmed,0)})}
+        // exp：100円ずつ買ったときの払戻の見込み（買うための確率×締切のオッズの見込み）。実際の払戻より、運のばらつきがずっと小さい物差し
+        out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c,tk:dec.tickets.map(t=>t.k).join(' '),exp:dec.tickets.reduce((a,t)=>{const i=L.keys.indexOf(t.k);return a+100*real[i]*(d.lite.oc?d.lite.oc[i]:t.odds*dmed)},0)})}
       pays.add(+d.lite.result.pay,d.field);
     }
     for(const x of ['h','o','fav','are'])if(d[x]!=null)H[x].add(d[x],d.field);

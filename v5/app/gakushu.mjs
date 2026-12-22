@@ -44,8 +44,12 @@ export function gakushu(m,{S}){
       el('h4',null,'オッズの高さで分けた、実際の回収率'),barChart(M.byOdds.map(c=>({label:Math.round(c.lo)+'〜'+Math.round(c.hi)+'倍',value:100*c.actual,cls:'s1',note:'当たり'+c.hits})),{format:v=>Math.round(v)+'％'}),el('p','note','市場の確率どおりなら、どこも75％ほどになります。'))}});
   if(S.tanCheck?.n)fold(p2,'g-tan','3連単と3連複、どちらが正確か',{note:S.tanCheck.n+'レース',lazy:b=>{const T=S.tanCheck,z=T.se?T.mean/T.se:0;
     b.append(el('p',null,'締切後のオッズがある'+T.n+'レースで、来た組をより高く見ていたのは'+(T.mean>=0?'3連単':'3連複')+'です（1レースあたりの差 '+Math.abs(T.mean).toFixed(3)+'±'+T.se.toFixed(3)+'）。'+(Math.abs(z)>1.64?'偶然とは考えにくい差です。':'まだ偶然と区別できません。')),
-      table(['穴の組を2点ずつ','当たり','回収率'],[['3連単と見比べて割安な順',T.pick.割安],['3連複で来やすい順',T.pick.来やすい]].map(([k,x])=>[k,x.hit+'／'+x.n,x.stake?pct(x.back/x.stake):'—']),{num:[1,2]}),
+      table(['穴の組を2点ずつ','当たり','回収率'],[['見込みの高い順（3連単から）',T.pick.割安],['3連複で来やすい順',T.pick.来やすい]].map(([k,x])=>[k,x.hit+'／'+x.n,x.stake?pct(x.back/x.stake):'—']),{num:[1,2]}),
       el('p','note','全部の区分のレースに、締切後のオッズで当てはめた試算です。実際に買うときは締切5分前のオッズなので、これより下がります。'))}});
+  if(S.flowCheck?.n)fold(p2,'g-flow','締切のオッズの見込み',{note:S.flowCheck.n+'レース',lazy:b=>{const F=S.flowCheck,q=x=>'±'+Math.round(100*x)+'％';
+    b.append(el('p','note','買うのは締切の5分前なので、払戻は締切までに入る票で動きます。その動きを見込んで、買う組を選びます。'),
+      table(['締切のオッズとのずれ（まん中）',''],[['いまのオッズのまま',q(F.now)],['見込み',q(F.model)]],{num:[1]}),
+      el('p','note','締切5分前には、締切の票の約'+Math.round(100*F.w)+'％が入っているとみなしています。記録がたまるほど直します。'))}});
   if(S.yardCheck?.n)fold(p2,'g-yard','見込みの物差しの点検',{note:S.yardCheck.n+'レース',lazy:b=>{const Y=S.yardCheck;
     b.append(el('p','note','買い方の良し悪しは、締切後のオッズから出した「見込みの払戻」で測ります。実際の払戻で比べるより、ずっと早く違いが分かります。この物差しがずれていないかを、買ったレースで確かめています。'),
       table(['買った'+Y.n+'レース','当たり','回収率'],[['見込み',Y.expected.toFixed(1),pct(Y.ev/Y.stake)],['実際',String(Y.hits),pct(Y.back/Y.stake)]],{num:[1,2]}),

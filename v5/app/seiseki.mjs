@@ -29,7 +29,7 @@ export function seiseki(m,{S}){
 
   // 選び方の見比べ（6.17.0）：同じ穴の組の中で、割安な順（今）と来やすい順（前）
   const C=S.rankCompare;
-  if(C?.rows?.some(x=>x.n)){const q=section(m,'選び方の見比べ',{note:'同じ穴の組の中から、3連単と見比べて割安な順に買うのと、前の「来やすい順」とで、どちらが良いか。'});
+  if(C?.rows?.some(x=>x.n)){const q=section(m,'選び方の見比べ',{note:'同じ穴の組の中から、締切での見込みが高い順に買うのと、前の「来やすい順」とで、どちらが良いか。'});
     panel(q).append(table(['選び方','見込み','当たり','回収率'],C.rows.map((x,i)=>[x.name+(i?'':'（今）'),x.stake?pct(x.exp/x.stake,0):'—',x.hit+'／'+x.n,roi(x)]),{num:[1,2,3]}));
     q.append(el('p','note','見込みは、'+(C.by||'買う時のオッズ')+'から計算した、当たり外れの運を除いた回収率です。実際の回収率は、当たりが少ないうちは運で大きく動きます。'))}
 

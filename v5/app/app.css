@@ -82,7 +82,8 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .cap{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:.95rem;font-weight:700;line-height:1;background:var(--c);color:var(--t,#fff);box-shadow:inset 0 0 0 1.5px var(--r,transparent)}
 .caps.small .cap{width:22px;height:22px;font-size:.78rem}
 .caps.small{gap:2px}
-.caps.big .cap{width:38px;height:38px;font-size:1.25rem}
+/* 細い画面でも、車番・当たりやすさ・払戻が1行に収まるよう、画面の幅に合わせて縮める */
+.caps.big .cap{width:clamp(28px,8.8vw,38px);height:clamp(28px,8.8vw,38px);font-size:clamp(.95rem,4.7vw,1.25rem)}
 .c1{--c:var(--w1);--t:#1b1d21;--r:var(--b1)}.c2{--c:var(--w2);--r:var(--b2)}.c3{--c:#dc2b32}.c4{--c:#1f5fc4}.c5{--c:#ffd91c;--t:#1b1d21}
 .c6{--c:#178a48}.c7{--c:#f5862a;--t:#1b1d21}.c8{--c:#f59dbc;--t:#1b1d21}.c9{--c:#7a3f9e}
 .lineup{display:flex;flex-wrap:wrap;gap:6px 10px}
@@ -113,14 +114,14 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .phase b{flex:none;padding:3px 10px;border-radius:6px;box-shadow:inset 0 0 0 1.5px var(--usu);color:var(--usu);font-size:.84rem;line-height:1.4}
 .phase.fixed b{background:var(--ki);box-shadow:none;color:#14233b}
 .kumi{background:var(--men);border-radius:16px;overflow:hidden}
-.kumi li{display:flex;align-items:center;gap:10px 12px;padding:13px 16px}
+.kumi li{display:flex;align-items:center;gap:clamp(6px,2.4vw,12px);padding:13px clamp(10px,3.6vw,16px)}
 .kumi li+li,.kumi .total{border-top:1px solid var(--keisen)}
 .kumi li.hit{background:color-mix(in srgb,var(--g-plus) 14%,transparent)}
-.kd{flex:1;display:flex;flex-direction:column-reverse;line-height:1.35}
-.kd b{font-size:.98rem;white-space:nowrap}.kd small{font-size:.74rem;color:var(--usu);white-space:nowrap}
+.kd{flex:1 1 auto;display:flex;flex-direction:column-reverse;line-height:1.35}
+.kd b{font-size:clamp(.8rem,3.95vw,.98rem);white-space:nowrap}.kd small{font-size:.74rem;color:var(--usu);white-space:nowrap}
 .kd .cheap{color:var(--plus);font-weight:700}
 .kd.r{text-align:right}
-.kumi .total{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:11px 16px;font-size:.88rem}
+.kumi .total{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:11px clamp(10px,3.6vw,16px);font-size:.88rem}
 .kumi .total span{color:var(--usu)}
 .kumi+.note{margin-top:10px}
 
@@ -233,4 +234,4 @@ textarea::placeholder{color:var(--usu)}
 .key::before{content:"";display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;vertical-align:-1px;background:var(--s1)}
 .key.s2::before{background:var(--s2)}.key.s3::before{background:var(--s3)}.key.s0::before{background:var(--s0)}.key.plus::before{background:var(--g-plus)}.key.minus::before{background:var(--g-minus)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
-@media (max-width:350px){main{padding-left:12px;padding-right:12px}.kd b{font-size:.88rem}.caps.big .cap{width:32px;height:32px;font-size:1.05rem}}
+@media (max-width:350px){main{padding-left:12px;padding-right:12px}}

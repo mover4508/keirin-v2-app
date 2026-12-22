@@ -41,6 +41,7 @@ export function modelMoves(cfg,W={}){
   // 買うための確率（予想・3連複・3連単の合わせ方）
   scale('comb.lam','買うための確率の事前の強さ',c.comb.lam,(x,v)=>{x.comb.lam=v});
   for(const [d,v] of [['+',sig(c.comb.tan+.2)],['-',sig(c.comb.tan-.2)]])if(v>=0)put('comb.tan'+d,'3連単のオッズをどれだけ使うかの初めの値 '+c.comb.tan+'→'+v,x=>{x.comb.tan=v});
+  scale('comb.tanK','3連単のオッズを半分信じる票数',c.comb.tanK,(x,v)=>{x.comb.tanK=v});
   // メタループ
   const m={...grid,...c.meta},list=a=>a.join('・');
   for(const k of SCOPES){const on=m.scope.includes(k);if(on&&m.scope.length<2)continue;put('scope.'+k,'学習者の分け方'+(on?'から「'+k+'」を外す':'に「'+k+'」を戻す'),x=>{x.meta.scope=on?m.scope.filter(s=>s!==k):[...m.scope,k]})}
@@ -55,7 +56,8 @@ export function modelMoves(cfg,W={}){
 export const TYPE_BASES=['荒れの見込み','1番人気の配当','混戦度','荒れ具合'];
 export const RANKS=['割安','予想','期待値','補正','市場'];
 export const PICK_MODES=['帯で来やすい順','帯'];
-export const EV_STEPS=[0,.8,.9,1,1.1,1.2];
+// 2点目からの条件の段：競輪の見込みは100円あたり75円がふつうなので、その前後を細かくする（100円以上だけでは、ほとんどのレースが1点になる）
+export const EV_STEPS=[0,.7,.75,.8,.85,.9,1];
 // 買い方の案。どれも「見込みの回収率」（締切後のオッズから出す）で比べる。
 //  固定（1点100円・見送りなし）と利用者の運用（買う区分・買う帯）のほかは、すべての変数を動かす。今の買い方では答えが変わらない変数は、ループが「効かない」と見分けて飛ばす
 export function policyMoves(pol,W={}){
@@ -69,7 +71,7 @@ export function policyMoves(pol,W={}){
   {const v0=p.typeWin||0,t=v=>v?'直近'+v+'R':'全部';for(const v of v0?[Math.round(v0/2),v0*2,0]:[100,300])if(v!==v0&&(v===0||v>=30))put('typeWin.'+v,'①区分の境目を決める履歴 '+t(v0)+'→'+t(v),{typeWin:v})}
   // 何点買うか（下限は1点＝見送りなし。上限に天井なし）
   for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v,ptsMin:p.ptsMin.map(x=>Math.min(x,v)),ptsMax:p.ptsMax.map(x=>v>p.ptsCap?Math.max(x,v):Math.min(x,v))});
-  {const i=EV_STEPS.indexOf(p.evMin),t=v=>v?Math.round(100*v)+'円以上':'なし';if(p.ptsCap>1)for(const v of new Set([EV_STEPS[i+1],EV_STEPS[i-1],i===0?1:null]))if(v!=null&&v!==p.evMin)put('evMin.'+v,'2点目からの条件（100円あたりの見込み） '+t(p.evMin)+'→'+t(v),{evMin:v})}
+  {const i=EV_STEPS.indexOf(p.evMin),t=v=>v?Math.round(100*v)+'円以上':'なし';if(p.ptsCap>1)for(const v of new Set([EV_STEPS[i+1],EV_STEPS[i-1],i===0?.8:null]))if(v!=null&&v!==p.evMin)put('evMin.'+v,'2点目からの条件（100円あたりの見込み） '+t(p.evMin)+'→'+t(v),{evMin:v})}
   for(let k=0;k<5;k++)for(const [d,lo,hi] of [['+',p.ptsMin[k]+1,p.ptsMax[k]],['-',p.ptsMin[k],p.ptsMax[k]-1]])if(lo>=1&&hi>=lo&&hi<=Math.max(p.ptsCap,p.ptsMax[k]))put('star'+(k+1)+'.pts'+d,'自信度★'+(k+1)+'の点数 '+p.ptsMin[k]+'〜'+p.ptsMax[k]+'点→'+lo+'〜'+hi+'点',{ptsMin:p.ptsMin.map((x,j)=>j===k?lo:x),ptsMax:p.ptsMax.map((x,j)=>j===k?hi:x)});
   // どの組を買うか（買う帯の中で）
   swap('rank','帯の中の選び方','rankBasis',RANKS);swap('pick','買い目の選び方','pickMode',PICK_MODES);swap('buyProb','買うための確率','buyProb',['組み合わせ','予想']);

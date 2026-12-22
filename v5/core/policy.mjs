@@ -150,9 +150,11 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
   // 帯の中の並べ方：予想の確率／市場の確率／補正した確率（人気薄の過大評価を補正）／期待値（補正した確率×オッズ×締切までの下がり）
   const pc=pol.rankBasis==='補正'||pol.rankBasis==='期待値'?calProbs(ctx.pm,ctx.gamma||1):null;
-  // 割安（6.17.0）：買うための確率（3連単を含む）×オッズ＝100円あたりの見込みの高い順。3連単が無いレースでは、買うための確率の順
+  // 割安（6.17.0・6.19.0）：買うための確率（3連単を含む）×締切のオッズの見込み＝100円あたりの見込みの高い順。3連単が無いレースでは、買うための確率の順
   const value=pol.rankBasis==='割安'&&!!ctx.p3;
-  const by=value?q.map((p,i)=>p*ctx.odds[i]):pol.rankBasis==='市場'?ctx.pm:pol.rankBasis==='補正'?pc:pol.rankBasis==='期待値'?pc.map((p,i)=>p*ctx.odds[i]*(ctx.dmed||1)):q;
+  // 払戻の見込み（円）：3連単があれば締切のオッズの見込み（closing.mjs）、無ければ今のオッズ×これまでの下がり方のまん中
+  const payAt=i=>100*(ctx.oc?ctx.oc[i]:ctx.odds[i]*(ctx.dmed||1));
+  const by=value?q.map((p,i)=>p*payAt(i)/100):pol.rankBasis==='市場'?ctx.pm:pol.rankBasis==='補正'?pc:pol.rankBasis==='期待値'?pc.map((p,i)=>p*ctx.odds[i]*(ctx.dmed||1)):q;
   let idx;
   // 的中優先（6.8.2）：帯を問わず、買うための確率の高い順に上限まで（取りガミ防止は同じ）
   if(pol.pickMode==='来やすい順'){
@@ -168,30 +170,30 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
     }
     const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
     return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
-      expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,candidates:all.length,drift,band:null,mode:'来やすい順'};
+      expected:Math.round(pick.reduce((s,i)=>s+q[i]*payAt(i),0)),stake:100*pick.length,candidates:all.length,drift,band:null,mode:'来やすい順'};
   }
   // 6.13.0 帯で来やすい順：区分ごとに買う帯（buyBand）の配当（払戻の見込み＝オッズ×締切までの下がりが、結果の3等分のどこに入るか）の組を、帯の中の並べ方の順に点数の上限まで。
   // 帯に組が無いとき（境目がまだ無い・帯に当てはまる組が無い）は、人気順の確率の帯で選ぶ。取りガミ防止は同じ
   if(pol.pickMode==='帯で来やすい順'){
-    const b0=pol.buyBand?.[type],band=TYPES.includes(b0)?b0:type,t=TYPES.indexOf(band),cls=i=>payClass(ctx.odds[i]*100*(ctx.dmed||1),ctx.cuts);
+    const b0=pol.buyBand?.[type],band=TYPES.includes(b0)?b0:type,t=TYPES.indexOf(band),cls=i=>payClass(payAt(i),ctx.cuts);
     const own=ctx.cuts?[...q.keys()].filter(i=>ok(i)&&cls(i)===t):[];
     let list=(own.length?own:[...q.keys()].filter(i=>ok(i)&&bandOf(band,cum[i],pol.bands))).sort((a,b)=>by[b]-by[a]);
     if(!list.length)list=[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a]);
     // 割安の順のときは、帯の下の境目の valueMax 倍までの組から選ぶ（当てはまる組が無ければ帯の全部から）
-    if(value&&ctx.cuts){const lo=Math.max(ctx.cuts[t-1]??0,Math.min(...list.map(i=>ctx.odds[i]*100*(ctx.dmed||1)))),near=list.filter(i=>ctx.odds[i]*100*(ctx.dmed||1)<=lo*(pol.valueMax??10));if(near.length)list=near}
+    if(value&&ctx.cuts){const lo=Math.max(ctx.cuts[t-1]??0,Math.min(...list.map(payAt))),near=list.filter(i=>payAt(i)<=lo*(pol.valueMax??10));if(near.length)list=near}
     const W=Math.max(1,toPts(pol.ptsCap,3));let pick=list.slice(0,W);
     // 2点目からの条件（6.18.0）：見込みが evMin 倍に届かない組は足さない
-    if(value&&pol.evMin>0)pick=pick.filter((i,j)=>j===0||by[i]*(ctx.dmed||1)>=pol.evMin);
+    if(value&&pol.evMin>0)pick=pick.filter((i,j)=>j===0||by[i]>=pol.evMin);
     for(let k=pick.length;k>=1;k--){const g=pick.filter(i=>ctx.odds[i]*drift>k);if(g.length>=k||k===1){pick=(g.length?g:pick).slice(0,k);break}}
     const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
     return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
-      expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,candidates:list.length,drift,band,mode:'帯で来やすい順',rank:value?'割安':'来やすい'};
+      expected:Math.round(pick.reduce((s,i)=>s+q[i]*payAt(i),0)),stake:100*pick.length,candidates:list.length,drift,band,mode:'帯で来やすい順',rank:value?'割安':'来やすい'};
   }
   // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組（組ごとに荒れ具合は1つなので、帯は重ならない）。
   // 区分と同じ荒れ具合の組が1つも無いとき（例：堅めなのに払戻の低い組が無い）だけ、人気順の確率の帯で選ぶ。
   // 区分ごとに買う帯（変数 buyBand）。見送りなし：帯でない値（前の版の「見送り」など）は区分と同じ帯にする
   const b0=pol.buyBand?.[type],band=TYPES.includes(b0)?b0:type;
-  const cls=i=>payClass(ctx.odds[i]*100*(ctx.dmed||1),ctx.cuts),t=TYPES.indexOf(band);
+  const cls=i=>payClass(payAt(i),ctx.cuts),t=TYPES.indexOf(band);
   const own=pol.bandBy==='払戻'&&ctx.cuts?[...q.keys()].filter(i=>ok(i)&&cls(i)===t):[];
   idx=(own.length?own:[...q.keys()].filter(i=>ok(i)&&bandOf(band,cum[i],pol.bands))).sort((a,b)=>by[b]-by[a]);
   if(!idx.length)idx=[[...q.keys()].filter(ok).sort((a,b)=>by[b]-by[a])[0]];
@@ -211,7 +213,7 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   if(pick.length===1&&!(ctx.odds[pick[0]]*drift>1)){const alt=idx.find(i=>ctx.odds[i]*drift>1);if(alt!=null)pick=[alt]}
   const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
   return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
-    expected:Math.round(pick.reduce((s,i)=>s+q[i]*ctx.odds[i]*100,0)),stake:100*pick.length,
+    expected:Math.round(pick.reduce((s,i)=>s+q[i]*payAt(i),0)),stake:100*pick.length,
     candidates:idx.length,drift,band};
 }
 // 自信度（レース単位）：理論より何倍有利か（edge）を、これまでの全予想の中の順位で5段階にする（割合）。
@@ -222,7 +224,7 @@ export function starValues(dec,L){
   if(!idx.length)return {有利さ:dec.edge||0,期待値:0,当たる確率:0};
   // 3連単があるレースでは、買うための確率（3連単を含む）で期待値を出す（6.17.0）
   const pc=L.p3&&L.qc?L.qc:calProbs(L.pm,L.gamma||1),dm=L.dmed||1;
-  return {有利さ:dec.edge,期待値:idx.reduce((a,i)=>a+pc[i]*L.odds[i]*dm,0)/idx.length,当たる確率:idx.reduce((a,i)=>a+pc[i],0)};
+  return {有利さ:dec.edge,期待値:idx.reduce((a,i)=>a+pc[i]*(L.oc?L.oc[i]:L.odds[i]*dm),0)/idx.length,当たる確率:idx.reduce((a,i)=>a+pc[i],0)};
 }
 export function stars(edge,history,q=[.2,.4,.6,.8],min=10,init=[.9,1,1.15,1.3],basis='有利さ'){
   if(history.length<min)return basis==='有利さ'?1+init.filter(x=>edge>=x).length:3;

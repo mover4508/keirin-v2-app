@@ -43,8 +43,8 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
   // どの区分でも買い目の出る画面を確かめるため、締切前のレースに買い目を持たせる
   const S=sys.summary(),wait=S.pending.find(v=>v.id===last.id);assert.ok(wait,'締切前のレースがある');
   // 自動取得が入のときは締切の時刻が分かり、貼り付けでは分からないことがある
-  if(!wait.tickets.length)Object.assign(wait,{outOfScope:false,type:'荒れ',stake:200,pAny:.08,rank:'割安',tan:{votes:250000},tickets:[{k:'1-2-3',odds:24.5,pc:.031,cheap:.21},{k:'2-4-7',odds:31.2,pc:.02,cheap:.08}]});
-  S.rankCompare={races:3,rows:[{name:'割安な順',n:3,hit:1,stake:600,back:900,exp:520},{name:'来やすい順（前の選び方）',n:3,hit:0,stake:600,back:0,exp:410}]};S.tanCheck={n:3,mean:.02,se:.1,p:.4,pick:{割安:{n:3,hit:1,back:900,stake:600},来やすい:{n:3,hit:0,back:0,stake:600}}};
+  if(!wait.tickets.length)Object.assign(wait,{outOfScope:false,type:'荒れ',stake:200,pAny:.08,rank:'割安',tan:{votes:250000},tickets:[{k:'1-2-3',odds:24.5,oc:21.8,pc:.031,cheap:.21},{k:'2-4-7',odds:31.2,pc:.02,cheap:.08}]});
+  S.flowCheck={n:3,now:.25,drop:.36,model:.11,w:.41};S.rankCompare={races:3,rows:[{name:'見込みの高い順',n:3,hit:1,stake:600,back:900,exp:520},{name:'来やすい順（前の選び方）',n:3,hit:0,stake:600,back:0,exp:410}]};S.tanCheck={n:3,mean:.02,se:.1,p:.4,pick:{割安:{n:3,hit:1,back:900,stake:600},来やすい:{n:3,hit:0,back:0,stake:600}}};
   // 学習のループの様子（6.18.0）：調べた案・確かめ中の案・物差しの点検
   S.learning.loop={rounds:1234,tests:3,status:['予想の案を1つずつ調べています。169通りのうち42通りが済みました'],counts:{'⑥メタループ':3},log:[{category:'②増やすべきもの',kind:'買い方',text:'試験の記録'}],trials:[{kind:'policy',change:'1レースの点数の上限 2点→1点',progress:12,need:86,screen:{n:124,gain:.06,z:2.9,base:.91,cand:.97}},{kind:'model',change:'試験の案',progress:0,need:300,wait:true,screen:{n:400,gain:.004,z:1.4}}],
     board:{policy:{step:'済み',n:60,total:59,done:59,inert:39,result:'確かめに回した',top:[{change:'1レースの点数の上限 2点→1点',z:2.9,gain:.06,base:.91,cand:.97}]},model:{step:'調べる',n:400,total:169,done:42,inert:3,result:null,top:[{change:'試験の案',z:-.4,gain:-.001,base:null,cand:null}]}}};
@@ -60,7 +60,7 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
       assert.match(T.yoso.text,/次に買うレース/);assert.ok(T.yoso.text.includes(last.venue+' '+last.round+'R'));assert.match(T.yoso.text,/点で\d+円/);assert.match(T.yoso.text,/約\d+回に1回/);
       assert.match(T.yoso.text,/新しい版（Ver\.9\.9\.9）/);
       if(enabled){assert.match(T.yoso.text,/試験の失敗/);assert.match(T.yoso.text,/に、最新のオッズで買い目を決め直します/);assert.match(T.yoso.text,/サーバーが止まっていました/)}
-      assert.match(T.yoso.text,/3連単より21％割安/);assert.match(T.seiseki.text,/選び方の見比べ/);assert.match(T.gakushu.text,/3連単と3連複、どちらが正確か/);assert.match(T.gakushu.text,/変えた後に買った4レース（50レースで判定）/);
+      assert.match(T.yoso.text,/割安 21％/);assert.match(T.yoso.text,/約2,180円/);assert.match(T.yoso.text,/いま24\.5倍/);assert.match(T.gakushu.text,/締切のオッズの見込み/);assert.match(T.gakushu.text,/締切の票の約41％が入っている/);assert.match(T.seiseki.text,/選び方の見比べ/);assert.match(T.gakushu.text,/3連単と3連複、どちらが正確か/);assert.match(T.gakushu.text,/変えた後に買った4レース（50レースで判定）/);
       assert.match(T.gakushu.text,/169通りのうち42通りが済みました。/);assert.match(T.gakushu.text,/新しい結果 12／86レース。これまでの記録では、見込みの回収率 91\.0％→97\.0％/);assert.match(T.gakushu.text,/見込みと実際の差は、偶然の範囲です/);assert.match(T.gakushu.text,/答えが変わらない案は39通り/);assert.match(T.seiseki.text,/締切後のオッズがある60レースで/);
       assert.match(T.gakushu.text,/①必要なもの/);assert.match(T.gakushu.text,/⑥メタループ/);assert.match(T.hozon.text,/異常なし/);assert.match(T.hozon.text,/この控えから戻す/);
       // 開いた折りたたみは、描き直しても開いたまま（30秒ごとの描き直しで閉じない）
