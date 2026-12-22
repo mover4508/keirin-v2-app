@@ -63,7 +63,7 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
       assert.match(T.yoso.text,/新しい版（Ver\.9\.9\.9）/);
       if(enabled){assert.match(T.yoso.text,/試験の失敗。19:32に、自動で取り直します。/);assert.doesNotMatch(T.yoso.text,/取り直せた失敗/);assert.match(T.yoso.text,/に、最新のオッズで買い目を決め直します/);assert.match(T.yoso.text,/サーバーが止まっていました/)}
       assert.match(T.yoso.text,/割安 21％/);assert.match(T.yoso.text,/約2,180円/);assert.match(T.yoso.text,/いま24\.5倍/);assert.match(T.gakushu.text,/締切のオッズの見込み/);assert.match(T.gakushu.text,/締切まで残るのは約80％とみています/);assert.match(T.gakushu.text,/買った組の見込みは、買う時79円、締切後に計算し直すと76円/);assert.match(T.gakushu.text,/見込みの案/);assert.match(T.gakushu.text,/来た組をより高く見ていたのは3連単です/);assert.match(T.gakushu.text,/予想の点数.*いまの予想88点オッズまで、あと12点/);assert.match(T.gakushu.text,/はじめの100レースは77点、そのあとは平均90点/);
-      assert.match(T.seiseki.text,/100円あたり[\d,]+円戻っています/);assert.match(T.seiseki.text,/お金の流れ.*はじめから[\d,]+円(減りました|増えました)/);assert.match(T.seiseki.text,/元を取れた日は、\d+日のうち\d+日/);assert.match(T.gakushu.text,/予想の重みは0から始め/);assert.match(T.seiseki.text,/選び方の見比べ/);
+      assert.match(T.seiseki.text,/100円あたり[\d,]+円戻っています/);assert.match(T.seiseki.text,/お金の流れ.*はじめから[\d,]+円(減りました|増えました)/);assert.match(T.seiseki.text,/元を取れた日は、\d+日のうち\d+日/);assert.match(T.seiseki.text,/お金の流れ.*です。12\/12今日(−|0円)/,'お金の流れの目盛りは、暦の日');assert.match(T.seiseki.text,/買う組当たり回収率見込み穴\d+／\d+/);assert.match(T.gakushu.text,/予想の重みは0から始め/);assert.match(T.seiseki.text,/選び方の見比べ/);
       // 件数が少ないうちは、見出しで言い切らない（6.22.0）
       if(enabled){assert.match(T.seiseki.text,/まだ3レース。どちらが良いかは、これから/);assert.doesNotMatch(T.seiseki.text,/今の選び方の方が/)}else assert.match(T.seiseki.text,/今の選び方の方が、100円あたり18円多く戻る見込み/);
       assert.match(T.gakushu.text,/3連単と3連複、どちらが正確か/);assert.match(T.gakushu.text,/変えた後に買った4レース（50レースで判定）/);

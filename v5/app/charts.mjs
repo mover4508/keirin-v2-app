@@ -97,8 +97,11 @@ export function dots(p,{n=10,cls=''}={}){const b=el('span','dots'+(cls?' '+cls:'
 // ── 当たり外れの並び：古い順に、右がいちばん新しい
 export function strip(hits){const b=el('div','strip');b.setAttribute('role','img');b.setAttribute('aria-label',hits.length+'レースのうち'+hits.filter(Boolean).length+'回当たり');for(const h of hits)b.append(el('i',h?'on':''));return b}
 
-// ── 線：お金の流れ。目盛りは、きりのよい数字を3本ほど
-function ticks(lo,hi){const span=hi-lo||1,raw=span/3,p=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].map(x=>x*p).find(x=>x>=raw)||raw,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)out.push(Math.round(v*1e6)/1e6);return out}
+// ── 線：お金の流れ。目盛りは、3本以上入る中で、いちばん大きい、きりのよい間隔（1・2・5・10…）
+export function ticks(lo,hi){
+  const p=10**Math.floor(Math.log10((hi-lo||1)/3)),at=s=>{const out=[];for(let v=Math.ceil(lo/s-1e-9)*s;v<=hi+1e-9;v+=s)out.push(Math.round(v*1e6)/1e6||0);return out};
+  for(const k of [10,5,2,1]){const t=at(k*p);if(t.length>=3)return t}return at(p);
+}
 // 「−2万円」「+500円」：万の位でそろうときだけ「万」にまとめる
 const short=v=>v===0?'0円':(v>0?'+':'−')+(Math.abs(v)>=1e4&&Math.abs(v)%1e3===0?Math.abs(v)/1e4+'万円':num(Math.abs(v))+'円');
 // 目盛りの文字の幅（おおよそ）：数字は細く、漢字と符号は広い
@@ -107,15 +110,16 @@ let uid=0,last=0;
 // 図をなぞっている最中か（最後に指が動いてから3秒まで）。30秒ごとの描き直しは、この間は見送る（札が急に消えないように）
 export const touching=()=>Date.now()-last<3000;
 //  series：[{name,cls,values,start}]。1本だけなら、0円の線との間を塗る（下＝減った分・赤、上＝増えた分・緑）
-//  marks：横の目盛り [{at,text}]。tell(i)：なぞった所の説明 [小見出し, 太字, 補足]
-export function flow(series,{marks=[],tell=null,height=212,hint='なぞると、その時点の数字が出ます'}={}){
+//  xs：横の位置（0〜1）を自分で決めるとき。無ければ等間隔。marks：横の目盛り [{at,text}]（at＝何番目か）か [{x,text}]（x＝横の位置0〜1）
+//  tell(i)：なぞった所の説明 [小見出し, 太字, 補足]
+export function flow(series,{marks=[],tell=null,height=212,hint='なぞると、その時点の数字が出ます',xs=null}={}){
   const W=340,H=height,list=series.filter(s=>s.values.length),n=Math.max(...series.map(s=>(s.start||0)+s.values.length),1),one=list.length===1;
   const all=list.flatMap(s=>s.values).concat(0),lo=Math.min(...all),hi=Math.max(...all),pad=(hi-lo||1)*.07,a=lo-pad,b=hi+pad,T=ticks(lo,hi),P={l:10+Math.max(...T.map(t=>wide(short(t)))),r:10,t:12,b:26};
-  const x=i=>P.l+(W-P.l-P.r)*(n<=1?1:i/(n-1)),y=v=>P.t+(H-P.t-P.b)*(1-(v-a)/(b-a)),f1=v=>v.toFixed(1);
+  const X=p=>P.l+(W-P.l-P.r)*p,x=i=>X(xs?xs[i]:n<=1?1:i/(n-1)),y=v=>P.t+(H-P.t-P.b)*(1-(v-a)/(b-a)),f1=v=>v.toFixed(1);
   const root=svg('svg',{viewBox:`0 0 ${W} ${H}`,class:'chart',role:'img','aria-label':list.map(s=>s.name+' '+signed(s.values.at(-1))).join('、')});
   const id='zu'+(++uid),defs=svg('defs',{},root);
   for(const [k,y0,y1] of [['u',0,y(0)],['d',y(0),H]]){const c=svg('clipPath',{id:id+k},defs);svg('rect',{x:0,y:f1(y0),width:W,height:f1(Math.max(0,y1-y0))},c)}
-  for(const m of marks)svg('text',{x:f1(Math.min(W-16,x(m.at))),y:H-7,class:'axis','text-anchor':m.at<=0?'start':m.at>=n-1?'end':'middle'},root).textContent=m.text;
+  for(const m of marks)svg('text',{x:f1(m.x!=null?X(m.x):Math.min(W-16,x(m.at))),y:H-7,class:'axis','text-anchor':m.x!=null?'middle':m.at<=0?'start':m.at>=n-1?'end':'middle'},root).textContent=m.text;
   for(const t of T){svg('text',{x:P.l-8,y:f1(y(t)+4),class:'axis','text-anchor':'end'},root).textContent=short(t);svg('line',{x1:P.l,x2:W-P.r,y1:f1(y(t)),y2:f1(y(t)),class:t===0?'zero':'grid'},root)}
   list.forEach(s=>{const o=s.start||0,pts=s.values.map((v,i)=>f1(x(i+o))+' '+f1(y(v))),end=x(o+s.values.length-1);
     if(one)for(const [k,cls] of [['u','up'],['d','down']])svg('path',{d:'M'+f1(x(o))+' '+f1(y(0))+'L'+pts.join('L')+'L'+f1(end)+' '+f1(y(0))+'Z',class:'area '+cls,'clip-path':'url(#'+id+k+')'},root);
@@ -124,7 +128,8 @@ export function flow(series,{marks=[],tell=null,height=212,hint='なぞると、
   const cross=svg('line',{x1:0,x2:0,y1:P.t,y2:H-P.b,class:'cross',visibility:'hidden'},root),spot=svg('circle',{r:5,class:'spot',visibility:'hidden'},root),fig=el('div','flow'),tip=el('div','bubble');tip.hidden=true;
   fig.append(root,tip);if(tell&&hint)fig.append(el('p','tip',hint));
   const rest=()=>{last=0;for(const e of [cross,spot])e.setAttribute('visibility','hidden');tip.hidden=true};
-  const move=e=>{last=Date.now();const r=root.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round(((e.clientX-r.left)/r.width*W-P.l)/(W-P.l-P.r)*(n-1)))),t=tell(i);if(!t){rest();return}
+  const near=q=>{let b=0;for(let i=1;i<n;i++)if(Math.abs(xs[i]-q)<=Math.abs(xs[b]-q))b=i;return b}; // いちばん近い所（同じ近さなら新しい方）
+  const move=e=>{last=Date.now();const r=root.getBoundingClientRect(),q=((e.clientX-r.left)/r.width*W-P.l)/(W-P.l-P.r),i=xs?near(q):Math.max(0,Math.min(n-1,Math.round(q*(n-1)))),t=tell(i);if(!t){rest();return}
     cross.setAttribute('x1',f1(x(i)));cross.setAttribute('x2',f1(x(i)));cross.setAttribute('visibility','visible');
     if(one){const v=list[0].values[i-(list[0].start||0)];if(v!=null){spot.setAttribute('cx',f1(x(i)));spot.setAttribute('cy',f1(y(v)));spot.setAttribute('visibility','visible')}}
     tip.replaceChildren(el('span',null,t[0]),el('b',null,t[1]),...(t[2]?[el('small',null,t[2])]:[]));tip.hidden=false;tip.style.left=per(Math.max(.2,Math.min(.8,x(i)/W)))};

@@ -37,8 +37,9 @@ export function seiseki(m,{S,render}){
       bars(B.rows.map(x=>({name:BAND[x.band],sub:x.band===B.own?'いま買っている組':'',now:x.band===B.own,value:per100(x.all),pin:luck(x)})),{goal:100}),
       {how:'「荒れ」のレースで100円買うと、いくら戻るか。同じ点数を、別の組で買った場合と比べます。',keys:[['s1','これまでの実際'],...(ex?[['pin','運を除いた見込み']]:[]),['goal','100円（元どおり）']]}),
       el('p','note','実際の戻りは、当たりが少ないうちは運で大きく動きます。')));
-    fold(p,'s-band','表で見る',{lazy:b=>b.append(table(['買う組','これまで','6.15から',...(ex?['見込み']:[])],B.rows.map(x=>[BAND[x.band],g(x.all),g(x.since),...(ex?[x.exp.stake?pct(x.exp.ev/x.exp.stake,0):'—']:[])]),{num:[1,2,3]}),
-      el('p','note','これまでの'+n+'レースに、同じ点数で当てはめた試算です。'+(ex?'見込みは、締切後のオッズがある'+ex+'レースで、当たり外れの運を除いて計算した回収率です。':'')))})}
+    fold(p,'s-band','表で見る',{lazy:b=>b.append(table(['買う組','当たり','回収率',...(ex?['見込み']:[])],B.rows.map(x=>[BAND[x.band],x.all.hit+'／'+x.all.n,roi(x.all),...(ex?[x.exp.stake?pct(x.exp.ev/x.exp.stake,0):'—']:[])]),{num:[1,2,3]}),
+      el('p','note','これまでの'+n+'レースに、同じ点数で当てはめた試算です。'+(ex?'見込みは、締切後のオッズがある'+ex+'レースで、当たり外れの運を除いて計算した回収率です。':'')),
+      B.rows.some(x=>x.since.n)?el('p','note','区分どおりに買い始めたVer.6.15からの'+Math.max(...B.rows.map(x=>x.since.n))+'レースでは、当たりは'+B.rows.map(x=>BAND[x.band]+x.since.hit+'回').join('・')+'です。'):'')})}
 
   // 選び方の見比べ（6.17.0）：同じ穴の組の中で、見込みの高い順（今）と来やすい順（前）
   const C=S.rankCompare;
@@ -46,7 +47,7 @@ export function seiseki(m,{S,render}){
     p.append(add(el('div','pad16'),zu(!Number.isFinite(d)?'今の選び方と、前の選び方':n<10?'まだ'+n+'レース。どちらが良いかは、これから':d===0?'今の選び方と前の選び方は、同じくらいです':'今の選び方の方が、100円あたり'+Math.abs(d)+'円'+(d>0?'多く戻る':'少ない')+'見込み',
       bars(C.rows.map((x,i)=>({name:x.name.replace(/（.*$/,''),sub:i?'前の選び方':'今の選び方',now:!i,value:v[i]})),{goal:100}),
       {how:'同じ穴の組から同じ点数を選んで、100円買うといくら戻るかの見込みです。'+(n>=10&&few?'まだ'+n+'レースなので、目安です。':''),keys:[['goal','100円（元どおり）']]})));
-    fold(p,'s-rank','表で見る',{lazy:b=>b.append(table(['選び方','見込み','当たり','回収率'],C.rows.map((x,i)=>[x.name+(i?'':'（今）'),x.stake?pct(x.exp/x.stake,0):'—',x.hit+'／'+x.n,roi(x)]),{num:[1,2,3]}),
+    fold(p,'s-rank','表で見る',{lazy:b=>b.append(table(['選び方','見込み','当たり','回収率'],C.rows.map((x,i)=>[x.name.replace(/（.*$/,'')+(i?'（前）':'（今）'),x.stake?pct(x.exp/x.stake,0):'—',x.hit+'／'+x.n,roi(x)]),{num:[1,2,3]}),
       el('p','note','見込みは、'+(C.by||'買う時のオッズ')+'から計算した、当たり外れの運を除いた回収率です。実際の回収率は、当たりが少ないうちは運で大きく動きます。'))})}
 
   // 版ごと
@@ -62,7 +63,6 @@ export function seiseki(m,{S,render}){
   fold(more,'s-compare','今の方式で予想し直すと',{lazy:b=>compare(b,S)});
 }
 const cash=v=>el('span',v>=0?'plus':'minus',signed(v));
-const g=y=>y.n?y.hit+'／'+y.n+'・'+pct(y.stake?y.back/y.stake:0,0):'—';
 
 // お金の流れ：買ったレースごとに、収支を積み上げた線。期間を切り替えると、その期間の始まりを0円にする
 let span='all'; // 選んだ期間（描き直しても覚えておく）
@@ -75,11 +75,12 @@ function money(m,S,render){
   if(R.length>1)q.append(chips(R,span,k=>{span=k;render()}));
   // 1日あたりのペース（買った日がある期間の、暦の日数で割る）
   const pace=a=>a.length?(a.at(-1).sum-a[0].sum+a[0].d)/(1+Math.round((Date.parse(today)-Date.parse(a[0].day))/864e5)):0,late=inside('3');
-  // 横の目盛り：日の変わり目。始まりと終わりを優先し、近すぎるものは出さない
-  const first=[];use.forEach((p,i)=>{if(!i||p.day!==use[i-1].day)first.push({at:i?i+1:0,day:p.day})});const n=V.length,marks=[],order=[first[0],first.at(-1),...first.slice(1,-1)];
-  for(const f of order)if(f&&marks.every(x=>Math.abs(x.at-f.at)/(n-1)>.17))marks.push({at:f.at,day:f.day,text:f.day===today?'今日':short(f.day)});
+  // 横は暦：1日を同じ幅にして、その中に買ったレースを順に並べる。レースの数で並べると、多く買った日だけが広がって、最近の傾きが読めない
+  const nth=d=>Math.round((Date.parse(d)-Date.parse(use[0].day))/864e5),N=nth(use.at(-1).day)+1,per={},k={};for(const p of use)per[p.day]=(per[p.day]||0)+1;
+  const xs=[0,...use.map(p=>(nth(p.day)+(k[p.day]=(k[p.day]||0)+1)/per[p.day])/N)],marks=[],every=Math.ceil(N/10);let before='';
+  for(let i=(N-1)%every;i<N;i+=every){const d=daysAgo(use[0].day,-i);marks.push({x:(i+.5)/N,text:d===today?'今日':d.slice(0,7)!==before?short(d):String(+d.slice(8,10))});before=d.slice(0,7)}
   q.append(add(panel(q,'pad'),zu((span==='all'?'はじめから':'この'+span+'日で')+yen(Math.abs(net))+(net<0?'減りました':'増えました'),
-    flow([{name:'収支',cls:'s1',values:V}],{marks,tell:i=>i?[raceName(use[i-1].id),'ここまで '+signed(V[i]),'このレース '+signed(use[i-1].d)]:['始まり','0円']}),
+    flow([{name:'収支',cls:'s1',values:V}],{marks,xs,tell:i=>i?[raceName(use[i-1].id),'ここまで '+signed(V[i]),'このレース '+signed(use[i-1].d)]:['始まり','0円']}),
     {how:(Math.min(...V)<0&&Math.max(...V)>0?'0円の線より下（赤）が減った分、上（緑）が増えた分です。':net<0?'0円の線より下の、赤い所が減っている分です。':'0円の線より上の、緑の所が増えている分です。')+(span==='all'&&late.length&&late.length<P.length?'1日あたりでは、全体が'+signed(pace(P))+'、この3日は'+signed(pace(late))+'です。':'')})));
 }
 
@@ -110,6 +111,6 @@ function compare(b,S){
     T=[{name:'実際の予想',cls:'s1',start,values:at<0?[]:cv.slice(start).map(x=>x.live)},{name:'今の方式で再現',cls:'s2',values:cv.map(x=>x.recalc)},{name:'Ver.4の実績',cls:'s3',values:cv.map(x=>x.v4)}].filter(s=>s.values.some(v=>v!==0));
   const val=(s,i)=>{const v=s.values[i-(s.start||0)];return v==null?null:s.name+' '+signed(v)};
   if(T.length&&cv.length>1)b.append(zu('収支を、3つのやり方で並べると',flow(T,{marks:[{at:0,text:short(day(cv[0].id))},{at:cv.length-1,text:short(day(cv.at(-1).id))}],tell:i=>{const a=T.map(s=>val(s,i)).filter(Boolean);return [raceName(cv[i].id),a[0]||'—',a.slice(1).join('　')]}}),{keys:T.map(s=>[s.cls,s.name+'　'+signed(s.values.at(-1))])}));
-  b.append(table(['','当たり','回収率','収支'],[['実際の予想',L.n,L],['今の方式で再現',R.n-(R.skip||0),R],['Ver.4の実績',V4.n,V4]].map(([k,n,x])=>[k,x.hit+'／'+n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),
+  b.append(table(['','当たり','回収率','収支'],[['実際',L.n,L],['今の方式',R.n-(R.skip||0),R],['Ver.4',V4.n,V4]].map(([k,n,x])=>[k,x.hit+'／'+n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),
     el('p','note','「再現」は、これまでの記録を、各レースより前の記録だけで予想し直した試算です。実際に買った成績ではありません。'));
 }

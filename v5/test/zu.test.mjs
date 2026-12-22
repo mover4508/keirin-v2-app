@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {screen} from './dom.mjs';
 const scr=screen();globalThis.document=scr.document;globalThis.Node=scr.Node;
-const {zu,legend,lap,bars,columns,sides,katachi,range,share,dots,strip,flow,chips,touching}=await import('../app/charts.mjs');
+const {zu,legend,lap,bars,columns,sides,katachi,range,share,dots,strip,flow,chips,touching,ticks}=await import('../app/charts.mjs');
 const all=(n,cls)=>[...n.walk()].filter(x=>x.classList.contains(cls)||String(x.attrs.class||'').split(' ').includes(cls)),one=(n,cls)=>{const a=all(n,cls);assert.equal(a.length,1,cls+' は1つ（'+a.length+'）');return a[0]},w=x=>parseFloat(x);
 
 test('バンク：1周で100円。戻った分だけ塗り、100円に届いたら緑で1周',()=>{
@@ -52,6 +52,13 @@ test('線：1本なら0円の線の上下を塗り分け、なぞるとその時
   const root=[...a.walk()].find(x=>x.tagName==='SVG'),b=one(a,'bubble');assert.equal(b.hidden,true);root.handlers.pointermove[0]({clientX:9999});assert.equal(b.hidden,false);assert.equal(b.textContent,'小3太-20980補足');assert.equal(b.style.left,'80.00%','端でも、札が画面からはみ出さない');
   root.handlers.pointermove[0]({clientX:0});assert.equal(b.textContent,'小0太0補足');assert.equal(touching(),true,'なぞっている間は、画面を描き直さない');root.handlers.pointerleave[0]();assert.equal(b.hidden,true);assert.equal(touching(),false);
   const m=flow([{name:'あ',cls:'s1',start:1,values:[1,2]},{name:'い',cls:'s2',values:[1,2,3]}]);assert.equal(all(m,'area').length,0);assert.equal(all(m,'line').length,2);assert.equal(all(m,'tip').length,0);
+  // 目盛りは、0円を含めて3本以上。幅が小さくても「0円」1本だけにならない
+  assert.deepEqual(ticks(-790,860),[-500,0,500]);assert.deepEqual(ticks(-21180,0),[-20000,-10000,0]);assert.deepEqual(ticks(0,6120),[0,2000,4000,6000]);for(const [a,b] of [[-300,200],[-52000,3000],[-9900,0],[0,130]]){const t=ticks(a,b);assert.ok(t.length>=3&&t.length<=7&&t.includes(0)&&t[0]>=a&&t.at(-1)<=b,a+'〜'+b+'：'+t)}
+  // 横の位置を自分で決めた線（暦）：1日目に2レース・2日目は無し・3日目に1レースなら、線も目盛りもその位置に来る
+  const xs=[0,1/6,1/3,1],q=flow([{name:'収支',cls:'s1',values:[0,-100,-200,-300]}],{xs,marks:[{x:1/6,text:'12/20'},{x:.5,text:'21'},{x:5/6,text:'今日'}],tell:i=>['小'+i,'太','補']}),X=s=>[...one(q,'line').attrs.d.matchAll(/([\d.]+) [\d.]+/g)].map(m=>+m[1]),L=X(),l=L[0],W=L[3]-l;
+  L.forEach((v,i)=>assert.ok(Math.abs(v-l-W*xs[i])<.2,'横の位置 '+i));const M=all(q,'axis').filter(t=>/^(12\/20|21|今日)$/.test(t.textContent)).map(t=>[(+t.attrs.x-l)/W,t.attrs['text-anchor']]);assert.deepEqual(M.map(m=>[Math.round(m[0]*600),m[1]]),[[100,'middle'],[300,'middle'],[500,'middle']]);
+  const g=[...q.walk()].find(x=>x.tagName==='SVG'),r=g.getBoundingClientRect(),at=p=>{g.handlers.pointermove[0]({clientX:r.left+(l+W*p)/340*r.width});return one(q,'bubble').textContent};
+  assert.match(at(.02),/^小0/);assert.match(at(.3),/^小2/);assert.match(at(.6),/^小2/,'レースの無い日は、近い方');assert.match(at(.9),/^小3/);g.handlers.pointerleave[0]();
   let picked=null;const c=chips([['all','全部'],['7','7日']],'7',k=>{picked=k});assert.equal(one(c,'on').textContent,'7日');c.children[0].click();assert.equal(picked,'all');
 });
 test('図の入れ物：結論→読み方→図→印の順。使っている印は、見た目の指定にある',()=>{
