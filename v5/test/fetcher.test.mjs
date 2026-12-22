@@ -208,3 +208,56 @@ test('自動取得：3連単のオッズを同じページから読む（回数�
   assert.ok(C.sys.races.get(id).frozen);assert.equal(C.sys.races.get(id).tan,undefined);assert.ok(C.f.status().errors.some(e=>/3連単/.test(e.text)));assert.ok(fs.existsSync(path.join(C.home,'fetch-samples','ng-tan.html')));
   C.f._state().tanNg.n=5;const n=C.seen.length;C.at('2026-12-10T11:47:30Z');await C.f.tick();assert.ok(!C.seen.slice(n).some(u=>u.includes('3rentan')));
 });
+
+// 6.21.1：つながらないときの取り直しと、画面への知らせ方。失敗は少し待ってすぐ取り直し、取り直せたものは画面に出さない
+const cut=code=>Object.assign(new TypeError('fetch failed'),{cause:{code}});
+function setupNet(){
+  const S={down:null,first:null,sleeps:[]},home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-net-'));let clock='2026-12-10T10:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});S.sys=sys;S.seen=[];S.at=t=>{clock=t};S.home=home;
+  const page=url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('SHOW_RESULT')?RES:url.includes('/racedetail/')?CARD:404;
+  S.f=createFetcher({home,getSys:()=>sys,run:fn=>fn(),save:()=>{},backup:()=>{},now:()=>clock,sleep:async ms=>{S.sleeps.push(ms)},notify:()=>{},
+    fetchImpl:async url=>{S.seen.push(url);if(S.first&&url.includes('/racedetail/')){const e=S.first;S.first=null;throw e}if(S.down&&url.includes('/racedetail/'))throw S.down();const b=new TextEncoder().encode(page(url));return {ok:true,status:200,headers:{get:()=>'text/html; charset=UTF-8'},arrayBuffer:async()=>b.buffer}}});
+  S.f.set({enabled:true,leadFirst:30,tan:false});S.x=()=>S.f._state().races['2026-12-10|豊橋|1'];S.race=()=>sys.races.get('2026-12-10|豊橋|1');return S;
+}
+test('自動取得：1回だけつながらなければ、5秒おいてその場で取り直す。画面には出さず、届いていない分は1日の回数に数えない（6.21.1）',async()=>{
+  const S=setupNet();await S.f.tick();S.at('2026-12-10T11:23:00Z');const n=S.f.status().count.n,k=S.seen.length;S.first=cut('ENOTFOUND');S.sleeps.length=0;await S.f.tick();
+  assert.ok(S.race()?.frozen,'その場で取り直して予想できた');assert.ok(S.sleeps.includes(5000));assert.equal(S.seen.length-k,3,'失敗1回＋出走表＋オッズ');assert.equal(S.f.status().count.n-n,2,'サイトに届いた分だけ数える');
+  assert.deepEqual(S.f.status().trouble,[]);assert.equal(S.x().fails,0);assert.equal(S.f.status().errors.length,0,'取り直せたものは失敗に数えない');
+});
+test('自動取得：つながらない間は1・2・4・5分おきに取り直す。続けて2回だめなら、いつ取り直すかを知らせ、取れたら消す（6.21.1）',async()=>{
+  const S=setupNet();await S.f.tick();S.down=()=>cut('ENOTFOUND');const go=async t=>{S.at('2026-12-10T11:'+t+'Z');const k=S.seen.length;await S.f.tick();return S.seen.length-k};
+  assert.equal(await go('23:00'),2,'その場の取り直しも入れて2回');assert.deepEqual(S.f.status().trouble,[],'1回目の失敗では、まだ知らせない');
+  assert.equal(await go('23:30'),0);assert.equal(await go('24:00'),2,'1分後');
+  assert.deepEqual(S.f.status().trouble,['豊橋1R の予想がまだ取れていません（通信できませんでした（サイトが見つかりません））。20:26に、自動で取り直します。']);
+  assert.equal(await go('25:30'),0);assert.equal(await go('26:00'),2,'次は2分後');assert.equal(await go('29:30'),0);assert.equal(await go('30:00'),2,'4分後');assert.equal(await go('34:30'),0);assert.equal(await go('35:00'),2,'5分後');assert.equal(await go('40:00'),2,'その後も5分おき');
+  S.down=null;assert.equal(await go('45:00'),2);assert.ok(S.race().frozen,'つながったら予想する');assert.deepEqual(S.f.status().trouble,[],'取れたら消す');assert.ok(S.f.status().errors.length>=5,'失敗の記録そのものは残る');
+});
+test('自動取得：最後の決め直しがつながらなければすぐ知らせる。できないまま締切になったら、いつのオッズの買い目かを伝える。予想もできなければ「予想なし」（6.21.1）',async()=>{
+  const S=setupNet();await S.f.tick();S.at('2026-12-10T11:23:00Z');await S.f.tick();assert.ok(S.race().frozen);
+  S.down=()=>cut('ECONNRESET');S.at('2026-12-10T11:47:30Z');await S.f.tick();
+  assert.deepEqual(S.f.status().trouble,['豊橋1R の最後の決め直しがまだ取れていません（通信できませんでした（途中で接続が切れました））。20:48に、自動で取り直します。']);
+  for(const t of ['48:30','49:30','50:30'])S.at('2026-12-10T11:'+t+'Z'),await S.f.tick();S.at('2026-12-10T11:52:30Z');
+  assert.deepEqual(S.f.status().trouble,['豊橋1R は、最後の決め直しができないまま締切になりました。買い目は、20:23のオッズで決めたものです。']);S.at('2026-12-10T12:30:00Z');assert.deepEqual(S.f.status().trouble,[]);
+  const T=setupNet();await T.f.tick();T.down=()=>cut('ETIMEDOUT');for(let m=22;m<51;m+=1)T.at('2026-12-10T11:'+m+':30Z'),await T.f.tick();T.at('2026-12-10T11:53:00Z');
+  assert.deepEqual(T.f.status().trouble,['豊橋1R は、取れないまま締切になりました（予想なし）。']);T.f.set({enabled:false});assert.deepEqual(T.f.status().trouble,[],'切のときは出さない');
+});
+test('自動取得：読み取れないページは、つながらない失敗と分けて、すぐ知らせる（6.21.1）',async()=>{
+  const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('/racedetail/')?'<html><p>メンテナンス中</p></html>':404);S.f.set({enabled:true,leadFirst:30});await S.f.tick();
+  assert.equal(S.f.status().trouble.length,1);assert.match(S.f.status().trouble[0],/^豊橋1R の出走表を読み取れません：/);S.at('2026-12-10T11:05:00Z');assert.deepEqual(S.f.status().trouble,[],'1時間で消す');
+});
+test('自動取得：2時間つながらなくても、1日の予想をあきらめない。つながったら、残りのレースは全部いつもどおり（6.21.1）',async()=>{
+  const {makeSite}=await import('./site.mjs'),home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-out-')),day='2026-12-23';let clock=day+'T00:00:00Z';const now=()=>clock,sys=new System(emptyState(clock),{now}),S=makeSite({day,places:['熊本','宇都宮','佐世保'],rounds:8,every:22,seed:5,now}),site=S.fetchImpl(0);
+  const at=(h,m)=>Date.parse(day+'T00:00:00+09:00')+(h*60+m)*6e4,out=()=>{const t=Date.parse(clock);return t>=at(9,30)&&t<at(11,30)},tries=[];
+  const f=createFetcher({home,getSys:()=>sys,run:fn=>fn(),save:()=>{},backup:()=>{},now,sleep:async()=>{},notify:()=>{},fetchImpl:async u=>{if(out()){tries.push(clock);throw cut('ENOTFOUND')}return site(u)}});f.set({enabled:true});
+  let told=0,most=0;for(let m=7*60;m<16*60;m+=.5){clock=new Date(at(0,0)+m*6e4).toISOString();const k=tries.length;await f.tick();most=Math.max(most,tries.length-k);if(m>=10*60&&m<11*60&&f.status().trouble.length)told++}
+  assert.ok(most<=4,'つながらない間は、1回の見回りで2件まで（その場の取り直しを入れて4回） '+most);assert.ok(told>=100,'その間は知らせる '+told);
+  const races=[...S.races.values()].sort((a,b)=>Date.parse(a.close)-Date.parse(b.close)),after=races.filter(r=>Date.parse(r.close)>at(11,45));assert.ok(after.length>=10);
+  for(const r of after){const x=sys.races.get(r.id);assert.ok(x?.frozen,r.id+' を予想');const before=(Date.parse(r.close)-Date.parse(x.at))/6e4;assert.ok(before>0&&before<=5.6,r.id+' 最後の決め直しは締切の'+before.toFixed(1)+'分前')}
+  assert.deepEqual(f.status().trouble,[]);assert.ok(f.status().count.n<=6*races.length,'届いていない分は数えない '+f.status().count.n);
+});
+test('自動取得：開催のページが1つだけ取れなかったら、間をあけて一覧から取り直す（6.21.1。前は3時間、その開催が抜けていた）',async()=>{
+  const top='<html><a href="https://keirin.kdreams.jp/toyohashi/racecard/45202612090200/">豊橋</a></html>';
+  let down=true;const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-meet-'));let clock='2026-12-10T10:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock}),seen=[];
+  const f=createFetcher({home,getSys:()=>sys,run:fn=>fn(),save:()=>{},now:()=>clock,sleep:async()=>{},fetchImpl:async u=>{seen.push(u);const meet=u.includes('/racecard/');if(meet&&down)throw cut('ECONNRESET');const b=new TextEncoder().encode(u.includes('/kaisai/')?top:meet?IDX:CARD);return {ok:true,status:200,headers:{get:()=>'text/html'},arrayBuffer:async()=>b.buffer}}});
+  f.set({enabled:true});await f.tick();assert.equal(seen.length,3,'一覧1回と、開催のページ2回（その場の取り直し）');assert.equal(Object.keys(f._state().races).length,0);assert.equal(f._state().indexFail.n,1);
+  clock='2026-12-10T10:01:00Z';await f.tick();assert.equal(seen.length,3,'2分あける');assert.deepEqual(f.status().trouble,[]);clock='2026-12-10T10:02:10Z';await f.tick();assert.match(f.status().trouble[0],/^きょうの1つの開催のページがまだ取れていません。19:06に、自動で取り直します。$/);down=false;clock='2026-12-10T10:06:30Z';await f.tick();assert.equal(Object.keys(f._state().races).length,1);assert.equal(f._state().indexFail,null);assert.deepEqual(f.status().trouble,[]);
+});
