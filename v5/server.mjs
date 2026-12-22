@@ -157,12 +157,12 @@ function loopTick(){
 }
 setTimeout(loopTick,LOOP_MS);
 
-const TYPES={'.gs':'text/plain; charset=utf-8','.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json'};
+const TYPES={'.gs':'text/plain; charset=utf-8','.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8'};
 const allowedHost=h=>h==='127.0.0.1:'+PORT||h==='localhost:'+PORT;
 // 合言葉（この端末だけの鍵）の照合は、一致までの時間で中身が分からない比べ方にする
 const tokenBuf=Buffer.from(token);
 const tokenOK=v=>{const b=Buffer.from(String(v||''));return b.length===tokenBuf.length&&crypto.timingSafeEqual(b,tokenBuf)};
-// 断ったアクセスの記録（保存タブに出す）。断るたびに少し待たせ、総当たりを遅くする。
+// 断ったアクセスの記録（設定タブに出す）。断るたびに少し待たせ、総当たりを遅くする。
 const denied={count:0,last:null,reason:null};
 const deny=async(res,reason)=>{denied.count++;denied.last=new Date().toISOString();denied.reason=reason;log('断りました：',reason);await new Promise(r=>setTimeout(r,300));send(res,403,{error:reason})};
 const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
@@ -276,7 +276,8 @@ http.createServer(async(req,res)=>{
     if(!fs.existsSync(file))return send(res,404,'ありません','text/plain; charset=utf-8');
     let body=fs.readFileSync(file);
     if(p==='/app/index.html')body=body.toString('utf8').replace('__KEIRIN_TOKEN__',token).replace('__KEIRIN_MODE__','server');
-    return send(res,200,body,TYPES[path.extname(file)]||'application/octet-stream');
+    // 書体は中身が変わらないので、端末に置いてよい（開くたびに読み直さない）
+    return send(res,200,body,TYPES[path.extname(file)]||'application/octet-stream',path.extname(file)==='.woff2'?{'Cache-Control':'private, max-age=31536000, immutable'}:{});
   }catch(e){send(res,400,{error:e.message})}
 }).on('error',e=>{if(e.code==='EADDRINUSE'){log('すでに起動しています（'+PORT+'番）');process.exit(3)}log('サーバーの失敗：',e.message)}).listen(PORT,HOST,()=>{
   log('競輪予想 Ver.'+VERSION+' を起動しました → http://127.0.0.1:'+PORT);

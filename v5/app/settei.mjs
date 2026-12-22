@@ -1,0 +1,69 @@
+// 設定タブ（6.16.0。前の「保存」）：自動取得の入・切、記録の保存と復元、更新、安全の確かめ。使い方とことばの説明もここに置く。
+import {el,add,yen,hm,num,fold,section,panel,facts,button,toggle,toast} from './parts.mjs';
+
+const when=iso=>new Date(iso).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+const size=b=>b>=1e6?(b/1e6).toFixed(1)+'MB':Math.max(1,Math.round(b/1e3))+'KB';
+
+// 使い方（順番のある3つ）と、ことばの説明
+export function guide(box,done,seen=true){
+  const ol=el('ol','steps');
+  for(const [t,s] of [['「次に買うレース」を見る','「荒れ」そうなレースだけを選んで、買う組と締切までの残り時間を出します。'],
+    ['買い目が決まったら、車券を買う','締切の5分前に最新のオッズで決め直し、「決定」と出ます。1点100円。このアプリは車券を買わないので、チャリロトなどで自分で買います。'],
+    ['結果を待つ','締切の10分ほどあとに、結果と収支が自動で入ります。']])ol.append(add(el('li'),el('b',null,t),el('span',null,s)));
+  const dl=el('dl','words');
+  for(const [k,t] of [['3連複','3着までに入る3人を当てる買い方です。順番は関係ありません。'],
+    ['1点','買う組1つのことです。1点は100円です。'],
+    ['オッズ','当たると何倍になるか。124.0倍なら、100円が12,400円になります。'],
+    ['荒れ・標準・堅め','レースの見立てです。荒れは、人気のない選手が来て払戻が高くなりそうなレース。堅めは、人気どおりに決まりそうなレース。標準はその間です。'],
+    ['穴・中穴・本命','買う組の種類です。穴は払戻が高くめったに当たらない組、本命は払戻が低く当たりやすい組です。'],
+    ['並び（ライン）','レースの途中まで、いっしょに走る仲間です。左が先頭で、うしろの選手の風よけになります。'],
+    ['回収率','使ったお金のうち、戻ってきた割合です。100％を超えると黒字です。']])dl.append(el('dt',null,k),el('dd',null,t));
+  box.append(ol,el('h4',null,'ことば'),dl,el('p','note','車券を買えるのは20歳からです。なくなっても困らない金額で楽しんでください。'));
+  if(!seen)box.append(button('読みました',()=>{done();toast('いつでも、ここと設定から読めます')},'main'));
+}
+
+export function settei(m,x){
+  const {S,api,take,render,work}=x,F=S.fetch,b=S.backup||{},onServer=S.server.mode==='ターマックス';
+  if((b.sentSize||b.size)>30e6)m.append(el('p','msg due','控えが'+size(b.sentSize||b.size)+'になりました。ドライブの受け口は1回に約50MBまでです。このお知らせが出たら伝えてください。'));
+  if(F){const s=section(m,'自動取得'),p=panel(s),C=F.cfg,T=F.today;
+    p.append(toggle('自動取得','出走表・並び・オッズ・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
+      toggle('買い目の通知','追加アプリ「Termux:API」を入れているときだけ届きます',C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
+    if(C.enabled){
+      p.append(add(el('div','line'),facts([['きょう',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?'並び・着順　残り'+F.fill.left+'レース':null],['きょうの通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
+        button('今すぐ取りに行く',q=>work(q,'取りに行っています…',async()=>{const r=await api.fetchRun();take(r.summary);render();toast('取りに行きました')}))));
+      if(F.events?.length)fold(p,'f-events','取得の記録',{lazy:z=>{const ul=el('ul','plain');for(const e of F.events)ul.append(el('li',null,hm(e.at)+'　'+e.kind+'：'+e.text));z.append(ul)}})}
+  }
+  // 版
+  const v=panel(section(m,'アプリ'));
+  v.append(add(el('div','line'),facts([['いまの版','Ver.'+S.version],['動き方',S.server.mode],['学習の間隔',Math.round(S.server.loopMs/1000)+'秒ごと（計算は全体の5％以内）'],['記録',num(S.counts.races)+'レース・'+num(S.counts.events)+'件']]),
+    onServer?button('新しい版を確かめる',q=>work(q,'確かめています…',async()=>{const r=await api.updateCheck();S.update=r.update;if(r.update?.available){render();scrollTo(0,0)}else toast(r.update?.error?'確かめられませんでした：'+r.update.error:'今の版（Ver.'+S.version+'）が最新です')})):null));
+  if(S.server.stops?.length)fold(v,'v-stops','止まっていた間',{note:S.server.stops.length+'回',lazy:z=>{const ul=el('ul','plain');for(const e of S.server.stops)ul.append(el('li',null,when(e.from)+'〜'+hm(e.to)+'（約'+e.min+'分・'+e.how+'）'));z.append(ul,el('p','note','「スマホに止められた可能性」が続くときは、スマホの設定で Termux の電池の使い方を「制限なし」にしてください。'))}});
+  fold(v,'v-guide','使い方とことば',{lazy:z=>guide(z)});
+  // 保存
+  const s=section(m,'記録の保存'),p=panel(s);
+  if(onServer){
+    p.append(add(el('div','line'),facts([['グーグルドライブ',b.driveReady?'つながっています（「'+(b.folder||'')+'」）':'まだつながっていません'],['ドライブへの保存',b.drive?hm(b.drive.at)+'に保存しました':null],['スマホの中の控え',b.local?hm(b.local.at)+'に保存しました':null],['控えの大きさ',b.packed?size(b.sentSize)+'（'+size(b.size)+'を縮めて保存）':null]]),
+      button('今すぐ保存する',q=>work(q,'保存しています…',async()=>{await api.backup();take(await api.summary());render();toast('保存しました')}))));
+    if(b.skipped)p.append(el('p','note in',b.skipped));
+    if(!b.shared)p.append(el('p','msg ng','スマホの「ドキュメント」に控えを作れていません。ターマックスで termux-setup-storage と入力し、出た画面で「許可」を押してください。'));
+    if(b.error)p.append(el('p','msg ng',b.error));
+    fold(p,'d-setup',b.driveReady?'ドライブをつなぎ直す':'ドライブのつなぎ方',{open:!b.driveReady,lazy:z=>{const ol=el('ol','plain-ol');
+      for(const t of ['「受け口のコードをコピー」を押します。','保存したいグーグルアカウントで script.new を開き、中身を全部消して貼り、保存します。','「デプロイ」→「新しいデプロイ」→ 種類「ウェブアプリ」・実行「自分」・アクセス「全員」→「デプロイ」→ 承認します。','出たアドレス（…/exec）を下の欄に貼り、「つなぐ」を押します。'])ol.append(el('li',null,t));
+      const inp=el('textarea','short');inp.placeholder='https://script.google.com/macros/s/…/exec';inp.rows=2;inp.setAttribute('aria-label','受け口のアドレス');
+      z.append(ol,button('受け口のコードをコピー',async()=>{try{await navigator.clipboard.writeText(await (await fetch('drive-uketuke.gs')).text());toast('受け口のコードをコピーしました')}catch{toast('コピーできませんでした')}}),inp,
+        button('つなぐ',q=>work(q,'つないでいます…',async()=>{const r=await api.drive(inp.value.trim());take(r.summary);render();toast('つなぎました。「'+r.folder+'」へ保存します')}),'main'))}});
+  }else p.append(el('p','note in','この画面だけで動いています。記録はこの端末のブラウザに入っています。下の「書き出す」でファイルに保存してください。'));
+  const f=el('input');f.type='file';f.accept='application/json,.json';f.hidden=true;
+  f.onchange=async()=>{const file=f.files[0];if(!file)return;toast('取り込んでいます。このままお待ちください…');
+    try{const r=await api.importJSON(JSON.parse(await file.text()));take(r.summary);render();toast(r.out.restored!=null?'記録を戻しました'+(r.out.added?.races||r.out.added?.results?'（今の記録から足したレース '+r.out.added.races+'・結果 '+r.out.added.results+'）':''):'取り込み '+r.out.added+'レース（重複 '+r.out.same+'・読めない '+r.out.skipped.length+'）')}catch(e){toast(e.message)}};
+  p.append(add(el('div','line'),add(el('div','btns'),button('書き出す',async()=>{try{const u=await api.exportURL(),a=el('a');a.href=u;a.download='keirin-v5_'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}catch(e){toast(e.message)}}),button('取り込む',()=>f.click())),
+    el('p','note','取り込みは、書き出したファイルやVer.4の記録から。今ある記録は消えず、足し合わさります。'),f));
+  // スマホの中の控えから戻す（今とは別の記録の控えがあるときだけ出る）
+  if(b.files?.length){const r=panel(section(m,'控えから戻す',{note:'今とは別の記録の控えがあります。戻すと、今の記録と足し合わさります。どちらのレースも消えません。'}));
+    for(const k of b.files)r.append(add(el('div','line'),facts([[when(k.at),(k.count!=null?num(k.count)+'件・':'')+size(k.size)+'　'+k.label]]),
+      button('この控えから戻す',q=>work(q,'戻しています…',async()=>{const o=await api.restoreLocal(k.where,k.name);take(o.summary);render();const a=o.out.added||{};toast('戻しました（今の記録から足したレース '+(a.races||0)+'・結果 '+(a.results||0)+'）')}))))}
+  // 安全
+  const dn=S.server?.denied,g=panel(section(m,'安全'));
+  g.append(add(el('div','line'),facts([['記録の書き換え',S.integrity.ok?el('span','plus','異常なし（'+num(S.integrity.count)+'件を検査）'):el('span','minus',S.integrity.message)],['不正なアクセス',dn?(dn.count?dn.count+'回断りました'+(dn.last?'（最後 '+hm(dn.last)+'・'+dn.reason+'）':''):'ありません'):null]]),
+    el('p','note','このスマホの中からだけ使えます。操作にも読み取りにも、このスマホだけの合言葉が要ります。記録は1件ごとに前の記録の印を含み、書き換えると分かります。')));
+}
