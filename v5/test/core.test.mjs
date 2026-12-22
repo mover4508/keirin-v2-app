@@ -14,6 +14,7 @@ import {System,emptyState} from '../core/system.mjs';
 import {forecast} from '../core/weather.mjs';
 import {sha256,sha256js} from '../core/sha256.mjs';
 import {poissonBinomLower,signTest,pText,binomUpper} from '../core/stats.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 
 const pages=JSON.parse(fs.readFileSync(new URL('./fixtures/pages.json',import.meta.url)));
 const before=p=>new Date(Date.parse(p.close)-3600e3).toISOString();

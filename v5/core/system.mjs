@@ -34,7 +34,8 @@ const AUTO_RESULT_MS=120*60e3;
 // 並び（ライン）を選手の項目に入れる（出走表の読み取り readCard と同じ決め方：0＝単騎・1＝先頭・2＝番手…）
 export function applyLines(race,groups){
   race.groups=groups.map(g=>g.map(Number));
-  for(const r of race.riders){const i=race.groups.findIndex(g=>g.includes(+r.n));if(i<0)continue;const g=race.groups[i];r.team=i+1;r.line=i+1;r.lineSize=g.length;r.linePos=g.length===1?0:g.indexOf(+r.n)+1}
+  // 選手の一覧は作り直して差し替える（出来事の中身と同じものを指しているので、直接は書き換えない。6.20.0）
+  race.riders=race.riders.map(r=>{const i=race.groups.findIndex(g=>g.includes(+r.n));if(i<0)return r;const g=race.groups[i];return {...r,team:i+1,line:i+1,lineSize:g.length,linePos:g.length===1?0:g.indexOf(+r.n)+1}});
   return race;
 }
 export const hasLines=r=>Array.isArray(r?.groups)&&r.groups.length>0;
@@ -111,6 +112,7 @@ const DEFAULT_CHANGES=[{id:'6.17.0',key:'rankBasis',prev:'予想',
   change:'区分の決め方の既定の変更（Ver.6.7.0）：1番人気の配当（いちばん低いオッズ×100円）を、同じ車立ての過去レースで3等分して決める（区分・配当・オッズを「円」でつなぐ。利用者の指示）'}];
 const verGE=(a,b)=>{const p=String(a||'0').split('.').map(Number),q=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((p[i]||0)!==(q[i]||0))return (p[i]||0)>(q[i]||0)}return true};
 const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
+const freeze=o=>{if(o&&typeof o==='object'&&!Object.isFrozen(o)){Object.freeze(o);for(const v of Object.values(o))freeze(v)}return o};
 export class System{
   constructor(state,{now=()=>new Date().toISOString(),weather=async()=>null}={}){
     if(state?.format!==FORMAT)throw Error('Ver.5の記録ではありません。');
@@ -322,22 +324,25 @@ export class System{
     this.races=new Map();this.cfg=withDefaults(defaults);this.pol=withPolicyDefaults(policyDefaults);this.adoptions=[];this.resultSeq=new Map();this.closingSeq=new Map();this.learnSeq=0;
     for(const ev of this.state.events)this.apply(ev);
   }
+  // 出来事からレースを組み立てる。中身は写さず、出来事と同じものを指す（6.20.0。前は写しを作り、同じものを2つずつ持っていた）。
+  //  出来事の中身は変えてはいけないので、レースの値を変えるときは新しい入れ物を作って差し替える。System.guard を入れると、出来事の中身を固めて、書き換えようとしたら止まる（試験で使う）
+  static guard=false;
   apply(ev){
-    const d=ev.data;
+    const d=ev.data;if(System.guard)freeze(d);
     if(['import','result','result-fix','fill','adopt'].includes(ev.type)){this.learnSeq=ev.seq;if(d.result?.closing||d.closing)this.closingSeq.set(d.id,ev.seq)}
-    if(ev.type==='import')for(const r of d.races){if(!this.races.has(r.id))this.races.set(r.id,structuredClone(r))}
-    if(ev.type==='predict'&&!this.races.has(d.race.id))this.races.set(d.race.id,structuredClone(d.race));
+    if(ev.type==='import')for(const r of d.races){if(!this.races.has(r.id))this.races.set(r.id,{...r,...(r.result?{result:{...r.result}}:{})})}
+    if(ev.type==='predict'&&!this.races.has(d.race.id))this.races.set(d.race.id,{...d.race});
     // 貼り直し：締切前に新しいオッズで予想し直す。前の予想は versions に残す（消さない）。
-    if(ev.type==='update'){const r=this.races.get(d.race.id);if(r&&!r.result){const {versions=[],...cur}=r;this.races.set(r.id,{...structuredClone(d.race),versions:[...versions,cur]})}}
-    if(ev.type==='result'){const r=this.races.get(d.id);if(r&&!r.result){r.result=structuredClone(d.result);this.resultSeq.set(d.id,ev.seq);activate(r)}}
+    if(ev.type==='update'){const r=this.races.get(d.race.id);if(r&&!r.result){const {versions=[],...cur}=r;this.races.set(r.id,{...d.race,versions:[...versions,cur]})}}
+    if(ev.type==='result'){const r=this.races.get(d.id);if(r&&!r.result){r.result={...d.result};this.resultSeq.set(d.id,ev.seq);activate(r)}}
     if(ev.type==='import')for(const r of d.races)if(r.result&&!this.resultSeq.has(r.id))this.resultSeq.set(r.id,ev.seq);
-    if(ev.type==='result-fix'){const r=this.races.get(d.id);if(r){r.result=structuredClone(d.result);this.resultSeq.set(d.id,ev.seq);activate(r)}}
+    if(ev.type==='result-fix'){const r=this.races.get(d.id);if(r){r.result={...d.result};this.resultSeq.set(d.id,ev.seq);activate(r)}}
     // 補い（6.15.0）：後から取れた並び・着順・天候を足す。買い目・払戻・収支は変えない。すでにある値は上書きしない
     if(ev.type==='fill'){const r=this.races.get(d.id);if(r){
       if(d.groups?.length&&!hasLines(r))applyLines(r,d.groups);
-      if(r.result&&d.finish?.length&&!(r.result.finish?.length>=3))r.result.finish=structuredClone(d.finish);
+      if(r.result&&d.finish?.length&&!(r.result.finish?.length>=3))r.result.finish=d.finish;
       if(r.result&&d.weather?.sky&&!r.result.observedWeather)r.result.observedWeather={...d.weather};
-      if(r.result&&d.closing&&!r.result.closing)r.result.closing=structuredClone(d.closing);
+      if(r.result&&d.closing&&!r.result.closing)r.result.closing=d.closing;
       r.filled=ev.at}}
     if(ev.type==='adopt'){if(d.kind==='model')this.cfg=withDefaults(d.value);if(d.kind==='policy')this.pol=withPolicyDefaults(d.value);this.adoptions.push({seq:ev.seq,at:ev.at,...d,value:undefined})}
   }

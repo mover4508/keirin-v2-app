@@ -13,6 +13,7 @@ import {readState,writeState,addJournal,lines} from '../store.mjs';
 import {createBackup,SLOTS,KEEP} from '../backup.mjs';
 import {join} from '../core/hikae.mjs';
 import {world} from './world.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),tmp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'keirin-'));
 // 出来事が n 件ある記録（1件ずつ足したもの）
 const make=(n,seed=1)=>{const c={now:'2026-12-01T00:00:00Z'},s=new System(emptyState(c.now),{now:()=>c.now});const W=world(n,{seed});for(const r of W){c.now=r.at;s.append('import',{from:'試験',races:[r]})}s.rebuild();s.clock=c;return s};
@@ -76,6 +77,12 @@ test('控えの保存：保存の途中で頼まれた分は、終わってか�
   const a=B.run('1');await new Promise(r=>setTimeout(r,200));for(const r of world(2,{seed:4,from:50})){s.clock.now=r.at;s.append('import',{from:'試験',races:[r]})}B.run('2');B.run('3');B.run('4');go();await a;
   assert.equal(names.length,2);assert.match(names[1],/sabun/);
   const e=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'}),h2=tmp(),E=createBackup({home:h2,shared:path.join(h2,'なし','x'),getSys:()=>e});await E.run('自動');assert.match(E.state.skipped,/空/);assert.ok(!fs.existsSync(path.join(h2,'backups')));
+});
+test('控えの保存：スマホの中に書けないときは、ドライブに送れても理由を出す。書けるようになれば消える',async()=>{
+  const home=tmp(),docs=path.join(home,'documents'),s=make(4);fs.mkdirSync(docs);fs.writeFileSync(path.join(docs,'x'),'じゃま');let sentN=0;
+  const B=createBackup({home,shared:path.join(docs,'x'),getSys:()=>s,driveConfig:()=>({url:'a'}),send:async()=>{sentN++;return {ok:true}}});
+  await B.run('自動');assert.equal(sentN,1);assert.match(B.state.error,/^スマホの中の控え：/);assert.ok(B.state.drive.at);
+  fs.unlinkSync(path.join(docs,'x'));await B.run('自動');assert.equal(B.state.error,null);assert.equal(fs.readdirSync(path.join(docs,'x')).length,1);
 });
 test('サーバー：いくつかの控えをいっしょに取り込む。記録のファイルが壊れても、スマホの中の控えと追記の控えから自動で戻す',async t=>{
   const home=tmp(),port=String(20000+Math.floor(Math.random()*20000)),s=make(14),env={...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:'2026-12-20T00:00:00Z',KEIRIN_LOOP_MS:'600000',PATH:'/nonexistent'};

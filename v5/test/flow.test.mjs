@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {System,emptyState} from '../core/system.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 const file=process.env.V4_RECORDS||'';
 const has=!!file&&fs.existsSync(file);
 const v4=has?JSON.parse(fs.readFileSync(file,'utf8')):null;

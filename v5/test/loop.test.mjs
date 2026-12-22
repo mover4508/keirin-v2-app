@@ -12,6 +12,7 @@ import {policyDefaults,withPolicyDefaults,decide,classify,payCuts,stars} from '.
 import {policyOutcome,rng,judgeCost,refillWealth,rewardWealth,wealthMax} from '../core/explore.mjs';
 import {canonical} from '../core/sha256.mjs';
 import {world} from './world.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 
 const T0='2026-12-06T00:00:00Z',make=(races,at=T0)=>{const c={now:at},s=new System(emptyState(at),{now:()=>c.now});if(races?.length)s.append('import',{from:'試験',races});s.rebuild();s.clock=c;return s};
 const add=(s,races)=>{s.append('import',{from:'試験',races});s.rebuild();s.clock.now=races.at(-1).close};

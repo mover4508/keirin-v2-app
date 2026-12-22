@@ -8,6 +8,7 @@ import {createFetcher} from '../fetcher.mjs';
 import {System,emptyState} from '../core/system.mjs';
 import {PARSER} from '../core/kdreams.mjs';
 import {tanSection,trioSection} from './odds.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 
 const F=n=>fs.readFileSync(new URL('./fixtures/'+n,import.meta.url),'utf8');
 const CARD=F('kdreams-card-toyohashi1.html'),ODDS=F('kdreams-odds-toyohashi1.html'),RES=F('kdreams-result-toyohashi1.html');

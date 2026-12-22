@@ -32,21 +32,22 @@ export function createBackup({home,shared,getSys,extra=()=>({}),top=()=>({}),dri
     // 差分が1つに収まらないほど大きければ、全部を作り直す
     const plan=async(s,again=false)=>{let from=again?1:fromOf(s),parts=await make(from);if(from>1&&parts.length>1){from=1;parts=await make(1)}return {from,parts,size:bytes(parts)}};
     const names=(parts,f)=>parts.map((p,i)=>f(parts.length>1?'_'+(i+1)+'of'+parts.length:''));
+    let ng=null,ngDrive=null; // スマホの中・ドライブの、うまくいかなかった理由（うまくいけば消える）
     for(const {key,dir} of dirs()){
       try{fs.mkdirSync(dir,{recursive:true});
         const s=sent[key],{from,parts,size}=await plan(s,!!s&&!(s.files||[]).every(f=>fs.existsSync(path.join(dir,f)))),diff='keirin-v5_sabun_c'+chain+'.json';
         if(from===1){const stamp=at().replace(/[:.]/g,'-'),files=names(parts,k=>'keirin-v5_'+stamp+k+'_c'+chain+'.json');
           parts.forEach((p,i)=>put(path.join(dir,files[i]),p.text));sent[key]={...now,size,spent:0,files};fs.rmSync(path.join(dir,diff),{force:true});tidy(dir,chain)}
         else{put(path.join(dir,diff),parts[0].text);s.spent+=size}
-        st.local={at:at(),dir};st.size={full:sent[key].size,diff:from===1?0:size}}catch(e){st.error='スマホの中の控え：'+e.message}
+        st.local={at:at(),dir};st.size={full:sent[key].size,diff:from===1?0:size}}catch(e){ng='スマホの中の控え：'+e.message;log(ng)}
     }
     const cfg=driveConfig();st.driveReady=!!cfg;st.folder=cfg?.folder||null;
     if(cfg){const s=sent.drive?.url===cfg.url?sent.drive:null,{from,parts,size}=await plan(s),slot=from===1?(s?.slot||0)%SLOTS+1:s.slot;
       // 差分は、前に送ったときから何も増えていなければ送らない（手で押したときは送る）
-      if(from>1&&s.last===n&&reason!=='手動')st.error=null;
-      else{const files=from===1?names(parts,k=>'keirin-v5_zenbu-'+slot+k+'_c'+chain+'.json'):['keirin-v5_sabun_c'+chain+'.json'];let ok=true;
-        for(const [i,p] of parts.entries()){const r=await send(cfg,files[i],p.text);if(!r.ok){ok=false;st.error='ドライブ：'+r.error;log('ドライブ保存：',r.error);break}}
-        if(ok){sent.drive=from===1?{...now,size,spent:0,slot,url:cfg.url,last:n}:{...s,spent:s.spent+size,last:n};st.drive={at:at(),reason,part:from>1};st.error=null}}}
+      if(!(from>1&&s.last===n&&reason!=='手動')){const files=from===1?names(parts,k=>'keirin-v5_zenbu-'+slot+k+'_c'+chain+'.json'):['keirin-v5_sabun_c'+chain+'.json'];let ok=true;
+        for(const [i,p] of parts.entries()){const r=await send(cfg,files[i],p.text);if(!r.ok){ok=false;ngDrive='ドライブ：'+r.error;log('ドライブ保存：',r.error);break}}
+        if(ok){sent.drive=from===1?{...now,size,spent:0,slot,url:cfg.url,last:n}:{...s,spent:s.spent+size,last:n};st.drive={at:at(),reason,part:from>1}}}}
+    st.error=[ng,ngDrive].filter(Boolean).join('。')||null;
     try{writeAtomic(FILE,JSON.stringify(sent))}catch{}
   }
   // 同じ記録の古い「全部の控え」を消す。新しいもの KEEP 回分を残す（新しい控えは、古い控えの中身を全部含む）。別の記録の控えには触れない

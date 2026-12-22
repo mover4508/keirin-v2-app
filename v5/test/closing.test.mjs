@@ -5,6 +5,7 @@ import {Flow,closeOdds,trust} from '../core/closing.mjs';
 import {System,emptyState} from '../core/system.mjs';
 import {replay,predict} from '../core/brain.mjs';
 import {world} from './world.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 const near=(a,b,e=1e-9,m)=>assert.ok(Math.abs(a-b)<=e,(m||'')+' '+a+' と '+b),sum=a=>a.reduce((x,y)=>x+y,0);
 
 test('締切のオッズの見込み：3連単と3連複の見方が同じなら動かない。割安に見える組ほど、締切までに割安さが縮む',()=>{

@@ -11,6 +11,7 @@ import {createBackup} from '../backup.mjs';
 import {unpack} from '../pack.mjs';
 import {join} from '../core/hikae.mjs';
 import {System,emptyState} from '../core/system.mjs';
+System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 
 test('1日の通し：全部のレースを締切前に予想・決め直し、結果・並び・締切後のオッズまでそろう。荒れだけを買い、見送らない。控えから同じ記録・同じ買い目に戻せる',async()=>{
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-day-')),day='2026-12-23';let clock=day+'T00:00:00Z';const now=()=>clock,sys=new System(emptyState(clock),{now}),S=makeSite({day,places:['熊本','宇都宮'],rounds:8,every:22,seed:21,now});
