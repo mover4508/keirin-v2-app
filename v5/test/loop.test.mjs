@@ -201,8 +201,8 @@ test('前の版からの引き継ぎ：前のループの変数と、判定ま�
   assert.ok(x.summary().learning.vars.length>20);assert.ok(x.exportJSON().自己分析.学習のループ);
 });
 test('前の版からの引き継ぎ（6.21.0）：前の物差しで調べた予想の案は、1回だけ捨てて調べ直す。買い方の分は残す',()=>{
-  const s=make(world(40,{seed:15})),st=JSON.parse(JSON.stringify(s.state));st.loop.applied=st.loop.applied.filter(x=>!x.startsWith('6.21.0'));st.loop.rounds=21059;st.loop.scan={model:{key:'x',n:40,step:'調べる',rows:{a:{},b:{}}},policy:{key:'y',n:3,step:'待ち'}};
-  const x=new System(st,{now:()=>T0}),L=x.state.loop;assert.equal(L.scan.model,undefined);assert.equal(L.scan.policy.step,'待ち');assert.ok(L.metaLog.some(m=>/予想の案の比べ方を変えた.*2通りは調べ直す/.test(m.text)));
+  const s=make(world(40,{seed:15})),st=JSON.parse(JSON.stringify(s.state));st.loop.applied=st.loop.applied.filter(x=>!x.startsWith('6.21.0'));st.loop.rounds=21059;st.loop.metaLog=[{round:1,text:'帯の中の選び方の既定の変更（Ver.6.17.0）：（前は3連複で来やすい順。実物11レースの締切5分前のオッズで、見込みの回収率 約76%→約84%）'}];st.loop.scan={model:{key:'x',n:40,step:'調べる',rows:{a:{},b:{}}},policy:{key:'y',n:3,step:'待ち'}};
+  const x=new System(st,{now:()=>T0}),L=x.state.loop;assert.equal(L.scan.model,undefined);assert.equal(L.scan.policy.step,'待ち');assert.ok(L.metaLog.some(m=>/予想の案の比べ方を変えた.*2通りは調べ直す/.test(m.text)));assert.ok(!L.metaLog.some(m=>m.text.includes('84%')),'代わりの値で出した高すぎる見込みは、記録の文も直す');assert.ok(L.metaLog.some(m=>/約65%→約75%/.test(m.text)));
   // 予想の初めの値の変更は、後検証に登録する：変えた後の結果だけを数え、決めた件数がたまるまで判定しない。悪ければ前の値に戻せる
   const P=L.post.find(a=>a.byVersion==='6.21.0');assert.equal(P.kind,'model');assert.equal(P.since,x.state.events.length);assert.equal(P.prev.use.length,27);assert.deepEqual(P.prev.meta.stack,[]);assert.equal(canonical(P.value),canonical(x.cfg));
   const J=x.postChecks().find(a=>a.change===P.change);assert.equal(J.state,'確かめ中');assert.equal(J.n,0);assert.equal(J.need,150);assert.equal(J.by,'外れ具合');

@@ -200,11 +200,11 @@ export class System{
     const D=this.brain.derived,d=[],pick={割安:{n:0,hit:0,back:0,stake:0},来やすい:{n:0,hit:0,back:0,stake:0}};
     for(const r of this.races.values()){const c=r.result?.closing,k=r.result?.k;if(!c||r.result.kind!=='normal'||!(c.p[k]>=0))continue;
       const ks=Object.keys(c.odds),inv=ks.reduce((a,x)=>a+1/c.odds[x],0),tot=ks.reduce((a,x)=>a+(c.p[x]||1e-5),0),pf=x=>1/c.odds[x]/inv,pt=x=>(c.p[x]||1e-5)/tot;
-      d.push(Math.log(pf(k))-Math.log(pt(k)));
+      d.push(Math.log(pt(k))-Math.log(pf(k))); // プラス＝来た組を、3連単の方が高く見ていた（6.20.0までは向きが逆で、画面の文の「3連単」と「3連複」が入れ替わっていた）
       const cuts=D.get(r.id)?.cuts;if(!cuts)continue;const own=ks.filter(x=>c.odds[x]<9999&&c.odds[x]*100>=cuts[1]&&c.odds[x]*100<=cuts[1]*(this.pol.valueMax??10));if(own.length<2)continue;
       for(const [nm,f] of [['割安',x=>pt(x)*c.odds[x]],['来やすい',pf]]){const t=[...own].sort((a,b)=>f(b)-f(a)).slice(0,2),P=pick[nm];P.n++;P.stake+=200;if(t.includes(k)){P.hit++;P.back+=+r.result.pay}}
     }
-    const n=d.length,mean=n?d.reduce((a,x)=>a+x,0)/n:0,sd=n>1?Math.sqrt(d.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)):0,v={n,mean,se:n?sd/Math.sqrt(n):0,p:pairedLess(d),pick};
+    const n=d.length,mean=n?d.reduce((a,x)=>a+x,0)/n:0,sd=n>1?Math.sqrt(d.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)):0,v={n,mean,se:n?sd/Math.sqrt(n):0,p:pairedLess(d.map(x=>-x)),pick};
     this._tan={key,v};return v;
   }
   // 取り込み方ごとの成績（6.9.1）：貼り付けと自動取得で、予想の時刻（オッズの時刻）が違う。実際のお金で比べる
@@ -308,6 +308,7 @@ export class System{
     if(!done.includes('6.21.0-比べ方')){done.push('6.21.0-比べ方');const old=Object.keys(L.scan?.model?.rows||{}).length;if(L.scan)delete L.scan.model;
       // 6.17.0の変更の説明に入れた見込み（76%→84%）は、代わりの値で出したもので高すぎたので、本物の値で計算し直した説明に替える
       for(const a of L.post||[])if(a.byVersion==='6.17.0')a.change=DEFAULT_CHANGES.find(c=>c.id==='6.17.0').change;
+      for(const m of L.metaLog||[])if(m.text?.includes('約76%→約84%'))m.text=m.text.replace(/実物11レースの締切5分前のオッズで、見込みの回収率 約76%→約84%/,'本物の締切5分前のオッズ7レースで、見込みの回収率 約65%→約75%。6.21.0で計算し直した値');
       if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'予想の案の比べ方を変えた（Ver.6.21.0）。前は「買う組を選ぶための確率」で比べていて、オッズの値がほとんどを占めるため、予想を良くする案かどうかが分からなかった。今は予想だけの外れ具合を、実際の結果で比べる。前の物差しで調べた'+old+'通りは調べ直す'}).slice(-50)}
     // 6.21.0：予想の初めの値の変更も、変えた後の新しい結果で前の値と比べる（学習のループが使い始めた値があるときは、そちらを優先して何もしない）
     if(!done.includes(MODEL_CHANGE.id)){done.push(MODEL_CHANGE.id);
