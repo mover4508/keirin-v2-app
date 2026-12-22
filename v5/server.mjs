@@ -46,6 +46,12 @@ const T0=process.env.KEIRIN_TEST_NOW?Date.parse(process.env.KEIRIN_TEST_NOW)-Dat
 const now=()=>new Date(Date.now()+T0).toISOString();
 const log=(...a)=>console.log(new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'}),...a);
 
+// 入口を先に開けてから、記録を読む（6.21.0）。スマホでは読み終わるまで数秒かかり、前はその間に画面を開くと「接続が拒否されました」になっていた。
+//  今は、先に来た画面には、読み終わってから答える。もう動いているサーバーがあれば、記録に触る前に終わる（前は、記録全体を書き直したあとで気づいていた）
+let answer=null;const early=[];
+await new Promise(ok=>http.createServer((req,res)=>answer?answer(req,res):early.push([req,res]))
+  .on('error',e=>{if(e.code==='EADDRINUSE'){log('すでに起動しています（'+PORT+'番）');process.exit(3)}log('サーバーの失敗：',e.message)}).listen(PORT,HOST,ok));
+
 // 記録の読み込み（6.9.1）：state.json（全体）に、その後に足した出来事（追記の控え events.add.jsonl）をつなぐ（store.mjs）
 function loadState(){const st=readState(STATE),n=addJournal(st,JOURNAL);if(n)log('追記の控えから'+n+'件の出来事をつなぎました');return st}
 installCommand();
@@ -166,7 +172,7 @@ const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
 const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5)}});
 
-http.createServer(async(req,res)=>{
+answer=async(req,res)=>{
   try{
     // 他のサイトや別の名前からの接続は断る（なりすまし・不正アクセス対策）
     if(!allowedHost(req.headers.host))return deny(res,'接続元が違います');
@@ -233,14 +239,16 @@ http.createServer(async(req,res)=>{
     // 書体は中身が変わらないので、端末に置いてよい（開くたびに読み直さない）
     return send(res,200,body,TYPES[path.extname(file)]||'application/octet-stream',path.extname(file)==='.woff2'?{'Cache-Control':'private, max-age=31536000, immutable'}:{});
   }catch(e){send(res,400,{error:e.message})}
-}).on('error',e=>{if(e.code==='EADDRINUSE'){log('すでに起動しています（'+PORT+'番）');process.exit(3)}log('サーバーの失敗：',e.message)}).listen(PORT,HOST,()=>{
+};
+for(const [req,res] of early.splice(0))answer(req,res);
+{
   log('競輪予想 Ver.'+VERSION+' を起動しました → http://127.0.0.1:'+PORT);
   log('記録：'+STATE+'（'+sys.state.events.length+'件の出来事）');
   const cfg=backup.refresh();
   // 新しい作りの控えがまだ無ければ（この版にした直後など）、少したってから全部の控えを作る
   if(backup.first())setTimeout(()=>backup.auto('起動'),60e3).unref();
   log(cfg?'ドライブ保存：有効（'+cfg.folder+'）':'ドライブ保存：未設定（keirin drive で設定のしかたが出ます）');
-});
+}
 // 6.12.3 止まっていた間の記録：1分ごとに「動いている」印を書く。起動したとき前の印が3分より前なら、その時刻から今までを「止まっていた間」として残す。
 // 止めた（keirin stop・更新）ときは印に「止めた」と書くので、スマホに止められた（終了の記録なし）のと区別できる
 function markAlive(clean){try{fs.writeFileSync(ALIVE,JSON.stringify({at:new Date().toISOString(),pid:process.pid,version:VERSION,clean:!!clean}))}catch{}}

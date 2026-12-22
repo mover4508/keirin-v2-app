@@ -7,6 +7,8 @@ const meta=n=>document.querySelector('meta[name="'+n+'"]')?.content||'';
 
 // 鍵（合言葉）をしまう所（6.21.0）：このブラウザの中だけ。サーバーは、しまい終えた知らせを受けると、画面のページに鍵を入れなくなる
 const KEY='keirin-key',locker={get(){try{return localStorage.getItem(KEY)||''}catch{return ''}},put(v){try{localStorage.setItem(KEY,v);return localStorage.getItem(KEY)===v}catch{return false}}};
+// 開けなかったとき（6.21.0）：数秒おきに確かめて、サーバーが動き出すか、鍵つきのページが来たら、自分で開き直す
+export function comeBack(e){const look=async()=>{try{const r=await fetch('./',{cache:'no-store'});if(r.ok&&(e.cut||/"keirin-token" content="[0-9a-f]/.test(await r.text()))){location.reload();return}}catch{}setTimeout(look,3000)};setTimeout(look,3000)}
 export async function connect(){
   const given=meta('keirin-token'),token=given||locker.get(),mode=meta('keirin-mode');
   if(mode==='server'){
@@ -14,8 +16,9 @@ export async function connect(){
     const call=async(path,body)=>{
       let res;
       try{res=await fetch(path,body===undefined?{headers:{'X-Keirin':token}}:{method:'POST',headers:{'Content-Type':'application/json','X-Keirin':token},body:JSON.stringify(body)})}
-      catch{throw Error('ターマックスのサーバーにつながりません。ターマックスで keirin と入力して起動し直してから、もう一度お試しください。')}
+      catch{throw Object.assign(Error('ターマックスのサーバーにつながりません。ターマックスで keirin と入力して起動し直してから、もう一度お試しください。'),{cut:true})}
       const j=await res.json().catch(()=>({error:'応答を読めません'}));
+      if(res.status===403&&!given)throw Error('この画面の鍵が合いません。ターマックスを開いて keirin と入力すると、鍵つきで開き直します。');
       if(!res.ok)throw Error(j.error||'失敗しました');
       return j;
     };
