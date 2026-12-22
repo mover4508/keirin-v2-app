@@ -280,7 +280,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       if(x.cardFails>=3){if(t-Date.parse(f.at)<60*min)put(close??t,name+' は、'+f.text+'。このレースは予想しません。');continue}
       if(x.fails>=2||f.kind==='last')put(close??t,name+' の'+JOB[f.kind]+'がまだ取れていません（'+f.text+'）'+again(x.nextTry));
     }
-    const fi=st.indexFail;if(fi?.day===jstDay(now())&&fi.n>=2)put(0,'きょうの'+(fi.text||'開催の一覧')+'がまだ取れていません'+again(new Date(Date.parse(fi.at)+Math.min(60,2**fi.n)*min).toISOString()));
+    const fi=st.indexFail;if(fi?.day===jstDay(now())&&fi.n>=2)put(0,'今日の'+(fi.text||'開催の一覧')+'がまだ取れていません'+again(new Date(Date.parse(fi.at)+Math.min(60,2**fi.n)*min).toISOString()));
     for(const e of st.errors){if(!e.top||t-Date.parse(e.at)>=60*min)continue;const r=e.id&&sys.races.get(e.id);if(r&&/オッズを読み取れません/.test(e.text)&&r.at>e.at)continue;put(t,e.text)}
     return out.filter(x=>x.text).sort((a,b)=>a.key-b.key).map(x=>x.text).slice(0,3);
   }

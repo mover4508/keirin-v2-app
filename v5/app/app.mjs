@@ -1,10 +1,11 @@
 // 競輪予想 Ver.6 の画面（6.16.0で作り直し）。開いてすぐ「次に何を・いくら・いつまでに買うか」が分かることを最優先にする。
 // 値はすべてシステムが決め、画面からは変えられない。押したものは、その場で開く（別の画面は出さない）。
 import {connect,comeBack} from './backend.mjs';
-import {$,el,add,pct,yen,signed,hm,jstDay,md,ago,fold,section,panel,stats,button,toast,tally,setOpen} from './parts.mjs';
+import {$,el,add,pct,yen,signed,hm,jstDay,md,ago,fold,section,panel,stats,button,toast,tally,setOpen,move} from './parts.mjs';
 import {bank} from './bank.mjs';
 import {nameOf,closeAt,stillOpen,phase,phaseLine,kumi,detail,raceRow} from './race.mjs';
 import {seiseki} from './seiseki.mjs';
+import {touching} from './charts.mjs';
 import {gakushu} from './gakushu.mjs';
 import {settei,guide} from './settei.mjs';
 
@@ -16,7 +17,7 @@ const auto=()=>!!S.fetch?.cfg?.enabled;
 // ボタンの仕事：終わるまで押せなくし、失敗はそのまま伝える
 async function work(b,doing,fn){const t=b.textContent,plain=!b.childElementCount;b.disabled=true;if(doing&&plain)b.textContent=doing;try{await fn()}catch(e){toast(e.message)}finally{b.disabled=false;if(plain)b.textContent=t}}
 const ctx=()=>({S,api,now:now(),auto:auto(),take,render,work,go,pasteBox,setLast:x=>{last=x}});
-function go(t){tab=t;if(t!=='yoso'&&t!=='kekka')last=null;render();scrollTo(0,0)}
+function go(t){tab=t;if(t!=='yoso'&&t!=='kekka')last=null;move($('#main'));render();scrollTo(0,0)}
 
 // ── 貼り付け欄（予想・結果で共通。何の表かは自動で見分ける）
 function pasteBox(hint){
@@ -80,8 +81,8 @@ function hero(m,v){
     return}
   const N=F.nextFirst;
   if(N)say('次の予想は',hm(N.at),N.race+'から（残り'+N.left+'レース）');
-  else if(F.today?.races)say('きょうの予想は','終わりました','あすも自動で始まります');
-  else say('きょうのレースを','調べています','しばらくお待ちください');
+  else if(F.today?.races)say('今日の予想は','終わりました','あすも自動で始まります');
+  else say('今日のレースを','調べています','しばらくお待ちください');
   s.append(el('p','note center','「荒れ」そうなレースが見つかると、ここに買い目が出ます。'));
 }
 // 残り時間を1秒ごとに進める。締切になったら、次のレースに切り替える
@@ -93,7 +94,7 @@ function tick(){
   dial.d.big([el('i',null,'あと'),...big]);
 }
 function today(m){
-  const day=jstDay(S.now),list=S.races.filter(v=>v.date===day&&v.source==='v5'),T=tally(list),s=section(m,'きょう',{aside:md(day)});
+  const day=jstDay(S.now),list=S.races.filter(v=>v.date===day&&v.source==='v5'),T=tally(list),s=section(m,'今日',{aside:md(day)});
   s.append(stats([['買ったレース',list.filter(v=>v.tickets.length).length+'R'],['当たり',T.n?T.hit+'／'+T.n:'—'],['収支',T.n?signed(T.net):'—',T.n?(T.net>=0?'plus':'minus'):'']]));
 }
 function yoso(m){
@@ -144,6 +145,7 @@ function render(){
   $('#main').replaceChildren(...m.childNodes);
 }
 async function refresh(){
+  if(touching())return;
   if(['TEXTAREA','INPUT'].includes(document.activeElement?.tagName)&&document.activeElement.value)return;
   try{take(await api.summary());render()}catch{const st=$('#status');st.className='status ng';st.textContent='つながっていません（ターマックスで keirin と入力）'}
 }
