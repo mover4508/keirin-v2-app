@@ -20,8 +20,8 @@ export function gakushu(m,{S}){
   const p1=panel(section(m,'進め方'));
   if(S.ooda)fold(p1,'g-ooda','観察 → 状況判断 → 意思決定 → 実行',{lazy:b=>b.append(facts(Object.entries(S.ooda),'stack'))});
   fold(p1,'g-pdca','計画 → 実行 → 評価 → 改善',{lazy:b=>pdca(b,S)});
-  if(S.postChecks?.length)fold(p1,'g-post','変えたことの確かめ',{note:S.postChecks.filter(a=>!a.done).length?'確かめ中 '+S.postChecks.filter(a=>!a.done).length+'件':'',lazy:b=>{b.append(el('p','note','やり方を変えたあとの新しい結果で、前より悪くないかを確かめます。悪ければ、探索ループが戻す案を試します。'));
-    for(const x of S.postChecks)b.append(item(chip(x.done?(x.ok?'悪くない':'悪い'):'確かめ中'),x.change,x.done?'新しい結果'+x.fresh+'レースで判定':'新しい結果 '+x.fresh+'／'+x.need+'レース'))}});
+  if(S.postChecks?.length)fold(p1,'g-post','変えたことの確かめ',{note:S.postChecks.filter(a=>!a.done).length?'確かめ中 '+S.postChecks.filter(a=>!a.done).length+'件':'',lazy:b=>{b.append(el('p','note','変えたあとに買ったレースだけを数え、前のやり方と比べます。差が偶然と区別できるときだけ「良い」「悪い」と言います。悪ければ、探索ループが戻す案を試します。'));
+    for(const x of S.postChecks)b.append(item(chip(x.state),x.change,(x.done?'変えた後に買った'+x.n+'レースで判定':'変えた後に買った'+x.n+'レース'+(x.need?'（'+x.need+'レースで判定）':''))+(x.was?.stake&&x.now?.stake?'。前の値なら回収率'+pct(x.was.back/x.was.stake,0)+'、今は'+pct(x.now.back/x.now.stake,0):'')))}});
   fold(p1,'g-loop','探索ループの記録',{note:num(G.loop.rounds)+'周',lazy:b=>loop(b,S)});
   if(G.vars?.length)fold(p1,'g-vars','変数の一覧',{note:G.vars.length+'個',lazy:b=>{b.append(el('p','note','値は、記録から計算するか、探索ループが新しい結果で確かめて決めます。手では変えられません。固定は1点100円だけです。'));
     for(const x of G.vars)b.append(item(x.how.replace(/（.*$/,''),x.name+'：'+x.value));
@@ -30,11 +30,15 @@ export function gakushu(m,{S}){
   const p2=panel(section(m,'予想の確かさ'));
   fold(p2,'g-loss','市場との比べ',{lazy:b=>{b.append(el('p',null,G.loss.n?'確定した'+G.loss.n+'レースで、予想の外れ具合は市場より1レースあたり'+Math.abs(G.loss.mean).toFixed(3)+(G.loss.mean<0?'小さい（良い）です。':'大きい（悪い）です。'):'確定したレースがまだありません。'));
     const why=S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check;if(why)b.append(el('p','note',why));
-    if(G.comb){b.append(el('h4',null,'買う組を選ぶときの重み（'+G.comb.n+'レースから計算）'),hBars([{label:'予想',value:Math.max(0,G.comb.a),cls:'s1'},{label:'市場',value:Math.max(0,G.comb.b),cls:'s0'}],{format:v=>v.toFixed(2),left:78}),
+    if(G.comb){b.append(el('h4',null,'買う組を選ぶときの重み（'+G.comb.n+'レースから計算）'),hBars(G.comb.nTan?[{label:'予想',value:Math.max(0,G.comb.a),cls:'s1'},{label:'3連単',value:Math.max(0,G.comb.c),cls:'s0'},{label:'3連複',value:Math.max(0,G.comb.b-G.comb.c),cls:'s0'}]:[{label:'予想',value:Math.max(0,G.comb.a),cls:'s1'},{label:'市場',value:Math.max(0,G.comb.b),cls:'s0'}],{format:v=>v.toFixed(2),left:78}),
       el('p','note','予想そのものには、市場（オッズ・人気・票数）を入れていません。どの組を買うかだけ、両方を合わせて決めます。予想の重み '+G.comb.a.toFixed(2)+'±'+G.comb.sa.toFixed(2)+'。'))}}});
   if(S.money?.calib?.length)fold(p2,'g-calib','期待値の見込みと実際',{lazy:b=>{const M=S.money;
     b.append(el('p','note','すべての組を、期待値の見込みの低い順に3つに分けて比べます。'),barChart(M.calib.map(c=>({label:c.label,values:[{v:100*c.actual,cls:'s1'},{v:100*c.pred,cls:'s2'}],note:'当たり'+c.hits})),{format:v=>Math.round(v)+'％'}),keys([['s1','実際'],['s2','見込み']]),
       el('h4',null,'オッズの高さで分けた、実際の回収率'),barChart(M.byOdds.map(c=>({label:Math.round(c.lo)+'〜'+Math.round(c.hi)+'倍',value:100*c.actual,cls:'s1',note:'当たり'+c.hits})),{format:v=>Math.round(v)+'％'}),el('p','note','市場の確率どおりなら、どこも75％ほどになります。'))}});
+  if(S.tanCheck?.n)fold(p2,'g-tan','3連単と3連複、どちらが正確か',{note:S.tanCheck.n+'レース',lazy:b=>{const T=S.tanCheck,z=T.se?T.mean/T.se:0;
+    b.append(el('p',null,'締切後のオッズがある'+T.n+'レースで、来た組をより高く見ていたのは'+(T.mean>=0?'3連単':'3連複')+'です（1レースあたりの差 '+Math.abs(T.mean).toFixed(3)+'±'+T.se.toFixed(3)+'）。'+(Math.abs(z)>1.64?'偶然とは考えにくい差です。':'まだ偶然と区別できません。')),
+      table(['穴の組を2点ずつ','当たり','回収率'],[['3連単と見比べて割安な順',T.pick.割安],['3連複で来やすい順',T.pick.来やすい]].map(([k,x])=>[k,x.hit+'／'+x.n,x.stake?pct(x.back/x.stake):'—']),{num:[1,2]}),
+      el('p','note','全部の区分のレースに、締切後のオッズで当てはめた試算です。実際に買うときは締切5分前のオッズなので、これより下がります。'))}});
   if(S.kubun?.n)fold(p2,'g-kubun','見立て（区分）の当たり外れ',{lazy:b=>kubunBox(b,S)});
   if(S.vt?.yard?.length)fold(p2,'g-vt','検証用の並行記録',{lazy:b=>parallel(b,S)});
   if(G.bands.n)fold(p2,'g-bands','勝った組は、人気のどこから来たか',{lazy:b=>b.append(barChart(['堅め','標準','荒れ'].map(t=>({label:t,values:[{v:G.bands.market[t]/G.bands.n,cls:'s1'},{v:1/3,cls:'s0'}],note:G.bands.market[t]+'/'+G.bands.n})),{format:v=>Math.round(100*v)+'％'}),keys([['s1','実際'],['s0','市場どおりなら33％']]))});

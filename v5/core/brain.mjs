@@ -18,6 +18,8 @@ import {review} from './review.mjs';
 
 // 区分の境目の初期値（Ver.4の記録87件の混戦度を、車立てごとに3等分して計算した値）。過去のレースが9件たまれば、その実データに切り替わる。
 export {SEED};
+// 3連単のオッズから出した来やすさを、組の並びにそろえる（無い組があれば使わない）
+export const tanOf=(r,keys)=>{const p=r.tan?.p;if(!p)return null;const a=keys.map(k=>p[k]);return a.every(x=>Number.isFinite(x))?Float64Array.from(a):null};
 export const timeOf=r=>Date.parse(r.close||r.result?.officialClose||r.at);
 export const settled=r=>r.result?.kind==='normal';
 // 天候：予想の時に取得した値。Ver.4から引き継いだレースは予想時の天候がないため、結果表の天候で代える（参考）。
@@ -41,14 +43,16 @@ function step(r,B){
   const tags={...ctx.tagsBase,type:cls.type};
   const trace=B.meta.predict(logs,r,tags),q=trace.q;
   // 買うための確率（5.17.0）：予想（市場なし）と市場を、それまでの結果から統計的に組み合わせる。どちらで買うかは変数 buyProb
-  const qc=B.comb.probs(q,ctx.pm),qb=B.pol.buyProb==='予想'?q:qc;
+  // 3連単のオッズから出した来やすさ（6.17.0）：全部の組がそろっているときだけ使う
+  const p3=tanOf(r,ctx.keys);ctx.p3=p3;
+  const qc=B.comb.probs(q,ctx.pm,p3),qc0=p3?B.comb.probs(q,ctx.pm):qc,qb=B.pol.buyProb==='予想'?q:qc;
   // ②自信度は、まず指針どおり（1〜3点）に選んだときの有利さで決め、③その自信度に合わせて点数と買い目を決める
   const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ,N.drift),first=decide(ctx,qb,cls.type,B.pol,drift);
-  const basis=B.pol.starBasis||'期待値',sv=starValues(first,{keys:ctx.keys,pm:ctx.pm,odds:ctx.odds,gamma,dmed:med}),star=stars(sv[basis],B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
+  const basis=B.pol.starBasis||'期待値',sv=starValues(first,{keys:ctx.keys,pm:ctx.pm,odds:ctx.odds,gamma,dmed:med,p3:p3,qc}),star=stars(sv[basis],B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
   const decision=applyScope(decide(ctx,qb,cls.type,B.pol,drift,star),cls.type,B.pol);
   // 区分→人気帯の並行記録（検証用・6.8.0）：購入候補とは別に、区分ごとの人気帯から選んだ予想目と荒れ見込みを記録する（そのレースより前の結果だけ）
   let vt=null;try{vt=vtFor({keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,gamma,dmed:med},qb,cls.type,groupKey(r.div,ctx.field),ctx.field,B.vt.hist,B.vt.cal)}catch(e){vt={state:'未判定',why:e.message}}
-  return {ctx,logs,trace,q,qc,cls,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts,gamma,vt};
+  return {ctx,logs,trace,q,qc,qc0,cls,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts,gamma,vt};
 }
 const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=>({k:ctx.keys[i],q:q[i],pm:ctx.pm[i],odds:ctx.odds[i]}));
 
@@ -74,7 +78,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
         d.qY=q[y];d.pmY=ctx.pm[y];d.rankY=ctx.rank[y];
         B.loss.push({id:r.id,model:-Math.log(q[y]),market:-Math.log(ctx.pm[y])});
         B.meta.update(trace,logs,y,ctx.pm[y]);
-        B.comb.update(q,ctx.pm,y);
+        B.comb.update(q,ctx.pm,y,ctx.p3);
         remember(B.mem,ctx,r.result.k,r.result.finish);
         // 区分の荒れ具合の学習：払戻の3等分の材料と、人気薄の過大評価の補正（γ ごとの当てはまり）
         B.kb.pays.push({field:ctx.field,pay:+r.result.pay});B.kb.n++;
@@ -89,7 +93,7 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
     addDrift(B.pools,ctx.votes,d.samples);
     if(keep)d.top=topOf(ctx,q);
     // 買い方の検証用に、全組の予想と市場の値を残す（探索ループが同じ予想で買い方だけを比べる）
-    if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,qc:s.qc,result:r.result,cuts:ctx.cuts,dmed:ctx.dmed,gamma:ctx.gamma};
+    if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,qc:s.qc,p3:ctx.p3?true:null,qc0:ctx.p3?s.qc0:undefined,result:r.result,cuts:ctx.cuts,dmed:ctx.dmed,gamma:ctx.gamma};
     // 並行記録：設定ごとの予想目と、結果の物差しの区分（そのときの物差しで決め、あとで分け直さない）
     d.vt=s.vt;
     if(r.result?.kind==='normal'&&r.result.pay){const st=vtSettle(s.vt,r.result);if(st){d.vtRes=st;calAdd(B.vt.cal,s.vt.raw,st.are)}
@@ -102,14 +106,14 @@ export function replay(races,{cfg=defaults,pol=policyDefaults,seed=SEED,keep=tru
 }
 // 新しいレースの予想（学習はしない）。返す値はそのまま「予想時の記録（凍結）」になる。
 export function predict(B,race){
-  const {ctx,logs,q,cls,tags,decision,star,oP,sv,basis,vt}=step(race,B);
+  const {ctx,logs,q,qc,cls,tags,decision,star,oP,sv,basis,vt}=step(race,B);
   const weights=B.meta.engineWeights(race,tags);
   const lead=[...weights.keys()].sort((a,b)=>weights[b]-weights[a]).slice(0,5).map(i=>({id:i+1,w:weights[i]}));
-  // 期待値（補正した確率×予想時のオッズ×締切までの下がり）を買い目ごとに付ける
-  const pc=calProbs(ctx.pm,ctx.gamma||1),dm=ctx.dmed||1;
-  for(const t of decision.tickets){const i=ctx.keys.indexOf(t.k);t.pc=pc[i];t.ev=pc[i]*ctx.odds[i]*dm}
+  // 期待値（来やすさ×予想時のオッズ×締切までの下がり）を買い目ごとに付ける。来やすさは、3連単があれば予想・3連複・3連単を合わせた確率、無ければ補正した市場の確率
+  const pc=ctx.p3?qc:calProbs(ctx.pm,ctx.gamma||1),dm=ctx.dmed||1;
+  for(const t of decision.tickets){const i=ctx.keys.indexOf(t.k);t.pc=pc[i];t.ev=pc[i]*ctx.odds[i]*dm;if(ctx.p3)t.cheap=ctx.p3[i]/ctx.pm[i]-1}
   const evRace=decision.tickets.reduce((a,t)=>a+t.ev,0)/Math.max(1,decision.tickets.length);
   return {ev:evRace,pAny:decision.tickets.reduce((a,t)=>a+t.pc,0),gamma:ctx.gamma,dmed:dm,type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,fav:ctx.fav,cuts:ctx.cuts,rel:relOf(B.rel,cls.type),by:cls.by,value:cls.value,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
-    tickets:decision.tickets,band:decision.band??null,mode:decision.mode||null,outOfScope:!!decision.outOfScope,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
+    tickets:decision.tickets,band:decision.band??null,mode:decision.mode||null,rank:decision.rank||null,tan:!!ctx.p3,outOfScope:!!decision.outOfScope,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
     outlook:oP,vt,candidates:decision.candidates,drift:decision.drift,pts:[B.pol.ptsMin?.[star-1]??1,Math.max(B.pol.ptsMin?.[star-1]??1,B.pol.ptsMax?.[star-1]??3)],top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }

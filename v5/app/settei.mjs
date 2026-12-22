@@ -16,6 +16,7 @@ export function guide(box,done,seen=true){
     ['オッズ','当たると何倍になるか。124.0倍なら、100円が12,400円になります。'],
     ['荒れ・標準・堅め','レースの見立てです。荒れは、人気のない選手が来て払戻が高くなりそうなレース。堅めは、人気どおりに決まりそうなレース。標準はその間です。'],
     ['穴・中穴・本命','買う組の種類です。穴は払戻が高くめったに当たらない組、本命は払戻が低く当たりやすい組です。'],
+    ['割安','同じ3人の組を、票数がずっと多い3連単のオッズと見比べて、当たったときの払戻が高めに付いている組です。'],
     ['並び（ライン）','レースの途中まで、いっしょに走る仲間です。左が先頭で、うしろの選手の風よけになります。'],
     ['回収率','使ったお金のうち、戻ってきた割合です。100％を超えると黒字です。']])dl.append(el('dt',null,k),el('dd',null,t));
   box.append(ol,el('h4',null,'ことば'),dl,el('p','note','車券を買えるのは20歳からです。なくなっても困らない金額で楽しんでください。'));
@@ -26,10 +27,10 @@ export function settei(m,x){
   const {S,api,take,render,work}=x,F=S.fetch,b=S.backup||{},onServer=S.server.mode==='ターマックス';
   if((b.sentSize||b.size)>30e6)m.append(el('p','msg due','控えが'+size(b.sentSize||b.size)+'になりました。ドライブの受け口は1回に約50MBまでです。このお知らせが出たら伝えてください。'));
   if(F){const s=section(m,'自動取得'),p=panel(s),C=F.cfg,T=F.today;
-    p.append(toggle('自動取得','出走表・並び・オッズ・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
+    p.append(toggle('自動取得','出走表・並び・オッズ（3連複と3連単）・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
       toggle('買い目の通知','追加アプリ「Termux:API」を入れているときだけ届きます',C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
     if(C.enabled){
-      p.append(add(el('div','line'),facts([['きょう',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?'並び・着順　残り'+F.fill.left+'レース':null],['きょうの通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
+      p.append(add(el('div','line'),facts([['きょう',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?'並び・着順・締切後のオッズ　残り'+F.fill.left+'レース':null],['きょうの通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
         button('今すぐ取りに行く',q=>work(q,'取りに行っています…',async()=>{const r=await api.fetchRun();take(r.summary);render();toast('取りに行きました')}))));
       if(F.events?.length)fold(p,'f-events','取得の記録',{lazy:z=>{const ul=el('ul','plain');for(const e of F.events)ul.append(el('li',null,hm(e.at)+'　'+e.kind+'：'+e.text));z.append(ul)}})}
   }

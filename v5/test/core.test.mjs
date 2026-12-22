@@ -1016,3 +1016,19 @@ test('区分の境目を決める履歴の長さ（6.14.0）：直近だけで�
   let n=0;for(let i=0;i<4000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/区分の境目を決める履歴/.test(c.change)){n++;assert.ok(c.value.typeWin>=0)}}
   assert.ok(n>10,String(n));
 });
+
+// ── 6.17.0 変えたことの確かめ：買ったレースだけを数え、偶然と区別できるときだけ良い・悪いと言う
+test('変えたことの確かめ：買っていないレースは数えない。20レース買うまでは判定しない。差が無ければ「違いなし」、比べる相手が今と同じなら「比べられない」',()=>{
+  const now=()=>'2026-12-01T00:00:00Z',make=n=>{const s=new System(emptyState(now()),{now});s.append('import',{from:'試験',races:Array.from({length:n},(_,i)=>fake(i,7))});s.rebuild();return s};
+  const s=make(40),V={kind:'policy',value:structuredClone(s.pol),change:'試験の既定の変更（Ver.6.13.0）',since:-1,done:false,byVersion:'6.13.0-点数',prev:{...s.pol,ptsCap:3}};
+  const j=s.judgePost(V),bought=[...s.brain.derived.values()].filter(d=>d.decision?.stake&&d.lite).length;
+  assert.equal(j.n,bought,'買ったレースだけを数える');assert.ok(bought<40);
+  if(bought<20){assert.equal(j.state,'確かめ中');assert.equal(j.done,false);assert.equal(j.next,20)}
+  const L=make(200),J=L.judgePost({...V,prev:{...L.pol,ptsCap:3},value:structuredClone(L.pol)});assert.ok(J.n>=20);assert.ok(['良い','悪い','差は偶然の範囲','確かめ中'].includes(J.state));assert.ok(J.was.stake>=J.now.stake,'3点の方が投資は多い');
+  assert.equal(L.judgePost({...V,prev:{...L.pol,ptsMax:[2,2,2,2,2]},value:L.pol,byVersion:undefined}).state,'違いなし','今の買い方で効かない変数は「違いなし」');
+  assert.equal(L.judgePost({...V,byVersion:undefined,prev:structuredClone(L.pol)}).state,'比べられない');
+  assert.equal(L.judgePost({...V,value:{...L.pol,ptsCap:5},prev:{...L.pol,ptsCap:3}}).state,'比べられない','そのあと別の値に変えたもの');
+  // 前の数え方で済ませた分は、1回だけ数え直す
+  const st=structuredClone(L.state);st.loop.applied=st.loop.applied.filter(x=>x!=='6.17.0-数え直し');st.loop.post=[{...V,done:true,ok:true,n:20,prev:{...L.pol,ptsCap:3},value:structuredClone(L.pol)}];
+  const r=new System(st,{now});assert.equal(r.state.loop.post[0].done,false);assert.ok(r.state.loop.metaLog.some(m=>/数え直す/.test(m.text)));
+});

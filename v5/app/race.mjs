@@ -21,7 +21,7 @@ export function phase(v,S,now){
 export function kumi(v){
   const box=el('div','kumi'),win=winsOf(v),ul=el('ul');
   for(const t of v.tickets){const li=el('li',win.includes(t.k)?'hit':'');
-    li.append(caps(t.k,'big'),add(el('span','kd'),el('b',null,oneIn(t.pc??t.pm)),el('small',null,'当たりやすさ')),add(el('span','kd r'),el('b',null,yen(100*t.odds)),el('small',null,'100円が')));ul.append(li)}
+    li.append(caps(t.k,'big'),add(el('span','kd'),t.cheap>=.02?el('small','cheap','3連単より'+Math.round(100*t.cheap)+'％割安'):null,el('b',null,oneIn(t.pc??t.pm)),el('small',null,'当たりやすさ')),add(el('span','kd r'),el('b',null,yen(100*t.odds)),el('small',null,'100円が')));ul.append(li)}
   box.append(ul);
   const p=v.pAny??v.P;
   box.append(add(el('p','total'),el('b',null,v.tickets.length+'点で'+yen(v.stake)),v.tickets.length>1&&p?el('span',null,'どれか当たる見込み '+oneIn(p)):null));
@@ -48,6 +48,7 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
     ['見立て',v.type?add(el('span'),kubun(v.type),are):null],
     ['並び',v.source!=='v5'?null:v.lines?lineup(v.lines):v.status==='結果待ち'?'まだ発表されていません':null],
     ['結果の荒れ方',v.resultClass?String(v.resultClass).replace(/寄り$/,'')+'寄り（見立て'+(v.kubunHit?'どおり':'と違う')+'）':null],
+    ['選び方',v.tickets.length&&v.rank?(v.rank==='割安'?'穴の組の中で、3連単と見比べて割安な順':'穴の組の中で、来やすい順（3連単なし）'):null],
     ['天気',v.weather?.sky?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+'（予報）':null],
     ['欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
     ['オッズ',v.source==='v5'&&v.before!=null?(v.before>=0?'締切の'+v.before+'分前の値':'締切のあとの値（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):null]]));
@@ -63,7 +64,7 @@ function moreOf(box,v){
   const more=[],r=x=>yen(Math.round(x)),p=x=>Math.round(100*x)+'％',B=v.band||v.type,C=v.cuts;
   if(v.source==='v5'&&(v.by==='1番人気の配当'||v.by==='荒れの見込み')&&v.byValue!=null&&v.bounds){
     more.push(v.by==='荒れの見込み'?'荒れの見込み（結果が荒れ寄りになる確率）は'+p(v.byValue)+'。同じ車立ての過去レースを3等分した境目が'+p(v.bounds[0])+'と'+p(v.bounds[1])+'なので「'+v.type+'」。':'1番人気の配当は'+r(v.byValue)+'。境目が'+r(v.bounds[0])+'と'+r(v.bounds[1])+'なので「'+v.type+'」。');
-    if(C&&v.tickets.length)more.push('買う組は、払戻の見込みが'+(B==='堅め'?r(C[0])+'未満':B==='標準'?r(C[0])+'〜'+r(C[1]):r(C[1])+'以上')+'の組（'+({堅め:'本命',標準:'中穴',荒れ:'穴'}[B])+'）から、来やすい順に選びました。')}
+    if(C&&v.tickets.length)more.push('買う組は、払戻の見込みが'+(B==='堅め'?r(C[0])+'未満':B==='標準'?r(C[0])+'〜'+r(C[1]):r(C[1])+'以上')+'の組（'+({堅め:'本命',標準:'中穴',荒れ:'穴'}[B])+'）から、'+(v.rank==='割安'?'3連単のオッズ（票数'+(v.tan?.votes?.toLocaleString('ja-JP')||'—')+'票）と見比べて割安な順':'来やすい順')+'に選びました。')}
   if(v.source==='v5'&&v.rel?.n){const s=v.rel.share.map(p);more.push('「'+v.type+'」と見たこれまでの'+v.rel.n+'レースの結果は、堅め寄り'+s[0]+'・標準寄り'+s[1]+'・荒れ寄り'+s[2]+'。払戻のまん中は'+yen(v.rel.payMed)+'。')}
   if(v.outlook&&v.status==='結果待ち')more.push('このレースの結果の見込みは、堅め寄り'+v.outlook[0]+'％・標準寄り'+v.outlook[1]+'％・荒れ寄り'+v.outlook[2]+'％。');
   if(v.resultClass&&v.cuts)more.push('払戻が'+r(v.cuts[0])+'未満なら堅め寄り、'+r(v.cuts[1])+'以上なら荒れ寄り。');

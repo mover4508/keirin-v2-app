@@ -117,7 +117,7 @@ export function proposePolicy(pol,r,focus={},step=1,mv={}){
     return {value:next,change:parts.join('・')}}
   if(kind==='buy'){const old=next.buyProb||'組み合わせ';next.buyProb=old==='組み合わせ'?'予想':'組み合わせ';return {value:next,change:'買うための確率 「'+old+'」→「'+next.buyProb+'」'}}
   if(kind==='star'){const old=next.starBasis||'期待値',opts=STAR_BASES.filter(x=>x!==old);next.starBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'②自信度★の元 「'+old+'」→「'+next.starBasis+'」'}}
-  if(kind==='rank'){const old=next.rankBasis||'予想',opts=['予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
+  if(kind==='rank'){const old=next.rankBasis||'割安',opts=['割安','予想','市場','補正','期待値'].filter(x=>x!==old);next.rankBasis=opts[Math.floor(r()*opts.length)];return {value:next,change:'帯の中の並べ方 「'+old+'」→「'+next.rankBasis+'」'}}
   // 6.14.0 区分の境目を決める履歴の長さ（直近のR数。0＝全部）。0→60R から始め、±(段の大きさ×30R)。天井なし
   if(kind==='win'){const old=next.typeWin||0,d=Math.max(30,Math.round(30*step)),v=old===0?(sign>0?60:0):Math.max(0,old+sign*d);if(v===old)return again();next.typeWin=v;
     const t=v=>v?'直近'+v+'R':'全部';return {value:next,change:'区分の境目を決める履歴 '+t(old)+'→'+t(v)}}
@@ -160,12 +160,14 @@ export function policyOutcome(derived,pol,ids){
     const sb=pol.starBasis||'期待値';let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;
     if(d.lite&&type){
       const all=pools.get('all')||[],dmed=all.length>=N.drift?[...all].sort((a,b)=>a-b)[Math.floor(all.length/2)]:1;
-      const cuts=payCuts(pays,d.field,pq,N.pay),L={...d.lite,cuts,dmed};
+      // noTan（6.17.0）：3連単を使わない前の選び方なら、という見比べ
+      const cuts=payCuts(pays,d.field,pq,N.pay),L={...d.lite,cuts,dmed,...(pol.noTan?{p3:null,qc:d.lite.qc0||d.lite.qc}:{})},real=d.lite.qc||d.lite.q;
       const qb=pol.buyProb==='予想'||!L.qc?L.q:L.qc;
       const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,qb,type,pol,drift);e0=starValues(first,L)[sb];
       if(want.has(id)){const dec=applyScope(decide(L,qb,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),type,pol),hit=dec.tickets.some(t=>t.k===L.result.k);
         const c=payClass(+L.result.pay,cuts);
-        out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c})}
+        // exp：100円ずつ買ったときの払戻の見込み（買うための確率×オッズ×締切までの下がり）。実際の払戻より、運のばらつきがずっと小さい物差し
+        out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c,tk:dec.tickets.map(t=>t.k).join(' '),exp:dec.tickets.reduce((a,t)=>a+100*real[L.keys.indexOf(t.k)]*t.odds*dmed,0)})}
     }
     if(d.lite)pays.push({field:d.field,pay:+d.lite.result.pay});
     if(d.o!=null)histO.push({field:d.field,h:d.o});

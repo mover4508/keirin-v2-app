@@ -27,6 +27,12 @@ export function seiseki(m,{S}){
       table(['買う組','これまで','Ver.6.15から'],B.rows.map(x=>[BAND[x.band],g(x.all),g(x.since)]),{num:[1,2]}),
       el('p','note','これまでの'+n+'レースに、同じ点数で当てはめた試算です。'))}
 
+  // 選び方の見比べ（6.17.0）：同じ穴の組の中で、割安な順（今）と来やすい順（前）
+  const C=S.rankCompare;
+  if(C?.rows?.some(x=>x.n)){const q=section(m,'選び方の見比べ',{note:'同じ穴の組の中から、3連単と見比べて割安な順に買うのと、前の「来やすい順」とで、どちらが良いか。'});
+    panel(q).append(table(['選び方','見込み','当たり','回収率'],C.rows.map((x,i)=>[x.name+(i?'':'（今）'),x.stake?pct(x.exp/x.stake,0):'—',x.hit+'／'+x.n,roi(x)]),{num:[1,2,3]}));
+    q.append(el('p','note','見込みは、来やすさとオッズから計算した回収率です。実際の回収率は、当たりが少ないうちは運で大きく動きます。'))}
+
   // 版ごと
   if(S.byVersion?.length){const V=S.byVersion,cur=V.slice(0,4),old=V.slice(4),sum=a=>a.reduce((x,y)=>({n:x.n+y.n,hit:x.hit+y.hit,stake:x.stake+y.stake,back:x.back+y.back}),{n:0,hit:0,stake:0,back:0});
     panel(section(m,'版ごと',{note:'買い方を変えた効果を、実際のお金で見ます。'})).append(table(['版','当たり','回収率','収支'],[...cur.map(x=>['Ver.'+x.ver,x]),...(old.length?[['Ver.'+old.at(-1).ver+'〜'+old[0].ver,sum(old)]]:[])].map(([k,x])=>[k,x.hit+'／'+x.n,roi(x),money(x.back-x.stake)]),{num:[1,2,3]}))}

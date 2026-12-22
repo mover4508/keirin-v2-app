@@ -43,7 +43,9 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
   // どの区分でも買い目の出る画面を確かめるため、締切前のレースに買い目を持たせる
   const S=sys.summary(),wait=S.pending.find(v=>v.id===last.id);assert.ok(wait,'締切前のレースがある');
   // 自動取得が入のときは締切の時刻が分かり、貼り付けでは分からないことがある
-  if(!wait.tickets.length)Object.assign(wait,{outOfScope:false,type:'荒れ',stake:200,pAny:.08,tickets:[{k:'1-2-3',odds:24.5,pc:.031},{k:'2-4-7',odds:31.2,pc:.02}]});
+  if(!wait.tickets.length)Object.assign(wait,{outOfScope:false,type:'荒れ',stake:200,pAny:.08,rank:'割安',tan:{votes:250000},tickets:[{k:'1-2-3',odds:24.5,pc:.031,cheap:.21},{k:'2-4-7',odds:31.2,pc:.02,cheap:.08}]});
+  S.rankCompare={races:3,rows:[{name:'割安な順',n:3,hit:1,stake:600,back:900,exp:520},{name:'来やすい順（前の選び方）',n:3,hit:0,stake:600,back:0,exp:410}]};S.tanCheck={n:3,mean:.02,se:.1,p:.4,pick:{割安:{n:3,hit:1,back:900,stake:600},来やすい:{n:3,hit:0,back:0,stake:600}}};
+  S.postChecks=[{change:'試験の変更',done:true,ok:true,state:'差は偶然の範囲',n:100,need:null,was:{stake:200,back:100,hit:1},now:{stake:200,back:180,hit:1}},{change:'試験の変更2',done:false,ok:null,state:'確かめ中',n:4,need:20,was:null,now:null}];
   const base={server:{mode:'ターマックス',loopMs:20000,loopLast:300,stops:[{from:at(last,-300),to:at(last,-200),min:100,how:'終了の記録なし（スマホに止められた可能性）'}],denied:{count:1,last:clock,reason:'合言葉なし'}},backup:{driveReady:true,folder:'試験',shared:true,files:[{where:'x',name:'y',at:clock,count:99999,size:3e6,label:'スマホの中'}]},update:{available:true,latest:'9.9.9'}};
   const F=enabled=>({cfg:{enabled,notify:true,leadFirst:60,leadLast:5,gapMs:3000,dailyMax:1500},site:'楽天Kドリームス',today:{races:3,withClose:3,predicted:1,results:0},next:{at:clock,race:last.venue+last.round+'R'},nextFirst:null,fill:{left:4,failed:0},count:{n:12},errors:[{at:clock,text:'試験の失敗'}],events:[{at:clock,kind:'予想',text:'試験'}],cross:{n:2,same:2}});
   for(const enabled of [true,false]){
@@ -54,6 +56,7 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
       assert.match(T.yoso.text,/次に買うレース/);assert.ok(T.yoso.text.includes(last.venue+' '+last.round+'R'));assert.match(T.yoso.text,/点で\d+円/);assert.match(T.yoso.text,/約\d+回に1回/);
       assert.match(T.yoso.text,/新しい版（Ver\.9\.9\.9）/);
       if(enabled){assert.match(T.yoso.text,/試験の失敗/);assert.match(T.yoso.text,/に、最新のオッズで買い目を決め直します/);assert.match(T.yoso.text,/サーバーが止まっていました/)}
+      assert.match(T.yoso.text,/3連単より21％割安/);assert.match(T.seiseki.text,/選び方の見比べ/);assert.match(T.gakushu.text,/3連単と3連複、どちらが正確か/);assert.match(T.gakushu.text,/変えた後に買った4レース（20レースで判定）/);
       assert.match(T.gakushu.text,/①必要なもの/);assert.match(T.gakushu.text,/⑥メタループ/);assert.match(T.hozon.text,/異常なし/);assert.match(T.hozon.text,/この控えから戻す/);
       // 開いた折りたたみは、描き直しても開いたまま（30秒ごとの描き直しで閉じない）
       a.go('hozon');const open1=[...a.main.walk()].filter(x=>x.tagName==='DETAILS'&&x.open).length;assert.ok(open1>=2);

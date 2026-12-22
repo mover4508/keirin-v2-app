@@ -118,6 +118,7 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .kumi li.hit{background:color-mix(in srgb,var(--g-plus) 14%,transparent)}
 .kd{flex:1;display:flex;flex-direction:column-reverse;line-height:1.35}
 .kd b{font-size:.98rem;white-space:nowrap}.kd small{font-size:.74rem;color:var(--usu);white-space:nowrap}
+.kd .cheap{color:var(--plus);font-weight:700}
 .kd.r{text-align:right}
 .kumi .total{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:11px 16px;font-size:.88rem}
 .kumi .total span{color:var(--usu)}
@@ -187,7 +188,7 @@ tr+tr td{border-top:1px solid var(--keisen)}
 .item small{display:block;margin-top:2px;font-size:.8rem;color:var(--usu)}
 .tag,.chip{display:inline-block;margin-bottom:3px;font-size:.78rem;color:var(--usu)}
 .chip{padding:1px 8px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--usu)}
-.chip.v-採用,.chip.v-悪くない{background:var(--g-plus);box-shadow:none;color:#fff}.chip.v-棄却,.chip.v-悪い{background:var(--g-minus);box-shadow:none;color:#fff}.chip.v-条件付き採用{box-shadow:inset 0 0 0 1px var(--plus);color:var(--plus)}
+.chip.v-採用,.chip.v-良い{background:var(--g-plus);box-shadow:none;color:#fff}.chip.v-棄却,.chip.v-悪い{background:var(--g-minus);box-shadow:none;color:#fff}.chip.v-条件付き採用{box-shadow:inset 0 0 0 1px var(--plus);color:var(--plus)}
 
 /* 使い方 */
 .steps{counter-reset:s}
