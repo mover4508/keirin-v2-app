@@ -2,11 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {parseIndex,parseCard,parseOdds,parseResult,sourceText,decode,cardURL,oddsURL,resultURL} from '../core/kdreams.mjs';
+import {parseIndex,parseCard,parseLineup,parseOdds,parseResult,sourceText,decode,cardURL,oddsURL,resultURL} from '../core/kdreams.mjs';
 import {parse,rows,cells,textOf,byClass} from '../core/html.mjs';
 import {readCard} from '../core/card.mjs';
 import {extrasOf} from '../core/extras.mjs';
-import {System,emptyState} from '../core/system.mjs';
+import {System,emptyState,lacksOf} from '../core/system.mjs';
 
 const F=n=>fs.readFileSync(new URL('./fixtures/'+n,import.meta.url),'utf8');
 const IDX=F('kdreams-index-2026-12-10.html'),CARD=F('kdreams-card-toyohashi1.html'),ODDS=F('kdreams-odds-toyohashi1.html'),RES=F('kdreams-result-toyohashi1.html');
@@ -215,4 +215,59 @@ test('結果表の貼り付け：着順が空欄で1着同着（3連単が2つ�
   let c2='2026-12-20T01:30:00Z';const sys2=new System(emptyState(c2),{now:()=>c2});await sys2.autoRace(c,o,{});c2='2026-12-20T02:15:00Z';
   await assert.rejects(()=>sys2.paste(page.replace('6-2-3\t18,250円','6-2-4\t18,250円')),/着順が空欄/);
   assert.equal(sys2.races.get('2026-12-20|豊橋|1').result,undefined);
+});
+// ── 6.15.0 並び予想（スマホ向けのページ）：div.one_line_info の中の車番と空き。12/20〜22の自動取得は、この形を読めず並びがすべて抜けていた
+const ONE=(g,extra='')=>'<dl class="racecard_footer-contents"> <dt>並び予想</dt> <dd> <div class="one_line_info cf"> <span class="arrow">←</span> '+g.map(x=>x.map(n=>'<span class="num n'+n+'">'+n+'</span>').join(' ')).join(' <span class="space"></span> ')+' <span class="space"></span> <span class="space"></span>'+extra+' </div> </dd> </dl>';
+const NOLINE='<dl class="racecard_footer-contents"><dt>並び予想</dt><dd>一行並び予想がありません。</dd></dl>';
+test('並び予想（6.15.0）：スマホ向けのページの一行並び予想を読む。発表前・車番が合わない・欄が無いときは理由を分ける（推定で埋めない）',()=>{
+  const S=F('kdreams-sp-card.html'),ref={code:'8520261218030009',slug:'sasebo'};assert.ok(S.includes(NOLINE));
+  const c=parseCard(S.replace(NOLINE,ONE([[4,6,2,3],[7],[1],[5]])),ref);
+  assert.deepEqual(c.groups,[[4,6,2,3],[7],[1],[5]]);assert.equal(c.lineup,'あり');
+  const rc=readCard(sourceText(c,{odds:[],votes:null},'').card);assert.deepEqual(rc.groups,[[4,6,2,3],[7],[1],[5]],'予想に使う出走表の読み取りにも並びが渡る');
+  assert.deepEqual(rc.riders.map(r=>[r.n,r.line,r.lineSize,r.linePos]),[[1,3,1,0],[2,1,4,3],[3,1,4,4],[4,1,4,1],[5,4,1,0],[6,1,4,2],[7,2,1,0]]);
+  assert.equal(parseCard(S,ref).lineup,'未発表');
+  assert.equal(parseCard(S.replace(NOLINE,ONE([[4,6,2],[7],[1],[5]])),ref).lineup,'不一致','1人足りない並びは使わない');
+  assert.equal(parseCard(S.replace(NOLINE,''),ref).lineup,'欄なし');
+  assert.deepEqual(parseLineup('<html>'+ONE([[4,6,2,3],[7],[1],[5]])+'</html>',[1,2,3,4,5,6]).groups,[[4,6,2,3],[1],[5]],'欠車の選手は並びから外す');
+});
+test('並びの補い（6.15.0）：後から並び・着順を足す。買い目・払戻・収支は変えない。合わないものは足さない。復元の足し合わせでも残る',async()=>{
+  let clock='2026-12-10T11:20:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],id=ref.id,bare=CARD.replace(/<dl class="racecard_footer-contents"><dt>並び予想[\s\S]*?<\/dl>/,NOLINE),c=parseCard(bare,ref);
+  assert.equal(c.groups,null);await sys.autoRace(c,parseOdds(ODDS,[1,2,3,4,5,6,7]),{code:ref.code,url:cardURL(ref)});
+  clock='2026-12-10T12:10:00Z';const R=parseResult(RES);sys.autoResult(id,{...R,finish:[],weather:null});
+  const r=()=>sys.races.get(id),tk=JSON.stringify(r().frozen.tickets);assert.deepEqual(lacksOf(r()),['並び','着順']);assert.equal(sys.view(r()).lines,null);
+  const G=[[3,2],[4],[6],[1,5],[7]];
+  assert.equal(sys.autoFill([{id,groups:[[3,2],[4],[6],[1]],finish:[]}])[0].why,'並びの車番が合わない');
+  assert.equal(sys.autoFill([{id,finish:R.finish,trio:[{k:'1-2-4',pay:310}]}])[0].why,'払戻が記録と違う');
+  assert.equal(sys.autoFill([{id,finish:R.finish.map(f=>({...f,n:({1:7,7:1})[f.n]||f.n})),trio:R.trio}])[0].why,'着順の上位3車と払戻の組が合わない');
+  assert.equal(sys.state.events.filter(e=>e.type==='fill').length,0,'合わないものは記録しない');
+  const out=sys.autoFill([{id,groups:G,finish:R.finish,weather:R.weather,trio:R.trio}]);
+  assert.deepEqual(out[0].added,['並び','着順']);assert.deepEqual(lacksOf(r()),[]);
+  assert.deepEqual(r().riders.map(x=>[x.line,x.lineSize,x.linePos]),[[4,2,1],[1,2,2],[1,2,1],[2,1,0],[4,2,2],[3,1,0],[5,1,0]]);
+  assert.equal(r().result.finish.length,7);assert.deepEqual(r().result.observedWeather,{sky:'雨',wind:.2});assert.equal(r().result.pay,300);assert.equal(JSON.stringify(r().frozen.tickets),tk,'買い目は変えない');
+  assert.deepEqual(sys.view(r()).lines,G);assert.ok(sys.verify().ok);
+  assert.deepEqual(sys.autoFill([{id,groups:[[1,2,3,4,5,6,7]],finish:R.finish}])[0].added,[],'すでにある値は上書きしない');
+  // 書き出して戻しても同じ。補いの前の控えに今の記録を足し合わせても残る
+  const ex=JSON.parse(JSON.stringify(sys.exportJSON())),back=System.restore(ex,{now:()=>clock});assert.deepEqual(back.races.get(id).groups,G);
+  const before={...ex,events:ex.events.filter(e=>e.type!=='fill')},other=await (async()=>{const x=System.restore(before,{now:()=>clock});return x})();
+  const m=System.merge({...before,events:[...before.events]},{events:ex.events,drafts:{},loop:ex.loop},{now:()=>clock}).sys;assert.deepEqual(m.races.get(id).groups,G);assert.ok(other);
+});
+test('並びの引き継ぎ（6.15.0）：貼り付けにある並びを、並びの無い自動取得で消さない。並びが後から出たら、オッズが同じでも予想し直す',async()=>{
+  let clock='2026-12-10T10:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],id=ref.id,bare=parseCard(CARD.replace(/<dl class="racecard_footer-contents"><dt>並び予想[\s\S]*?<\/dl>/,NOLINE),ref),full=parseCard(CARD,ref),o=parseOdds(ODDS,[1,2,3,4,5,6,7]);
+  assert.equal((await sys.autoRace(bare,o,{})).state,'予想');assert.equal(sys.races.get(id).groups.length,0);
+  clock='2026-12-10T10:20:00Z';assert.equal((await sys.autoRace(bare,o,{})).state,'記録済み','並びもオッズも同じなら予想し直さない');
+  assert.equal((await sys.autoRace(full,o,{})).state,'更新','並びが後から出たら予想し直す');assert.equal(sys.races.get(id).groups.length,7);
+  clock='2026-12-10T10:40:00Z';const o2=structuredClone(o);o2.odds[0].odds+=1;
+  assert.equal((await sys.autoRace(bare,o2,{})).state,'更新');assert.equal(sys.races.get(id).groups.length,7,'前の並びを引き継ぐ');assert.equal(sys.races.get(id).riders[0].linePos,0);
+});
+test('入力の見張り（6.15.0）：直近の自動取得で並びが抜け続けたら、自己分析の①必要なものに出す',async()=>{
+  let clock='2026-12-10T10:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
+  const ref=parseIndex(IDX,'2026-12-10').races[0],bare=parseCard(CARD.replace(/<dl class="racecard_footer-contents"><dt>並び予想[\s\S]*?<\/dl>/,NOLINE),ref),o=parseOdds(ODDS,[1,2,3,4,5,6,7]);
+  for(let i=1;i<=6;i++)await sys.autoRace({...bare,round:i},o,{code:ref.code});
+  let H=sys.inputHealth();assert.deepEqual(H.ng.filter(x=>x.startsWith('並び')),['並び（ライン）']);
+  assert.ok(sys.summary().learning.diag.some(d=>d.cat==='①必要なもの'&&/抜けている項目：.*並び（ライン）（0\/6R）/.test(d.text)));
+  assert.deepEqual(sys.exportJSON().自己分析.入力の見張り.抜け,H.ng);
+  const full=parseCard(CARD,ref);for(let i=1;i<=6;i++){clock='2026-12-10T10:30:00Z';await sys.autoRace({...full,round:i},o,{code:ref.code})}
+  H=sys.inputHealth();assert.ok(!H.ng.includes('並び（ライン）'));
 });

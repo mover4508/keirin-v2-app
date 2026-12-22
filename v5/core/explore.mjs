@@ -83,9 +83,11 @@ const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率�
 // step：動かす幅の倍率（探索ループが、選別を通る割合で自分で直す＝5回に1回の決まり）。固定は「1点100円」だけ。
 // scaled：その案の大きさが step で決まったか（切り替えの案・決まった倍率の案・端で止まった案は false）。幅を直すときは scaled の案だけを数える（5.14.0）。
 // 区分の決め方の候補（6.7.0で「1番人気の配当」を加えた）
-export const PICK_MODES=['帯で来やすい順','来やすい順','帯'];
+// 6.15.0：買う帯は区分通り（利用者の運用）なので、帯を問わない「来やすい順」は外す
+export const PICK_MODES=['帯で来やすい順','帯'];
 export const TYPE_BASES=['荒れの見込み','1番人気の配当','混戦度','荒れ具合'];
-export const POLICY_KINDS=['pick','gpick','basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','buyBand','win'];
+// 6.15.0：区分ごとに買う帯（buyBand）と、来やすい順だけで効く取りガミ防止のしかた（gpick）は外す（買う帯は区分通り＝利用者の運用）
+export const POLICY_KINDS=['pick','basis','gami','bands','tau','pts','rank','type','bandBy','cap','typeQ','starQ','minN','star','buy','win'];
 const edgeMove=(arr,i,d)=>{const v=[...arr];v[i]=r2(v[i]+d);return v.every((x,k)=>x>0&&x<1&&(k===0||x>v[k-1]))?v:null};
 export function proposePolicy(pol,r,focus={},step=1,mv={}){
   const E=mv.edge??.05,TF=mv.tau??1.1,GF=mv.gami??2;

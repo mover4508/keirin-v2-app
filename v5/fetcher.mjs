@@ -1,11 +1,13 @@
 // 自動取得の段取り（6.9.0）：いつ、何を取りに行くか。通信はここだけ（ページの読み取りは core/kdreams.mjs）。
 // ・利用者が「入」にしたときだけ動く（初めは「切」）。スマホの中から、少ない回数で取りに行く（間隔3秒以上・1日の上限つき）。
 // ・その日の開催一覧 → 各レースの出走表（締切の時刻）→ 締切の少し前にオッズで予想 → 締切の直前にもう一度オッズで予想し直し → 結果。
+// ・結果まで出たレースで並び・着順が抜けていれば、手のあいた時に結果のページから補う（6.15.0）。
 // ・読み取れなかったページは見本として残す（次の版で読み取りを直すため。ドライブの控えにも入る）。推定で埋めない。
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import * as K from './core/kdreams.mjs';
+import {lacksOf} from './core/system.mjs';
 
 // 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
 export const FETCH_DEFAULTS={enabled:false,notify:true,
@@ -24,6 +26,8 @@ const BOUNDS={leadFirst:[6,120],leadLast:[2,20],resultAfter:[3,60],resultEvery:[
 const UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jstDay=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,10);
 const min=60e3;
+// 後から補う（6.15.0）：1回の見回りで補う件数・1レースで試す回数・締切の何分後から（結果が出そろうのを待つ）・失敗したら次まであける時間（分）
+const FILL={per:4,tries:3,after:40,waits:[60,360]};
 
 export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},notify=defaultNotify,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
   const FILE=path.join(home,'fetch.json'),SAMPLES=path.join(home,'fetch-samples');
@@ -33,13 +37,13 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   // 読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）
   if(st.parser!==K.PARSER){for(const x of Object.values(st.races)){for(const k of ['cardFails','cardError','cardNet','predFails','skip','fails','nextTry','resultError','oddsWait','nextOdds'])delete x[k];
       if(x.skip==null&&!x.close)delete x.cardAt}
-    st.parser=K.PARSER;st.parserAt=now();st.oddsOk=false;st.resultOk=false;st.resultNgSaved=false;st.errors=[];
+    st.fill={};st.parser=K.PARSER;st.parserAt=now();st.oddsOk=false;st.resultOk=false;st.resultNgSaved=false;st.errors=[];
     // 前の読み取りの版で読めなかった見本は、もう直した後のものなので消す（6.12.1。残すと控えに約20万字ずつ入り続けた）
     try{for(const f of fs.readdirSync(SAMPLES).filter(f=>f.startsWith('ng-')))fs.unlinkSync(path.join(SAMPLES,f))}catch{}}
   const cards=new Map(),cardHtml=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
   let busy=false,timer=null,lastReq=0;
   function load(){try{const s=JSON.parse(fs.readFileSync(FILE,'utf8')),cfg={...FETCH_DEFAULTS,...(s.cfg||{})};for(const [k,[lo,hi]] of Object.entries(BOUNDS))if(!(cfg[k]>=lo&&cfg[k]<=hi))cfg[k]=FETCH_DEFAULTS[k];return {...fresh(),...s,cfg}}catch{return fresh()}}
-  function fresh(){return {cfg:{...FETCH_DEFAULTS},day:null,indexAt:{},races:{},meetings:{},count:{day:null,n:0},pausedUntil:null,last:null,events:[],errors:[]}}
+  function fresh(){return {cfg:{...FETCH_DEFAULTS},day:null,indexAt:{},races:{},meetings:{},fill:{},count:{day:null,n:0},pausedUntil:null,last:null,events:[],errors:[]}}
   function persist(){try{const tmp=FILE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(st));fs.renameSync(tmp,FILE)}catch(e){log('自動取得の記録：',e.message)}}
   const note=(kind,text,id)=>{st.events=[{at:now(),kind,text,id:id||null},...st.events].slice(0,40);if(kind==='失敗')st.errors=[{at:now(),text,id:id||null},...st.errors].slice(0,20);log('自動取得：'+text)};
   function sample(kind,id,html,error){
@@ -109,6 +113,10 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   // 予想（初めて・予想し直し）
   async function predictRace(r,phase){
     const c=await readCardOf(r),o=await readOddsOf(r,c);
+    // 並びが読めないとき（6.15.0）：まだ発表前なら締切直前の予想し直しで読み直す。欄が見つからない・車番が合わないときは、作りの変化かもしれないので知らせて見本を残す（1日に1回）
+    if(c.lineup&&c.lineup!=='あり'){const day=jstDay(now());st.races[r.id].lineup=c.lineup;
+      if(c.lineup!=='未発表'&&st.lineupNg!==day){st.lineupNg=day;note('失敗',r.venue+r.round+'R：並び予想を読み取れません（'+c.lineup+'。見本を保存しました）',r.id);sample('lineup',r.id,cardHtml.get(r.id)||'','並び予想が'+c.lineup)}}
+    else if(c.lineup)st.races[r.id].lineup='あり';
     const out=await run(async()=>{const x=await getSys().autoRace(c,o,{url:K.cardURL(r),code:r.code});save();return x});
     const x=st.races[r.id];
     // 照らし合わせ（6.9.1）：貼り付けた出走表と自動取得の出走表の違い
@@ -137,6 +145,37 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       else x.resultNext=new Date(Date.parse(now())+st.cfg.resultEvery*min).toISOString();
       return out}
     catch(e){sample('result',r.id,html,e.message);x.resultError=e.message;x.resultAt=now();throw e}
+  }
+  // 後から補う（6.15.0）：自動取得で結果まで出たレースのうち、並び・着順が抜けているもの（新しい順）
+  function fills(){
+    const t=Date.parse(now()),out=[];
+    for(const r of getSys().races.values()){
+      if(!r.fetched?.code||!r.result||!lacksOf(r).length)continue;
+      const f=st.fill?.[r.id];if(f&&(f.n>=FILL.tries||(f.next&&Date.parse(f.next)>t)))continue;
+      const close=Date.parse(r.result.officialClose||r.close||r.at);if(!(t>=close+FILL.after*min))continue;
+      out.push({r,close});
+    }
+    return out.sort((a,b)=>b.close-a.close).map(x=>x.r);
+  }
+  // 結果のページには、着順のほかに並び予想も載っているので、1レース1回で両方を補える。買い目・払戻・収支は変えない
+  async function fillSome(){
+    const got=[];let stop=null;
+    for(const r of fills().slice(0,FILL.per)){
+      const slug=/kdreams\.jp\/([a-z0-9_-]+)\/racedetail\//.exec(r.sourcePages?.card||'')?.[1]||null,f=(st.fill||(st.fill={}))[r.id]||(st.fill[r.id]={n:0});
+      try{const html=await get(K.resultURL({slug,code:r.fetched.code})),res=K.parseResult(html),lu=K.parseLineup(html,r.riders.map(x=>x.n));
+        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,lineup:lu.state})}
+      catch(e){if(e.stop){stop=e;break}f.n++;f.error=e.message}
+      f.next=new Date(Date.parse(now())+(FILL.waits[f.n-1]??FILL.waits.at(-1))*min).toISOString();
+    }
+    if(got.length){
+      const out=await run(async()=>{const x=getSys().autoFill(got);save();return x}),ok=out.filter(x=>x.added.length),ng=out.filter(x=>x.why);
+      for(const x of out)if(!x.left?.length)delete st.fill[x.id];
+      if(ok.length)note('補い','並び・着順を補いました：'+ok.map(x=>x.id.split('|').slice(1).join('')+'R').join('・')+'（残り'+fills().length+'R）');
+      for(const x of ng.filter(x=>x.why==='払戻が記録と違う'))note('失敗',x.id.replace(/\|/g,' ')+'R：結果のページの払戻が、記録した払戻と違います',x.id);
+      if(ok.length)backup?.('自動取得の補い');
+    }
+    if(stop)throw stop;
+    return got.length;
   }
   // 今やること（時刻の早い順）
   function jobs(){
@@ -189,6 +228,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
           if(e.net&&j.kind==='card'){r.cardNet=(r.cardNet||0)+1;if(r.cardNet>=8)r.cardFails=3}
           if(e.net&&j.kind==='result'){r.resultTries=(r.resultTries||0)+1}}
       }
+      // 予想・結果の用が無かった見回りでだけ、並び・着順の抜けを補う（今日の上限の8割までに抑え、予想と結果のぶんを残す）
+      if(!n&&st.count.n<st.cfg.dailyMax*.8)await fillSome();
     }catch(e){note(e.stop?'休止':'失敗',e.message)}
     finally{busy=false;persist()}
     return status();
@@ -199,6 +240,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     return {cfg:st.cfg,last:st.last,pausedUntil:st.pausedUntil,count:st.count,site:K.SITE,
       today:{races:today.length,withClose:today.filter(x=>x.close).length,predicted:today.filter(x=>sys.races.get(x.id)?.frozen).length,results:list.filter(x=>sys.races.get(x.id)?.result&&x.resultAt).length,skipped:today.filter(x=>x.skip).length},
       next:next?{kind:next.kind,at:new Date(Math.max(next.due,Date.parse(now()))).toISOString(),race:next.x.venue+next.x.round+'R'}:upcoming?{kind:'first',at:new Date(upcoming).toISOString()}:null,
+      fill:{left:fills().length,failed:Object.values(st.fill||{}).filter(f=>f.n>=FILL.tries).length},
       events:st.events.slice(0,12),errors:st.errors.filter(e=>Date.parse(now())-Date.parse(e.at)<2*864e5).slice(0,5),cross:st.cross||null,busy};
   }
   // ドライブの控えに入れる見本（読み取れなかったページ。次の版で直すため）
@@ -218,7 +260,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   function start(every=30000){stop();timer=setInterval(()=>tick().catch(e=>log('自動取得：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),5000)}
   function stop(){if(timer)clearInterval(timer);timer=null}
-  return {tick,status,set,start,stop,diag,_state:()=>st,_jobs:jobs,_sample:sample};
+  return {tick,status,set,start,stop,diag,_state:()=>st,_jobs:jobs,_fills:fills,_sample:sample};
 }
 // スマホの通知（ターマックスの「Termux:API」が入っているときだけ。無ければ何もしない）
 function defaultNotify(title,content){

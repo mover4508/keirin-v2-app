@@ -32,7 +32,9 @@ export const policyDefaults=Object.freeze({
   //  ・回収率 今までの既定62.2% → 新しい既定88.9%（前半119R 88.2%・後半120R 89.5%。実際に予想した160Rでは59.2%→96.1%）。的中55→83
   //  ・見送りなしのほかの組み合わせ（標準・荒れとも堅め）は89.4%（前半94.0%・後半84.4%）で差はわずか。前半と後半の差が小さく、的中の多い方を選んだ
   //  ・後検証（変えた後の新しい結果で前の既定と比べる）に登録する
-  buyBand:{堅め:'堅め',標準:'堅め',荒れ:'標準'},
+  // 6.15.0 利用者の指示（2026-12-22「買う帯を、区分通りに」）：区分と同じ帯の配当の組から買う（荒れ→荒れ＝穴の配当の組だけ）。利用者が決めた運用なので、探索ループは動かさない（withPolicyDefaults でそろえる）。
+  //  そのため、帯を問わない「来やすい順」も使わない（帯で来やすい順にそろえる）
+  buyBand:{堅め:'堅め',標準:'標準',荒れ:'荒れ'},
   // 購入する区分（利用者の運用、2026-12-19「荒れ専門運用」）：この区分のレースだけ購入候補を出す。ほかの区分も予想・並行記録・学習はする。
   // 利用者が決める運用なので、探索ループは動かさない。見送りなしは、購入する区分のレースに当てはまる
   buyTypes:['荒れ'],
@@ -78,7 +80,8 @@ export function driftFactor(pools,votes,q,min=10){
 export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,[]);pools.get(k).push(v)}}
 // 見送りなし（利用者の決まり、6.6.0）：前の版の値に「見送り」や下限0があっても、区分と同じ帯・下限1点に読み替える
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
-  x.buyBand=Object.fromEntries(['堅め','標準','荒れ'].map(t=>{const b=x.buyBand?.[t];return [t,['堅め','標準','荒れ'].includes(b)?b:t]}));
+  // 6.15.0 買う帯は区分通り（利用者の運用）：前の版の採用や検証中の案の値も、この形にそろえる。帯を問わない「来やすい順」は「帯で来やすい順」に
+  x.buyBand={堅め:'堅め',標準:'標準',荒れ:'荒れ'};if(x.pickMode==='来やすい順')x.pickMode='帯で来やすい順';
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));
   // 購入する区分（6.8.0）：区分でない値は外す。空なら荒れ（利用者の運用）
   x.buyTypes=Array.isArray(x.buyTypes)?x.buyTypes.filter(t=>['堅め','標準','荒れ'].includes(t)):['荒れ'];if(!x.buyTypes.length)x.buyTypes=['荒れ'];
