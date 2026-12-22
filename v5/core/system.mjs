@@ -247,7 +247,11 @@ export class System{
     // 買い方の変更：変えた変数だけを前の値に戻した買い方と比べる（ほかの変数は今の値）
     const key=DEFAULT_CHANGES.find(c=>c.id===a.byVersion||c.change===a.change)?.key,same=(x,y)=>canonical(withPolicyDefaults(x))===canonical(withPolicyDefaults(y));
     const prev=withPolicyDefaults(key?{...this.pol,[key]:structuredClone(a.prev?.[key])}:a.prev);
-    if(same(prev,this.pol)||(key&&!same({...this.pol,[key]:structuredClone(a.value?.[key])},this.pol)))return {state:'比べられない',done:true,n:0,next:null,prev};
+    // その変更で入れた値が、もう今の値でない（後の版・学習のループ・利用者の指示で、さらに変わった）なら比べられない。
+    //  6.20.0：値はそのままの形で見比べる（前は、使わなくなった値を今の値に読み替えてから比べていて、とっくに変わった変更（6.8.2の「来やすい順」）を今の選び方の変更とみなし、
+    //  「悪い」と判定して前の値へ戻すことがあった。本物の記録から7日先まで通しで回して見つけた）
+    const put=key?a.value?.[key]:undefined;
+    if(same(prev,this.pol)||(key&&(put===undefined||canonical(put)!==canonical(this.pol[key]))))return {state:'比べられない',done:true,n:0,next:null,prev};
     const B=this.outcome(prev),C=this.outcome(this.pol),E=comparePolicies(this,prev,this.pol,evalIds(this,a.since));
     if(E.n>=P.postEV[0]){const T=at(P.postEV,E.n,'見込み'),x={n:E.n,next:T.next,by:'見込み',look:T.look,prev,was:{stake:E.stake[0],back:E.ev[0]},now:{stake:E.stake[1],back:E.ev[1]}};
       return T.skip?{...x,state:'確かめ中',done:false}:out(E.same?'違いなし':say(E.p,E.pWorse,P.postEV,T.last),x)}

@@ -88,6 +88,13 @@ test('自動取得：設定は決まった範囲の中だけ（間隔2秒以上�
   assert.equal(T.status().cfg.gapMs,3000,'ファイルを書き換えても範囲の外は既定に戻す');
 });
 // 6.9.2：通信の失敗の後は、間をあけて取り直す（30秒ごとに取り直して1日の上限を使い切らない）
+test('自動取得：締切直前の決め直しで通信に失敗したら、1分後に取り直す（締切1分前まで。6.20.0）',async()=>{
+  let down=false;const S=setup(url=>{if(down&&url.includes('/racedetail/'))return 500;return url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?CARD:404});
+  S.f.set({enabled:true,leadFirst:30,tan:false});await S.f.tick();S.at('2026-12-10T11:23:00Z');await S.f.tick();assert.ok(S.sys.races.get('2026-12-10|豊橋|1').frozen);
+  down=true;const n0=S.seen.length;for(const t of ['47:00','47:30','48:00','48:30','49:00','49:30'])S.at('2026-12-10T11:'+t+'Z'),await S.f.tick();
+  assert.equal(S.seen.length-n0,3,'5分前から、1分ごとに1回ずつ');down=false;S.at('2026-12-10T11:50:00Z');await S.f.tick();
+  const x=S.f._state().races['2026-12-10|豊橋|1'];assert.equal(x.updAt,'2026-12-10T11:50:00Z','締切2分前に、最新のオッズで決め直した');assert.equal(x.fails,0);
+});
 test('自動取得：取れないページは2・4・8分…と間をあけて取り直す（一覧も同じ）',async()=>{
   let down=true;
   const S=setup(url=>url.includes('/kaisai/')?(down?500:IDX):url.includes('/racedetail/')?(down?404:CARD):404);

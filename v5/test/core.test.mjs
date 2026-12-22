@@ -850,6 +850,8 @@ test('変えたことの確かめ：買っていないレースは数えない�
   assert.equal(L.judgePost({...V,prev:{...L.pol,ptsMax:[2,2,2,2,2]},value:L.pol,byVersion:undefined}).state,'違いなし','今の買い方で効かない変数は「違いなし」');
   assert.equal(L.judgePost({...V,byVersion:undefined,prev:structuredClone(L.pol)}).state,'比べられない');
   assert.equal(L.judgePost({...V,value:{...L.pol,ptsCap:5},prev:{...L.pol,ptsCap:3}}).state,'比べられない','そのあと別の値に変えたもの');
+  // 6.20.0：もう使わない値（来やすい順）に変えた昔の変更は、今の選び方の変更とみなさない（前は「帯」と比べて、悪ければ「帯」へ戻していた）
+  assert.equal(L.judgePost({...V,byVersion:undefined,change:'買い目の選び方の既定の変更（Ver.6.8.2）：荒れのレースは帯を問わず「来やすい順に3点」（利用者の指示：的中優先。記録94Rで的中28→32）',value:{...L.pol,pickMode:'来やすい順'},prev:{...L.pol,pickMode:'帯'}}).state,'比べられない','とっくに変わった変更');
   // 前の数え方で済ませた分は、1回だけ数え直す
   const st=structuredClone(L.state);st.loop.applied=st.loop.applied.filter(x=>x!=='6.17.0-数え直し');st.loop.post=[{...V,done:true,ok:true,n:20,prev:{...L.pol,ptsCap:3},value:structuredClone(L.pol)}];
   const r=new System(st,{now});assert.equal(r.state.loop.post[0].done,false);assert.ok(r.state.loop.metaLog.some(m=>/数え直す/.test(m.text)));
