@@ -1,0 +1,78 @@
+// 画面（6.16.0）：記録が無くても・あっても、自動取得が切でも入でも、5つのタブが止まらずに描けるか。折りたたみの中身も全部作ってみる。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {System,emptyState} from '../core/system.mjs';
+import {screen} from './dom.mjs';
+const pages=JSON.parse(fs.readFileSync(new URL('./fixtures/pages.json',import.meta.url)));
+const TABS=['yoso','kekka','seiseki','gakushu','hozon'];
+let turn=0;
+// 画面を1つ開く。mode：'server'＝ターマックス、''＝この画面のみ
+async function open({mode='',summary=null,state=null,read=true}={}){
+  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));
+  const query=scr.document.querySelector;scr.document.querySelector=s=>{const m=/meta\[name="([\w-]+)"\]/.exec(s);return m?{content:m[1]==='keirin-mode'?mode:'印'}:query(s)};
+  const keep={},put=(k,v)=>{keep[k]=Object.getOwnPropertyDescriptor(globalThis,k);Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true})},timers=[];
+  put('document',scr.document);put('Node',scr.Node);put('window',{addEventListener(){}});put('scrollTo',()=>{});
+  put('localStorage',{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)});
+  put('setInterval',(f,ms)=>{timers.push({f,ms});return 0});
+  put('fetch',async()=>({ok:true,json:async()=>structuredClone(summary)}));
+  await import('../app/app.mjs?'+(++turn));await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  const {main,tabs,status,ver}=scr.ids;
+  return {scr,main,status,ver,store,timers,
+    go(t){tabs.onclick({target:tabs.children.find(b=>b.dataset.tab===t)});return main.textContent},
+    find:text=>[...main.walk()].find(x=>x.tagName==='BUTTON'&&x.textContent.includes(text)),
+    close(){for(const [k,d] of Object.entries(keep)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k]}}};
+}
+const allTabs=a=>Object.fromEntries(TABS.map(t=>{a.go(t);a.scr.openAll(a.main);return [t,{text:a.main.textContent,folds:[...a.main.walk()].filter(x=>x.tagName==='DETAILS'&&x.open).length}]}));
+const clean=text=>assert.doesNotMatch(text,/undefined|NaN|\[object|null/,'中身の無い言葉が画面に出ていない');
+
+test('画面：記録が無くても、5つのタブを描ける',async()=>{
+  const a=await open();
+  try{assert.equal(a.status.textContent,'自動取得は切れています');assert.match(a.ver.textContent,/^Ver\.\d+\.\d+\.\d+$/);
+    const T=allTabs(a);for(const t of TABS)clean(T[t].text);
+    assert.match(T.yoso.text,/買うレースはありません/);assert.match(T.yoso.text,/3連複/);assert.match(T.kekka.text,/まだありません/);assert.match(T.seiseki.text,/まだありません/);assert.match(T.hozon.text,/書き出す/)}
+  finally{a.close()}
+});
+test('画面：記録があるとき（結果待ち・的中・外れ）と、自動取得の入・切',async()=>{
+  let clock='2026-12-14T00:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock,weather:async()=>({sky:'晴',wind:3.2,source:'試験'})});
+  const at=(p,m)=>new Date(Date.parse(p.close)+m*60e3).toISOString(),order=[...pages].sort((a,b)=>Date.parse(a.close)-Date.parse(b.close)),last=order.at(-1);
+  // 結果の出たレース（1つは予想の組を当たりにする）と、締切前のレース
+  for(const [i,p] of order.slice(0,-1).entries()){clock=at(p,-20);const r=await sys.paste(p.card+'\n'+p.odds),v=r.items[0].race;clock=at(p,20);
+    sys.append('result',{id:p.id,result:{kind:'normal',k:v.tickets.length&&i%2===0?v.tickets[0].k:p.k,pay:p.pay,at:clock,officialClose:p.close,finish:p.k.split('-').map(Number)}});sys.rebuild()}
+  clock=at(last,-30);await sys.paste(last.card+'\n'+last.odds);
+  // どの区分でも買い目の出る画面を確かめるため、締切前のレースに買い目を持たせる
+  const S=sys.summary(),wait=S.pending.find(v=>v.id===last.id);assert.ok(wait,'締切前のレースがある');
+  // 自動取得が入のときは締切の時刻が分かり、貼り付けでは分からないことがある
+  if(!wait.tickets.length)Object.assign(wait,{outOfScope:false,type:'荒れ',stake:200,pAny:.08,tickets:[{k:'1-2-3',odds:24.5,pc:.031},{k:'2-4-7',odds:31.2,pc:.02}]});
+  const base={server:{mode:'ターマックス',loopMs:20000,loopLast:300,stops:[{from:at(last,-300),to:at(last,-200),min:100,how:'終了の記録なし（スマホに止められた可能性）'}],denied:{count:1,last:clock,reason:'合言葉なし'}},backup:{driveReady:true,folder:'試験',shared:true,files:[{where:'x',name:'y',at:clock,count:99999,size:3e6,label:'スマホの中'}]},update:{available:true,latest:'9.9.9'}};
+  const F=enabled=>({cfg:{enabled,notify:true,leadFirst:60,leadLast:5,gapMs:3000,dailyMax:1500},site:'楽天Kドリームス',today:{races:3,withClose:3,predicted:1,results:0},next:{at:clock,race:last.venue+last.round+'R'},nextFirst:null,fill:{left:4,failed:0},count:{n:12},errors:[{at:clock,text:'試験の失敗'}],events:[{at:clock,kind:'予想',text:'試験'}],cross:{n:2,same:2}});
+  for(const enabled of [true,false]){
+    const sum={...structuredClone(S),...base,fetch:F(enabled)};for(const v of [...sum.pending,...sum.races])if(v.id===last.id)Object.assign(v,structuredClone(wait),enabled?{close:last.close,closeBasis:'公式',before:30}:{close:null,before:null});
+    const a=await open({mode:'server',summary:sum});
+    try{assert.equal(a.status.textContent,enabled?'自動で動いています':'自動取得は切れています');
+      const T=allTabs(a);for(const t of TABS){clean(T[t].text);assert.ok(T[t].folds>=1,t+'の折りたたみ')}
+      assert.match(T.yoso.text,/次に買うレース/);assert.ok(T.yoso.text.includes(last.venue+' '+last.round+'R'));assert.match(T.yoso.text,/点で\d+円/);assert.match(T.yoso.text,/約\d+回に1回/);
+      assert.match(T.yoso.text,/新しい版（Ver\.9\.9\.9）/);
+      if(enabled){assert.match(T.yoso.text,/試験の失敗/);assert.match(T.yoso.text,/に、最新のオッズで買い目を決め直します/);assert.match(T.yoso.text,/サーバーが止まっていました/)}
+      assert.match(T.gakushu.text,/①必要なもの/);assert.match(T.gakushu.text,/⑥メタループ/);assert.match(T.hozon.text,/異常なし/);assert.match(T.hozon.text,/この控えから戻す/);
+      // 開いた折りたたみは、描き直しても開いたまま（30秒ごとの描き直しで閉じない）
+      a.go('hozon');const open1=[...a.main.walk()].filter(x=>x.tagName==='DETAILS'&&x.open).length;assert.ok(open1>=2);
+      // 1秒ごとの動き（締切までの残り）でも止まらない
+      a.go('yoso');for(const t of a.timers)if(t.ms===1000)t.f();assert.match(a.main.textContent,enabled?/あと\d+(分|時間|:)/:/締切 不明/)}
+    finally{a.close()}
+  }
+});
+test('画面：はじめて開いた時は使い方が開いていて、「読みました」で閉じる',async()=>{
+  const a=await open({read:false});
+  try{a.go('yoso');const b=a.find('読みました');assert.ok(b);b.click();assert.equal(a.store.get('keirin-guide'),'1');assert.equal(a.find('読みました'),undefined)}
+  finally{a.close()}
+});
+test('画面：色と書体は決まったものだけを使い、部品のファイルがそろっている',()=>{
+  const dir=new URL('../app/',import.meta.url),css=fs.readFileSync(new URL('app.css',dir),'utf8'),html=fs.readFileSync(new URL('index.html',dir),'utf8');
+  for(const m of css.matchAll(/url\(([^)]+)\)/g))assert.ok(fs.existsSync(new URL(m[1],dir)),m[1]);
+  for(const m of html.matchAll(/(?:href|src)="([^"#]+)"/g))assert.ok(fs.existsSync(new URL(m[1],dir)),m[1]);
+  assert.ok(fs.existsSync(new URL('fonts/OFL.txt',dir)),'書体の使用許諾を添える');
+  assert.doesNotMatch(html,/style=|<script>|onclick=/,'画面に直に書いた見た目や命令は、安全の決まりで動かない');
+  const names=[...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(m=>m[1]))],defined=new Set([...css.matchAll(/(--[\w-]+):/g)].map(m=>m[1]));
+  assert.deepEqual(names.filter(n=>!defined.has(n)),[],'決めていない色の名前を使っていない');
+});

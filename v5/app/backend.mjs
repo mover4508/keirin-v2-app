@@ -35,7 +35,7 @@ export async function connect(){
   let sys;
   try{const raw=localStorage.getItem(KEY);sys=raw?new System(JSON.parse(raw),{weather:forecast}):new System(emptyState(),{weather:forecast})}
   catch{sys=new System(emptyState(),{weather:forecast})}
-  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(sys.state))}catch(e){throw Error('この端末の保存領域がいっぱいです。保存タブから書き出してください。')}};
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(sys.state))}catch(e){throw Error('この端末の保存領域がいっぱいです。設定タブから書き出してください。')}};
   const sum=()=>({...sys.summary(),backup:{local:null,drive:null,driveReady:false},server:{mode:'この画面のみ',loopMs:15000}});
   setInterval(()=>{if(document.visibilityState!=='visible')return;try{const n=sys.state.events.length;sys.exploreOnce();save();if(sys.state.events.length>n)window.dispatchEvent(new Event('keirin-changed'))}catch{}},15000);
   return {mode:'local',

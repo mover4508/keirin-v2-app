@@ -236,10 +236,12 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   function status(){
     const sys=getSys(),list=Object.values(st.races),day=jstDay(now()),today=list.filter(x=>x.date===day);
-    const next=jobs()[0]||null,upcoming=today.filter(x=>x.close&&Date.parse(x.close)>Date.parse(now())&&!x.predAt).map(x=>Date.parse(x.close)-st.cfg.leadFirst*60e3).sort((a,b)=>a-b)[0];
+    const next=jobs()[0]||null,yet=today.filter(x=>x.close&&Date.parse(x.close)>Date.parse(now())&&!x.predAt).sort((a,b)=>Date.parse(a.close)-Date.parse(b.close)),upcoming=yet.length?Date.parse(yet[0].close)-st.cfg.leadFirst*60e3:null;
     return {cfg:st.cfg,last:st.last,pausedUntil:st.pausedUntil,count:st.count,site:K.SITE,
       today:{races:today.length,withClose:today.filter(x=>x.close).length,predicted:today.filter(x=>sys.races.get(x.id)?.frozen).length,results:list.filter(x=>sys.races.get(x.id)?.result&&x.resultAt).length,skipped:today.filter(x=>x.skip).length},
       next:next?{kind:next.kind,at:new Date(Math.max(next.due,Date.parse(now()))).toISOString(),race:next.x.venue+next.x.round+'R'}:upcoming?{kind:'first',at:new Date(upcoming).toISOString()}:null,
+      // 次に予想するレース（6.16.0。予想タブのいちばん上に「次の予想は◯時◯分」と出す）
+      nextFirst:yet.length?{at:new Date(Math.max(upcoming,Date.parse(now()))).toISOString(),race:yet[0].venue+yet[0].round+'R',left:yet.length}:null,
       fill:{left:fills().length,failed:Object.values(st.fill||{}).filter(f=>f.n>=FILL.tries).length},
       events:st.events.slice(0,12),errors:st.errors.filter(e=>Date.parse(now())-Date.parse(e.at)<2*864e5).slice(0,5),cross:st.cross||null,busy};
   }

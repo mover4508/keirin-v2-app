@@ -3,29 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#15110e">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef2f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1728" media="(prefers-color-scheme: dark)">
 <meta name="keirin-token" content="__KEIRIN_TOKEN__">
 <meta name="keirin-mode" content="__KEIRIN_MODE__">
 <title>競輪予想 Ver.6</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/seed-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/seed-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 <script type="module" src="app.mjs"></script>
 </head>
 <body>
 <header class="head">
-  <div class="ichimatsu" aria-hidden="true"></div>
-  <h1><span class="kan">競輪予想</span><span class="ver">Ver.6</span></h1>
+  <h1>競輪予想<small id="ver">Ver.6</small></h1>
   <p id="status" class="status">起動中…</p>
 </header>
-<nav class="tabs" id="tabs">
-  <button data-tab="yoso" class="on">予想</button>
-  <button data-tab="kekka">結果</button>
-  <button data-tab="seiseki">成績</button>
-  <button data-tab="gakushu">学習</button>
-  <button data-tab="hozon">保存</button>
-</nav>
 <main id="main"></main>
-<div id="toast" class="toast" hidden></div>
+<nav class="tabs" id="tabs" aria-label="画面の切り替え">
+  <button type="button" data-tab="yoso" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16v3a2 2 0 0 0 0 3.9v3H4v-3a2 2 0 0 0 0-3.900z"/><path d="M14.500 7.500v1.600M14.500 11.700v1.500M14.500 15.800v1.600"/></svg><span>予想</span></button>
+  <button type="button" data-tab="kekka"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4"/><path d="M6 4.500h12.500l-2.600 4.250 2.600 4.250H6"/></svg><span>結果</span></button>
+  <button type="button" data-tab="seiseki"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M5 15.500l4.500-5 3.500 3 6-7.500"/></svg><span>成績</span></button>
+  <button type="button" data-tab="gakushu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 0 1-13.200 4.900"/><path d="M4.500 12a7.500 7.500 0 0 1 13.200-4.900"/><path d="M18.300 3.500v3.900h-3.900M5.700 20.500v-3.900h3.900"/></svg><span>学習</span></button>
+  <button type="button" data-tab="hozon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17.500 7H20M4 17h2.500M11 17h9"/><circle cx="15.200" cy="7" r="2.300"/><circle cx="8.800" cy="17" r="2.300"/></svg><span>設定</span></button>
+</nav>
+<div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
