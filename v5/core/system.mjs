@@ -7,7 +7,7 @@ import {readCard} from './card.mjs';
 import {ridersFrom,oddsFrom,key as comboKey} from './text.mjs';
 import {sourceText,SITE} from './kdreams.mjs';
 import {fromV4} from './import.mjs';
-import {replay,predict,settled,timeOf,relTable,newBrain,copyBrain,learnOne,sortRaces} from './brain.mjs';
+import {replay,predict,settled,timeOf,relTable,newBrain,copyBrain,learnOne,sortRaces,lossSteps} from './brain.mjs';
 import {VT_SETTINGS,YARDSTICK,CAL_BINS,poolFor,cutsOf,labelOf,vtSettle,LABELS,aucOf} from './anaband.mjs';
 import {defaults,engines,withDefaults,engineName} from './engines.mjs';
 import {grid} from './meta.mjs';
@@ -16,7 +16,6 @@ import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,binomUpper} from './stats.mjs';
 import {policyOutcome,wealthMax} from './explore.mjs';
 import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,KIND,LOOP_DEFAULTS} from './loop.mjs';
-import {lossOf} from './brain.mjs';
 import {Yard,checkYard} from './yard.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
@@ -244,16 +243,18 @@ export class System{
   //  6.18.0：締切前と締切後の3連単のオッズがそろったレースがたまれば、見込みの回収率（yard.mjs）で比べる。実際の払戻で比べるより、ずっと早く分かる。
   //   まだ足りないときは実際の払戻で比べる。穴の組はめったに当たらないので、片方だけが当たったレースが8件たまるまでは判定しない（当たり1〜2回の運で決めないため）
   //  決めた件数（looks）のときだけ判定する。何度も見る分だけ、1回ごとの基準を厳しくする
-  judgePost(a,peek=false){
+  //  重い計算は少しずつ進める（judgeSteps。6.21.0。スマホで数秒かかり、その間は画面が止まるため）
+  judgePost(a,peek=false){const g=this.judgeSteps(a,peek);let y;while(!(y=g.next()).done);return y.value}
+  *judgeSteps(a,peek=false){
     const P=loopParams(this.state.loop.params),all=[...this.races.values()].filter(settled),fresh=all.filter(r=>(this.resultSeq.get(r.id)||0)>a.since).map(r=>r.id);
     const at=(looks,n,by)=>{const look=[...looks].reverse().find(x=>n>=x)||0,seen=a.lookBy===by?a.look||0:0;return {look,next:looks.find(x=>x>n)||null,last:look===looks.at(-1),skip:peek||look<=seen}};
     const say=(better,worse,looks,last)=>worse<P.postP/looks.length?'悪い':better<P.postP/looks.length?'良い':last?'差は偶然の範囲':'確かめ中',out=(state,x)=>({state,done:state!=='確かめ中',...x});
     // 予想の変更：予想の外れ具合で比べる（全部のレースが材料になるので、件数は3倍で見る）
     if(a.kind==='model'){const looks=P.postLooks.map(x=>3*x),n=fresh.length,T=at(looks,n,'外れ具合'),x={n,next:T.next,by:'外れ具合',look:T.look,prev:a.prev};if(T.skip)return {...x,state:'確かめ中',done:false};
-      const s=measureModel(lossOf(all,a.prev),this.brain.loss,fresh);return out(s.same?'違いなし':say(s.p,s.pWorse,looks,T.last),x)}
+      const before=yield* lossSteps(this.frozenRaces(),a.prev),s=measureModel(before,this.brain.loss,fresh);return out(s.same?'違いなし':say(s.p,s.pWorse,looks,T.last),x)}
     // 買う側の見込みの変更（6.21.0）：前の変数で選び直した組と、見込みの回収率で比べる
     if(a.kind==='buy'){const ids=evalIds(this,a.since),n=ids.length,T=at(P.postEV,n,'見込み'),x={n,next:T.next,by:'見込み',look:T.look,prev:a.prev};if(T.skip||n<P.postEV[0])return {...x,state:'確かめ中',done:false};
-      const g=measureBuy(this,a.prev,ids);let y;while(!(y=g.next()).done);const E=y.value;return out(E.same?'違いなし':say(E.pWorse,E.p,P.postEV,T.last),{...x,was:{stake:E.stake[1],back:E.ev[1]},now:{stake:E.stake[0],back:E.ev[0]}})}
+      const E=yield* measureBuy(this,a.prev,ids);return out(E.same?'違いなし':say(E.pWorse,E.p,P.postEV,T.last),{...x,was:{stake:E.stake[1],back:E.ev[1]},now:{stake:E.stake[0],back:E.ev[0]}})}
     // 買い方の変更：変えた変数だけを前の値に戻した買い方と比べる（ほかの変数は今の値）
     const key=DEFAULT_CHANGES.find(c=>c.id===a.byVersion||c.change===a.change)?.key,same=(x,y)=>canonical(withPolicyDefaults(x))===canonical(withPolicyDefaults(y));
     const prev=withPolicyDefaults(key?{...this.pol,[key]:structuredClone(a.prev?.[key])}:a.prev);

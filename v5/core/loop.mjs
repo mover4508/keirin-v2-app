@@ -83,7 +83,7 @@ export function* roundSteps(sys){
   const L=sys.state.loop,P=L.params=loopParams(L.params),ids=[...sys.races.values()].filter(settled).map(r=>r.id);
   L.rounds++;refillWealth(P,ids.length);
   if(ids.length<5){L.rounds--;return {rest:true,text:'結果のあるレースが'+ids.length+'件なので、まだ比べられません'}}
-  const done=postCheck(sys);if(done)return done;
+  const done=yield* postCheck(sys);if(done)return done;
   const t=yield* judgeTrials(sys);if(t)return t;
   for(const kind of ['policy','buy','model']){const e=yield* scan(sys,kind);if(e)return e}
   L.rounds--;return {rest:true};
@@ -91,10 +91,10 @@ export function* roundSteps(sys){
 
 // 使い始めた案・版の更新で変えた既定が、変えた後の新しい結果でも前より良いか。悪いと分かったら、すぐ前の値に戻す
 export const isVersionPost=a=>!!a.byVersion||(!/^戻(す|した)：/.test(a.change||'')&&/既定の変更（Ver\./.test(a.change||''));
-function postCheck(sys){
+function* postCheck(sys){
   const L=sys.state.loop,P=L.params;
   for(const a of (L.post||[]).filter(a=>!a.done)){
-    if(a.checked===sys.learnSeq)continue;const J=sys.judgePost(a);a.checked=sys.learnSeq;a.n=J.n;if(J.look&&J.look!==a.look){a.look=J.look;a.lookBy=J.by}if(!J.done)continue;
+    const seq=sys.learnSeq;if(a.checked===seq)continue;const J=yield* sys.judgeSteps(a);a.checked=seq;a.n=J.n;if(J.look&&J.look!==a.look){a.look=J.look;a.lookBy=J.by}if(!J.done)continue;
     const ok=J.state!=='悪い';Object.assign(a,{done:true,ok,state:J.state,by:J.by,was:J.was,now:J.now});if(J.state==='比べられない')continue;
     // 採用の基準を動かすのは、ループ自身が使い始めた案の確かめだけ（版の更新で変えた既定は数えない）
     const D=(L.post||[]).filter(x=>x.done&&!isVersionPost(x)),bad=D.filter(x=>!x.ok).length,old=P.alpha;

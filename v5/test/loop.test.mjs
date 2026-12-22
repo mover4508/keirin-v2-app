@@ -206,7 +206,9 @@ test('前の版からの引き継ぎ（6.21.0）：前の物差しで調べた�
   // 予想の初めの値の変更は、後検証に登録する：変えた後の結果だけを数え、決めた件数がたまるまで判定しない。悪ければ前の値に戻せる
   const P=L.post.find(a=>a.byVersion==='6.21.0');assert.equal(P.kind,'model');assert.equal(P.since,x.state.events.length);assert.equal(P.prev.use.length,27);assert.deepEqual(P.prev.meta.stack,[]);assert.equal(canonical(P.value),canonical(x.cfg));
   const J=x.postChecks().find(a=>a.change===P.change);assert.equal(J.state,'確かめ中');assert.equal(J.n,0);assert.equal(J.need,150);assert.equal(J.by,'外れ具合');
-  {const c=make(world(40,{seed:15}));c.append('import',{from:'試験',races:world(170,{seed:16,from:40})});c.rebuild();const D={...P,since:c.state.events.length-1};const r=c.judgePost(D);assert.equal(r.n,170);assert.ok(['良い','悪い','確かめ中'].includes(r.state),r.state);assert.equal(r.look,150)}
+  {const c=make(world(40,{seed:15}));c.append('import',{from:'試験',races:world(170,{seed:16,from:40})});c.rebuild();const D={...P,since:c.state.events.length-1};const r=c.judgePost(D);assert.equal(r.n,170);assert.ok(['良い','悪い','確かめ中'].includes(r.state),r.state);assert.equal(r.look,150);
+    // 重い計算は、合間に画面や自動取得の仕事を通せるように、区切って進む
+    const g=c.judgeSteps(D);let k=0,y;while(!(y=g.next()).done)k++;assert.ok(k>40,'区切り '+k);assert.deepEqual(y.value,r)}
   L.scan.model={key:'z',rows:{}};const y=new System(JSON.parse(JSON.stringify(x.state)),{now:()=>T0});assert.ok(y.state.loop.scan.model,'2回目からは何もしない');
 });
 test('画面へ送る一覧は直近の14日分だけ。成績の集計は全部のレースで数える',()=>{
