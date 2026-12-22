@@ -254,7 +254,9 @@ test('並びの補い（6.15.0）：後から並び・着順を足す。買い�
   const cars=[1,2,3,4,5,6,7],str={1:6,2:5,3:4,4:3,5:2.5,6:1.5,7:1},pg=o=>closingOdds('<html><body>'+trioSection(cars,k=>k==='1-2-4'?o:20)+tanSection(str)+'</body></html>',cars);
   assert.deepEqual(sys.autoFill([{id,closing:pg(9.9)}])[0].added,[],'払戻（300円）と合わないオッズは足さない');
   assert.deepEqual(sys.autoFill([{id,closing:pg(3)}])[0].added,['締切後のオッズ']);assert.deepEqual(lacksOf(r()),[]);assert.equal(r().result.closing.odds['1-2-4'],3);assert.equal(r().result.pay,300);
-  const T=sys.tanCheck();assert.equal(T.n,1);assert.ok(Number.isFinite(T.mean));
+  // 比べの向き：プラスは「来た組を、3連単の方が高く見ていた」（6.21.0。前は向きが逆で、画面の文が入れ替わっていた）
+  const T=sys.tanCheck(),C=r().result.closing,ks=Object.keys(C.odds),sum=f=>ks.reduce((a,k)=>a+f(k),0),fk=1/C.odds['1-2-4']/sum(k=>1/C.odds[k]),tk3=C.p['1-2-4']/sum(k=>C.p[k]);
+  assert.equal(T.n,1);assert.ok(Math.abs(T.mean-Math.log(tk3/fk))<1e-3,T.mean+' '+Math.log(tk3/fk));assert.equal(T.mean>0,tk3>fk);
   // 書き出して戻しても同じ。補いの前の控えに今の記録を足し合わせても残る
   const ex=JSON.parse(JSON.stringify(sys.exportJSON())),back=System.restore(ex,{now:()=>clock});assert.deepEqual(back.races.get(id).groups,G);
   const before={...ex,events:ex.events.filter(e=>e.type!=='fill')},other=await (async()=>{const x=System.restore(before,{now:()=>clock});return x})();
@@ -320,5 +322,5 @@ test('3連単で割安な組を選ぶ：帯（穴）の中から、来やすさ�
   const far=decide({...ctx,odds:odds.map((x,i)=>keys[i]==='5-6-7'?900:x)},Float64Array.from(q,(x,i)=>keys[i]==='5-6-7'?.2:x),'荒れ',pol);assert.ok(!far.tickets.some(t=>t.k==='5-6-7'),'高すぎるオッズの組は選ばない');
   // 結果が出たら、割安な順と前の選び方を、見込みと実績で比べる
   clock='2026-12-10T12:10:00Z';sys.autoResult(id,parseResult(RES));const K=sys.rankCompare();assert.equal(K.races,1);assert.equal(K.rows.length,2);
-  const S=sys.summary();assert.equal(S.learning.comb.nTan,1);assert.ok(S.learning.comb.c>0);
+  const S=sys.summary();assert.equal(S.learning.kau.plain.n,1);assert.ok(S.learning.kau.tan.c>0);
 });

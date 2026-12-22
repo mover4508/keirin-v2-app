@@ -44,16 +44,14 @@ export const policyDefaults=Object.freeze({
   // 購入する区分（利用者の運用、2026-12-19「荒れ専門運用」）：この区分のレースだけ購入候補を出す。ほかの区分も予想・並行記録・学習はする。
   // 利用者が決める運用なので、学習のループは動かさない。見送りなしは、購入する区分のレースに当てはまる
   buyTypes:['荒れ'],
-  // 買い目の選び方（6.8.2、利用者の指示「的中しないことには始まらない」）：
-  //  '来やすい順'＝帯を問わず、買うための確率の高い順に点数の上限まで（的中を最優先）。'帯'＝区分ごとの帯の中から、市場より有利な組を自信度に合わせた点数
+  // 買い目の選び方：'帯で来やすい順'＝買う帯の配当の組から、帯の中の並べ方の順に点数の上限まで。'帯'＝買う帯の中から、市場より有利な組を自信度に合わせた点数。
+  //  6.8.2〜6.14.0にあった '来やすい順'（帯を問わず、確率の高い順）は、利用者の運用「区分通り」で選ばれなくなったので、6.21.0 で消した
   //  記録（荒れの区分94R、各レースより前の結果だけ）：帯（今）的中28・回収率77.2％ → 来やすい順に3点 的中32・76.7％（前半・後半とも16）。学習のループが結果で直す
   // 6.13.0 '帯で来やすい順'＝区分ごとに買う帯（buyBand。荒れの区分は「標準」＝中穴の配当）の組の中から、帯の中の並べ方（初めは予想の確率）の順に点数の上限まで。
   //  利用者の指示（2026-12-21）「予想されているオッズや配当は、穴や大穴、荒れではない」「的中率よりも回収率を最重視」→ 回収率で選ぶ（利用者の選択）。
   //  記録の再現（荒れの区分107R、各レースより前の結果だけ。1点100円）：来やすい順3点 的中48・回収率94% ／ 穴（荒れの配当）だけ3点 的中7・48% ／
   //  中穴（標準の配当）3点 的中36・99% ／ 中穴2点 的中28・109%（前半114%・後半103%）。50通りの中で最も良かった値なので、後検証で確かめる。学習のループは回収率で帯・点数・選び方を直す
   pickMode:'帯で来やすい順',
-  // 来やすい順のときの取りガミ防止のしかた（6.8.3）：'最大'＝取りガミにならない組の中で当たる確率が最大になる点数と組、'減らす'＝上位から点数を減らす（前の版）
-  gamiPick:'減らす',
   // ①区分の割合（6.7.0で共通にした）：堅め｜標準、標準｜荒れの境目を、並べたときの割合で決める。
   // 区分（1番人気の配当などを並べる）・結果（払戻を並べる）・買う帯（払戻の見込み）は同じ割合で分ける（利用者の指示：区分の割合・オッズ・配当の関係をしっかり組み込む）。
   // 例：[1/3,2/3]なら、区分も結果も3分の1ずつ。学習のループはこの1つの割合を動かす
@@ -86,7 +84,7 @@ export function addDrift(pools,votes,samples){for(const v of samples)for(const k
 // 見送りなし（利用者の決まり、6.6.0）：前の版の値に「見送り」や下限0があっても、区分と同じ帯・下限1点に読み替える
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
   // 6.15.0 買う帯は区分通り（利用者の運用）：前の版の採用や検証中の案の値も、この形にそろえる。帯を問わない「来やすい順」は「帯で来やすい順」に
-  x.buyBand={堅め:'堅め',標準:'標準',荒れ:'荒れ'};if(x.pickMode==='来やすい順')x.pickMode='帯で来やすい順';
+  x.buyBand={堅め:'堅め',標準:'標準',荒れ:'荒れ'};if(x.pickMode==='来やすい順')x.pickMode='帯で来やすい順';delete x.gamiPick; // 帯を問わない選び方と、その取りガミ防止のしかたは 6.21.0 で消した
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));
   // 購入する区分（6.8.0）：区分でない値は外す。空なら荒れ（利用者の運用）
   x.buyTypes=Array.isArray(x.buyTypes)?x.buyTypes.filter(t=>['堅め','標準','荒れ'].includes(t)):['荒れ'];if(!x.buyTypes.length)x.buyTypes=['荒れ'];
@@ -154,24 +152,8 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const value=pol.rankBasis==='割安'&&!!ctx.p3;
   // 払戻の見込み（円）：3連単があれば締切のオッズの見込み（closing.mjs）、無ければ今のオッズ×これまでの下がり方のまん中
   const payAt=i=>100*(ctx.oc?ctx.oc[i]:ctx.odds[i]*(ctx.dmed||1));
-  const by=value?q.map((p,i)=>p*payAt(i)/100):pol.rankBasis==='市場'?ctx.pm:pol.rankBasis==='補正'?pc:pol.rankBasis==='期待値'?pc.map((p,i)=>p*ctx.odds[i]*(ctx.dmed||1)):q;
+  const by=value?q.map((p,i)=>p*payAt(i)/100*(ctx.honest||1)):pol.rankBasis==='市場'?ctx.pm:pol.rankBasis==='補正'?pc:pol.rankBasis==='期待値'?pc.map((p,i)=>p*ctx.odds[i]*(ctx.dmed||1)):q;
   let idx;
-  // 的中優先（6.8.2）：帯を問わず、買うための確率の高い順に上限まで（取りガミ防止は同じ）
-  if(pol.pickMode==='来やすい順'){
-    const W=Math.max(1,toPts(pol.ptsCap,3)),all=[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a]);let pick=all.slice(0,W);
-    if(pol.gamiPick==='最大'){
-      // 6.8.3：点数k（上限〜1）ごとに、取りガミにならない組（オッズ×下がり＞k）の中から来やすい順にk点を取り、当たる確率の合計が最も高いkにする。
-      // 前は上位3組から点数を減らすだけで、オッズの低い組が1つあると2点になっていた（12/19 の荒れのレースはすべて2点）
-      let best=-1,bp=null;for(let k=W;k>=1;k--){const c=all.filter(i=>ctx.odds[i]*drift>k).slice(0,k);if(c.length<k)continue;const p=c.reduce((s,i)=>s+q[i],0);if(p>best+1e-12){best=p;bp=c}}
-      pick=bp||[all[0]];
-    }else{
-      for(let k=pick.length;k>=1;k--){const g=pick.filter(i=>ctx.odds[i]*drift>k);if(g.length>=k||k===1){pick=(g.length?g:pick).slice(0,k);break}}
-      if(pick.length===1&&!(ctx.odds[pick[0]]*drift>1)){const alt=all.find(i=>ctx.odds[i]*drift>1);if(alt!=null)pick=[alt]}
-    }
-    const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
-    return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
-      expected:Math.round(pick.reduce((s,i)=>s+q[i]*payAt(i),0)),stake:100*pick.length,candidates:all.length,drift,band:null,mode:'来やすい順'};
-  }
   // 6.13.0 帯で来やすい順：区分ごとに買う帯（buyBand）の配当（払戻の見込み＝オッズ×締切までの下がりが、結果の3等分のどこに入るか）の組を、帯の中の並べ方の順に点数の上限まで。
   // 帯に組が無いとき（境目がまだ無い・帯に当てはまる組が無い）は、人気順の確率の帯で選ぶ。取りガミ防止は同じ
   if(pol.pickMode==='帯で来やすい順'){
@@ -224,7 +206,7 @@ export function starValues(dec,L){
   if(!idx.length)return {有利さ:dec.edge||0,期待値:0,当たる確率:0};
   // 3連単があるレースでは、買うための確率（3連単を含む）で期待値を出す（6.17.0）
   const pc=L.p3&&L.qc?L.qc:calProbs(L.pm,L.gamma||1),dm=L.dmed||1;
-  return {有利さ:dec.edge,期待値:idx.reduce((a,i)=>a+pc[i]*(L.oc?L.oc[i]:L.odds[i]*dm),0)/idx.length,当たる確率:idx.reduce((a,i)=>a+pc[i],0)};
+  return {有利さ:dec.edge,期待値:(L.p3&&L.honest||1)*idx.reduce((a,i)=>a+pc[i]*(L.oc?L.oc[i]:L.odds[i]*dm),0)/idx.length,当たる確率:idx.reduce((a,i)=>a+pc[i],0)};
 }
 export function stars(edge,history,q=[.2,.4,.6,.8],min=10,init=[.9,1,1.15,1.3],basis='有利さ'){
   if(history.length<min)return basis==='有利さ'?1+init.filter(x=>edge>=x).length:3;

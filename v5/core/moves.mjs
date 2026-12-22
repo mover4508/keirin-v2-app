@@ -38,18 +38,24 @@ export function modelMoves(cfg,W={}){
   scale('stat.lam2','統計の模型の2段目（ラインの結びつき）の事前の強さ',c.stat.lam2,(x,v)=>{x.stat.lam2=v});
   scale('stat.lamT','統計の模型の確率の鋭さの事前の強さ',c.stat.lamT,(x,v)=>{x.stat.lamT=v});
   put('stat.depth','統計の模型が使う着順 '+(c.stat.depth>=9?'全部→上位3着':'上位'+c.stat.depth+'着→全部'),x=>{x.stat.depth=c.stat.depth>=9?3:99});
-  // 買うための確率（予想・3連複・3連単の合わせ方）
-  scale('comb.lam','買うための確率の事前の強さ',c.comb.lam,(x,v)=>{x.comb.lam=v});
-  for(const [d,v] of [['+',sig(c.comb.tan+.2)],['-',sig(c.comb.tan-.2)]])if(v>=0)put('comb.tan'+d,'3連単のオッズをどれだけ使うかの初めの値 '+c.comb.tan+'→'+v,x=>{x.comb.tan=v});
-  scale('comb.tanK','3連単のオッズを半分信じる票数',c.comb.tanK,(x,v)=>{x.comb.tanK=v});
   // メタループ
   const m={...grid,...c.meta},list=a=>a.join('・');
   for(const k of SCOPES){const on=m.scope.includes(k);if(on&&m.scope.length<2)continue;put('scope.'+k,'学習者の分け方'+(on?'から「'+k+'」を外す':'に「'+k+'」を戻す'),x=>{x.meta.scope=on?m.scope.filter(s=>s!==k):[...m.scope,k]})}
-  for(const [k,label] of [['eta','直す速さ'],['sharp','確信の強さの候補'],['mix','まとめ役の直す速さ']]){const f=w('meta.'+k);
+  for(const [k,label] of [['stack','まとめて学ぶ強さ'],['eta','少しずつ直す速さ'],['sharp','確信の強さの候補'],['mix','まとめ役の直す速さ']]){const f=w('meta.'+k);
     for(const [d,v] of [['+',m[k].map(x=>sig(x*f))],['-',m[k].map(x=>sig(x/f))]])put('meta.'+k+d,label+' '+list(m[k])+'→'+list(v),x=>{x.meta[k]=v})}
   scale('meta.share','信じなくなった学習者へ戻す割合',m.share,(x,v)=>{x.meta.share=v},v=>v>0&&v<1);
   scale('meta.floor','確率の下限',m.floor,(x,v)=>{x.meta.floor=v},v=>v>0&&v<1/engines.length);
   scale('meta.levelEvery','メタループの段を増やす間隔（R）',m.levelEvery,(x,v)=>{x.meta.levelEvery=Math.round(v)},v=>v>=1);
+  return out;
+}
+
+// 買う側の見込みの案（6.21.0で予想の案から分けた）：締切のオッズと来やすさを見込む変数（cfg.comb）。予想には関わらないので、買い方の案と同じ「見込みの回収率」で比べる。値は cfg.comb だけ
+export function buyMoves(comb,W={}){
+  const c=withDefaults({comb}).comb,out=[],put=(id,change,ch)=>out.push({id,change,value:{...structuredClone(c),...ch}});
+  const scale=(k,label)=>{const id='comb.'+k,f=W[id]??widthOf(id);for(const [d,v] of [['+',sig(c[k]*f)],['-',sig(c[k]/f)]])if(v!==c[k]&&v>0)put(id+d,label+' '+c[k].toLocaleString('ja-JP')+'→'+v.toLocaleString('ja-JP'),{[k]:v})};
+  scale('own','自分の予想の重みを0に寄せる強さ');scale('lam','3連複と3連単をどれだけ信じるかの、初めの値の強さ');scale('tanK','3連単のオッズを半分信じる票数');scale('flowLam','締切までの動き方の、初めの値の強さ（レース何件分）');scale('flowTop','締切までの動き方を学ぶのに使う組の、オッズの上');
+  for(const d of [.25,-.25]){const v=sig(c.flowPow+d);if(v>=0)put('comb.flowPow'+(d>0?'+':'-'),'締切までの動き方を、人気の組にどれだけ合わせるか '+c.flowPow+'→'+v,{flowPow:v})}
+  for(const [k,label] of [['fuku','締切5分前からの3連複'],['tan3','締切5分前からの3連単'],['fukuFar','1時間前からの3連複'],['tan3Far','1時間前からの3連単']])[['人気の分',.05],['割安の分',.1]].forEach(([part,d],i)=>{for(const [m,v] of [['+',sig(c[k][i]+d)],['-',sig(c[k][i]-d)]])put('comb.'+k+i+m,label+'の動き（'+part+'）の初めの値 '+c[k][i]+'→'+v,{[k]:c[k].map((x,j)=>j===i?v:x)})});
   return out;
 }
 

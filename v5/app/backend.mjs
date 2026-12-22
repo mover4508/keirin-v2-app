@@ -5,17 +5,24 @@ import {join,isRecord,SET} from '../core/hikae.mjs';
 
 const meta=n=>document.querySelector('meta[name="'+n+'"]')?.content||'';
 
+// 鍵（合言葉）をしまう所（6.21.0）：このブラウザの中だけ。サーバーは、しまい終えた知らせを受けると、画面のページに鍵を入れなくなる
+const KEY='keirin-key',locker={get(){try{return localStorage.getItem(KEY)||''}catch{return ''}},put(v){try{localStorage.setItem(KEY,v);return localStorage.getItem(KEY)===v}catch{return false}}};
+// 開けなかったとき（6.21.0）：数秒おきに確かめて、サーバーが動き出すか、鍵つきのページが来たら、自分で開き直す
+export function comeBack(e){const look=async()=>{try{const r=await fetch('./',{cache:'no-store'});if(r.ok&&(e.cut||/"keirin-token" content="[0-9a-f]/.test(await r.text()))){location.reload();return}}catch{}setTimeout(look,3000)};setTimeout(look,3000)}
 export async function connect(){
-  const token=meta('keirin-token'),mode=meta('keirin-mode');
+  const given=meta('keirin-token'),token=given||locker.get(),mode=meta('keirin-mode');
   if(mode==='server'){
+    if(!token)throw Error('この画面には鍵がありません。ターマックスを開いて keirin と入力すると、鍵つきで開き直します。');
     const call=async(path,body)=>{
       let res;
       try{res=await fetch(path,body===undefined?{headers:{'X-Keirin':token}}:{method:'POST',headers:{'Content-Type':'application/json','X-Keirin':token},body:JSON.stringify(body)})}
-      catch{throw Error('ターマックスのサーバーにつながりません。ターマックスで keirin と入力して起動し直してから、もう一度お試しください。')}
+      catch{throw Object.assign(Error('ターマックスのサーバーにつながりません。ターマックスで keirin と入力して起動し直してから、もう一度お試しください。'),{cut:true})}
       const j=await res.json().catch(()=>({error:'応答を読めません'}));
+      if(res.status===403&&!given)throw Error('この画面の鍵が合いません。ターマックスを開いて keirin と入力すると、鍵つきで開き直します。');
       if(!res.ok)throw Error(j.error||'失敗しました');
       return j;
     };
+    if(given&&locker.put(given))call('/api/paired',{}).catch(()=>{});
     return {mode:'server',
       summary:()=>call('/api/summary'),
       paste:text=>call('/api/paste',{text}),
@@ -32,11 +39,11 @@ export async function connect(){
       exportURL:async()=>{const r=await fetch('/api/export',{headers:{'X-Keirin':token}});if(!r.ok)throw Error('書き出せませんでした');return URL.createObjectURL(await r.blob())}};
   }
   // この画面だけで動かす（ターマックスが無いとき）。記録はこの端末のブラウザに保存する。
-  const KEY='keirin-v5-state';
+  const STATE='keirin-v5-state';
   let sys;
-  try{const raw=localStorage.getItem(KEY);sys=raw?new System(JSON.parse(raw),{weather:forecast}):new System(emptyState(),{weather:forecast})}
+  try{const raw=localStorage.getItem(STATE);sys=raw?new System(JSON.parse(raw),{weather:forecast}):new System(emptyState(),{weather:forecast})}
   catch{sys=new System(emptyState(),{weather:forecast})}
-  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(sys.state))}catch(e){throw Error('この端末の保存領域がいっぱいです。設定タブから書き出してください。')}};
+  const save=()=>{try{localStorage.setItem(STATE,JSON.stringify(sys.state))}catch(e){throw Error('この端末の保存領域がいっぱいです。設定タブから書き出してください。')}};
   const sum=()=>({...sys.screen(),backup:{local:null,drive:null,driveReady:false},server:{mode:'この画面のみ',loopMs:15000}});
   let busy=false;setInterval(async()=>{if(busy||document.visibilityState!=='visible')return;busy=true;try{const e=await sys.explore(()=>new Promise(r=>setTimeout(r)));if(!e.rest)save();if(e.adopt)window.dispatchEvent(new Event('keirin-changed'))}catch{}finally{busy=false}},15000);
   return {mode:'local',

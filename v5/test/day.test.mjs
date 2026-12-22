@@ -24,7 +24,7 @@ test('1日の通し：全部のレースを締切前に予想・決め直し、�
   for(const r of S.races.values()){const x=sys.races.get(r.id),v=sys.view(x),T=x.frozen.tickets,before=(Date.parse(r.close)-Date.parse(x.at))/6e4;
     assert.ok(before>0&&before<9,r.id+'：最後の予想は締切の'+before.toFixed(1)+'分前（通信の失敗の後は、間をあけて取り直す）');assert.ok(x.versions.length>=1,'締切60分前にも予想している');
     assert.equal(x.result.k,r.win.join('-'));assert.equal(x.result.pay,Math.round(100*r.trio(0)[x.result.k]));assert.equal(x.result.finish.length,r.run.length);assert.ok(x.result.closing,r.id+'：締切後のオッズ');assert.ok(x.tan.votes>0);assert.deepEqual(v.lines?.flat().sort(),[...r.run].sort(),r.id+'：並び');
-    assert.equal(x.frozen.type==='荒れ',T.length>0,'荒れだけを買い、見送らない');for(const t of T){assert.ok(t.oc>0&&t.pc>0&&Math.abs(t.ev-t.pc*t.oc)<.02);assert.ok(!t.k.split('-').includes(String(r.out)))}if(T.length)bought++}
+    assert.equal(x.frozen.type==='荒れ',T.length>0,'荒れだけを買い、見送らない');for(const t of T){assert.ok(t.oc>0&&t.pc>0);const k=t.ev/(t.pc*t.oc);assert.ok(k>.6&&k<1.4,'見込み＝来やすさ×締切のオッズ×見込みの甘さ '+k);assert.ok(!t.k.split('-').includes(String(r.out)))}if(T.length)bought++}
   assert.ok(bought>=2,'買ったレース '+bought);assert.ok(S.hits.length<=6*S.races.size,'通信は1レース6回まで '+S.hits.length);assert.ok(notes.length>=bought);
   const F=sys.flowCheck();assert.equal(F.n,16);assert.ok(F.model<F.now,'締切のオッズの見込みは、今のオッズのままより近い '+JSON.stringify(F));
   await B.run('手動');const J=join([...drive.values()].map(t=>unpack(JSON.parse(t)))),s2=System.restore(JSON.parse(JSON.stringify(J)),{now});assert.equal(s2.integrity.ok,true);assert.equal(J.events.length,sys.state.events.length);

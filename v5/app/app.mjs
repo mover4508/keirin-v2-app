@@ -1,6 +1,6 @@
 // 競輪予想 Ver.6 の画面（6.16.0で作り直し）。開いてすぐ「次に何を・いくら・いつまでに買うか」が分かることを最優先にする。
 // 値はすべてシステムが決め、画面からは変えられない。押したものは、その場で開く（別の画面は出さない）。
-import {connect} from './backend.mjs';
+import {connect,comeBack} from './backend.mjs';
 import {$,el,add,pct,yen,signed,hm,jstDay,md,ago,fold,section,panel,stats,button,toast,tally,setOpen} from './parts.mjs';
 import {bank} from './bank.mjs';
 import {nameOf,closeAt,stillOpen,phase,phaseLine,kumi,detail,raceRow} from './race.mjs';
@@ -150,7 +150,9 @@ async function refresh(){
 async function start(){
   $('#tabs').onclick=e=>{const t=e.target.closest('button');if(t&&S)go(t.dataset.tab)};
   try{api=await connect();take(await api.summary());render()}
-  catch(e){$('#status').className='status ng';$('#status').textContent='起動できませんでした';$('#main').append(el('p','msg ng',e.message));return}
+  catch(e){$('#status').className='status ng';$('#status').textContent='起動できませんでした';$('#main').append(el('p','msg ng',e.message),el('p','note','開けるようになったら、この画面は自動で開き直します。'));comeBack(e);return}
+  // サーバーが止まっているときに開いても、直し方が出るようにする（sw.js）
+  if(api.mode==='server')navigator.serviceWorker?.register('sw.js').catch(()=>{});
   setInterval(refresh,30000);setInterval(tick,1000);window.addEventListener('keirin-changed',refresh);
 }
 start();

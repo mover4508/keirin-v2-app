@@ -24,7 +24,7 @@ export function seiseki(m,{S}){
   const B=S.bandCompare;
   if(B?.rows?.some(x=>x.all.n)){const p=panel(section(m,'買う組の見比べ',{note:'「荒れ」のレースを、別の組で買っていたら回収率はどうだったか。買っているのは「'+BAND[B.own]+'」です。'}),'pad'),n=Math.max(...B.rows.map(x=>x.all.n)),ex=Math.max(...B.rows.map(x=>x.exp?.n||0));
     p.append(hBars(B.rows.map(x=>({label:BAND[x.band]+(x.band===B.own?'（今）':''),value:x.all.stake?100*x.all.back/x.all.stake:0,cls:x.band===B.own?'s1':'s0'})),{format:v=>Math.round(v)+'％',left:78,ref:{v:100,name:'100％で元どおり'}}),
-      table(['買う組','これまで','Ver.6.15から',...(ex?['見込み']:[])],B.rows.map(x=>[BAND[x.band],g(x.all),g(x.since),...(ex?[x.exp.stake?pct(x.exp.ev/x.exp.stake,0):'—']:[])]),{num:[1,2,3]}),
+      table(['買う組','これまで','6.15から',...(ex?['見込み']:[])],B.rows.map(x=>[BAND[x.band],g(x.all),g(x.since),...(ex?[x.exp.stake?pct(x.exp.ev/x.exp.stake,0):'—']:[])]),{num:[1,2,3]}),
       el('p','note','これまでの'+n+'レースに、同じ点数で当てはめた試算です。'+(ex?'見込みは、締切後のオッズがある'+ex+'レースで、当たり外れの運を除いて計算した回収率です。':'')))}
 
   // 選び方の見比べ（6.17.0）：同じ穴の組の中で、割安な順（今）と来やすい順（前）

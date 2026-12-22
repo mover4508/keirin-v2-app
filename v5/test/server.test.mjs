@@ -20,7 +20,8 @@ test('サーバー',async t=>{
     const out=j.token!==mockKey?{ok:false,error:'鍵が違います'}:j.ping?{ok:true,folder:'10_Ver5_自動保存'}:(got.push(j.name),{ok:true});const id=++n;pend.set(id,out);s.writeHead(302,{Location:'/echo?id='+id});s.end()})}
     else{s.writeHead(200,{'Content-Type':'application/json'});s.end(JSON.stringify(pend.get(+new URL(q.url,'http://x').searchParams.get('id'))))}});
   await new Promise(ok=>mock.listen(0,'127.0.0.1',ok));t.after(()=>mock.close());
-  const child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:now,KEIRIN_LOOP_MS:'500',KEIRIN_TEST_DRIVE:'1',PATH:'/nonexistent'}});
+  fs.mkdirSync(path.join(home,'prefix/bin'),{recursive:true});fs.writeFileSync(path.join(home,'prefix/bin/keirin'),'# 前の版の命令');
+  const child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:now,KEIRIN_LOOP_MS:'500',KEIRIN_TEST_DRIVE:'1',PATH:'/nonexistent',PREFIX:path.join(home,'prefix')}});
   t.after(()=>child.kill());
   await new Promise((ok,ng)=>{child.stdout.on('data',d=>String(d).includes('起動しました')&&ok());child.on('exit',c=>ng(Error('exit '+c)));setTimeout(()=>ng(Error('起動しない')),5000)});
   const base='http://127.0.0.1:'+port,token=fs.readFileSync(path.join(home,'token'),'utf8').trim();
@@ -38,6 +39,17 @@ test('サーバー',async t=>{
   assert.equal((await fetch(base+'/core/../server.mjs')).status,404);
   const html=await (await fetch(base+'/app/')).text();
   assert.ok(html.includes(token)&&html.includes('content="server"'));
+  // 鍵の受け渡し（6.21.0）：画面が鍵をしまったら、もう配らない。keirin と打った直後（open の印）だけ、また配る
+  {const page=async()=>(await (await fetch(base+'/app/')).text()).includes(token),paired=h=>fetch(base+'/api/paired',{method:'POST',headers:{'Content-Type':'application/json',...h},body:'{}'});
+    assert.equal((await paired({})).status,403,'鍵を持たない相手は、しまい終えたと知らせられない');assert.equal(await page(),true);
+    assert.equal((await paired({'X-Keirin':token})).status,200);assert.equal(await page(),false,'もう配らない');
+    fs.writeFileSync(path.join(home,'open'),'');assert.equal(await page(),true,'keirin と打った直後は配る');const old=new Date(Date.now()-3*60e3);fs.utimesSync(path.join(home,'open'),old,old);assert.equal(await page(),false,'2分を過ぎたら配らない');
+    fs.writeFileSync(path.join(home,'open'),'');await paired({'X-Keirin':token});assert.equal(await page(),false,'しまい終えたら、2分を待たずに閉じる');assert.equal((fs.statSync(path.join(home,'paired')).mode&0o777).toString(8),'600');
+    assert.equal(fs.readFileSync(path.join(home,'prefix/bin/keirin'),'utf8'),fs.readFileSync(path.join(root,'keirin'),'utf8'),'命令は、起動したときにこの版のものへそろえる');
+    // 命令を新しくできず、鍵を渡し直せないときは、配布を止めない
+    fs.rmSync(path.join(home,'paired'));fs.writeFileSync(path.join(home,'prefix/bin/keirin'),'# 古い命令');assert.equal((await (await paired({'X-Keirin':token})).json()).ok,false);assert.equal(await page(),true);
+    fs.copyFileSync(path.join(root,'keirin'),path.join(home,'prefix/bin/keirin'));await paired({'X-Keirin':token});assert.equal(await page(),false);
+    const h=(await fetch(base+'/app/')).headers;assert.equal(h.get('cross-origin-resource-policy'),'same-origin');assert.equal(h.get('x-frame-options'),'DENY')}
   const api=(path,body,h={'X-Keirin':token})=>fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify(body)});
   assert.equal((await api('/api/drive',{url:'https://example.com/exec'})).status,400,'受け口以外のアドレスは断る');
   assert.equal((await api('/api/drive',{url:'http://127.0.0.1:'+mock.address().port+'/exec'},{})).status,403,'鍵なしでは設定できない');

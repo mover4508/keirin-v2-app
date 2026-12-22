@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {System,emptyState,LOOP_DEFAULTS,loopParams,stepsFor} from '../core/system.mjs';
-import {modelMoves,policyMoves,widthOf} from '../core/moves.mjs';
-import {scanKey,measureModel,comparePolicies,evalIds,horizon,loopStatus} from '../core/loop.mjs';
+import {modelMoves,buyMoves,policyMoves,widthOf} from '../core/moves.mjs';
+import {scanKey,measureModel,measureBuy,comparePolicies,evalIds,horizon,loopStatus} from '../core/loop.mjs';
 import {Yard,compareEV,checkYard} from '../core/yard.mjs';
 import {Ranked,Hist,quant,median} from '../core/ranked.mjs';
 import {replay,lossOf} from '../core/brain.mjs';
@@ -16,20 +16,24 @@ System.guard=true; // 出来事の中身を書き換えようとしたら止ま�
 
 const T0='2026-12-06T00:00:00Z',make=(races,at=T0)=>{const c={now:at},s=new System(emptyState(at),{now:()=>c.now});if(races?.length)s.append('import',{from:'試験',races});s.rebuild();s.clock=c;return s};
 const add=(s,races)=>{s.append('import',{from:'試験',races});s.rebuild();s.clock.now=races.at(-1).close};
-const skip=(s,...kinds)=>{const S=s.state.loop.scan||(s.state.loop.scan={});for(const k of kinds)S[k]={key:scanKey(k==='model'?s.cfg:s.pol),n:1e9,step:'済み',rows:{}}};
+// 調べ終わったことにする種類（見込みの案は、only が無ければいつも済みにする）
+const skip=(s,...kinds)=>{const S=s.state.loop.scan||(s.state.loop.scan={});for(const k of new Set([...kinds,'buy']))S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}}};
+const drain=g=>{let x;while(!(x=g.next()).done);return x.value};
 
 // ── 案の一覧
 test('案の一覧：変数を1つだけ動かした案が、もれなく・重ならずに並ぶ。固定と利用者の運用は動かさない',()=>{
-  const M=modelMoves({}),P=policyMoves({});
-  for(const [list,def,full] of [[M,withDefaults({}),withDefaults],[P,withPolicyDefaults({}),withPolicyDefaults]]){
+  const M=modelMoves({}),P=policyMoves({}),K=buyMoves({}),comb=v=>withDefaults({comb:v}).comb;
+  for(const [list,def,full] of [[M,withDefaults({}),withDefaults],[K,comb({}),comb],[P,withPolicyDefaults({}),withPolicyDefaults]]){
     assert.equal(new Set(list.map(m=>m.id)).size,list.length,'同じ名前の案は無い');assert.equal(new Set(list.map(m=>canonical(full(m.value)))).size,list.length,'同じ中身の案は無い');
     for(const m of list){assert.notEqual(canonical(full(m.value)),canonical(def),m.id+'：今と同じ値ではない');assert.doesNotMatch(m.change,/NaN|undefined|Infinity/)}}
   // すべてのエンジン・エンジンの中の数・統計の模型・メタループ
   for(const e of engines)assert.ok(M.some(m=>m.id==='use.'+e.id));
-  for(const k of ['sharpen.7+','beta.7-','k.floor+','smooth+','line-','stat.lams0+','stat.lam2-','stat.lamT+','stat.depth','comb.lam-','comb.tan+','scope.日目','meta.eta+','meta.share-','meta.floor+','meta.levelEvery-'])assert.ok(M.some(m=>m.id===k),k);
+  for(const k of ['sharpen.7+','beta.7-','k.floor+','smooth+','line-','stat.lams0+','stat.lam2-','stat.lamT+','stat.depth','scope.日目','meta.eta+','meta.share-','meta.floor+','meta.levelEvery-'])assert.ok(M.some(m=>m.id===k),k);
+  // 買う側の見込みは、予想の案には入れず、別の一覧にする。変数はどれも動かす
+  assert.ok(!M.some(m=>/^comb/.test(m.id)||canonical(m.value.comb)!==canonical(comb({}))));for(const k of Object.keys(comb({})))assert.ok(K.some(m=>canonical(m.value[k])!==canonical(comb({})[k])),k);
   // 買い方のすべての変数（1点100円・買う区分・買う帯のほか）
   const moved=new Set(P.flatMap(m=>Object.keys(m.value).filter(k=>canonical(m.value[k])!==canonical(withPolicyDefaults({})[k]))));
-  const fixed=new Set(['buyTypes','buyBand','gamiPick','starInit']);for(const k of Object.keys(policyDefaults))if(!fixed.has(k))assert.ok(moved.has(k),k+'：ループが動かす');
+  const fixed=new Set(['buyTypes','buyBand','starInit']);for(const k of Object.keys(policyDefaults))if(!fixed.has(k))assert.ok(moved.has(k),k+'：ループが動かす');
   for(const k of ['buyTypes','buyBand'])assert.ok(!moved.has(k),k+'：利用者の運用なので動かさない');
 });
 test('案の一覧：でたらめに300手進めても、値は意味のある範囲に収まる（見送りなし・割合は0〜1・整数は1以上）',()=>{
@@ -38,7 +42,8 @@ test('案の一覧：でたらめに300手進めても、値は意味のある�
     assert.ok(p.ptsCap>=1&&p.ptsMin.every((v,k)=>v>=1&&v<=p.ptsMax[k]),JSON.stringify([p.ptsMin,p.ptsMax]));for(const a of [p.typeQ,p.bands,p.starQ])assert.ok(a.every((x,k)=>x>0&&x<1&&(!k||x>a[k-1])),JSON.stringify(a));
     assert.ok(p.tau>0&&p.gamiQ>0&&p.gamiQ<1&&p.valueMax>1&&p.evMin>=0);assert.deepEqual(p.payQ,p.typeQ);assert.ok(Object.values(p.minN).every(v=>v>=1));assert.deepEqual(p.buyBand,policyDefaults.buyBand);assert.deepEqual(p.buyTypes,['荒れ'])}
   for(let i=0;i<300;i++){const M=modelMoves(c);c=withDefaults(M[Math.floor(r()*M.length)].value);
-    assert.ok(c.use.length>=1);for(const o of [c.beta,c.sharpen,c.k])assert.ok(Object.values(o).every(v=>v>0&&Number.isFinite(v)));assert.ok(c.k.floor<1&&c.k.capTop3<1&&c.smooth>0&&c.stat.lams.every(v=>v>0)&&c.comb.tan>=0);if(c.meta.scope)assert.ok(c.meta.scope.length>=1)}
+    assert.ok(c.use.length>=1);for(const o of [c.beta,c.sharpen,c.k])assert.ok(Object.values(o).every(v=>v>0&&Number.isFinite(v)));assert.ok(c.k.floor<1&&c.k.capTop3<1&&c.smooth>0&&c.stat.lams.every(v=>v>0)&&canonical(c.comb)===canonical(withDefaults({}).comb));if(c.meta.scope)assert.ok(c.meta.scope.length>=1)}
+  let k=withDefaults({}).comb;for(let i=0;i<300;i++){const M=buyMoves(k);k=M[Math.floor(r()*M.length)].value;assert.ok(['lam','own','tanK','flowLam'].every(x=>k[x]>0&&Number.isFinite(k[x]))&&k.flowPow>=0&&[...k.fuku,...k.tan3].every(Number.isFinite),JSON.stringify(k))}
 });
 test('2点目からの条件（evMin）：割安の順で、見込みが届かない組は足さない。1点目はいつも買う',()=>{
   const ctx={keys:['1-2-3','1-2-4','1-2-5','1-3-4'],odds:[20,30,40,50],pm:Float64Array.from([.04,.03,.02,.01]),cum:Float64Array.from([0,.04,.07,.09]),cuts:[500,1500],dmed:1,p3:Float64Array.from([.05,.02,.02,.01])},q=Float64Array.from([.055,.031,.022,.008]);
@@ -62,7 +67,7 @@ test('並べた記録：順位・割合の境目・まん中が、毎回並べ�
 
 // ── 軽くする仕組み
 test('学習の作り直し：変わったレースから後ろだけを計算しても、初めから全部を計算したときと同じ答えになる',()=>{
-  const W=world(210,{seed:3}),s=make(W.slice(0,130)),r=rng(11),snap=B=>JSON.stringify([[...B.derived],B.loss,[...B.comb.mu],B.meta.summary(),[...B.mem.t],[...B.edges],B.kb.ll]);
+  const W=world(210,{seed:3}),s=make(W.slice(0,130)),r=rng(11),snap=B=>JSON.stringify([[...B.derived],B.loss,[...B.kau.tan.mu],[...B.kau.comb.mu],B.kau.flow,B.meta.summary(),[...B.mem.t],[...B.edges],B.kb.ll]);
   let ran=0,m=0;for(let i=130;i<210;i++){
     // 予想だけ入れ、少し後で結果を入れる（順番が前後する）。ときどき前のレースの中身を直す
     const {result,...x}=W[i];s.append('predict',{race:x});s.rebuild();assert.ok(s.rebuilt.ran<=45,'後ろだけを計算する：'+s.rebuilt.ran);
@@ -77,6 +82,9 @@ test('学習の作り直し：変わったレースから後ろだけを計算�
 test('外れ具合だけの計算は、全部の計算と同じ値になる',()=>{
   const s=make(world(80,{seed:4}));assert.deepEqual(lossOf([...s.races.values()],s.cfg),s.brain.loss);
   const m=measureModel(s.brain.loss,lossOf([...s.races.values()],s.cfg));assert.equal(m.same,true);assert.equal(m.mean,0);
+  // 予想の案は、予想だけの外れ具合で比べる（6.21.0）：買う側の変数を変えても、差は0。予想の変数を変えれば、差が出る
+  const d=ch=>measureModel(s.brain.loss,lossOf([...s.races.values()],{...s.cfg,...ch}));assert.equal(d({comb:{tanK:10,own:1}}).same,true);
+  const x=d({smooth:40});assert.equal(x.same,false);const by=new Map(lossOf([...s.races.values()],{...s.cfg,smooth:40}).map(l=>[l.id,l.model]));assert.ok(Math.abs(x.mean-s.brain.loss.reduce((a,l)=>a+l.model-by.get(l.id),0)/s.brain.loss.length)<1e-12);
 });
 
 // ── 見込みの物差し
@@ -114,6 +122,23 @@ test('ループ：本当に良い案を1回の調べで見つけ、新しい結�
   assert.equal(L.post[0].state,'良い',JSON.stringify(L.post[0]));assert.equal(L.post[0].by,'見込み');assert.equal(s.pol.rankBasis,'割安');
   // 記録から作り直しても同じ値
   assert.equal(System.restore(JSON.parse(JSON.stringify(s.exportJSON())),{now:()=>s.clock.now}).pol.rankBasis,'割安');
+});
+test('ループ：買う側の見込みの案は、見込みの回収率で比べる。使い始めるのは買う側の変数だけで、予想の変数はそのまま。悪ければ戻す',()=>{
+  const W=world(900,{seed:21}),s=make(W.slice(0,200)),ids=evalIds(s),L=s.state.loop,good=structuredClone(s.cfg.comb);
+  const z=drain(measureBuy(s,s.cfg.comb,ids));assert.equal(z.same,true);assert.equal(z.mean,0);assert.equal(z.wide,true);assert.equal(z.n,ids.length,'買わない区分のレースにも当てはめる');
+  const bad=drain(measureBuy(s,{...good,tanK:3e6},ids));assert.ok(bad.cand<bad.base&&bad.pWorse<.01,JSON.stringify([bad.base,bad.cand,bad.pWorse]));
+  // 3連単をほとんど信じない値から始めると、もっと信じる案を自分で見つけ、新しい結果で確かめてから使う
+  s.append('adopt',{kind:'model',value:{...s.cfg,smooth:5,comb:{...good,tanK:3e6}},change:'試験の始まり'});s.rebuild();
+  const S=L.scan||(L.scan={});for(const k of ['model','policy'])S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}};
+  const e=s.exploreOnce();assert.equal(e.kind,'見込み',e.text);assert.equal(e.category,'②増やすべきもの',e.text);assert.equal(s.cfg.comb.tanK,3e6,'過去の記録で良いだけでは使わない');const t=L.trials[0];assert.equal(t.kind,'buy');assert.ok(t.value.tanK<3e6,JSON.stringify(t.value));assert.match(e.text,/見込みの回収率/);
+  let k=200,used=null;while(!used&&k<900){add(s,W.slice(k,k+40));k+=40;for(let i=0;i<3;i++){const x=s.exploreOnce();if(x.adopt)used=x}}
+  assert.ok(used,'使い始める');assert.ok(s.cfg.comb.tanK<3e6);assert.equal(s.cfg.smooth,5,'予想の変数はそのまま');const P=L.post.at(-1);assert.equal(P.kind,'buy');assert.equal(P.prev.tanK,3e6);
+  assert.equal(L.scan.model.key,scanKey(s,'model'),'買う側の変数が変わっても、予想の案は調べ直さない');
+  while(!P.done&&k<900){add(s,W.slice(k,k+40));k+=40;for(let i=0;i<3;i++)s.exploreOnce()}assert.ok(['良い','差は偶然の範囲'].includes(P.state),JSON.stringify(P));assert.equal(P.by,'見込み');assert.ok(P.now.stake>0&&P.was.stake>0);
+  // 逆に、悪い値を使い始めていたら、前の値へ戻す
+  const c=make(W.slice(0,60));c.append('adopt',{kind:'model',value:{...c.cfg,comb:{...good,tanK:3e8}},change:'悪い見込み'});c.rebuild();c.state.loop.post=[{kind:'buy',prev:good,value:structuredClone(c.cfg.comb),change:'悪い見込み',since:c.state.events.length,done:false}];skip(c,'model','policy');
+  let q=60,back=null;while(!back&&q<900){add(c,W.slice(q,q+40));q+=40;const x=c.exploreOnce();if(x.adopt)back=x}
+  assert.ok(back);assert.match(back.text,/前の値に戻しました/);assert.deepEqual(c.cfg.comb,good);
 });
 test('ループ：使い始めた後に悪いと分かったら、すぐ前の値に戻す。版の更新で変えた既定は、採用の基準を動かさない',()=>{
   const W=world(600,{seed:8}),s=make(W.slice(0,60)),good=structuredClone(s.pol),L=s.state.loop;
@@ -174,6 +199,17 @@ test('前の版からの引き継ぎ：前のループの変数と、判定ま�
   x.exploreOnce();for(const k of ['slots','steps','screens','maxFresh','mv','rel'])assert.equal(L.params[k],undefined,k);assert.equal(L.params.wealth,.133,'採用の余裕は引き継ぐ');assert.ok(L.rounds>=20687);
   const again=new System(JSON.parse(JSON.stringify(x.state)),{now:()=>T0});assert.equal(again.state.loop.metaLog.filter(m=>/作り直した/.test(m.text)).length,1);
   assert.ok(x.summary().learning.vars.length>20);assert.ok(x.exportJSON().自己分析.学習のループ);
+});
+test('前の版からの引き継ぎ（6.21.0）：前の物差しで調べた予想の案は、1回だけ捨てて調べ直す。買い方の分は残す',()=>{
+  const s=make(world(40,{seed:15})),st=JSON.parse(JSON.stringify(s.state));st.loop.applied=st.loop.applied.filter(x=>!x.startsWith('6.21.0'));st.loop.rounds=21059;st.loop.metaLog=[{round:1,text:'帯の中の選び方の既定の変更（Ver.6.17.0）：（前は3連複で来やすい順。実物11レースの締切5分前のオッズで、見込みの回収率 約76%→約84%）'}];st.loop.scan={model:{key:'x',n:40,step:'調べる',rows:{a:{},b:{}}},policy:{key:'y',n:3,step:'待ち'}};
+  const x=new System(st,{now:()=>T0}),L=x.state.loop;assert.equal(L.scan.model,undefined);assert.equal(L.scan.policy.step,'待ち');assert.ok(L.metaLog.some(m=>/予想の案の比べ方を変えた.*2通りは調べ直す/.test(m.text)));assert.ok(!L.metaLog.some(m=>m.text.includes('84%')),'代わりの値で出した高すぎる見込みは、記録の文も直す');assert.ok(L.metaLog.some(m=>/約69%→約80%/.test(m.text)));
+  // 予想の初めの値の変更は、後検証に登録する：変えた後の結果だけを数え、決めた件数がたまるまで判定しない。悪ければ前の値に戻せる
+  const P=L.post.find(a=>a.byVersion==='6.21.0');assert.equal(P.kind,'model');assert.equal(P.since,x.state.events.length);assert.equal(P.prev.use.length,27);assert.deepEqual(P.prev.meta.stack,[]);assert.equal(canonical(P.value),canonical(x.cfg));
+  const J=x.postChecks().find(a=>a.change===P.change);assert.equal(J.state,'確かめ中');assert.equal(J.n,0);assert.equal(J.need,150);assert.equal(J.by,'外れ具合');
+  {const c=make(world(40,{seed:15}));c.append('import',{from:'試験',races:world(170,{seed:16,from:40})});c.rebuild();const D={...P,since:c.state.events.length-1};const r=c.judgePost(D);assert.equal(r.n,170);assert.ok(['良い','悪い','確かめ中'].includes(r.state),r.state);assert.equal(r.look,150);
+    // 重い計算は、合間に画面や自動取得の仕事を通せるように、区切って進む
+    const g=c.judgeSteps(D);let k=0,y;while(!(y=g.next()).done)k++;assert.ok(k>40,'区切り '+k);assert.deepEqual(y.value,r)}
+  L.scan.model={key:'z',rows:{}};const y=new System(JSON.parse(JSON.stringify(x.state)),{now:()=>T0});assert.ok(y.state.loop.scan.model,'2回目からは何もしない');
 });
 test('画面へ送る一覧は直近の14日分だけ。成績の集計は全部のレースで数える',()=>{
   const s=make(world(400,{seed:16,every:120}),'2027-01-10T00:00:00Z'),A=s.summary(),B=s.screen();const days=x=>new Set(x.races.map(v=>v.date)).size;

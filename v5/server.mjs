@@ -25,18 +25,36 @@ const HOME=process.env.KEIRIN_HOME||path.join(os.homedir(),'keirin-data');
 const ALIVE=path.join(HOME,'alive.json'),STOPS=path.join(HOME,'stops.json'),stops=(()=>{try{return JSON.parse(fs.readFileSync(STOPS,'utf8'))}catch{return []}})();
 const SHARED=path.join(os.homedir(),'storage','shared','Documents','競輪予想Ver5');
 const LOOP_MS=+(process.env.KEIRIN_LOOP_MS||15000);
+process.umask(0o077); // 作るファイルは、どれも自分（ターマックス）だけが読める
 fs.mkdirSync(HOME,{recursive:true,mode:0o700});
 const STATE=path.join(HOME,'state.json'),LOOP=path.join(HOME,'loop.json'),TOKEN_FILE=path.join(HOME,'token'),JOURNAL=path.join(HOME,'events.add.jsonl');
 // 記録全体（state.json）をまとめ直す間隔と、追記の控えの大きさの上限（この大きさか、記録全体の4分の1を超えたら、間隔を待たずにまとめる）
 const FULL_EVERY=+(process.env.KEIRIN_FULL_MS||24*3600e3),JOURNAL_MAX=+(process.env.KEIRIN_JOURNAL_MAX||5e6);
 const token=fs.existsSync(TOKEN_FILE)?fs.readFileSync(TOKEN_FILE,'utf8').trim():(()=>{const t=crypto.randomBytes(24).toString('hex');fs.writeFileSync(TOKEN_FILE,t,{mode:0o600});return t})();
+// 画面に渡す鍵（6.21.0）：前は、画面のページを読んだ相手ならだれにでも鍵（合言葉）を渡していた。別のサイトからは読めないが、同じスマホのほかのアプリからは読めた。
+//  今は、画面が鍵を自分のブラウザの中にしまったら（paired）、もう配らない。また配るのは、ターマックスで keirin と打った直後（open の印から2分）だけ。
+//  ブラウザが鍵をしまえないとき（保存を止めている設定など）は印が付かないので、これまでどおり開ける
+const PAIRED=path.join(HOME,'paired'),OPEN=path.join(HOME,'open'),PAIR_MS=2*60e3;
+const handing=()=>{try{if(Math.abs(Date.now()-fs.statSync(OPEN).mtimeMs)<PAIR_MS)return true}catch{}return !fs.existsSync(PAIRED)};
+// ターマックスの命令（keirin）を、この版のものにそろえる。動いている途中の命令を壊さないように、別の名前で書いてから置き換える
+const COMMAND=process.env.PREFIX?path.join(process.env.PREFIX,'bin','keirin'):null;
+function installCommand(){if(!COMMAND)return;try{const src=fs.readFileSync(path.join(ROOT,'keirin'));if(fs.existsSync(COMMAND)&&fs.readFileSync(COMMAND).equals(src))return;fs.writeFileSync(COMMAND+'.new',src,{mode:0o755});fs.chmodSync(COMMAND+'.new',0o755);fs.renameSync(COMMAND+'.new',COMMAND)}catch(e){log('命令を新しくできません：',e.message)}}
+// 命令で鍵を渡し直せるか。渡し直せない古い命令のままなら、鍵の配布は止めない（画面が開けなくならないように）
+const canReopen=()=>{if(!COMMAND)return true;try{return fs.readFileSync(COMMAND,'utf8').includes('open_page')}catch{return false}};
 // 試験用：KEIRIN_TEST_NOW を指定すると、その時刻から時計を進める（本番では使わない）。
 const T0=process.env.KEIRIN_TEST_NOW?Date.parse(process.env.KEIRIN_TEST_NOW)-Date.now():0;
 const now=()=>new Date(Date.now()+T0).toISOString();
 const log=(...a)=>console.log(new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'}),...a);
 
+// 入口を先に開けてから、記録を読む（6.21.0）。スマホでは読み終わるまで数秒かかり、前はその間に画面を開くと「接続が拒否されました」になっていた。
+//  今は、先に来た画面には、読み終わってから答える。もう動いているサーバーがあれば、記録に触る前に終わる（前は、記録全体を書き直したあとで気づいていた）
+let answer=null;const early=[];
+await new Promise(ok=>http.createServer((req,res)=>answer?answer(req,res):early.push([req,res]))
+  .on('error',e=>{if(e.code==='EADDRINUSE'){log('すでに起動しています（'+PORT+'番）');process.exit(3)}log('サーバーの失敗：',e.message)}).listen(PORT,HOST,ok));
+
 // 記録の読み込み（6.9.1）：state.json（全体）に、その後に足した出来事（追記の控え events.add.jsonl）をつなぐ（store.mjs）
 function loadState(){const st=readState(STATE),n=addJournal(st,JOURNAL);if(n)log('追記の控えから'+n+'件の出来事をつなぎました');return st}
+installCommand();
 let sys;
 const DRIVE_FILE=path.join(HOME,'drive.json');
 const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))}catch{return null}};
@@ -113,7 +131,7 @@ const denied={count:0,last:null,reason:null};
 const deny=async(res,reason)=>{denied.count++;denied.last=new Date().toISOString();denied.reason=reason;log('断りました：',reason);await new Promise(r=>setTimeout(r,300));send(res,403,{error:reason})};
 const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
   'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-  'Cache-Control':'no-store'};
+  'Cross-Origin-Resource-Policy':'same-origin','Cross-Origin-Opener-Policy':'same-origin','Cache-Control':'no-store'};
 function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{...headers,'Content-Type':type,...extra});res.end(typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body))}
 function readBody(req,limit=30e6){return new Promise((ok,ng)=>{let n=0;const parts=[];req.on('data',c=>{n+=c.length;if(n>limit){ng(Error('大きすぎます'));req.destroy()}else parts.push(c)});req.on('end',()=>ok(Buffer.concat(parts).toString('utf8')));req.on('error',ng)})}
 // 新しい版の確認と更新（6.2.0）：ギットハブの公開リポジトリ（決まった1か所）だけを見る。更新は「早送りだけ」（手元を書き換えない）。
@@ -140,10 +158,7 @@ async function doUpdate(){
   try{
     const p=await git(['pull','-q','--ff-only','origin','main'],120000);
     if(!p.ok)throw Error('更新できませんでした（'+p.err.trim().split('\n').pop()+'）');
-    // 命令（keirin）も新しくする。入れ場所はターマックスの決まった場所
-    const bin=process.env.PREFIX?path.join(process.env.PREFIX,'bin','keirin'):null;
-    if(bin)try{fs.copyFileSync(path.join(ROOT,'keirin'),bin);fs.chmodSync(bin,0o755)}catch{}
-    save(true);log('更新しました。新しい版で起動し直します');
+    installCommand();save(true);log('更新しました。新しい版で起動し直します');
     // 見張り役（supervise.sh）なしで動いていたとき（6.7.2）：終わる前に見張り役を起動しておく（3秒待ってから。前の版が番号を空けるのを待つ）。
     // 前は、見張り役がアンドロイドに止められていると、更新のあと起動し直されず「接続が拒否されました」になっていた
     if(!process.env.KEIRIN_SUPERVISED&&!process.env.KEIRIN_NO_RESPAWN)try{const out=fs.openSync(path.join(HOME,'server.log'),'a');
@@ -155,9 +170,9 @@ async function doUpdate(){
 // 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
-const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',denied,stops:stops.slice(0,5)}});
+const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5)}});
 
-http.createServer(async(req,res)=>{
+answer=async(req,res)=>{
   try{
     // 他のサイトや別の名前からの接続は断る（なりすまし・不正アクセス対策）
     if(!allowedHost(req.headers.host))return deny(res,'接続元が違います');
@@ -198,6 +213,8 @@ http.createServer(async(req,res)=>{
       if(req.method==='GET'&&url.pathname==='/api/fetch')return send(res,200,fetcher.status());
       if(req.method==='POST'&&url.pathname==='/api/fetch'){const body=JSON.parse(await readBody(req,1e4));const st=fetcher.set(body);if(body.enabled)fetcher.tick().catch(()=>{});return send(res,200,{fetch:st,summary:summary()})}
       if(req.method==='POST'&&url.pathname==='/api/fetch/run'){const st=await fetcher.tick(true);return send(res,200,{fetch:st,summary:summary()})}
+      // 画面が鍵をしまい終えた知らせ
+      if(req.method==='POST'&&url.pathname==='/api/paired'){if(!canReopen())return send(res,200,{ok:false});if(!fs.existsSync(PAIRED)){fs.writeFileSync(PAIRED,now()+'\n');log('画面が鍵をしまいました。これからは、ほかのアプリが画面のページを読んでも鍵は入っていません')}fs.rmSync(OPEN,{force:true});return send(res,200,{ok:true})}
       if(req.method==='POST'&&url.pathname==='/api/backup'){await backup.run('手動');return send(res,200,{backup:backup.state})}
       if(req.method==='POST'&&url.pathname==='/api/update-check'){await checkUpdate();return send(res,200,{update})}
       if(req.method==='POST'&&url.pathname==='/api/update'){await serial(()=>doUpdate());return send(res,200,{ok:true})}
@@ -218,18 +235,20 @@ http.createServer(async(req,res)=>{
     const file=path.join(ROOT,p);
     if(!fs.existsSync(file))return send(res,404,'ありません','text/plain; charset=utf-8');
     let body=fs.readFileSync(file);
-    if(p==='/app/index.html')body=body.toString('utf8').replace('__KEIRIN_TOKEN__',token).replace('__KEIRIN_MODE__','server');
+    if(p==='/app/index.html')body=body.toString('utf8').replace('__KEIRIN_TOKEN__',handing()?token:'').replace('__KEIRIN_MODE__','server');
     // 書体は中身が変わらないので、端末に置いてよい（開くたびに読み直さない）
     return send(res,200,body,TYPES[path.extname(file)]||'application/octet-stream',path.extname(file)==='.woff2'?{'Cache-Control':'private, max-age=31536000, immutable'}:{});
   }catch(e){send(res,400,{error:e.message})}
-}).on('error',e=>{if(e.code==='EADDRINUSE'){log('すでに起動しています（'+PORT+'番）');process.exit(3)}log('サーバーの失敗：',e.message)}).listen(PORT,HOST,()=>{
+};
+for(const [req,res] of early.splice(0))answer(req,res);
+{
   log('競輪予想 Ver.'+VERSION+' を起動しました → http://127.0.0.1:'+PORT);
   log('記録：'+STATE+'（'+sys.state.events.length+'件の出来事）');
   const cfg=backup.refresh();
   // 新しい作りの控えがまだ無ければ（この版にした直後など）、少したってから全部の控えを作る
   if(backup.first())setTimeout(()=>backup.auto('起動'),60e3).unref();
   log(cfg?'ドライブ保存：有効（'+cfg.folder+'）':'ドライブ保存：未設定（keirin drive で設定のしかたが出ます）');
-});
+}
 // 6.12.3 止まっていた間の記録：1分ごとに「動いている」印を書く。起動したとき前の印が3分より前なら、その時刻から今までを「止まっていた間」として残す。
 // 止めた（keirin stop・更新）ときは印に「止めた」と書くので、スマホに止められた（終了の記録なし）のと区別できる
 function markAlive(clean){try{fs.writeFileSync(ALIVE,JSON.stringify({at:new Date().toISOString(),pid:process.pid,version:VERSION,clean:!!clean}))}catch{}}
