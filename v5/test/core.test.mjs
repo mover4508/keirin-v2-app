@@ -12,8 +12,8 @@ const SAME={堅め:'堅め',標準:'標準',荒れ:'荒れ'},PD={...policyDefaul
 import {replay,predict} from '../core/brain.mjs';
 import {System,emptyState} from '../core/system.mjs';
 import {forecast} from '../core/weather.mjs';
-import {sha256} from '../core/sha256.mjs';
-import {poissonBinomLower,signTest,alphaFor,pText} from '../core/stats.mjs';
+import {sha256,sha256js} from '../core/sha256.mjs';
+import {poissonBinomLower,signTest,pText,binomUpper} from '../core/stats.mjs';
 
 const pages=JSON.parse(fs.readFileSync(new URL('./fixtures/pages.json',import.meta.url)));
 const before=p=>new Date(Date.parse(p.close)-3600e3).toISOString();
@@ -67,12 +67,14 @@ test('天候：予報の取り込みと、取れないときは不明',async()=>
   assert.equal(await forecast('静岡',null,{fetchImpl:async()=>{throw Error('通信できません')}}),null);
   assert.equal(await forecast('存在しない場',null,{fetchImpl}),null);
 });
-test('統計：表示は切り捨て、何回試しても誤採用は全体で5%以内',()=>{
+test('統計：表示は切り捨て。的中数の少なさの確率は、組の数が何万になっても軽く求められる',()=>{
   assert.equal(pText(.04996),'p=4.9%');assert.equal(signTest(3,0).toFixed(3),'0.125');
   assert.ok(Math.abs(poissonBinomLower([.5,.5],0)-.25)<1e-12);
-  let s=0;for(let j=1;j<=100000;j++)s+=alphaFor(j);assert.ok(s<.05);
+  assert.equal(poissonBinomLower([.5,.5],-1),0);assert.ok(Math.abs(poissonBinomLower([.2,.3,.4],1)-(.8*.7*.6+.2*.7*.6+.8*.3*.6+.8*.7*.4))<1e-12);
+  const t=performance.now();const p=poissonBinomLower(Array.from({length:60000},()=>.0005),20);assert.ok(p>.03&&p<.1,String(p));assert.ok(performance.now()-t<500);
 });
-test('SHA-256',()=>assert.equal(sha256('abc'),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'));
+test('SHA-256：内蔵の計算でも、画面だけで動くときの計算でも同じ答え',()=>{for(const f of [sha256,sha256js])assert.equal(f('abc'),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  for(const t of ['','予想→結果→学習','あ'.repeat(200),'x'.repeat(63),'🚴'.repeat(9)])assert.equal(sha256(t),sha256js(t))});
 test('公開ページで：予想→結果→学習→勝因と敗因',async()=>{
   let clock='2026-12-12T00:00:00Z';const sys=new System(emptyState(clock),{now:()=>clock});
   for(const p of pages){
@@ -86,20 +88,14 @@ test('公開ページで：予想→結果→学習→勝因と敗因',async()=>
   const s=sys.summary();assert.equal(s.counts.live,pages.length);assert.equal(s.integrity.ok,true);
   await assert.rejects(()=>sys.paste('関係のない文字'),/貼り付けてください/);
 });
-test('探索ループ：結果が少ないうちは採用しない',()=>{
-  const races=Array.from({length:30},(_,i)=>fake(i,7));
-  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
-  sys.append('import',{from:'試験',races});sys.rebuild();
-  for(let i=0;i<20;i++)sys.exploreOnce();
-  assert.equal(sys.adoptions.length,0);assert.equal(sys.state.loop.rounds,20);
-});
 
 // ── Ver.5.1.0 で加えたもの
 import {extrasOf,voteClass} from '../core/extras.mjs';
 import {withDefaults} from '../core/engines.mjs';
 import {cumFor,withPolicyDefaults} from '../core/policy.mjs';
 import {grid} from '../core/meta.mjs';
-import {proposeModel,proposePolicy,rng} from '../core/explore.mjs';
+import {rng} from '../core/explore.mjs';
+import {modelMoves,policyMoves} from '../core/moves.mjs';
 test('票数と開催の何日目かを読み、区分に分ける',()=>{
   const e=extrasOf({sourcePages:{card:'立川競輪 出走表詳細(2R 2026年12月14日 2日目)\n',odds:'3連複\n発売票数:15,504票\n'}});
   assert.deepEqual(e,{votes:15504,day:'2日目'});
@@ -113,14 +109,6 @@ test('以前に採用された値にも、新しい変数の初期値が足さ�
   assert.equal(withPolicyDefaults({bands:[.3,.6],tau:1}).bandBasis,'市場');
   assert.equal(new Meta({}).learners.length,grid.scope.length*grid.eta.length*grid.sharp.length+1);
   assert.ok(grid.scope.includes('日目')&&!grid.scope.includes('票数')&&!grid.scope.includes('区分'),'5.14.0：区分・票数（オッズ・票数から決まる）は予想の分け方に使わない');
-});
-test('探索ループは、メタループの変数と帯の決め方も試す',()=>{
-  const r=rng(7),seen=new Set();
-  for(let i=0;i<300;i++){const m=proposeModel(withDefaults({}),r);seen.add(m.change.split(' ')[0]);
-    for(const bandBy of ['払戻','確率']){const p=proposePolicy(withPolicyDefaults({bandBy}),r);seen.add(bandBy+':'+p.change.split(' ')[0]);assert.ok(p.value.bands[0]<p.value.bands[1])}}
-  assert.ok(![...seen].some(x=>x.startsWith('初めに市場へ置く重み')||x.startsWith('人気順の減り方')),'5.14.0：市場の変数は試さない');
-  for(const k of ['確信の強さの候補','直す速さの候補','確率:帯を3等分する確率','払戻:買う帯の決め方','確率:買う帯の決め方'])assert.ok([...seen].some(x=>x.startsWith(k.split(' ')[0])),k);
-  assert.ok(![...seen].some(x=>x.startsWith('払戻:帯を3等分')||x.startsWith('払戻:標準と荒れの帯の境目')||x.startsWith('払戻:堅めと標準の帯の境目')),'払戻の帯では、確率の帯の変数を試さない');
 });
 test('帯を「予想」の確率で3等分しても、人気順のまま重ならない',()=>{
   const r=fake(3,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(j%3?1.2:.6));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
@@ -184,16 +172,6 @@ test('取りガミ防止：締切までのオッズの下がり方を、それ�
       if(d.tickets.length>1)assert.ok(d.tickets.every(t=>t.odds*.5>d.tickets.length));}
   }
 });
-test('探索ループ：違いがほとんど出ない案は、検証を見送って枠を空ける',()=>{
-  const races=Array.from({length:45},(_,i)=>fake(i,7));
-  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
-  sys.append('import',{from:'試験',races});sys.rebuild();
-  sys.state.loop.trials.push({kind:'policy',value:{...sys.pol},change:'同じ案',since:-1,progress:0});
-  sys.exploreOnce();sys.exploreOnce();
-  assert.equal(sys.state.loop.trials.filter(t=>t.change==='同じ案').length,0);
-  assert.ok(sys.state.loop.log.some(e=>e.text.startsWith('見送り：同じ案')));
-  assert.equal(sys.adoptions.length,0);
-});
 
 // ── Ver.5.3.0 で加えたもの
 import {pdca,raceLedger} from '../core/pdca.mjs';
@@ -243,7 +221,7 @@ test('自信度ごとの点数：★の上限と下限で、点数と買い目�
       assert.ok(many.tickets.length===1||many.tickets.every(t=>t.odds>many.tickets.length));
     }
   }
-  const p=proposePolicy(policyDefaults,rng(5),only('pts'));assert.ok(p.change.startsWith('自信度★'));
+  assert.ok(policyMoves(policyDefaults).some(m=>m.change.startsWith('自信度★')));
 });
 
 // ── Ver.5.4.0：判定（行動規範）。誤った前提・データ不足・偶然を「採用」にしないことを確かめる評価の試験
@@ -286,7 +264,7 @@ test('並べ方の変数：帯の中を市場の確率の順に並べられる',
   for(let i=0;i<20;i++){const r=fake(i,7),ctx=context(r,null),q=ctx.pm.map((p,j)=>p*(1+.5*Math.sin(j+i)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
     const d=decide(ctx,q,'標準',{...PB,rankBasis:'市場',tau:0},1);
     const pms=d.tickets.map(t=>ctx.pm[ctx.keys.indexOf(t.k)]);assert.deepEqual(pms,[...pms].sort((a,b)=>b-a));}
-  const p=proposePolicy(policyDefaults,rng(3),only('rank'));assert.match(p.change,/帯の中の並べ方/);
+  assert.ok(policyMoves(policyDefaults).some(m=>m.value.rankBasis==='市場'));
 });
 test('回収率の検定：理論どおりなら払戻がこれより少なくなる確率を、毎回同じ値で出す',()=>{
   const row=(i,hit)=>({id:'r'+i,date:'2026-12-15',type:'荒れ',stars:3,P:.05,Pq:.06,plan:75,stake:100,hit,back:hit?2000:0,luck:0,drop:0,gami:false,mins:null,repaste:0,sim:[{p:.05,pay:1500}]});
@@ -329,8 +307,6 @@ test('得点0.00：着外だけの出走（落車など）は正しい行とし�
 
 // ── 5.6.0 区分の当たり外れと、区分の決め方の変数
 import {payCuts,payClass,outlookP,GAMMAS,classify,stars} from '../core/policy.mjs';
-import {comparePolicy,compareMode,better,POLICY_KINDS} from '../core/explore.mjs';
-const only=k=>Object.fromEntries(POLICY_KINDS.map(x=>[x,x===k?1000:0]));
 test('区分：結果の荒れ具合（払戻の3等分）と見込みを、その時点より前の記録だけで出す',()=>{
   assert.equal(payCuts([{field:7,pay:500}],7),null,'少なければ境目を出さない');
   const pays=Array.from({length:30},(_,i)=>({field:7,pay:100*(i+1)}));const c=payCuts(pays,7);
@@ -343,17 +319,6 @@ test('区分：結果の荒れ具合（払戻の3等分）と見込みを、そ�
   assert.equal(ds[0].cuts,null,'最初は前の記録が無いので、境目なし');
   assert.ok(ds.slice(20).every(d=>d.cuts&&d.oP),'前の記録が15R以上で見込みを出す');
   assert.ok(ds.some(d=>d.by==='荒れ具合')&&ds.slice(0,10).every(d=>d.by==='混戦度'),'見込みの記録が9R以上たまってから、決め方を切り替える');
-});
-test('区分の決め方の比較は、的中ではなく「区分と結果の一致」で行い、収支は下回らないこと',()=>{
-  const base=new Map([['a',{hit:false,agree:false,profit:-100}],['b',{hit:true,agree:true,profit:200}],['c',{hit:false,agree:false,profit:-100}]]);
-  const cand=new Map([['a',{hit:false,agree:true,profit:-100}],['b',{hit:true,agree:true,profit:200}],['c',{hit:false,agree:true,profit:-100}]]);
-  const ALL={...policyDefaults,buyTypes:['堅め','標準','荒れ']};
-  const mode=compareMode(ALL,{...ALL,typeBasis:'荒れ具合'});assert.equal(mode,'agree');
-  // 6.10.0：買う区分が一部（荒れ専門）なら、区分の決め方は買ったレースの的中率と回収率で比べる
-  assert.equal(compareMode(policyDefaults,{...policyDefaults,typeBasis:'荒れ具合'}),'rate');
-  const cmp=comparePolicy(base,cand,['a','b','c'],mode);assert.equal(cmp.candOnly,2);assert.equal(cmp.baseOnly,0);assert.ok(better(cmp));
-  assert.equal(compareMode(policyDefaults,{...policyDefaults,tau:1.1}),'rate','6.13.0：回収率を最重視。買い方の案は収支で比べる');
-  const p=proposePolicy(policyDefaults,rng(4),only('type'));assert.match(p.change,/区分の決め方/);
 });
 
 // ── 5.7.0 買う帯を払戻の荒れ具合で
@@ -368,15 +333,6 @@ test('払戻の帯：区分と同じ荒れ具合の払戻の組から買い、�
       if(type==='荒れ'&&own)assert.ok(d.tickets.every(x=>x.odds*100*.9>=1500),'荒れで低い払戻の組は買わない');
       if(own)for(const x of d.tickets){assert.ok(!seen.has(x.k)||seen.get(x.k)===type,'帯が重ならない');seen.set(x.k,type)}}
   }
-});
-test('探索ループ：いまの買い方で効かない変数だけを変える検証は見送る',()=>{
-  const races=Array.from({length:30},(_,i)=>fake(i,7));
-  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
-  sys.append('import',{from:'試験',races});sys.rebuild();
-  sys.state.loop.trials.push({kind:'policy',value:{...sys.pol,bands:[.3,.6]},change:'帯の境目だけ',since:0,progress:0},{kind:'policy',value:{...sys.pol,tau:1.1},change:'基準',since:0,progress:0});
-  sys.exploreOnce();sys.exploreOnce();
-  assert.ok(!sys.state.loop.trials.some(t=>t.change==='帯の境目だけ'));assert.ok(sys.state.loop.trials.some(t=>t.change==='基準'));
-  assert.ok(sys.state.loop.log.some(e=>e.text.startsWith('見送り：帯の境目だけ')));
 });
 
 // ── 5.8.0 期待値・確率・資金管理
@@ -408,9 +364,8 @@ test('点数の上限は変数（固定は1点100円と見送りなし）：上�
   assert.ok(four>0);
   // 採用された値は、そのまま使う（1〜3点に収めない）。ただし下限は1点（前の版の下限0は1に読み替える）
   const p=withPolicyDefaults({ptsCap:5,ptsMin:[0,0,1,2,5],ptsMax:[5,5,5,5,5]});assert.equal(p.ptsCap,5);assert.deepEqual(p.ptsMin,[1,1,1,2,5]);
-  // 探索ループの案：上限は1点以上で天井なし、下限は1点まで
-  let up=0;for(let i=0;i<600;i++){const c=proposePolicy({...policyDefaults,ptsCap:3},rng(i),{cap:5,pts:5}).value;assert.ok(c.ptsCap>=1);if(c.ptsCap>3)up++;for(const v of c.ptsMin)assert.ok(v>=1)}
-  assert.ok(up>0,'3点を超える案も試す');
+  // 学習のループの案：上限は1点以上で天井なし、下限は1点まで
+  const cs=policyMoves({...policyDefaults,ptsCap:3}).map(m=>m.value);assert.ok(cs.every(c=>c.ptsCap>=1&&c.ptsMin.every(v=>v>=1)));assert.ok(cs.some(c=>c.ptsCap>3),'3点を超える案も試す');
 });
 test('境目も変数：区分・払戻・自信度の割合を変えると境目が動く。メタループの段の間隔も変数',()=>{
   const pays=Array.from({length:40},(_,i)=>({field:7,pay:100*(i+1)}));
@@ -421,100 +376,24 @@ test('境目も変数：区分・払戻・自信度の割合を変えると境�
   const edges=Array.from({length:50},(_,i)=>i/50);assert.equal(stars(.5,edges),3);assert.equal(stars(.5,edges,[.1,.2,.3,.4]),5);
   assert.ok(levelsFor(100,10)>levelsFor(100,50));
 });
-test('点数を変える案は「率」（回収率と的中率）で比べる',()=>{
-  const base=new Map([['a',{hit:false,profit:-100,stake:100}],['b',{hit:true,profit:300,stake:100}],['c',{hit:false,profit:-300,stake:300}]]);
-  const cand=new Map([['a',{hit:false,profit:0,stake:0}],['b',{hit:true,profit:300,stake:100}],['c',{hit:false,profit:0,stake:0}]]);
-  const mode=compareMode(policyDefaults,{...policyDefaults,ptsMin:[0,1,1,1,1]});assert.equal(mode,'rate');
-  const cmp=comparePolicy(base,cand,['a','b','c'],mode);assert.equal(cmp.candOnly,2);assert.ok(cmp.candROI>cmp.baseROI&&cmp.candHitRate>cmp.baseHitRate);assert.ok(better(cmp));
-});
-test('案は全部の変数から出て、値は正しい範囲に収まる',()=>{
-  const r=rng(11),seen=new Set();
-  for(let i=0;i<600;i++){const p=proposePolicy(withPolicyDefaults({}),r,{},1+((i%3)-1)*.5);seen.add(p.change.split(' ')[0].replace(/★\d.*$/,'★'));
-    const v=p.value;assert.ok(v.ptsCap>=1);assert.ok(v.typeQ[0]>0&&v.typeQ[0]<v.typeQ[1]&&v.typeQ[1]<1);assert.ok(v.payQ[0]<v.payQ[1]);
-    assert.ok(v.starQ.every((x,k)=>x>0&&x<1&&(k===0||x>v.starQ[k-1])));assert.ok(v.tau>0&&v.gamiQ>0&&v.gamiQ<1);
-    assert.ok((v.ptsMin||[]).every((x,k)=>x>=0&&x<=(v.ptsMax?.[k]??3)))}
-  for(const k of ['1レースの点数の上限','①区分の割合（区分・結果・買う帯で共通）','自信度★','区分を記録の割合で決め始める件数','買う基準（市場の何倍以上）'])assert.ok(seen.has(k),k);
-  assert.ok(![...seen].some(k=>/の区分で買う帯|取りガミ防止のしかた/.test(k)),'6.15.0：買う帯は利用者の運用（区分通り）なので、案に出ない');
-});
-test('変数の一覧：固定は1点100円だけ。探索ループは枠の数・案を動かす幅・採用の基準も自分で直す',()=>{
+test('変数の一覧：固定は1点100円だけ。学習のループは、案を動かす幅・採用の基準も自分で直す',()=>{
   const races=Array.from({length:40},(_,i)=>fake(i,7));
   const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
   sys.append('import',{from:'試験',races});sys.rebuild();
   const v=sys.summary().learning.vars;assert.deepEqual(v.filter(x=>x.how==='固定').map(x=>x.name),['1点の金額']);
-  assert.ok(v.some(x=>x.name==='採用の基準'&&x.how.includes('後検証')));
-  for(let i=0;i<30;i++)sys.exploreOnce();
-  const P=sys.state.loop.params;assert.ok(P.slots>=1&&P.steps.model>0&&P.steps.policy>0&&Array.isArray(P.screens.model)&&Array.isArray(P.screens.policy));
+  for(const k of ['採用の基準','変数ごとの動かす幅','採用の余裕'])assert.ok(v.some(x=>x.name===k&&x.how.startsWith('ループ自身')),k);
 });
 
 // ── 5.11.0 すべて変数
-import {LOOP_DEFAULTS,loopParams} from '../core/system.mjs';
 import {withDefaults as wd} from '../core/engines.mjs';
-test('採用の基準も変数：後検証の外れが多ければ厳しく、少なければ緩める（結果そのものではなく、採用後の新しい結果で決める）',()=>{
-  const races=Array.from({length:60},(_,i)=>fake(i,7));
-  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
-  sys.append('import',{from:'試験',races});sys.rebuild();
-  const L=sys.state.loop;L.params=loopParams({postMin:3,postLooks:[1],rel:{minFresh:1,zeroFresh:40,factor:2}});
-  // 前の値＝今の値の「外れ」後検証を3件（前の値より悪くない＝当たり）にして、基準が緩むことを確かめる
-  L.post=[0,1,2].map(i=>({kind:i%2?'model':'policy',prev:i%2?sys.cfg:sys.pol,value:i%2?sys.cfg:sys.pol,change:'試験'+i,since:-1,done:false}));
-  for(let i=0;i<6;i++)sys.exploreOnce();
-  assert.ok(L.post.every(a=>a.done&&a.ok));assert.ok(L.params.alpha>LOOP_DEFAULTS.alpha,'外れが無ければ少し緩める');
-  assert.ok(L.params.alpha<=L.params.alphaMax);
-  L.post.push(...[0,1,2,3,4].map(i=>({kind:'policy',done:true,ok:false})));const before=L.params.alpha;
-  L.post.push({kind:'policy',prev:{...sys.pol,tau:.01},value:sys.pol,change:'外れ',since:-1,done:false});
-  for(let i=0;i<4;i++)sys.exploreOnce();
-  assert.ok(L.params.alpha<before,'外れが多ければ厳しくする');
-});
-test('36エンジンそれぞれの確信の強さと、学習者の分け方も探索ループが試す',()=>{
+test('36エンジンそれぞれの確信の強さと、学習者の分け方も学習のループが試す',()=>{
   const r=fake(3,7),ctx=context(r,null),a=runEngines(ctx,new Memory(),wd({})),b=runEngines(context(r,null),new Memory(),wd({sharpen:{7:2}}));
   assert.notDeepEqual(Array.from(b[6]),Array.from(a[6]));assert.deepEqual(Array.from(b[7]),Array.from(a[7]));
   const z=Array.from(b[6]).reduce((s,x)=>s+Math.exp(x),0);assert.ok(Math.abs(z-1)<1e-9,'確率の合計は1のまま');
-  const rr=rng(21),seen=new Set();for(let i=0;i<400;i++)seen.add(proposeModel(withDefaults({}),rr).change.replace(/「.*」/,'「」').split(' ')[0]);
-  assert.ok([...seen].some(x=>x.includes('確信の強さ')));assert.ok([...seen].some(x=>x.startsWith('学習者の分け方')));
+  const M=modelMoves({});assert.ok(M.some(m=>/^sharpen\./.test(m.id))&&M.some(m=>/^scope\./.test(m.id)));
 });
 
 // ── 5.12.0 採用の余裕（基準は検証の回数で小さくしない）
-import {judgeCost,refillWealth,wealthMax} from '../core/explore.mjs';
-import {binomUpper} from '../core/stats.mjs';
-test('採用の余裕：判定の基準は検証の回数で小さくならず、間違った採用の見込みは使った余裕を超えない',()=>{
-  assert.equal(judgeCost('model',0,.05,.5),.1);
-  assert.equal(judgeCost('policy',4,.05,.5),0,'どんな結果でも基準を下回れない判定は使わない');
-  // 符号検定：偶然のとき「余裕を使う確率×使う量」が「間違って採用する確率」以上
-  for(let m=5;m<=80;m++){const c=judgeCost('policy',m,.05,.5);
-    let k=0;while(binomUpper(m,k,.5)>.5)k++;const use=binomUpper(m,k,.5);
-    let a=0;while(binomUpper(m,a,.5)>=.05)a++;const wrong=binomUpper(m,a,.5);
-    assert.ok(use*c>=wrong-1e-12,'m='+m)}
-  const P=loopParams({});refillWealth(P,100);assert.equal(P.wealth,wealthMax(P),'初めは上限から');
-  P.wealth=0;refillWealth(P,125);assert.ok(Math.abs(P.wealth-25*P.alpha/P.refill)<1e-9,'新しい結果で戻る');
-  refillWealth(P,10000);assert.equal(P.wealth,wealthMax(P),'上限あり');
-});
-test('採用の余裕：明らかに良くならなかった判定は使わない。足りなければ判定を待ち、新しい結果で戻ってから判定する',()=>{
-  const races=Array.from({length:40},(_,i)=>fake(i,7));
-  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
-  sys.append('import',{from:'試験',races});sys.rebuild();
-  const L=sys.state.loop;L.tests=1000;L.params=loopParams({modelMin:3,refill:2});
-  // 今と同じ値の案（改善なし＝偶然の確率100%）。検証を1000回した後でも、基準は5%のまま判定される
-  L.trials=[{kind:'model',value:sys.cfg,change:'同じ値',since:sys.state.events.length,progress:0,need:3}];
-  sys.append('import',{from:'試験',races:Array.from({length:5},(_,i)=>fake(100+i,7))});sys.rebuild();
-  sys.exploreOnce();
-  assert.equal(L.tests,1001);assert.equal(L.trials.length,0);
-  const e=L.log.at(-1);assert.ok(e.text.startsWith('不採用：同じ値')&&e.text.includes('採用の余裕は使わない'),e.text);
-  assert.equal(L.params.wealth,wealthMax(L.params));
-  // 余裕が0なら判定を待つ（待つ間も新しい結果がたまる）
-  L.params.wealth=0;L.trials=[{kind:'model',value:sys.cfg,change:'待つ案',since:sys.state.events.length,progress:0,need:3}];
-  sys.append('import',{from:'試験',races:Array.from({length:3},(_,i)=>fake(200+i,7))});sys.rebuild();
-  L.rounds=2;sys.exploreOnce();
-  // 同じ周に、新しい案が選別を通って検証に加わることはある（それは別の案）
-  assert.ok(L.trials.find(t=>t.change==='待つ案')?.wait);assert.ok((L.metaLog||[]).some(x=>x.text.startsWith('判定を待つ：待つ案')));
-  // 新しい結果4Rで判定1回分（0.1）戻る → 判定される
-  sys.append('import',{from:'試験',races:Array.from({length:4},(_,i)=>fake(300+i,7))});sys.rebuild();
-  L.rounds=2;sys.exploreOnce();
-  assert.ok(!L.trials.some(t=>t.change==='待つ案'));assert.ok(L.log.some(x=>x.text.startsWith('不採用：待つ案')));
-  const v=sys.summary().learning.vars;assert.ok(v.some(x=>x.name==='採用の余裕'));
-  // 前の版で加えた案（見積もりなし）は、加えた時点までの記録で見積もり直し、見分けられなければ余裕を使わずに見送る
-  const w=L.params.wealth;L.trials=[{kind:'model',value:sys.cfg,change:'前の版の案',since:sys.state.events.length,progress:0}];
-  L.rounds=2;sys.exploreOnce();
-  assert.ok(!L.trials.some(t=>t.change==='前の版の案'));assert.ok(L.log.some(x=>x.text.startsWith('見送り：前の版の案')));assert.equal(L.params.wealth,w);
-});
 import {racesNeeded,zFor} from '../core/stats.mjs';
 test('予想の案：選別での差とばらつきから、見分けるのに要る新しい結果の件数を見積もる',()=>{
   assert.ok(Math.abs(zFor(.05)-1.6449)<1e-3);assert.ok(Math.abs(zFor(.2)-.8416)<1e-3);
@@ -536,26 +415,10 @@ test('自信度★の元：期待値・有利さ・当たる確率を出し、�
   const a=replay(races,{pol:{...PD,starBasis:'有利さ'}}),b=replay(races,{pol:PD});
   for(const r of races){const x=a.derived.get(r.id),y=b.derived.get(r.id);assert.deepEqual(x.decision.tickets.map(t=>t.k),y.decision.tickets.map(t=>t.k))}
   const f=predict(b,fake(99,7));assert.equal(f.starBasis,'期待値');assert.ok(f.starValue>0&&f.stars>=1&&f.stars<=5);
-  const rr=rng(3),seen=new Set();for(let i=0;i<600;i++)seen.add(proposePolicy(policyDefaults,rr).change.split(' ')[0]);assert.ok(seen.has('②自信度★の元'));
+  assert.ok(policyMoves(policyDefaults).some(m=>m.change.startsWith('②自信度★の元')));
 });
 
 // ── 5.14.0 案を動かす幅の暴走を直す
-test('案を動かす幅：幅で大きさが変わらない案は数えない。予想と買い方で別々に持ち、範囲の中に収める。前の版の暴走した幅は初めの値に戻す',()=>{
-  const rp=rng(11);let tog=0,sc=0;
-  for(let i=0;i<400;i++){const c=proposePolicy(policyDefaults,rp,{},1);if(/「/.test(c.change)&&!/点数/.test(c.change)){assert.ok(!c.scaled,c.change);tog++}if(c.scaled)sc++}
-  assert.ok(tog>0&&sc>0);
-  // 端で止まる大きさの案は、幅で決まった案ではない
-  const rb=rng(5);for(let i=0;i<300;i++){const c=proposePolicy(policyDefaults,rb,{},5000);if(/取りガミ/.test(c.change))assert.ok(!c.scaled,c.change)}
-  const rm=rng(9);for(let i=0;i<300;i++){const c=proposeModel(wd({}),rm,1);if(/学習者の分け方|控えめさ|人気順の減り方|候補 /.test(c.change))assert.ok(!c.scaled,c.change)}
-  const races=Array.from({length:40},(_,i)=>fake(i,7));
-  const sys=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
-  sys.append('import',{from:'試験',races});sys.rebuild();
-  const L=sys.state.loop;L.params={...loopParams({}),step:1567.8859,screen:[true,false]};
-  for(let i=0;i<200;i++)sys.exploreOnce();
-  const P=L.params;assert.equal(P.step,undefined);assert.equal(P.screen,undefined);
-  assert.ok((L.metaLog||[]).some(x=>x.text.startsWith('案を動かす幅を初めの値1に戻した')));
-  for(const k of ['model','policy'])assert.ok(P.steps[k]>=P.stepMin&&P.steps[k]<=P.stepMax,k+' '+P.steps[k]);
-});
 
 // ── 5.14.0 予想から市場を取り除く（利用者の指示）
 import {MARKET,NEW_IDS,DEFAULT_USE} from '../core/engines.mjs';
@@ -574,7 +437,7 @@ test('予想から市場を取り除く：36エンジンはどれも市場を使
   const qa=new Map(a.top.map(x=>[x.k,x.q])),qb=new Map(b.top.map(x=>[x.k,x.q]));
   for(const [k,q] of qa)if(qb.has(k))assert.ok(Math.abs(q-qb.get(k))<1e-12,k);
   // 確信の強さを試すのは、予想に使っているエンジンだけ
-  for(let i=0;i<300;i++){const m=proposeModel(wd({}),rng(i));const id=/「(.+)」の確信の強さ/.exec(m.change)?.[1];if(id)assert.ok(!engines.filter(e=>NEW_IDS.includes(e.id)).some(e=>e.name===id),m.change)}
+  for(const m of modelMoves({})){const id=/^sharpen\.(\d+)/.exec(m.id)?.[1];if(id)assert.ok(!NEW_IDS.includes(+id),m.change)}
 });
 
 // ── 5.16.0 統計の模型（市場を使わない。順位ロジット＋ベイズの逐次更新）
@@ -605,10 +468,10 @@ test('買うための確率：予想（市場なし）と市場を組み合わ�
   // 予想の上位（市場なし）は、オッズを入れ替えても変わらない
   const r2=structuredClone(fake(99,7)),ks=r2.odds.map(o=>o.odds);r2.odds=r2.odds.map((o,i)=>({...o,odds:ks[(i+3)%ks.length]}));
   const g=predict(B,r2),qa=new Map(f.top.map(x=>[x.k,x.q]));for(const x of g.top)if(qa.has(x.k))assert.ok(Math.abs(qa.get(x.k)-x.q)<1e-12);
-  const rr=rng(4),seen=new Set();for(let i=0;i<800;i++)seen.add(proposePolicy(policyDefaults,rr).change.split(' ')[0]);assert.ok(seen.has('買うための確率'));
+  assert.ok(policyMoves(policyDefaults).some(m=>m.change.startsWith('買うための確率')));
 });
 
-// ── 6.0.0 指針Ver.6：36エンジン（どれも市場を使わない）。新しい9つは探索ループが確かめてから使う
+// ── 6.0.0 指針Ver.6：36エンジン（どれも市場を使わない）。新しい9つは学習のループが確かめてから使う
 import {migrate,engineName,useOf,ENGINE_SET} from '../core/engines.mjs';
 test('36エンジン：5.17.1までに採用された値（確信の強さ・効き）は6.0.0の番号に読み替える。市場のエンジンの値は捨てる',()=>{
   const old={sharpen:{1:2,15:.8,37:1.1,38:1.3,39:.9},beta:{7:1.4,31:.5},pop:.8,smooth:6};
@@ -621,14 +484,13 @@ test('36エンジン：5.17.1までに採用された値（確信の強さ・効
   assert.equal(engineName(1,'5.17.1'),'市場そのまま');assert.equal(engineName(38,'5.17.1'),'統計の模型（ふつう）');assert.equal(engineName(15,'5.17.1'),'ライン内の組');
   assert.equal(engineName(1,'6.0.0'),'予想の自己較正（全体）');assert.equal(engineName(31,'6.0.0'),'統計の模型（ふつう）');
 });
-test('36エンジン：新しい9つを使うと学習データがたまり、メタループが重みを付ける。探索ループは「使い始める／やめる」を試す',()=>{
+test('36エンジン：新しい9つを使うと学習データがたまり、メタループが重みを付ける。学習のループは「使い始める／やめる」を試す',()=>{
   const races=Array.from({length:40},(_,i)=>{const r=fake(i,7),k=r.result.k;r.riders.forEach((x,j)=>{x.pref=['愛知','東京'][j%2];x.recent=[1+(i+j)%5,1+(i*j)%7]});return r});
   const all=replay(races,{cfg:{use:engines.map(e=>e.id)}}),keys=[...all.mem.t.keys()];
   for(const p of ['C1|','C2|','C3|','K|','D|','G|','S|','H|','F|'])assert.ok(keys.some(k=>k.startsWith(p)),p);
   const r=fake(99,7),w=all.meta.engineWeights(r,{type:'荒れ',vote:'多',day:'1'});
   for(const id of NEW_IDS)assert.ok(w[id-1]>0,'エンジン'+id);assert.ok(Math.abs(w.reduce((a,b)=>a+b,0)-1)<1e-9);
-  const seen=new Set();for(let i=0;i<600;i++){const m=proposeModel(withDefaults({}),rng(i)).change;if(/を予想に使い始める$/.test(m))seen.add(m.match(/「(.+)」/)[1]);if(/を予想に使うのをやめる$/.test(m))seen.add('やめる')}
-  assert.ok(seen.has('やめる'));assert.ok(engines.filter(e=>NEW_IDS.includes(e.id)).some(e=>seen.has(e.name)));
+  const M=modelMoves({});for(const e of engines)assert.ok(M.some(m=>m.id==='use.'+e.id&&m.change.endsWith(NEW_IDS.includes(e.id)?'使い始める':'使うのをやめる')),e.name);
 });
 
 // ── 6.1.0 記録を失わない：記録があっても控えから戻せる（控えを土台に、今の記録にしかないレース・結果を足す）
@@ -669,19 +531,15 @@ test('復元：別の記録（入れ直した後）があっても、控えに�
   assert.throws(()=>System.merge(bad,cur.state,{now:()=>clock}),/書き換えられています/);
 });
 
-// ── 6.3.0 固定は1点100円だけ：エンジンの中の数も変数。初めの値では予想は前と同じ。探索ループが試す
-test('エンジンの中の数（cfg.k）も変数：初めの値では前と同じ確率、変えると変わる。探索ループの案にも出る',()=>{
+// ── 6.3.0 固定は1点100円だけ：エンジンの中の数も変数。初めの値では予想は前と同じ。学習のループが試す
+test('エンジンの中の数（cfg.k）も変数：初めの値では前と同じ確率、変えると変わる。学習のループの案にも出る',()=>{
   const r=fake(4,8);r.riders.forEach((x,k)=>{x.line=1+(k%3);x.style=k%2?'追':'逃'});
   const by=new Map();r.riders.forEach(x=>by.set(x.line,[...(by.get(x.line)||[]),x]));for(const g of by.values())g.forEach((x,j)=>{x.lineSize=g.length;x.linePos=j+1});
   const a=runEngines(context(r,null),new Memory(),wd({}));
   const b=runEngines(context(r,null),new Memory(),wd({k:{lineSize13:3,solo14:6,notNige14:5,jiriki16:9,consTop36:5}}));
   assert.notDeepEqual(Array.from(b[12]),Array.from(a[12]));assert.notDeepEqual(Array.from(b[13]),Array.from(a[13]));assert.notDeepEqual(Array.from(b[35]),Array.from(a[35]));
   assert.deepEqual(Array.from(b[6]),Array.from(a[6]),'関係ないエンジンは変わらない');
-  const seen=new Set();for(let i=0;i<2000;i++){const c=proposeModel(wd({}),rng(i));if(c.kind==='k')seen.add(c.change.match(/「(.+)」/)[1]);assert.ok(c.kind,'案の種類が付く')}
-  assert.ok(seen.size>=5,[...seen].join('・'));
-  // 種類の重み：通りやすい種類ほど多く選ぶ
-  let n=0;for(let i=0;i<1000;i++)if(proposeModel(wd({}),rng(i),1,{kindW:{k:20}}).kind==='k')n++;
-  assert.ok(n>500,String(n));
+  const ks=new Set(modelMoves({}).filter(m=>/^k\./.test(m.id)).map(m=>m.change.match(/「(.+)」/)[1]));assert.ok(ks.size>=5,[...ks].join('・'));
 });
 
 // ── 6.3.1 読み取れないページで止まらない：理由を出し、読み取れなかったページだけを外す。そろっているのに止まっていた受け取り途中は、次に貼った時にもう一度試す
@@ -730,8 +588,8 @@ test('自己分析：書き出しの先頭（events より前）に短い要約�
   assert.equal(System.restore(JSON.parse(t),{now:()=>'2026-12-01T00:00:00Z'}).integrity.ok,true);
 });
 
-// ── 6.5.0 区分ごとに買う帯も変数（初めは区分と同じ帯）。探索ループが結果で確かめて直す
-test('区分ごとに買う帯（6.15.0 利用者の運用「区分通り」）：区分と同じ帯の組だけを買う。前の版の値・探索ループでも変わらない',()=>{
+// ── 6.5.0 区分ごとに買う帯も変数（初めは区分と同じ帯）。学習のループが結果で確かめて直す
+test('区分ごとに買う帯（6.15.0 利用者の運用「区分通り」）：区分と同じ帯の組だけを買う。前の版の値・学習のループでも変わらない',()=>{
   const OWN={堅め:'堅め',標準:'標準',荒れ:'荒れ'};assert.deepEqual(policyDefaults.buyBand,OWN);
   for(const v of [{buyBand:{堅め:'堅め',標準:'堅め',荒れ:'標準'}},{buyBand:{荒れ:'見送り'}},{ptsCap:3},{pickMode:'来やすい順'}])assert.deepEqual(withPolicyDefaults(v).buyBand,OWN,'前の版の値も区分通りにそろえる');
   assert.equal(withPolicyDefaults({pickMode:'来やすい順'}).pickMode,'帯で来やすい順','帯を問わない選び方は使わない');
@@ -742,7 +600,7 @@ test('区分ごとに買う帯（6.15.0 利用者の運用「区分通り」）�
     // 見送りなし：前の版の「見送り」は区分と同じ帯に読み替える
     const old=decide(ctx,q,'荒れ',{...PD,buyBand:{荒れ:'見送り'}},1,3);assert.ok(!old.skip&&old.tickets.length>=1&&old.band==='荒れ')}
   assert.ok(n>150);
-  for(let i=0;i<1500;i++){const c=proposePolicy(policyDefaults,rng(i),{buyBand:5});assert.deepEqual(withPolicyDefaults(c.value).buyBand,OWN);assert.doesNotMatch(c.change,/の区分で買う帯/)}
+  for(const c of policyMoves(policyDefaults)){assert.deepEqual(c.value.buyBand,OWN);assert.doesNotMatch(c.change,/の区分で買う帯/)}
 });
 
 // ── 6.5.1 周回予想が2段（競り）でも読む（12/17 四日市4R：1段目 5 4｜2｜3｜7、2段目 6 1）
@@ -776,8 +634,8 @@ test('既定の変更：後検証に登録し、同じ変数の案は外し、�
   const s1=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});s1.append('import',{from:'試験',races});
   const st=structuredClone(s1.state);delete st.loop.applied;
   const OLD={堅め:'堅め',標準:'堅め',荒れ:'標準'};
-  st.loop.trials=[{kind:'policy',value:{...policyDefaults,buyBand:OLD},change:'「荒れ」の区分で買う帯 「荒れ」→「標準」',since:1},{kind:'policy',value:{...policyDefaults,pickMode:'来やすい順'},change:'買い目の選び方 「帯で来やすい順」→「来やすい順」',since:1},
-    {kind:'policy',value:{...policyDefaults,ptsCap:4},change:'点数の上限 3点→4点',since:1},{kind:'policy',value:{...policyDefaults,buyBand:OLD,ptsCap:3,tau:1.3},change:'基準 1→1.3',since:1},{kind:'model',value:{},change:'予想の案',since:1}];
+  st.loop.trials=[{kind:'policy',value:{...policyDefaults,buyBand:OLD},change:'「荒れ」の区分で買う帯 「荒れ」→「標準」',since:1,need:50},{kind:'policy',value:{...policyDefaults,pickMode:'来やすい順'},change:'買い目の選び方 「帯で来やすい順」→「来やすい順」',since:1,need:50},
+    {kind:'policy',value:{...policyDefaults,ptsCap:4},change:'点数の上限 3点→4点',since:1,need:50},{kind:'policy',value:{...policyDefaults,buyBand:OLD,ptsCap:3,tau:1.3},change:'基準 1→1.3',since:1,need:50},{kind:'model',value:{},change:'予想の案',since:1,need:50}];
   const s2=new System(st,{now:()=>'2026-12-01T00:00:00Z'}),L=s2.state.loop;
   assert.ok(L.applied.includes('6.13.0-点数')&&L.applied.includes('6.15.0-区分通り'));
   assert.deepEqual(L.trials.map(t=>t.change),['基準 1→1.3','予想の案'],'買う帯・帯を問わない選び方・点数を動かす案は外す');
@@ -789,8 +647,6 @@ test('既定の変更：後検証に登録し、同じ変数の案は外し、�
   assert.equal(s3.state.loop.post.length,L.post.length,'2回目は登録しない');assert.equal(s3.state.loop.metaLog.filter(m=>/6\.15\.0/.test(m.text)).length,1);
   // 新しく入れたとき（記録なし）は登録しない
   const s4=new System(emptyState('2026-12-01T00:00:00Z'));assert.ok(s4.state.loop.applied.includes('6.6.0'));assert.ok(!(s4.state.loop.post||[]).length);
-  // 買い方の案は収支で比べる（6.13.0 回収率を最重視）
-  assert.equal(compareMode(policyDefaults,{...policyDefaults,ptsCap:3}),'rate');
 });
 test('見送りなし：どのレースも1点以上買い、結果は的中か不的中になる（12/17 四日市4R）',async()=>{
   const pre=fs.readFileSync(new URL('./fixtures/yokkaichi4-2026-12-17-twolines.txt',import.meta.url),'utf8');
@@ -802,17 +658,11 @@ test('見送りなし：どのレースも1点以上買い、結果は的中か�
   assert.equal(it.state,'照合',it.error);assert.ok(['的中','不的中'].includes(it.race.status));
   assert.ok(it.race.review.length>=1&&!it.race.review[0].skip);
   const S=sys.summary();assert.equal(S.stats.live.n,1);assert.equal(S.stats.live.skip,0);
-  for(let i=0;i<2000;i++){const c=proposePolicy(policyDefaults,rng(i)).value;assert.ok(c.ptsMin.every(v=>v>=1));assert.ok(Object.values(c.buyBand).every(v=>v!=='見送り'))}
+  for(const {value:c} of policyMoves(policyDefaults)){assert.ok(c.ptsMin.every(v=>v>=1));assert.ok(Object.values(c.buyBand).every(v=>v!=='見送り'))}
 });
 test('連続不的中は、見送り（投資0円）を数えない',()=>{
   const rows=[{stake:300,back:0},{stake:0,back:0},{stake:0,back:0},{stake:200,back:0},{stake:100,back:500}];
   assert.equal(drawdown(rows).longestMiss,2);
-});
-test('買い方の案の判定：選別で勝つ割合から、見分けるのに要る違いの件数を見積もる（早すぎる判定で良い案を落とさない）',async()=>{
-  const {signNeed}=await import('../core/stats.mjs');
-  assert.equal(signNeed(.5,.05,.8),Infinity);assert.equal(signNeed(.9,.05,.8),8);
-  assert.ok(signNeed(.7,.05,.8)>signNeed(.8,.05,.8));
-  const m=signNeed(.8,.05,.8);let k=0;while(binomUpper(m,k,.5)>=.05)k++;assert.ok(binomUpper(m,k,.8)>=.8,'見分けられる確率が8割以上');
 });
 
 // ── 6.7.0 区分・配当・オッズを「円」でつなぐ：区分の物差しは1番人気の配当
@@ -826,11 +676,8 @@ test('区分の物差し：1番人気の配当（いちばん低いオッズ×10
     assert.equal(d.type,d.fav<d.bounds[0]?'堅め':d.fav<d.bounds[1]?'標準':'荒れ','区分は1番人気の配当と境目（円）で決まる')}
   assert.ok(n>=25,String(n));
   assert.equal(B.derived.get(races[0].id).by,'混戦度','記録が足りないうちは混戦度');
-  // 探索ループは3つの決め方を比べる
-  const seen=new Set();for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/①区分の決め方/.test(c.change))seen.add(c.value.typeBasis)}
-  assert.deepEqual([...seen].sort(),['1番人気の配当','混戦度','荒れ具合'].sort());
-  const seen2=new Set();for(let i=0;i<3000;i++){const c=proposePolicy({...policyDefaults,typeBasis:'混戦度'},rng(i));if(/①区分の決め方/.test(c.change))seen2.add(c.value.typeBasis)}
-  assert.deepEqual([...seen2].sort(),['荒れの見込み','1番人気の配当','荒れ具合'].sort());
+  // 学習のループは、今と違う3つの決め方を試す
+  for(const now of ['荒れの見込み','混戦度'])assert.deepEqual(policyMoves({...policyDefaults,typeBasis:now}).filter(m=>/^type\./.test(m.id)).map(m=>m.value.typeBasis).sort(),['荒れの見込み','1番人気の配当','混戦度','荒れ具合'].filter(x=>x!==now).sort());
 });
 test('区分の物差しの画面と後検証：レースに1番人気の配当・境目・払戻の境目を出し、混戦度からの変更を後検証に登録する',async()=>{
   const races=Array.from({length:30},(_,i)=>fake(i,7));
@@ -844,11 +691,9 @@ test('区分の物差しの画面と後検証：レースに1番人気の配当�
   const sc=s2.kubunScale();assert.equal(sc.by,'荒れの見込み');const tc=sc.rows.find(x=>x.field===7).typeCuts;assert.ok(tc.length===2&&tc[0]<=tc[1]&&tc[1]<1);
   assert.ok(s2.analysis().区分と配当の物差し.rows.length>=1);
 });
-test('区分の割合は共通：区分・結果（払戻）・買う帯を同じ割合で分ける。探索ループも1つの割合を動かす',()=>{
+test('区分の割合は共通：区分・結果（払戻）・買う帯を同じ割合で分ける。学習のループも1つの割合を動かす',()=>{
   assert.deepEqual(withPolicyDefaults({typeQ:[.3,.6],payQ:[.5,.8]}).payQ,[.3,.6]);
-  assert.ok(!POLICY_KINDS.includes('payQ'));
-  let n=0;for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/①区分の割合/.test(c.change)){n++;assert.deepEqual(c.value.payQ,c.value.typeQ)}}
-  assert.ok(n>20,String(n));
+  const M=policyMoves(policyDefaults).filter(m=>/^typeQ/.test(m.id));assert.equal(M.length,4);for(const m of M)assert.deepEqual(m.value.payQ,m.value.typeQ);
 });
 test('区分と配当の関係表：区分ごとに、それより前の結果の割合と払戻の中央を学ぶ（予想の時点の値）',async()=>{
   const {relTable}=await import('../core/brain.mjs');
@@ -872,17 +717,6 @@ test('画面の数字（6.7.1）：前の版の予想は、そのときの区分
 });
 
 // ── 6.7.3 後検証で悪かった変更は、戻す案を検証の先頭に入れる。採用できたら採用の余裕を基準1回分戻す
-test('戻す案：後検証で前より悪かった変更の前の値を、検証の先頭に入れる（同じ案は重ねない）。採用で余裕が戻る',async()=>{
-  const {rewardWealth,wealthMax}=await import('../core/explore.mjs');
-  const s=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});
-  const a={kind:'policy',prev:{...policyDefaults,ptsCap:2},change:'1レースの点数の上限 2点→3点'};
-  const t=s.revertTrial(a,{needM:12});assert.equal(s.state.loop.trials[0],t);assert.equal(t.change,'戻す：1レースの点数の上限 2点→3点');
-  assert.equal(t.value.ptsCap,2);assert.equal(t.needM,12);assert.equal(t.revert,true);
-  assert.equal(s.revertTrial(a,{needM:12}),null,'同じ戻す案は重ねない');
-  const m=s.revertTrial({kind:'model',prev:{x:1},change:'案'},{need:Infinity});assert.ok(Number.isFinite(m.need),'判定に要る件数は上限まで');
-  const P={alpha:.05,cap:2,free:.5,wealth:.01};rewardWealth(P);assert.equal(P.wealth,.06);
-  P.wealth=wealthMax(P);rewardWealth(P);assert.equal(P.wealth,wealthMax(P),'上限は超えない');
-});
 
 // ── 6.8.0 区分→人気帯の並行記録（検証用・購入とは別）
 test('並行記録：同じオッズは同じ帯、合う組がなければ候補なし、物差しは下位25％・上位25％・上位5％',async()=>{
@@ -913,7 +747,7 @@ test('並行記録：人気帯や穴の条件を変えても、区分と購入�
   const list=[...races].sort((a,b)=>Date.parse(a.close||a.at)-Date.parse(b.close||b.at)||a.id.localeCompare(b.id));let before=0;
   for(const r of list){const d=B1.derived.get(r.id);if(d.vt?.state==='判定')assert.equal(d.vt.yard.n,before);if(r.result?.kind==='normal')before++}
 });
-test('荒れ専門の運用（6.8.0）：購入候補は荒れの区分だけ（1点以上）。堅め・標準は予想と並行記録だけ。探索ループは購入する区分を動かさない',async()=>{
+test('荒れ専門の運用（6.8.0）：購入候補は荒れの区分だけ（1点以上）。堅め・標準は予想と並行記録だけ。学習のループは購入する区分を動かさない',async()=>{
   const {applyScope,inScope}=await import('../core/policy.mjs');
   assert.deepEqual(policyDefaults.buyTypes,['荒れ']);
   assert.deepEqual(withPolicyDefaults({buyTypes:['x']}).buyTypes,['荒れ']);assert.deepEqual(withPolicyDefaults({buyTypes:['堅め','荒れ']}).buyTypes,['堅め','荒れ']);
@@ -921,7 +755,7 @@ test('荒れ専門の運用（6.8.0）：購入候補は荒れの区分だけ（
     for(const t of ['堅め','標準']){const d=applyScope(decide(ctx,q,t,policyDefaults,1,3),t,policyDefaults);assert.ok(d.outOfScope&&!d.tickets.length&&d.stake===0)}
     const a=applyScope(decide(ctx,q,'荒れ',policyDefaults,1,3),'荒れ',policyDefaults);assert.ok(!a.outOfScope&&a.tickets.length>=1,'荒れは見送りなし')}
   assert.ok(inScope('荒れ',policyDefaults)&&!inScope('堅め',policyDefaults));
-  for(let i=0;i<2000;i++){const c=proposePolicy(policyDefaults,rng(i));assert.deepEqual(c.value.buyTypes,['荒れ'])}
+  for(const c of policyMoves(policyDefaults))assert.deepEqual(c.value.buyTypes,['荒れ']);
   // 自信度の順位は、買わない区分も含めた全レースで数える（買わない区分の値0で順位がずれない）
   const races=Array.from({length:40},(_,i)=>fake(i,7)),B=replay(races);
   assert.equal(B.edges.length,races.length);
@@ -934,7 +768,7 @@ test('6.8.1：荒れ見込みの較正は順位を変えない（ロジスティ
   assert.equal(A.calibrate(A.newCal(),.3),.3,'記録が少ないうちはそのまま');
   assert.ok(Math.abs(A.aucOf([{p:.9,y:1},{p:.1,y:0}])-1)<1e-9);
 });
-test('帯で来やすい順（6.13.0・6.15.0）：荒れの区分は荒れの配当の組から来やすい順に、点数の上限まで。取りガミ防止は守る。探索ループは帯の決まりの中の選び方だけを行き来する',()=>{
+test('帯で来やすい順（6.13.0・6.15.0）：荒れの区分は荒れの配当の組から来やすい順に、点数の上限まで。取りガミ防止は守る。学習のループは帯の決まりの中の選び方だけを行き来する',()=>{
   assert.equal(policyDefaults.pickMode,'帯で来やすい順');assert.equal(policyDefaults.ptsCap,2);assert.equal(policyDefaults.buyBand.荒れ,'荒れ');
   let banded=0;
   for(let i=0;i<30;i++){const r=fake(i,7),ctx0=context(r,null),q=ctx0.pm.map((p,j)=>p*(1+.5*Math.sin(i+j)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
@@ -944,8 +778,7 @@ test('帯で来やすい順（6.13.0・6.15.0）：荒れの区分は荒れの�
     if(inBand.length>=2){banded++;assert.deepEqual(d.tickets.map(t=>t.k),inBand.slice(0,2).map(j=>ctx.keys[j]),'荒れの配当の組の中で来やすい順')}
     for(const t of d.tickets)assert.ok(t.odds*1>d.tickets.length,'取りガミ防止')}
   assert.ok(banded>20);
-  const seen={};for(let i=0;i<3000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/買い目の選び方/.test(c.change)){seen[c.value.pickMode]=(seen[c.value.pickMode]||0)+1}}
-  assert.deepEqual(Object.keys(seen),['帯'],JSON.stringify(seen));
+  assert.deepEqual(policyMoves(policyDefaults).filter(m=>/^pick\./.test(m.id)).map(m=>m.value.pickMode),['帯']);
 });
 test('6.8.3：取りガミ防止の見込み幅は25％。取りガミ防止のしかた（減らす／最大）も変数で、どちらも取りガミにならない',()=>{
   assert.equal(policyDefaults.gamiQ,.25);assert.equal(policyDefaults.gamiPick,'減らす');
@@ -954,7 +787,7 @@ test('6.8.3：取りガミ防止の見込み幅は25％。取りガミ防止の�
       if(n>1)for(const t of d.tickets)assert.ok(t.odds*.4>n,'取りガミにならない')}}
 });
 
-// ── 6.8.4 採用の基準（メタループ）は、探索ループ自身が採用した案の後検証だけで動かす。版の更新の後検証で下がった基準は1回だけ戻す
+// ── 6.8.4 採用の基準（メタループ）は、学習のループ自身が採用した案の後検証だけで動かす。版の更新の後検証で下がった基準は1回だけ戻す
 test('採用の基準：版の更新の後検証は数えず、それで下がった基準は戻す',()=>{
   const races=Array.from({length:30},(_,i)=>fake(i,7));
   const s1=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});s1.append('import',{from:'試験',races});
@@ -964,7 +797,7 @@ test('採用の基準：版の更新の後検証は数えず、それで下が�
   const s2=new System(structuredClone(st),{now:()=>'2026-12-01T00:00:00Z'});
   assert.equal(s2.state.loop.params.alpha,.05,'版の更新の後検証だけで下がった基準は戻す');
   assert.ok(s2.state.loop.metaLog.some(m=>/0\.025→0\.05/.test(m.text)));
-  // 探索ループ自身の採用（戻す案も含む）の後検証があれば、そのまま
+  // 学習のループ自身の採用（戻す案も含む）の後検証があれば、そのまま
   const st2=structuredClone(st);st2.loop.post.push({kind:'policy',prev:policyDefaults,value:policyDefaults,change:'戻す：区分の決め方の既定の変更（Ver.6.7.0）：試験',since:1,done:true,ok:false});
   assert.equal(new System(st2,{now:()=>'2026-12-01T00:00:00Z'}).state.loop.params.alpha,.025);
   // 2回目は何もしない
@@ -979,7 +812,7 @@ test('区分の決め方「荒れの見込み」：結果が荒れ寄りにな�
     assert.equal(d.value,d.are);assert.equal(d.are,d.oP[2]);assert.ok(d.bounds[0]<=d.bounds[1]);
     assert.equal(d.type,d.are<d.bounds[0]?'堅め':d.are<d.bounds[1]?'標準':'荒れ')}
   assert.ok(n>=10,String(n));
-  // 買い方の再現（探索ループ）でも同じ決め方で区分する
+  // 買い方の再現（学習のループ）でも同じ決め方で区分する
   const {policyOutcome}=await import('../core/explore.mjs');
   const ids=races.map(r=>r.id),o=policyOutcome(B.derived,withPolicyDefaults(policyDefaults),ids);
   assert.ok([...o.values()].length>0);
@@ -997,24 +830,13 @@ test('自動取得の後は、貼り直しを勧めない（6.12.2）',()=>{
   assert.match(who(pdca([...paste,...auto,mk(30,80,false)],{gap:24,sim:false})),/貼り直す/,'自動取得の後にも早く貼ったなら勧める');
 });
 // 6.13.0：回収率を最重視。収支で比べるときは的中率を条件にせず、回収率と収支の両方が上回ること。点数が少ないだけで勝たないよう、収支の差の大きさでも確かめる
-test('回収率を最重視（6.13.0）：的中が減っても回収率と収支が上回れば良い案。外れで点数が少ないだけでは確率が下がらない',()=>{
-  const ids=Array.from({length:40},(_,i)=>'r'+i);
-  // 比較案：的中は少ないが、当たると配当が大きい
-  const base=new Map(ids.map((id,i)=>[id,{hit:i%3===0,profit:i%3===0?200:-300,stake:300}]));
-  const cand=new Map(ids.map((id,i)=>[id,{hit:i%8===0,profit:i%8===0?2800:-200,stake:200}]));
-  const c=comparePolicy(base,cand,ids,'rate');assert.ok(c.candHitRate<c.baseHitRate);assert.ok(c.candROI>c.baseROI&&c.candProfit>c.baseProfit);assert.ok(better(c),'的中率が下がっても良い案');
-  // 点数を減らすだけ（外れで100円ずつ得をし、当たりを落とす）：勝ち負けの数では勝っても、収支の差の大きさで確かめる
-  const fewer=new Map(ids.map((id,i)=>[id,{hit:false,profit:-200,stake:200}]));
-  const c2=comparePolicy(base,fewer,ids,'rate');assert.ok(c2.candOnly>c2.baseOnly);assert.ok(!better(c2),'収支が下回る');assert.ok(c2.p>.5,'収支の差の大きさでは良くない');
-});
-// 6.14.0：区分の境目を決める履歴の長さ（直近のR数。0＝全部）も変数。探索ループが動かす
-test('区分の境目を決める履歴の長さ（6.14.0）：直近だけで境目を決められ、既定は全部。探索ループの案にもなる',()=>{
+// 6.14.0：区分の境目を決める履歴の長さ（直近のR数。0＝全部）も変数。学習のループが動かす
+test('区分の境目を決める履歴の長さ（6.14.0）：直近だけで境目を決められ、既定は全部。学習のループの案にもなる',()=>{
   const hist=[...Array.from({length:60},(_,i)=>({field:7,h:i})),...Array.from({length:30},(_,i)=>({field:7,h:100+i}))];
   const all=classify(105,hist,7,null,[1/3,2/3],9),rec=classify(105,hist,7,null,[1/3,2/3],9,30);
   assert.equal(all.type,'荒れ');assert.equal(rec.type,'堅め','直近30Rだけなら、105は低い方');assert.match(rec.basis,/直近30R/);
   assert.equal(policyDefaults.typeWin,0);
-  let n=0;for(let i=0;i<4000;i++){const c=proposePolicy(policyDefaults,rng(i));if(/区分の境目を決める履歴/.test(c.change)){n++;assert.ok(c.value.typeWin>=0)}}
-  assert.ok(n>10,String(n));
+  assert.ok(policyMoves(policyDefaults).filter(m=>/^typeWin/.test(m.id)).every(m=>m.value.typeWin>=30));
 });
 
 // ── 6.17.0 変えたことの確かめ：買ったレースだけを数え、偶然と区別できるときだけ良い・悪いと言う

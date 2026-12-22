@@ -29,22 +29,32 @@ export function statFeatures(race,weather){
 }
 // ── 小さな線形代数（コレスキー分解で解く）
 const zeros=n=>new Float64Array(n),mat=(n,a=0)=>Array.from({length:n},(_,i)=>{const r=zeros(n);r[i]=a;return r});
-function solve(A,b){const n=b.length,L=mat(n);for(let i=0;i<n;i++)for(let k=0;k<=i;k++){let s=A[i][k];for(let m=0;m<k;m++)s-=L[i][m]*L[k][m];L[i][k]=i===k?Math.sqrt(Math.max(s,1e-12)):s/L[k][k]}
-  const y=zeros(n);for(let i=0;i<n;i++){let s=b[i];for(let m=0;m<i;m++)s-=L[i][m]*y[m];y[i]=s/L[i][i]}
-  const x=zeros(n);for(let i=n-1;i>=0;i--){let s=y[i];for(let m=i+1;m<n;m++)s-=L[m][i]*x[m];x[i]=s/L[i][i]}return x}
-// 順位ロジット：順番 order（添字）の対数尤度。g・H があれば勾配とフィッシャー情報を足す（w は重み）
+// 作業用の置き場は大きさごとに1つを使い回す（1レースで何十回も解くため）
+const LB=new Map();
+function solve(A,b){const n=b.length;let L=LB.get(n);if(!L)LB.set(n,L=mat(n));
+  for(let i=0;i<n;i++){const Li=L[i],Ai=A[i];for(let k=0;k<=i;k++){const Lk=L[k];let s=Ai[k];for(let m=0;m<k;m++)s-=Li[m]*Lk[m];Li[k]=i===k?Math.sqrt(Math.max(s,1e-12)):s/Lk[k]}}
+  const y=zeros(n);for(let i=0;i<n;i++){const Li=L[i];let s=b[i];for(let m=0;m<i;m++)s-=Li[m]*y[m];y[i]=s/Li[i]}
+  for(let i=n-1;i>=0;i--){let s=y[i];for(let m=i+1;m<n;m++)s-=L[m][i]*y[m];y[i]=s/L[i][i]}return y}
+// 順位ロジット：順番 order（添字）の対数尤度。g・H があれば勾配とフィッシャー情報を足す（w は重み）。H は下半分だけ（対称なので、使う前に mirror で写す）
+const MU=zeros(D),DEV=zeros(D);
 function rankLL(X,th,order,depth,g,H,w,out){
-  let ll=0;const left=[];for(let i=0;i<X.length;i++)if(!out.has(i))left.push(i);
-  for(let s=0;s<Math.min(depth,order.length,left.length-1);s++){
-    const c=order[s],u=left.map(i=>{let v=0;for(let k=0;k<D;k++)v+=th[k]*X[i][k];return v}),m=Math.max(...u),e=u.map(v=>Math.exp(v-m)),Z=e.reduce((p,q)=>p+q,0);
-    const ci=left.indexOf(c);if(ci<0)break;ll+=u[ci]-m-Math.log(Z);
-    if(g){const mu=zeros(D);left.forEach((i,t)=>{const p=e[t]/Z;for(let k=0;k<D;k++)mu[k]+=p*X[i][k]});
-      for(let k=0;k<D;k++)g[k]+=w*(X[c][k]-mu[k]);
-      left.forEach((i,t)=>{const p=w*e[t]/Z;for(let a=0;a<D;a++){const da=X[i][a]-mu[a];if(!da)continue;for(let b=0;b<D;b++)H[a][b]+=p*da*(X[i][b]-mu[b])}})}
-    left.splice(ci,1);
+  const n=X.length,u=zeros(n),e=zeros(n),left=[];let ll=0;
+  for(let i=0;i<n;i++)if(!out.has(i)){left.push(i);const x=X[i];let v=0;for(let k=0;k<D;k++)v+=th[k]*x[k];u[i]=v}
+  const S=Math.min(depth,order.length,left.length-1);
+  for(let s=0;s<S;s++){
+    const c=order[s],at=left.indexOf(c);if(at<0)break;
+    let m=-Infinity,Z=0;for(const i of left)if(u[i]>m)m=u[i];for(const i of left)Z+=e[i]=Math.exp(u[i]-m);
+    ll+=u[c]-m-Math.log(Z);
+    if(g){MU.fill(0);for(const i of left){const p=e[i]/Z,x=X[i];for(let k=0;k<D;k++)MU[k]+=p*x[k]}
+      const xc=X[c];for(let k=0;k<D;k++)g[k]+=w*(xc[k]-MU[k]);
+      for(const i of left){const p=w*e[i]/Z,x=X[i];for(let k=0;k<D;k++)DEV[k]=x[k]-MU[k];
+        for(let a=0;a<D;a++){const da=p*DEV[a];if(!da)continue;const h=H[a];for(let b=0;b<=a;b++)h[b]+=da*DEV[b]}}}
+    left.splice(at,1);
   }
   return ll;
 }
+const HB=mat(D),clearH=()=>{for(const r of HB)r.fill(0);return HB};
+const mirror=H=>{for(let a=1;a<H.length;a++)for(let b=0;b<a;b++)H[b][a]=H[a][b];return H};
 const perms3=t=>[[t[0],t[1],t[2]],[t[0],t[2],t[1]],[t[1],t[0],t[2]],[t[1],t[2],t[0]],[t[2],t[0],t[1]],[t[2],t[1],t[0]]];
 
 export class StatModel{
@@ -54,6 +64,7 @@ export class StatModel{
     this.mu2=Float64Array.from([1,0,0]);this.P2=mat(3,this.o.lam2);this.P2[0][0]=this.o.lamT; // 2段目：τ（初め1）・同じラインの組・ライン全員
     this.n=0;
   }
+  copy(){const c=Object.create(StatModel.prototype);return Object.assign(c,this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice()),mu2:this.mu2.slice(),P2:this.P2.map(r=>r.slice())})}
   // 組ごとの2段目の項目：［log 1段目の確率, 同じラインの組の数, 3人のラインがそろう］
   trioFeatures(race,combos,p){
     const lineOf=new Map(race.riders.map(x=>[x.n,x.line])),sizeOf=new Map(race.riders.map(x=>[x.n,x.lineSize??1]));
@@ -79,10 +90,11 @@ export class StatModel{
       const ps=perms3(top),lls=ps.map(o=>rankLL(X,th,o,3,null,null,1,out)),m=Math.max(...lls),w=lls.map(v=>Math.exp(v-m)),W=w.reduce((a,b)=>a+b,0);
       if(g)ps.forEach((o,i)=>rankLL(X,th,o,3,g,H,w[i]/W,out));return m+Math.log(W)};
     const th=Float64Array.from(this.mu);let H=null;
-    for(let it=0;it<this.o.newton;it++){const g=zeros(D);H=mat(D);like(th,g,H);
-      for(let a=0;a<D;a++){let s=0;for(let b=0;b<D;b++)s+=this.P[a][b]*(th[b]-this.mu[b]);g[a]-=s}
-      const st=solve(H.map((r,a)=>r.map((v,b)=>v+this.P[a][b])),g);for(let a=0;a<D;a++)th[a]+=st[a]}
-    {const g=zeros(D);H=mat(D);like(th,g,H)}
+    // ニュートン法：事前（これまでの平均と精度）とこのレースの尤度の、いちばん高い所を探す
+    for(let it=0;it<this.o.newton;it++){const g=zeros(D);H=clearH();like(th,g,H);
+      for(let a=0;a<D;a++){let s=0;const P=this.P[a],h=H[a];for(let b=0;b<D;b++)s+=P[b]*(th[b]-this.mu[b]);g[a]-=s;for(let b=0;b<=a;b++)h[b]+=P[b]}
+      const st=solve(H,g);for(let a=0;a<D;a++)th[a]+=st[a]}
+    {const g=zeros(D);H=clearH();like(th,g,H);mirror(H)}
     for(let a=0;a<D;a++)for(let b=0;b<D;b++)this.P[a][b]+=H[a][b];
     this.mu=th;
     // 2段目
@@ -108,6 +120,7 @@ export class StatModel{
 //   p3 が無いレース（貼り付け・前の版）では c の項は0になり、これまでと同じ値になる。
 export class Combiner{
   constructor(o={}){this.o={lam:10,tan:.9,...o};this.mu=Float64Array.from([0,1,this.o.tan]);this.P=mat(3,this.o.lam);this.n=0;this.nTan=0}
+  copy(){const c=Object.create(Combiner.prototype);return Object.assign(c,this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice())})}
   feats(q,pm,p3){return Array.from(q,(v,i)=>{const m=Math.log(Math.max(pm[i],1e-12));return [Math.log(Math.max(v,1e-12)),m,p3?Math.log(Math.max(p3[i],1e-6))-m:0]})}
   probs(q,pm,p3=null,w=this.mu){const F=this.feats(q,pm,p3),z=F.map(f=>w[0]*f[0]+w[1]*f[1]+w[2]*f[2]),m=Math.max(...z),e=z.map(v=>Math.exp(v-m)),Z=e.reduce((a,b)=>a+b,0);return Float64Array.from(e,v=>v/Z)}
   update(q,pm,y,p3=null,newton=3){if(y<0)return;const F=this.feats(q,pm,p3),v=Float64Array.from(this.mu),D3=[0,1,2];let H=null;

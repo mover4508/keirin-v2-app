@@ -125,12 +125,12 @@ function kekka(m){
   const done=S.races.filter(v=>v.status!=='結果待ち'),days=[...new Set(done.map(v=>v.date))].sort().reverse(),s=section(m,'これまでの結果');
   if(!days.length)s.append(el('p','note','まだありません。結果が入ると、日ごとに並びます。'));
   const p=days.length?panel(s):null,today=jstDay(S.now);
-  days.slice(0,14).forEach((day,i)=>{const list=done.filter(v=>v.date===day),T=tally(list),h=el('span','dh');
+  days.forEach((day,i)=>{const list=done.filter(v=>v.date===day),T=tally(list),h=el('span','dh');
     h.append(el('b',null,md(day)),el('span',null,T.n?T.n+'レースで'+T.hit+'回当たり':day===today?'買ったレースの結果はこれから':'買ったレースなし'),el('span','rr strong '+(T.n?(T.net>=0?'plus':'minus'):''),T.n?signed(T.net):'—'));
     fold(p,'day|'+day,h,{open:i===0&&T.n>0,cls:'dayfold',lazy:box=>{const at=v=>closeAt(v)??0,sorted=[...list].sort((a,b)=>at(b)-at(a)||a.venue.localeCompare(b.venue)||b.round-a.round),bought=sorted.filter(v=>v.tickets.length),other=sorted.filter(v=>!v.tickets.length);
       for(const v of bought)raceRow(box,v,S,now());
       if(other.length)fold(box,'other|'+day,'買わなかったレース',{note:other.length+'レース',cls:'sub',lazy:b=>{for(const v of other)raceRow(b,v,S,now())}})}})});
-  if(days.length>14)s.append(el('p','note','それより前の'+(days.length-14)+'日分は、成績に入っています。'));
+  if(S.olderDays)s.append(el('p','note','それより前の'+S.olderDays+'日分は、成績に入っています。'));
   if(auto())fold(panel(section(m,'')),'pasteK','手で貼って結果を入れる',{lazy:box=>box.append(el('p','note','ふだんは要りません。自動で取れないときに使います。'),pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして、ここに貼ってください（何レース分でも）。'))});
 }
 // ── 描く

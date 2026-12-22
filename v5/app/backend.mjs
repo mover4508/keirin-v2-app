@@ -36,8 +36,8 @@ export async function connect(){
   try{const raw=localStorage.getItem(KEY);sys=raw?new System(JSON.parse(raw),{weather:forecast}):new System(emptyState(),{weather:forecast})}
   catch{sys=new System(emptyState(),{weather:forecast})}
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(sys.state))}catch(e){throw Error('この端末の保存領域がいっぱいです。設定タブから書き出してください。')}};
-  const sum=()=>({...sys.summary(),backup:{local:null,drive:null,driveReady:false},server:{mode:'この画面のみ',loopMs:15000}});
-  setInterval(()=>{if(document.visibilityState!=='visible')return;try{const n=sys.state.events.length;sys.exploreOnce();save();if(sys.state.events.length>n)window.dispatchEvent(new Event('keirin-changed'))}catch{}},15000);
+  const sum=()=>({...sys.screen(),backup:{local:null,drive:null,driveReady:false},server:{mode:'この画面のみ',loopMs:15000}});
+  let busy=false;setInterval(async()=>{if(busy||document.visibilityState!=='visible')return;busy=true;try{const e=await sys.explore(()=>new Promise(r=>setTimeout(r)));if(!e.rest)save();if(e.adopt)window.dispatchEvent(new Event('keirin-changed'))}catch{}finally{busy=false}},15000);
   return {mode:'local',
     summary:async()=>sum(),
     paste:async text=>{const out=await sys.paste(text);save();return {out,summary:sum()}},

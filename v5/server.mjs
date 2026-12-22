@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 競輪予想 Ver.6 のサーバー（ターマックスで動かす）。記録の形・保存場所はVer.5と同じ。
 // ・スマホの中だけで動く（127.0.0.1 だけで受け付け、外からはつながらない）。
-// ・画面を閉じていても、探索ループ（メタループ）を回し続ける。
+// ・画面を閉じていても、学習のループ（メタループ）を回し続ける。
 // ・記録のたびに、スマホ内の控えとグーグルドライブ（受け口を設定した場合）へ保存する。
 import http from 'node:http';
 import fs from 'node:fs';
@@ -47,13 +47,13 @@ let sys;
 try{sys=fs.existsSync(STATE)?new System(readState(),{weather:forecast,now}):new System(emptyState(now()),{weather:forecast,now})}
 catch(e){log('記録を読めません：',e.message,'→ 空の記録で始め、元のファイルは state.broken.json に残します');
   if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));sys=new System(emptyState(now()),{weather:forecast,now})}
-// 探索ループの状態は別のファイル（loop.json）に小さく保存している。新しい方を使う。
-try{if(fs.existsSync(LOOP)){const L=JSON.parse(fs.readFileSync(LOOP,'utf8'));if(L&&(L.rounds||0)>=(sys.state.loop?.rounds||0))sys.state.loop=L}}catch(e){log('探索ループの記録を読めません：',e.message)}
-// 探索ループの記録を読み直した後にも、版の更新で変えた既定の後検証を登録する（6.7.1：前は読み直しで消えていた）
+// 学習のループの状態は別のファイル（loop.json）に小さく保存している。新しい方を使う。
+try{if(fs.existsSync(LOOP)){const L=JSON.parse(fs.readFileSync(LOOP,'utf8'));if(L&&(L.rounds||0)>=(sys.state.loop?.rounds||0))sys.state.loop=L}}catch(e){log('学習のループの記録を読めません：',e.message)}
+// 学習のループの記録を読み直した後にも、版の更新で変えた既定の後検証を登録する（6.7.1：前は読み直しで消えていた）
 sys.defaultChanges();
 if(!sys.integrity.ok)log('注意：',sys.integrity.message);
 
-// 書き込みは一時ファイル→置き換え（途中で落ちても壊れない）。探索ループの状態は loop.json に小さく書く。
+// 書き込みは一時ファイル→置き換え（途中で落ちても壊れない）。学習のループの状態は loop.json に小さく書く。
 // 記録（6.9.1）：足した出来事は追記の控え（events.add.jsonl）に1行ずつ足し、記録全体（state.json）は30分ごと・貼り付け途中が変わった時・終わる時に書き直す。
 // （自動取得で1日に数百の出来事が増えるため。毎回全体を書き直すと、記録が数十MBになったとき1日に数GBを書き、スマホの電池と記憶装置の負担になる）
 const writeAtomic=(file,text)=>{const tmp=file+'.tmp';fs.writeFileSync(tmp,text);fs.renameSync(tmp,file)};
@@ -143,17 +143,17 @@ async function doBackup(reason){
 let queue=Promise.resolve();
 const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
 
-// 探索ループ：上限なく回し続ける。1周にかかった時間を、計算の割合（変数・初め5%）で割った間隔で回す。記録が増えて1周が重くなっても、電池を使い切らない。
-let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0};
-function loopTick(){
-  serial(()=>{
-    const t0=Date.now();
-    try{const before=sys.state.events.length,e=sys.exploreOnce();
-      if(sys.state.events.length>before){save();doBackup('採用').catch(x=>log('保存：',x.message));log('採用：',e.text)}
-      else if(Date.now()-lastLoopSave>60000){saveLoop();lastLoopSave=Date.now()}}
-    catch(e){log('探索ループ：',e.message)}
-    loopInfo.last=Date.now()-t0;loopInfo.every=Math.max(LOOP_MS,loopInfo.last/Math.max(.001,sys.state.loop.params?.share??.05));
-  }).finally(()=>setTimeout(loopTick,loopInfo.every));
+// 学習のループ：上限なく回し続ける。1周にかかった計算の時間を、計算の割合（変数・初め5%）で割った間隔で回す。記録が増えて1周が重くなっても、電池を使い切らない。
+// 6.18.0：1周を細かく区切り、合間に画面や自動取得の仕事を通す（前は1周の間、画面が止まっていた）。することが無ければ1分休む
+let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0,rest:false},breath=()=>new Promise(r=>setImmediate(r));
+async function loopTick(){
+  const cur=sys;
+  try{const e=await cur.explore(breath);if(sys!==cur)return;
+    loopInfo.last=e.busy||0;loopInfo.rest=!!e.rest;loopInfo.every=Math.max(e.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,loopInfo.last/Math.max(.001,cur.state.loop.params?.share??.05));
+    if(e.adopt){await serial(()=>save());doBackup('採用').catch(x=>log('保存：',x.message));log('学習のループ：',e.text)}
+    else if(!e.rest&&Date.now()-lastLoopSave>60000){saveLoop();lastLoopSave=Date.now()}}
+  catch(e){log('学習のループ：',e.message);loopInfo.every=Math.max(LOOP_MS,60e3)}
+  finally{setTimeout(loopTick,loopInfo.every)}
 }
 setTimeout(loopTick,LOOP_MS);
 
@@ -213,7 +213,7 @@ function backupAuto(reason){if(autoTimer)return;const wait=Math.max(0,autoLast+F
   autoTimer=setTimeout(()=>{autoTimer=null;autoLast=Date.now();doBackup(reason).catch(e=>log('保存：',e.message))},wait);autoTimer.unref?.()}
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:backupAuto,now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
-const summary=()=>({...sys.summary(),fetch:fetcher.status(),update,backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,mode:'ターマックス',denied,stops:stops.slice(0,5)}});
+const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup,shared:fs.existsSync(path.dirname(SHARED)),files:localBackups()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',denied,stops:stops.slice(0,5)}});
 
 http.createServer(async(req,res)=>{
   try{

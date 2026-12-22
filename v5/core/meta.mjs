@@ -4,7 +4,7 @@
 // 段はデータが増えるたびに自動で増える（上限なし）。どの段も「予想した後に結果を見て直す」順番だけを守る。
 import {engines,useMask} from './engines.mjs';
 
-// メタループの変数（初期値）。どれも探索ループが別の値を試し、検証で良ければ採用する（engines.mjs の defaults.meta）。
+// メタループの変数（初期値）。どれも学習のループが別の値を試し、検証で良ければ採用する（engines.mjs の defaults.meta）。
 export const grid=Object.freeze({
   eta:[.01,.03,.1,.3],          // 1段目の直す速さ
   sharp:[.8,1,1.25],            // 1段目の確信の強さ
@@ -32,6 +32,8 @@ export class Meta{
     this.learners.push({scope:'全体',eta:0,sharp:1,anchor:true,w:new Map(),loss:0});
     this.levels=[];this.loss={top:0,market:0};this.ensure();
   }
+  copy(){const c=Object.create(Meta.prototype);
+    return Object.assign(c,this,{learners:this.learners.map(l=>({...l,w:new Map([...l.w].map(([k,v])=>[k,v.slice()]))})),levels:this.levels.map(lv=>lv.map(m=>({...m,v:m.v.slice()}))),loss:{...this.loss}})}
   ensure(){
     const want=levelsFor(this.n,this.g.levelEvery??10);
     while(this.levels.length+1<want){

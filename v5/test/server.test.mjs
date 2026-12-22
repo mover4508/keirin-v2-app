@@ -24,8 +24,8 @@ test('サーバー',async t=>{
   t.after(()=>child.kill());
   await new Promise((ok,ng)=>{child.stdout.on('data',d=>String(d).includes('起動しました')&&ok());child.on('exit',c=>ng(Error('exit '+c)));setTimeout(()=>ng(Error('起動しない')),5000)});
   const base='http://127.0.0.1:'+port,token=fs.readFileSync(path.join(home,'token'),'utf8').trim();
-  // 探索ループが回っても、記録（出来事）が変わらなければ state.json は書き直さない。ループの状態は loop.json に書く。
-  assert.ok(fs.existsSync(path.join(home,'loop.json')),'探索ループの状態は別のファイル');
+  // 学習のループが回っても、記録（出来事）が変わらなければ state.json は書き直さない。ループの状態は loop.json に書く。
+  assert.ok(fs.existsSync(path.join(home,'loop.json')),'学習のループの状態は別のファイル');
   const m0=fs.statSync(path.join(home,'state.json')).mtimeMs;await new Promise(r=>setTimeout(r,1500));
   assert.equal(fs.statSync(path.join(home,'state.json')).mtimeMs,m0,'記録が変わらない間は、記録全体を書き直さない');
   assert.equal((fs.statSync(path.join(home,'token')).mode&0o777).toString(8),'600');
@@ -55,7 +55,7 @@ test('サーバー',async t=>{
   const s=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
   assert.ok(s.server.denied.count>=2,'断った回数を記録する');
   assert.equal(s.update.available,false,'新しい版を確かめられないときは、更新を出さない');
-  assert.equal(s.counts.events,1);assert.ok(s.learning.loop.rounds>=1);assert.equal(s.backup.driveReady,true);
+  assert.equal(s.counts.events,1);assert.equal(s.server.loopRest,true,'結果が少ないうちは、学習のループは休む');assert.equal(s.backup.driveReady,true);
   assert.ok(got.some(x=>/^keirin-v5_\d{4}-\d{2}-\d{2}_c[0-9a-f]{8}\.json$/.test(x)),'ドライブの受け口に届く（記録の目印つき）');
   assert.ok(fs.existsSync(path.join(home,'state.json')));
   assert.ok(fs.readdirSync(path.join(home,'backups')).some(f=>f.startsWith('keirin-v5_')));
@@ -96,7 +96,7 @@ test('サーバー',async t=>{
   assert.equal(kept.length,11,'新しい10個＋12/01の日の1個');assert.ok(kept.includes(bname),'前の日の控えは、その日の最後の1個を残す');
 });
 
-// 6.7.1：探索ループの記録（loop.json）を読み直しても、版の更新で変えた既定の後検証が消えない
+// 6.7.1：学習のループの記録（loop.json）を読み直しても、版の更新で変えた既定の後検証が消えない
 test('サーバー：loop.json を読み直した後も、既定の変更の後検証を登録する（起点はその版で最初に予想した時点）',async t=>{
   const {System,emptyState}=await import('../core/system.mjs');
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));

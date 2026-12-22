@@ -42,7 +42,7 @@ test('取り込み→予想→結果→検出→復元',{skip:!has},async()=>{
   const s=sys.summary();
   assert.equal(s.counts.live,3);assert.equal(s.pending.length,0);
   assert.ok(s.learning.meta.levels>=4);
-  // 探索ループを回しても壊れない
+  // 学習のループを回しても壊れない
   for(let i=0;i<6;i++)sys.exploreOnce();
   assert.equal(sys.state.loop.rounds,6);
   // 書き出し→復元で同じ状態

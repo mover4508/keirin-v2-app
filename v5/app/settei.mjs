@@ -36,7 +36,7 @@ export function settei(m,x){
   }
   // 版
   const v=panel(section(m,'アプリ'));
-  v.append(add(el('div','line'),facts([['いまの版','Ver.'+S.version],['動き方',S.server.mode],['学習の間隔',Math.round(S.server.loopMs/1000)+'秒ごと（計算は全体の5％以内）'],['記録',num(S.counts.races)+'レース・'+num(S.counts.events)+'件']]),
+  v.append(add(el('div','line'),facts([['いまの版','Ver.'+S.version],['動き方',S.server.mode],['学習の計算',S.server.loopRest?'休み中（新しい結果を待っています）':'していることがあります（全体の5％以内）'],['記録',num(S.counts.races)+'レース・'+num(S.counts.events)+'件']]),
     onServer?button('新しい版を確かめる',q=>work(q,'確かめています…',async()=>{const r=await api.updateCheck();S.update=r.update;if(r.update?.available){render();scrollTo(0,0)}else toast(r.update?.error?'確かめられませんでした：'+r.update.error:'今の版（Ver.'+S.version+'）が最新です')})):null));
   if(S.server.stops?.length)fold(v,'v-stops','止まっていた間',{note:S.server.stops.length+'回',lazy:z=>{const ul=el('ul','plain');for(const e of S.server.stops)ul.append(el('li',null,when(e.from)+'〜'+hm(e.to)+'（約'+e.min+'分・'+e.how+'）'));z.append(ul,el('p','note','「スマホに止められた可能性」が続くときは、スマホの設定で Termux の電池の使い方を「制限なし」にしてください。'))}});
   fold(v,'v-guide','使い方とことば',{lazy:z=>guide(z)});
