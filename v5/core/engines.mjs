@@ -130,7 +130,7 @@ export function remember(mem,ctx,winKey,finish){
 }
 
 // ── 6.0.0の新しいエンジンの部品（どれも出走表・学習・外部だけ。市場は使わない）
-// 予想の自己較正の基準：統計の模型（ふつう）の予想。全組を予想の高い順に並べ、確率の合計で10の帯に分ける（全数と割合）
+// 予想の自己較正の基準：統計の模型（中くらい）の予想。全組を予想の高い順に並べ、確率の合計で10の帯に分ける（全数と割合）
 const statQ=(c,m,cfg,i)=>{c.sq||(c.sq=[]);return c.sq[i]||(c.sq[i]=statOf(m,cfg,i).probs(c).q)};
 function baseOf(c,m,cfg){
   if(c.base)return c.base;
@@ -218,13 +218,13 @@ export const engines=[
   {id:28,group:'外部',name:'天候とラインの位置',run:(c,m,cfg)=>learnedRider(c,m,cfg,r=>'28|'+c.sky+'|'+(r.linePos==null?'不明':Math.min(r.linePos,3)))},
   {id:29,group:'独自',name:'着の安定度',run:(c,m,cfg)=>{const S=stableRank(c);return learnedRider(c,m,cfg,r=>'F|'+S.get(r.n))}},
   // G 統計（5.16.0）：出走表の項目と過去の着順から、順位ロジットとベイズの逐次更新で学ぶ（5.17.1までの37〜39番）
-  {id:30,group:'統計',name:'統計の模型（ゆるめ）',run:(c,m,cfg)=>statQ(c,m,cfg,0)},
-  {id:31,group:'統計',name:'統計の模型（ふつう）',run:(c,m,cfg)=>statQ(c,m,cfg,1)},
+  {id:30,group:'統計',name:'統計の模型（細かめ）',run:(c,m,cfg)=>statQ(c,m,cfg,0)},
+  {id:31,group:'統計',name:'統計の模型（中くらい）',run:(c,m,cfg)=>statQ(c,m,cfg,1)},
   // H 独自
   {id:32,group:'独自',name:'直近の勢い',run:(c,m,cfg)=>pl(c,r=>r.form==null?null:-r.form,cfg.beta[32])},
   {id:33,group:'独自',name:'若さ',run:(c,m,cfg)=>pl(c,r=>r.age?-r.age:null,cfg.beta[33])},
   {id:34,group:'独自',name:'全組均等',run:c=>normalize(new Float64Array(c.combos.length).fill(1))},
-  {id:35,group:'統計',name:'統計の模型（かため）',run:(c,m,cfg)=>statQ(c,m,cfg,2)},
+  {id:35,group:'統計',name:'統計の模型（控えめ）',run:(c,m,cfg)=>statQ(c,m,cfg,2)},
   {id:36,group:'独自',name:'エンジンの合意',run:(c,m,cfg,done)=>{
     const count=new Float64Array(c.combos.length);
     const T=Math.max(1,Math.round(cfg.k.consTop36));
@@ -242,7 +242,7 @@ export function useOf(cfg){const u=Array.isArray(cfg?.use)?[...new Set(cfg.use.m
 export const useMask=cfg=>{const u=new Set(useOf(cfg));return engines.map(e=>u.has(e.id))};
 // 5.17.1までに記録した予想（凍結）のエンジン番号は、その時の名前で出す（番号の並びが6.0.0で変わったため）
 const OLD_NAMES={1:'市場そのまま',2:'本命寄りの市場',3:'穴寄りの市場',4:'選手別の市場評価',5:'2車の結びつき',6:'人気順だけ',19:'人気帯の当たりやすさ',20:'選手の人気順位',
-  29:'競輪場ごとの人気帯',30:'グレード・車立の人気帯',31:'力と人気のずれ',35:'混戦の度合い',37:'統計の模型（ゆるめ）',38:'統計の模型（ふつう）',39:'統計の模型（かため）'};
+  29:'競輪場ごとの人気帯',30:'グレード・車立の人気帯',31:'力と人気のずれ',35:'混戦の度合い',37:'統計の模型（細かめ）',38:'統計の模型（中くらい）',39:'統計の模型（控えめ）'};
 export function engineName(id,version){const old=version&&parseInt(String(version),10)<6;return (old&&OLD_NAMES[id])||engines[id-1]?.name||id+'番'}
 
 // すべてのエンジンを動かし、対数の確率（エンジン×組）を返す。

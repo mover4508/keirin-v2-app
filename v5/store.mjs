@@ -1,6 +1,9 @@
 // 記録のファイル（6.20.0）：state.json（全体）と、その後に足した出来事の控え（events.add.jsonl）。
 // state.json は、出来事を1行に1件ずつ書く（ふつうの JSON のまま）。少しずつ書き、少しずつ読むので、記録が大きくなってもメモリをまとめて使わない。
 import fs from 'node:fs';
+import path from 'node:path';
+import v8 from 'node:v8';
+import {createHash} from 'node:crypto';
 // 途中で落ちても壊れないように、一時ファイルに書き切ってから置き換える
 export function writeAtomic(file,text){const tmp=file+'.tmp';fs.writeFileSync(tmp,text);fs.renameSync(tmp,file)}
 export function writeState(file,state,chunk=200){
@@ -37,4 +40,16 @@ export function addJournal(state,file){
     if(e.seq!==ev.length+1||(ev.length&&e.prev!==ev[ev.length-1].hash))break;
     ev.push(e);added++}
   return added;
+}
+// 学びの写し（6.23.0、core/utsushi.mjs）：起動を速くするためのファイル（manabi.bin）。記録ではないので、控えにもドライブにも入れない。消えても困らない。
+//  頭の32バイトは中身の指紋。1文字でも違えば使わない。code は、予想のプログラム全体の指紋（版の番号が同じでも、中身が変わっていれば使わない）
+export const sha=x=>createHash('sha256').update(x).digest('hex');
+export const codeOf=dir=>sha(fs.readdirSync(dir).filter(f=>f.endsWith('.mjs')).sort().map(f=>f+sha(fs.readFileSync(path.join(dir,f)))).join());
+export function writeStash(file,x){
+  const body=v8.serialize(x),tmp=file+'.tmp';
+  const fd=fs.openSync(tmp,'w');try{fs.writeFileSync(fd,createHash('sha256').update(body).digest());fs.writeFileSync(fd,body);fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+  fs.renameSync(tmp,file);return body.length+32;
+}
+export function readStash(file,code){
+  try{const b=fs.readFileSync(file),body=b.subarray(32);if(!createHash('sha256').update(body).digest().equals(b.subarray(0,32)))return null;const x=v8.deserialize(body);return x.code===code?{...x,digest:sha}:null}catch{return null}
 }

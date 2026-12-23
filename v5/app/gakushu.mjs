@@ -1,11 +1,12 @@
 // 学習タブ（6.16.0）：システムが自分で何を学び、何を試し、何を直しているか。上は短くまとめ、根拠の数字は折りたたみに入れる。
-import {el,add,pct,yen,signed,num,hm,fold,section,panel,stats,facts,table} from './parts.mjs';
-import {zu,lap,bars,columns,sides,share,katachi} from './charts.mjs';
+import {el,add,pct,yen,signed,num,hm,fold,section,panel,stats,facts,table,OLD} from './parts.mjs';
+import {zu,lap,bars,columns,sides,katachi} from './charts.mjs';
 
 const CATS=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];
 const plusMinus=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2),P=v=>Math.round(v)+'％',quote=a=>a.map(x=>'「'+x+'」').join('');
 // 3人の組の形の絵（●＝選んだ人、○＝同じラインのほかの人。左が先頭）
 const KATACHI={'ライン全員':'●●●','先頭と番手':'●●○','番手と3番手':'○●●','先頭が2人以上':'●○ ●○','単騎の人数':'●','3番手から後ろの人数':'○○●','先頭と3番手だけ':'●○●','先頭から3番手まで':'●●●○','2人ラインの2人':'●●','先頭と番手×自力':'●●○'};
+const now=a=>a.filter(x=>!OLD.test(x.text??x.change??''));
 const chip=t=>el('span','chip v-'+t,t);
 const item=(tag,text,small)=>{const p=el('div','item');p.append(tag instanceof Node?tag:el('span','tag',tag),el('p',null,text));if(small)p.append(el('small',null,small));return p};
 
@@ -28,7 +29,9 @@ export function gakushu(m,{S}){
     stats([['学んだレース',num(G.meta.races)],['確かめ中の案',num(G.loop.trials.length)],['使い始めた案',num(G.adoptions.length)]]));
   if(G.loop.status?.length){const p=panel(s,'pad');p.append(el('h3',null,'いましていること'));for(const t of G.loop.status)p.append(el('p',null,t.endsWith('。')?t:t+'。'))}
   if(G.loop.trials.length){const p=panel(section(m,'確かめ中の案',{note:'これまでの記録で良かった案を、新しい結果だけで確かめています。'}));
-    for(const t of G.loop.trials)p.append(item({policy:'買い方',buy:'見込み',model:'予想'}[t.kind],t.change,'新しい結果 '+(t.progress||0)+'／'+(t.need||'—')+'レース'+(t.wait?'（判定の順番待ち）':'')+(t.screen?'。これまでの記録では、'+gain(t.kind,t.screen):'')))}
+    for(const [i,t] of G.loop.trials.entries()){const many=/^まとめ案（(\d+)個）：([\s\S]*)$/.exec(t.change);
+      p.append(item({policy:'買い方',buy:'見込み',model:'予想'}[t.kind],many?many[1]+'個の数を、まとめて変える案':t.change,'新しい結果 '+(t.progress||0)+'／'+(t.need||'—')+'レース'+(t.wait?'（判定の順番待ち）':'')+(t.screen?'。これまでの記録では、'+gain(t.kind,t.screen):'')));
+      if(many)fold(p,'trial|'+i,'変える数を見る',{note:many[1]+'個',lazy:b=>{const u=el('ul','plain');for(const x of many[2].split('／'))u.append(el('li',null,x));b.append(u)}})}}
   // 自己分析は①〜⑥ごとに1行。押すと中身が開く
   const a=panel(section(m,'自己分析'));
   for(const c of CATS){const list=G.diag.filter(d=>d.cat===c);if(!list.length){a.append(add(el('div','none'),el('span','ft',c),el('span','fn','なし')));continue}
@@ -37,14 +40,16 @@ export function gakushu(m,{S}){
   const p1=panel(section(m,'進め方'));
   if(S.ooda)fold(p1,'g-ooda','観察 → 状況判断 → 意思決定 → 実行',{lazy:b=>b.append(facts(Object.entries(S.ooda),'stack'))});
   fold(p1,'g-pdca','計画 → 実行 → 評価 → 改善',{lazy:b=>pdca(b,S)});
-  if(S.postChecks?.length)fold(p1,'g-post','変えたことの確かめ',{note:S.postChecks.filter(a=>!a.done).length?'確かめ中 '+S.postChecks.filter(a=>!a.done).length+'件':'',lazy:b=>{b.append(el('p','note','変えたあとのレースだけを数え、前のやり方と比べます。差が偶然と区別できるときだけ「良い」「悪い」と言います。悪いと分かったら、前の値に戻します。'));
+  // 途中で別の変更をして比べられなくなったものは出さない。説明は、何をどう変えたかだけにする
+  const posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change}));
+  if(posts.length)fold(p1,'g-post','変えたことの確かめ',{note:posts.filter(a=>!a.done).length?'確かめ中 '+posts.filter(a=>!a.done).length+'件':'',lazy:b=>{b.append(el('p','note','変えたあとのレースだけを数え、前のやり方と比べます。差が偶然と区別できるときだけ「良い」「悪い」と言います。悪いと分かったら、前の値に戻します。'));
     // 予想の変更は全部のレースの結果で、買い方の変更は買ったレースだけで比べる
-    for(const x of S.postChecks)b.append(item(chip(x.state),x.change,x.state==='比べられない'?'そのあと別の変更をしたので、比べません':(x.by==='外れ具合'?'変えた後の':'変えた後に買った')+x.n+'レース'+(x.done?'で判定':x.need?'（'+x.need+'レースで判定）':'')+(x.was?.stake&&x.now?.stake?'。前の値なら'+(x.by==='見込み'?'見込みの':'')+'回収率'+pct(x.was.back/x.was.stake,0)+'、今は'+pct(x.now.back/x.now.stake,0):'')))}});
+    for(const x of posts)b.append(item(chip(x.state),x.change,(x.by==='外れ具合'?'変えた後の':'変えた後に買った')+x.n+'レース'+(x.done?'で判定':x.need?'（'+x.need+'レースで判定）':'')+(x.was?.stake&&x.now?.stake?'。前の値なら'+(x.by==='見込み'?'見込みの':'')+'回収率'+pct(x.was.back/x.was.stake,0)+'、今は'+pct(x.now.back/x.now.stake,0):'')))}});
   const B=G.loop.board||{},done=Object.values(B).reduce((a,x)=>a+(x?.done||0),0);if(Object.values(B).some(Boolean))fold(p1,'g-board','調べた案',{note:num(done)+'通り',lazy:b=>board(b,B)});
   fold(p1,'g-loop','学習のループの記録',{note:num(G.loop.rounds)+'周',lazy:b=>loop(b,S)});
   if(G.vars?.length)fold(p1,'g-vars','変数の一覧',{note:G.vars.length+'個',lazy:b=>{b.append(el('p','note','値は、記録から計算するか、学習のループが新しい結果で確かめて決めます。手では変えられません。固定は1点100円だけです。'));
     for(const x of G.vars)b.append(item(x.how.replace(/（.*$/,''),x.name+'：'+x.value));
-    const ml=G.metaLog||[];if(ml.length){b.append(el('h4',null,'ループが自分の変数を直した記録'));for(const e of [...ml].reverse().slice(0,8))b.append(el('p','note',e.text))}}});
+    const ml=G.metaLog||[];if(ml.length){b.append(el('h4',null,'ループが自分の変数を直した記録'));for(const e of now([...ml].reverse()).slice(0,8))b.append(el('p','note',e.text))}}});
 
   const p2=panel(section(m,'予想の確かさ'));
   fold(p2,'g-loss','市場との比べ',{lazy:b=>{b.append(el('p',null,G.loss.n?'確定した'+G.loss.n+'レースで、予想の外れ具合は市場より1レースあたり'+Math.abs(G.loss.mean).toFixed(3)+(G.loss.mean<0?'小さい（良い）です。':'大きい（悪い）です。'):'確定したレースがまだありません。'));
@@ -60,7 +65,7 @@ export function gakushu(m,{S}){
   if(S.tanCheck?.n)fold(p2,'g-tan','3連単と3連複、どちらが正確か',{note:S.tanCheck.n+'レース',lazy:b=>{const T=S.tanCheck,z=T.se?T.mean/T.se:0;
     b.append(el('p',null,'締切後のオッズがある'+T.n+'レースで、来た組をより高く見ていたのは'+(T.mean>=0?'3連単':'3連複')+'です（1レースあたりの差 '+Math.abs(T.mean).toFixed(3)+'±'+T.se.toFixed(3)+'）。'+(Math.abs(z)>1.64?'偶然とは考えにくい差です。':'まだ偶然と区別できません。')),
       table(['穴の組を2点ずつ','当たり','回収率'],[['見込みの高い順（3連単から）',T.pick.割安],['3連複で来やすい順',T.pick.来やすい]].map(([k,x])=>[k,x.hit+'／'+x.n,x.stake?pct(x.back/x.stake):'—']),{num:[1,2]}),
-      el('p','note','全部の区分のレースに、締切後のオッズで当てはめた試算です。実際に買うときは締切5分前のオッズなので、これより下がります。回収率は、当たりが少ないうちは運で大きく動きます。'))}});
+      el('p','note','買わないレースも含めた全部のレースに、締切後のオッズで当てはめた試算です。実際に買うときは締切5分前のオッズなので、これより下がります。回収率は、当たりが少ないうちは運で大きく動きます。'))}});
   if(S.flowCheck?.n)fold(p2,'g-flow','締切のオッズの見込み',{note:S.flowCheck.n+'レース',lazy:b=>{const F=S.flowCheck,q=x=>'±'+Math.round(100*x)+'％';
     b.append(zu('締切のオッズとのずれは、'+q(F.now)+'から'+q(F.model)+'に',bars([{name:'いまのオッズのまま',value:100*F.now,now:false},{name:'締切までの動きを見込むと',value:100*F.model,now:true}],{format:v=>'±'+P(v)}),
         {how:'買うのは締切の5分前なので、払戻は締切までに入る票で動きます。その動きを見込んで、買う組を選びます。棒が短いほど、締切のオッズに近い見方です。'}),
@@ -70,11 +75,11 @@ export function gakushu(m,{S}){
     b.append(zu(Y.few?'まだレースが少なく、ずれているかどうかは分かりません':Y.low<.05?'実際は見込みより少なく、偶然とは考えにくい差です':Y.high<.05?'実際は見込みより多く、偶然とは考えにくい差です':'見込みと実際の差は、偶然の範囲です',
         bars([{name:'見込み',sub:'当たり'+Y.expected.toFixed(1)+'回',value:100*Y.ev/Y.stake,now:false},{name:'実際',sub:'当たり'+Y.hits+'回',value:100*Y.back/Y.stake,now:true}],{goal:100}),{how:'買った'+Y.n+'レースで、100円がいくらになったか。',keys:[['goal','100円（元どおり）']]}),
       el('p','note','買い方の良し悪しは、締切後のオッズから出した「見込みの払戻」で測ります。実際の払戻で比べるより、ずっと早く違いが分かります。この物差しがずれていないかを、買ったレースで確かめています。'))}});
-  if(S.kubun?.n)fold(p2,'g-kubun','見立て（区分）の当たり外れ',{lazy:b=>kubunBox(b,S)});
+  if(S.kubun?.n)fold(p2,'g-kubun','「荒れ」の見立ての当たり外れ',{lazy:b=>kubunBox(b,S)});
   if(S.vt?.yard?.length)fold(p2,'g-vt','検証用の並行記録',{lazy:b=>parallel(b,S)});
-  if(G.bands.n)fold(p2,'g-bands','勝った組は、人気のどこから来たか',{lazy:b=>{const N=G.bands.n,f=t=>100*G.bands.market[t]/N;
-    b.append(zu(f('堅め')>f('荒れ')?'勝つのは、人気の組が多い':'勝った組を、人気で3つに分けると',bars([['堅め','人気の組'],['標準','中くらいの組'],['荒れ','人気の無い組']].map(([t,name])=>({name,sub:num(G.bands.market[t])+'／'+num(N)+'レース',value:f(t)})),{goal:100/3,max:60,format:P}),
-      {how:'オッズの低い順に、来やすさの合計が同じになるように3つに分けています。オッズどおりに来るなら、どれも33％です。',keys:[['goal','33％（オッズどおり）']]}))}});
+  if(G.bands.n)fold(p2,'g-bands','穴の組は、どれだけ来るか',{lazy:b=>{const N=G.bands.n,k=G.bands.market['荒れ'],v=100*k/N;
+    b.append(zu(v<100/3?'穴の組は、オッズの見た目より来ていません':'穴の組は、オッズの見た目どおりか、それより来ています',bars([{name:'人気の無い組が来た割合',sub:num(k)+'／'+num(N)+'レース',value:v}],{goal:100/3,max:60,format:P}),
+      {how:'オッズの高い組を、来やすさの合計が3分の1になる所まで集めたものです。オッズどおりに来るなら33％です。少ない分は、穴の組が割高に買われていることを表します。',keys:[['goal','33％（オッズどおり）']]}))}});
 
   const p3=panel(section(m,'しくみ'));
   fold(p3,'g-engine',G.weights.length+'エンジンの重み',{lazy:b=>{const A=[...G.groups].sort((x,y)=>y.w-x.w),W=G.weights,one=v=>v.toFixed(1)+'％',row=w=>({name:w.name,value:100*w.w});
@@ -89,13 +94,13 @@ export function gakushu(m,{S}){
 }
 function pdca(b,S){
   const P=S.pdca,C=P.check;
-  b.append(el('h4',null,'計画'),table(['目標','計画','実績'],P.plan.map(k=>[k.name,k.plan,k.actual])));
+  b.append(el('p','note','「荒れ」のレースで買った分だけを数えています。'),el('h4',null,'計画'),table(['目標','計画','実績'],P.plan.map(k=>[k.name,k.plan,k.actual])));
   for(const k of P.plan)if(k.check)b.append(el('p','note',k.name+'：'+k.check));
   b.append(el('h4',null,'実行'),el('p',null,'予想 '+P.do.predictions+'レース、結果あり '+P.do.settled+'、結果待ち '+P.do.pending+'、決め直し '+P.do.repaste+'。'),el('h4',null,'評価：計画との差'));
   if(C.totals.n){const X=[...C.causes].sort((x,y)=>y.yen-x.yen),big=C.causes.reduce((a,x)=>Math.abs(x.yen)>Math.abs(a.yen)?x:a);
     b.append(zu('いちばん大きいのは「'+big.name+'」の'+signed(big.yen),sides(X.map(c=>({name:c.name,value:c.yen})),{left:'計画より減った',right:'計画より増えた'}),{how:'計画（オッズどおりに来た場合）との差を、原因ごとに分けました。'}),
       el('p','note',C.causes.filter(c=>c.judge).map(c=>c.name+'：'+c.judge.v).join('、')+'。'),
-      el('h4',null,'見立てごとの当たり：計画と実績'),zu('',bars(C.types.map(x=>({name:x.type,sub:x.n+'レース',value:x.hits,pin:x.planHits})),{format:v=>num(v)+'回',tag:v=>v.toFixed(1)}),{keys:[['s1','実際に当たった回数'],['pin','計画（オッズどおりの場合）']]}),
+      el('h4',null,'当たり：計画と実績'),zu('',bars([{name:'荒れのレース',sub:num(C.totals.n)+'レース',value:C.totals.hits,pin:C.totals.planHits}],{format:v=>num(v)+'回',tag:v=>v.toFixed(1)}),{keys:[['s1','実際に当たった回数'],['pin','計画（オッズどおりの場合）']]}),
       table(['日','当たり／計画','回収率／計画'],[...C.days].reverse().slice(0,10).map(d=>[d.date.slice(5).replace('-','/'),d.hits+'／'+d.planHits.toFixed(1),pct(d.stake?d.back/d.stake:0,0)+'／'+pct(d.stake?d.plan/d.stake:0,0)]),{num:[1,2]}))}
   else b.append(el('p','note','結果が入ると、計画との差を原因ごとに分けます。'));
   b.append(el('h4',null,'検証の判定'));for(const h of P.hyp)b.append(item(chip(h.v),h.text,h.n+'・'+h.why));
@@ -109,33 +114,32 @@ function board(b,B){
     b.append(el('h4',null,name),el('p','note',X.done+(X.total?'／'+X.total:'')+'通りを調べました。答えが変わらない案は'+X.inert+'通りです。'+(X.result?'結び：'+X.result+'。':'')));
     if(X.top.length)b.append(table(['案（良い順）',k==='model'?'外れ具合の差':'見込みの回収率','確かさ'],X.top.map(x=>[x.change,k==='model'?(x.gain>=0?'−':'+')+Math.abs(x.gain).toFixed(4):pct(x.base,0)+'→'+pct(x.cand,0),sure(x.z)]),{num:[1]}))}
   if(wait)b.append(el('p','note','買い方と見込みの案は、締切前と締切後のオッズがそろったレースがたまったら調べ始めます（いま'+wait.n+'レース）。'));
-  b.append(el('p','note','過去の記録で比べているだけなので、良かった案も、新しい結果で確かめるまでは使いません。どの組を買うかだけの案は、買わない区分のレースにも当てはめて比べます。'));
+  b.append(el('p','note','過去の記録で比べているだけなので、良かった案も、新しい結果で確かめるまでは使いません。どの組を買うかだけの案は、買わないレースにも当てはめて比べます。'));
 }
 function loop(b,S){
   const G=S.learning;
   b.append(el('p','note','案を1つずつ調べ、良い手を重ねた案だけを新しい結果で確かめます。調べ終わったら、結果が増えるまで休みます。回数に上限はありません。'),table(['記録の種類','件数'],CATS.map(c=>[c,num(G.loop.counts[c]||0)]),{num:[1]}));
   if(G.adoptions.length){b.append(el('h4',null,'使い始めた案'));for(const a of G.adoptions)b.append(item(hm(a.at),a.change))}
-  b.append(el('h4',null,'新しい順'));for(const e of G.loop.log.slice(0,20))b.append(item(e.category,e.kind+'：'+e.text));
+  b.append(el('h4',null,'新しい順'));for(const e of now(G.loop.log).slice(0,20))b.append(item(e.category,e.kind+'：'+e.text));
 }
 function kubunBox(b,S){
-  const K=S.kubun,T=['堅め','標準','荒れ'],yn=x=>x==null?'—':yen(x);
-  const box=el('div');T.forEach((t,i)=>{const n=K.M[i].reduce((a,x)=>a+x,0);if(!n)return;box.append(add(el('div','share-row'),add(el('p'),el('span',null,t+'と見た'),el('small',null,num(n)+'レース')),share(T.map((name,j)=>({name,value:K.M[i][j],on:i===j})))))});
-  b.append(zu('見立てどおりだったのは、10回に'+(K.live.n?(10*K.live.ok/K.live.n).toFixed(1):'0')+'回',box,{how:'青い所が、見立てどおりの結果になった割合です。でたらめに分けると、どれも33％になります。'}),
-    el('p','note','帯の中は、左から結果が「堅め」「標準」「荒れ」だった割合です。結果の荒れ方は、3連複の払戻を、それまでの記録で3等分して決めます。実際の予想では'+K.live.ok+'／'+K.live.n+'レースが見立てどおりでした。'));
-  if(K.rel?.some(x=>x.n))b.append(el('h4',null,'見立てごとの結果と払戻'),table(['見立て','結果（堅・標・荒）','払戻のまん中','買う組'],K.rel.map(x=>[x.type,x.share?x.share.map(y=>Math.round(100*y)).join('・')+'％':'—',yn(x.payMed),x.buy]),{num:[2]}));
+  const K=S.kubun,yn=x=>x==null?'—':yen(x),M=K.M[2],n=M.reduce((a,x)=>a+x,0),all=K.M.reduce((a,x)=>a+x[2],0)/K.n,rel=K.rel?.find(x=>x.type==='荒れ');
+  if(!n){b.append(el('p','note','「荒れ」と見たレースの結果が、まだありません。'));return}
+  b.append(zu('「荒れ」と見たレースは、10回に'+(10*M[2]/n).toFixed(1)+'回、本当に荒れました',bars([{name:'「荒れ」と見たレース',sub:num(M[2])+'／'+num(n),value:100*M[2]/n,now:true},{name:'全部のレース',sub:num(Math.round(all*K.n))+'／'+num(K.n),value:100*all,now:false}],{max:60,format:P}),{how:'どちらも、結果が荒れた割合です。差が、荒れを見分ける力です。'}),
+    el('p','note','荒れたかどうかは、3連複の払戻が、それまでの記録の上位3分の1に入ったかで決めます。'+(rel?.payMed?'「荒れ」と見たレースの払戻のまん中は'+yen(rel.payMed)+'です。':'')+'実際に予想した分では、'+K.live.n+'レースのうち'+K.live.ok+'レースが荒れました。'));
   if(K.scale?.rows?.length){const pr=K.scale.by==='荒れの見込み',rt=x=>x==null?'—':pr?Math.round(100*x)+'％':yen(x);
-    b.append(el('h4',null,'分ける境目'),table(['車立て','見立て（'+(pr?'荒れの見込み':'1番人気の配当')+'）','結果（払戻）'],K.scale.rows.map(x=>[x.field+'車',x.typeCuts?rt(x.typeCuts[0])+'・'+rt(x.typeCuts[1]):'—',x.payCuts?yn(x.payCuts[0])+'・'+yn(x.payCuts[1]):'—'])),el('p','note','左の値より下が堅め、右の値から上が荒れです。'))}
+    b.append(el('h4',null,'「荒れ」とみなす境目'),table(['車立て',(pr?'荒れの見込み':'1番人気の配当'),'結果の払戻'],K.scale.rows.map(x=>[x.field+'車',x.typeCuts?rt(x.typeCuts[1])+'以上':'—',x.payCuts?yn(x.payCuts[1])+'以上':'—']),{num:[1,2]}))}
 }
 function parallel(b,S){
   const V=S.vt;
-  b.append(el('p','note','買う組とは別に、見立てを先に決め、人気の帯から最大3点を選んだらどうなるかを記録して比べています。購入には使いません。'),
-    el('h4',null,'結果の物差し（固定）'),table(['組','境目（標準・荒れ・大穴）'],V.yard.filter(y=>y.n>=3).map(y=>[y.key+' '+y.n+'R',y.cuts?yen(y.cuts.k)+'・'+yen(y.cuts.a)+'・'+yen(y.cuts.o):'—'])),
+  b.append(el('p','note','買う組とは別に、穴と大穴の組から、最大3点を選んだらどうなるかを記録して比べています。購入には使いません。'),
+    el('h4',null,'結果の物差し（固定。払戻の上位25％が穴、上位5％が大穴）'),table(['組','穴','大穴'],V.yard.filter(y=>y.n>=3).map(y=>[y.key+' '+y.n+'レース',y.cuts?yen(y.cuts.a)+'〜':'—',y.cuts?yen(y.cuts.o)+'〜':'—']),{num:[1,2]}),
     el('h4',null,'荒れる見込みの確かさ'),table(['見込み','レース','実際に荒れた割合'],V.cal.filter(c=>c.n).map(c=>[Math.round(100*c.lo)+'〜'+Math.min(100,Math.round(100*c.hi))+'％',c.n,pct(c.real)]),{num:[1,2]}),
     el('p','note','外れ具合 '+(V.brier.model??0).toFixed(3)+'（いつも'+pct(V.base||0)+'と言った場合 '+(V.brier.base??0).toFixed(3)+'。小さいほど良い）。見分ける力 '+(V.auc?.cal!=null?V.auc.cal.toFixed(3):'—')+'（0.5＝見分けられない）。'));
   for(const [src,title] of [['recalc','設定ごとの成績（再現）'],['live','設定ごとの成績（実際の並行記録 '+V.liveN+'レース）']]){
     b.append(el('h4',null,title));if(src==='live'&&!V.liveN){b.append(el('p','note','まだありません。'));continue}
-    const rows=[];for(const ty of ['堅め','標準','荒れ']){const X=V[src][ty];if(!X?.n)continue;rows.push([ty+'（今の買い方）',X.current.hit+'／'+X.n,X.current.roi!=null?pct(X.current.roi):'—']);
-      for(const s of X.sets)for(const [band,x] of Object.entries(s.bands))rows.push(['　'+s.name+'・'+band,x.hit+'／'+x.races,pct(x.roi)+(x.hold?'（保留）':'')])}
+    const rows=[],X=V[src]['荒れ'];if(X?.n){rows.push(['今の買い方',X.current.hit+'／'+X.n,X.current.roi!=null?pct(X.current.roi):'—']);
+      for(const s of X.sets)for(const [band,x] of Object.entries(s.bands))rows.push([s.name+'・'+band,x.hit+'／'+x.races,pct(x.roi)+(x.hold?'（保留）':'')])}
     b.append(table(['設定','当たり','回収率'],rows,{num:[1,2]}))}
   b.append(el('p','note','「保留」は、候補を出したレースがまだ30に足りないものです。'));
 }

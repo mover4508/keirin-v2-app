@@ -34,7 +34,7 @@ export function modelMoves(cfg,W={}){
   scale('smooth','学習データの控えめさ',c.smooth,(x,v)=>{x.smooth=v});
   scale('line','同じラインの上乗せ',c.lineBonus,(x,v)=>{x.lineBonus=v});
   // 統計の模型
-  c.stat.lams.forEach((old,i)=>scale('stat.lams'+i,'統計の模型の事前の強さ（'+['ゆるめ','ふつう','かため'][i]+'）',old,(x,v)=>{x.stat.lams[i]=v}));
+  c.stat.lams.forEach((old,i)=>scale('stat.lams'+i,'統計の模型の事前の強さ（'+['細かめ','中くらい','控えめ'][i]+'）',old,(x,v)=>{x.stat.lams[i]=v}));
   scale('stat.lam2','統計の模型の2段目（ラインの結びつき）の事前の強さ',c.stat.lam2,(x,v)=>{x.stat.lam2=v});
   scale('stat.lamT','統計の模型の確率の鋭さの事前の強さ',c.stat.lamT,(x,v)=>{x.stat.lamT=v});
   put('stat.depth','統計の模型が使う着順 '+(c.stat.depth>=9?'全部→上位3着':'上位'+c.stat.depth+'着→全部'),x=>{x.stat.depth=c.stat.depth>=9?3:99});
@@ -73,7 +73,10 @@ export function policyMoves(pol,W={}){
   const edge=(id,label,arr,i,set)=>{const d=w(id);for(const [k,v] of [['+',sig(arr[i]+d)],['-',sig(arr[i]-d)]]){const a=[...arr];a[i]=v;if(a.every((x,j)=>x>0&&x<1&&(j===0||x>a[j-1])))put(id+k,label+' '+pt(arr[i])+'→'+pt(v),set(a))}};
   // どのレースを買うか
   swap('type','①区分の決め方','typeBasis',TYPE_BASES);
-  edge('typeQ1','①「標準」と「荒れ」の境目',p.typeQ,1,a=>({typeQ:a}));edge('typeQ0','①「堅め」と「標準」の境目',p.typeQ,0,a=>({typeQ:a}));
+  edge('typeQ1','①「荒れ」と見る境目（荒れの見込みを並べて、下から）',p.typeQ,1,a=>({typeQ:a})); // 荒れより手前の境目は、買うレースにも組にも関わらないので動かさない（6.23.0）
+  {const f=w('typeSpread');for(const v of [sig(p.typeSpread*f),sig(p.typeSpread/f),0])if(v!==p.typeSpread)put('typeSpread.'+v,'①締切までにオッズが動く幅の、初めの値 '+p.typeSpread+'→'+(v||'0（動かないとみなす）'),{typeSpread:v})
+   for(const v of [p.typeSpreadN*2,sig(p.typeSpreadN/2)])if(v>0)put('typeSpreadN.'+v,'①締切までにオッズが動く幅を、記録から学ぶ速さ（初めの値の強さ） '+p.typeSpreadN+'→'+v+'レース分',{typeSpreadN:v});
+   put('typeTan.'+!p.typeTan,'①荒れの見込みに3連単のオッズを'+(p.typeTan?'使わない':'使う'),{typeTan:!p.typeTan})}
   {const v0=p.typeWin||0,t=v=>v?'直近'+v+'R':'全部';for(const v of v0?[Math.round(v0/2),v0*2,0]:[100,300])if(v!==v0&&(v===0||v>=30))put('typeWin.'+v,'①区分の境目を決める履歴 '+t(v0)+'→'+t(v),{typeWin:v})}
   // 何点買うか（下限は1点＝見送りなし。上限に天井なし）
   for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v,ptsMin:p.ptsMin.map(x=>Math.min(x,v)),ptsMax:p.ptsMax.map(x=>v>p.ptsCap?Math.max(x,v):Math.min(x,v))});
@@ -84,9 +87,11 @@ export function policyMoves(pol,W={}){
   {const f=w('valueMax');for(const v of [sig(p.valueMax*f),sig(p.valueMax/f)])if(v>1)put('valueMax.'+v,'割安の順で見るオッズの上の限り（帯の下の境目の何倍） '+p.valueMax+'→'+v,{valueMax:v})}
   {const f=w('gamiQ');for(const v of [sig(Math.min(.99,p.gamiQ*f)),sig(p.gamiQ/f)])if(v!==p.gamiQ)put('gamiQ.'+v,'取りガミ防止で見込むオッズの下がり幅（下から） '+pt(p.gamiQ)+'→'+pt(v),{gamiQ:v})}
   for(const v of [sig(p.tau*1.1),sig(p.tau/1.1)])put('tau.'+v,'買う基準（市場の何倍以上） '+p.tau+'→'+v,{tau:v});
-  swap('bandBy','帯の決め方','bandBy',['払戻','確率']);swap('bandBasis','帯を3等分する確率','bandBasis',['市場','予想']);for(const i of [0,1])edge('bands'+i,(i?'標準と荒れ':'堅めと標準')+'の、確率の帯の境目',p.bands,i,a=>({bands:a}));
+  swap('bandBy','帯の決め方','bandBy',['払戻','確率']);swap('bandBasis','帯を3等分する確率','bandBasis',['市場','予想']);edge('bands1','穴の組とみなす境目（確率を人気順に足して、下から）',p.bands,1,a=>({bands:a}));
   // 自信度★と、記録の割合を使い始める件数
   swap('starBasis','②自信度★の元','starBasis',STAR_BASES);p.starQ.forEach((_,i)=>edge('starQ'+i,'②★'+(i+1)+'と★'+(i+2)+'の境目',p.starQ,i,a=>({starQ:a})));
   for(const [k,nm] of [['hist','区分'],['pay','払戻の境目'],['drift','オッズの下がり'],['star','自信度']])for(const v of [p.minN[k]*2,Math.round(p.minN[k]/2)])if(v>=1&&v!==p.minN[k])put('minN.'+k+'.'+v,nm+'を記録の割合で決め始める件数 '+p.minN[k]+'R→'+v+'R',{minN:{...p.minN,[k]:v}});
   return out;
 }
+// まとめ案の中身は長いので、一言で済ませる所では「まとめ案（10個）」とだけ出す（中身は学習タブの「確かめ中の案」で開ける）
+export const brief=c=>String(c||'').replace(/^(まとめ案（\d+個）)：[\s\S]*$/,'$1');

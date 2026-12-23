@@ -57,7 +57,7 @@ export function measureModel(baseLoss,candLoss,ids=null){
 //  買い方の案：見込みの回収率（yard.mjs）。
 //   「どの組を買うか」だけの案は、ふだん買わない区分のレースにも同じ選び方（穴の組から）を当てはめて比べる。件数が約3倍になり、早く分かる（wide）。
 //   「どのレースを買うか」が変わる案は、実際に買う区分のレースだけで比べる
-const WHICH=['typeBasis','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
+const WHICH=['typeBasis','typeSpread','typeSpreadN','typeTan','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
 const widen=p=>{const own=p.buyBand?.荒れ||'荒れ';return {...p,buyTypes:['堅め','標準','荒れ'],buyBand:{堅め:own,標準:own,荒れ:own}}};
 const versus=(sys,A,B,ids,wide)=>{const s=compareEV(sys.yard,A,B,ids);let same=true;for(const [id,x] of A)if(x.tk!==B.get(id)?.tk){same=false;break}return {...s,gain:s.cand-s.base,wide,same}};
 export function comparePolicies(sys,a,b,ids){
@@ -171,7 +171,7 @@ function* scan(sys,kind){
   }
   B.step='済み';delete B.queue;const R=Object.values(B.rows),inert=R.filter(x=>x.same).length,good=R.filter(x=>isGood(P,x)).length,head=KIND[kind]+'の案を'+R.length+'通り調べた（答えが変わらない案'+inert+'・良さそうな案'+good+'）。',next='記録が'+Math.max(P.rescanMin,Math.round(P.rescan*B.n))+'R増えたら調べ直す';
   const D=B.draft;if(!D){B.result='良い案なし';return log(sys,'meta',kind,head+'今より良い案は見つからなかった。'+next)}
-  const need=Math.max(EV?P.yardMin:20,racesNeeded(-D.mean*Math.max(0,1-1/D.z**2),D.sd,P.alpha,P.power)),max=horizon(sys,!EV||D.wide),change=(D.changes.length>1?'まとめ案（'+D.changes.length+'つ）：':'')+D.changes.join('／');
+  const need=Math.max(EV?P.yardMin:20,racesNeeded(-D.mean*Math.max(0,1-1/D.z**2),D.sd,P.alpha,P.power)),max=horizon(sys,!EV||D.wide),change=(D.changes.length>1?'まとめ案（'+D.changes.length+'個）：':'')+D.changes.join('／');
   if(need>max){B.result='差が小さい';return log(sys,'meta',kind,head+'いちばん良い案でも'+gainText(kind,D)+'だけで、偶然と見分けるのに約'+need.toLocaleString('ja-JP')+'R要る（待てるのは'+max.toLocaleString('ja-JP')+'Rまで）。今のやり方のまま、'+next)}
   if(L.trials.some(t=>t.kind===kind&&same(kind,t.value,D.value))){B.result='確かめ中';return log(sys,'meta',kind,head+'いちばん良い案は、すでに確かめ中')}
   // 確かめ中の案は、新しい案が見つかっても最後まで確かめる（途中で入れ替えると、いつまでも判定にたどり着かないため）

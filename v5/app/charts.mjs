@@ -45,9 +45,9 @@ function around(p,{cx,cy,A,R,goal}){
 }
 
 // ── 横の棒：名前の下に、画面いっぱいの棒。items: [{name,sub,value,pin,now,cls}]
-//  goal：黄色い線（元どおりなど）の値。max：右端の値。pin：白い札（見込み・計画。中に数字）。slim：1行に縮めた形（項目が多いとき）
+//  goal：黄色い線（元どおりなど）の値。max：右端の値。pin：白い札（見込み・計画。中に数字。枠からはみ出さないよう、右に少し空ける）。slim：1行に縮めた形（項目が多いとき）
 export function bars(items,{goal=null,max=null,format=v=>num(v)+'円',tag=v=>num(v),slim=false}={}){
-  const vals=items.flatMap(i=>[i.value,i.pin]).filter(Number.isFinite),most=Math.max(...vals,goal??0,1e-9),top=max??(goal!=null&&most>goal?most*1.04:most),box=el('div','bars'+(slim?' slim':''));
+  const vals=items.flatMap(i=>[i.value,i.pin*1.07]).filter(Number.isFinite),most=Math.max(...vals,goal??0,1e-9),top=max??(goal!=null&&most>goal?most*1.04:most),box=el('div','bars'+(slim?' slim':''));
   for(const it of items){const r=el('div','bar'+(it.now?' now':'')),n=el('span','b-name',it.name),t=el('span','b-track'),none=!Number.isFinite(it.value);
     if(it.sub)n.append(el('small',null,it.sub));
     if(!none){const f=el('i','b-fill '+(it.cls||(it.now===false?'s0':'s1')));f.style.width=per(it.value/top);t.append(f)}
@@ -86,12 +86,6 @@ export function range({lo,mid,hi},{format=signed,names=['悪いと','ふつう',
   return add(box,t,add(el('div','r-names'),cell(names[0],lo,'l'),cell(names[1],mid,'c'),cell(names[2],hi,'r')));
 }
 
-// ── 割合の帯：全体を1本にして、中の分かれ方を見せる。parts: [{name,value,on}]（on＝注目する所だけ青）
-export function share(parts,{format=p=>Math.round(100*p)+'％'}={}){
-  const all=parts.reduce((a,x)=>a+x.value,0)||1,b=el('div','share');b.setAttribute('role','img');b.setAttribute('aria-label',parts.map(x=>x.name+' '+format(x.value/all)).join('、'));
-  for(const x of parts){if(!(x.value>0))continue;const s=el('span',x.on?'on':''),p=x.value/all;s.style.flexGrow=String(p);if(p>=.13)add(s,el('b',null,format(p)),p>=.2?el('small',null,x.name):null);b.append(s)}
-  return b;
-}
 // ── 10回に何回：点10個のうち、色のついた分
 export function dots(p,{n=10,cls=''}={}){const b=el('span','dots'+(cls?' '+cls:''));b.setAttribute('role','img');b.setAttribute('aria-label',n+'回に'+(n*p).toFixed(1).replace(/\.0$/,'')+'回');for(let i=0;i<n;i++){const d=el('i'),f=el('i');f.style.width=per(n*p-i);d.append(f);b.append(d)}return b}
 // ── 当たり外れの並び：古い順に、右がいちばん新しい

@@ -45,6 +45,25 @@ test('命令（keirin）：入口が開いてから画面を開き、止めら�
   run('stop');await wait(1500);assert.equal(await open(port),false,'止まる（見張り役も起動し直さない）');
 });
 
+test('見回り（6.23.0）：keirin で15分ごとの見回りを予約し、丸ごと止められても起動し直す。keirin stop で予約も消える。追加アプリが返事をしなくても、起動は待たされない',{skip:!['bash','pgrep','pkill','nohup','seq','timeout'].every(c=>{try{execFileSync('sh',['-c','command -v '+c],{stdio:'pipe'});return true}catch{return false}})},async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=await freePort(),prefix=path.join(home,'prefix'),bin=path.join(prefix,'bin'),calls=path.join(home,'yoyaku'),mark=path.join(home,'keirin-data/mimawari'),boot=path.join(home,'.termux/boot/keirin'),lines=()=>{try{return fs.readFileSync(calls,'utf8').trim().split('\n')}catch{return []}};
+  fs.mkdirSync(bin,{recursive:true});fs.mkdirSync(path.join(home,'keirin-app'));fs.symlinkSync(root,path.join(home,'keirin-app/v5'));
+  const stub=(n,body)=>fs.writeFileSync(path.join(bin,n),'#!/usr/bin/env bash\n'+body+'\n',{mode:0o755});for(const n of ['termux-wake-lock','termux-wake-unlock','termux-open-url'])stub(n,':');stub('termux-job-scheduler','echo "$*" >> "'+calls+'"');fs.copyFileSync(path.join(root,'keirin'),path.join(bin,'keirin'));fs.chmodSync(path.join(bin,'keirin'),0o755);
+  const env={...process.env,HOME:home,PREFIX:prefix,PATH:bin+':'+process.env.PATH,KEIRIN_PORT:port,KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',KEIRIN_LOOP_MS:'600000',KEIRIN_ALIVE_MS:'300'};delete env.KEIRIN_HOME;
+  const run=(...a)=>execFileSync('bash',[path.join(bin,'keirin'),...a],{env,timeout:40000,stdio:['ignore','pipe','pipe']}).toString(),pids=what=>{try{return execFileSync('pgrep',['-f',home+'/keirin-app/v5/'+what]).toString().trim().split('\n').map(Number)}catch{return []}},until=async f=>{for(let i=0;i<300&&!await f();i++)await wait(50);return f()};
+  t.after(()=>{try{run('stop')}catch{}});run();
+  assert.ok(await until(()=>fs.existsSync(mark)),'予約できた印');assert.match(lines()[0],/--job-id 5555 --script \S+\/mimawari\.sh --period-ms 900000 --persisted true/);assert.equal(fs.readlinkSync(boot),home+'/keirin-app/v5/mimawari.sh','電源を入れ直したときの分');
+  const token=()=>fs.readFileSync(path.join(home,'keirin-data/token'),'utf8').trim(),sum=async()=>(await fetch('http://127.0.0.1:'+port+'/api/summary',{headers:{'X-Keirin':token()}})).json();assert.deepEqual((await sum()).server.watch,{on:true,can:true});
+  // スマホに眠らされていた間も残す
+  const sv=pids('server.mjs').find(p=>!pids('supervise.sh').includes(p));process.kill(sv,'SIGSTOP');await wait(1600);process.kill(sv,'SIGCONT');assert.ok(await until(async()=>(await sum()).server.stops.some(s=>/眠っていた/.test(s.how))));
+  // 見張り役ごと止められたあと、見回りが起動し直す。動いている間の見回りは何もしない
+  const look=()=>execFileSync('bash',[path.join(root,'mimawari.sh')],{env,timeout:20000,stdio:'ignore'});look();assert.equal(pids('supervise.sh').length,1);
+  for(const p of [...pids('supervise.sh'),...pids('server.mjs')])try{process.kill(p,'SIGKILL')}catch{}assert.ok(await until(async()=>!await open(port)));look();assert.ok(await until(()=>open(port)),'見回りで起動し直した');assert.match(fs.readFileSync(path.join(home,'keirin-data/server.log'),'utf8'),/見回り：止まっていたので、起動し直します/);
+  run('stop');await wait(1200);assert.match(lines().at(-1),/--cancel --job-id 5555/);assert.ok(!fs.existsSync(mark)&&!fs.existsSync(boot),'止めたときは、見回りも止める');assert.equal(await open(port),false);
+  look();run('yoyaku');await wait(800);assert.equal(await open(port),false,'自分で止めたあとは、見回りが来ても起動しない');assert.match(lines().at(-1),/--cancel/,'止めている間は、予約もしない');
+  stub('termux-job-scheduler','sleep 60');const t0=Date.now();run();assert.ok(Date.now()-t0<9000,'返事が無くても、起動は待たされない '+(Date.now()-t0));await wait(300);assert.ok(!fs.existsSync(mark));
+});
+
 test('止まっているときの案内（sw.js）：日本語だけ・外とつながらない・鍵や記録を持たない・つながっている間は何もしない',async()=>{
   const src=fs.readFileSync(path.join(root,'app/sw.js'),'utf8'),on={};let up=true;
   const self={addEventListener:(k,f)=>on[k]=f,skipWaiting(){},clients:{claim:async()=>{}}};

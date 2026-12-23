@@ -29,6 +29,12 @@ export const policyDefaults=Object.freeze({
   // 6.10.0で既定を「荒れの見込み」に（利用者の指示「確実性を完璧に」。荒れ寄りになる確率そのもので区分する。条件付き採用・後検証）。
   // 記録の再現（荒れの区分で買ったレース）：的中33→38（的中率33%→41%）・回収率75%→88%・本当に荒れた割合39%→40%
   typeBasis:'荒れの見込み',
+  // 6.23.0 荒れの見込みに、オッズが締切までに動く幅を入れる。前は、境目（払戻の3等分）のすぐ上の組もすぐ下の組も「必ずその荒れ具合になる」と言い切っていて、
+  //  人気の組のオッズが境目をほんの少し上回っただけで「堅い結果になる見込み0％」になっていた（12/22 小松島8R：0％と言って、堅い結果）。
+  //  幅は、それまでの来た組の「確定の払戻÷見込んだ払戻」から、票数の区分ごとに学ぶ（票が少ないほど大きく動く。1万票以上で約±26％、300票未満で約±65％）。
+  //  根拠（12/23までの464R、各レースより前の記録だけ）：結果の荒れ具合の外れ 1.198→0.983（前半でも後半でも小さい。偶然でこうなる確率 0.3％未満）、荒れを見分ける力 0.621→0.633
+  //  typeSpread：幅の初めの値（対数。0＝動かないとみなす、前の出し方）　typeSpreadN：初めの値の強さ（何レース分か）　typeTan：3連単のオッズがあれば、来やすさと締切のオッズの見込み（closing.mjs）で出す
+  typeSpread:.3,typeSpreadN:10,typeTan:true,
   // ── 5.10.0：固定は「1点100円」だけ。ほかは変数（初めの値は今までの値、学習のループが結果で直す）
   // 6.13.0で3→2（利用者の指示「的中率よりも回収率を最重視」。荒れの区分107Rの再現で、中穴の帯から来やすい順に 3点 回収率99% → 2点 109%。条件付き採用・後検証）
   ptsCap:2,              // 1レースで買う点数の上限（候補として見る上位の組の数も同じ）
@@ -117,6 +123,23 @@ export function payCuts(pays,field,q=[1/3,2/3],min=15){
 }
 export const payClass=(pay,cuts)=>cuts?(pay<cuts[0]?0:pay<cuts[1]?1:2):null;
 export function bestGamma(ll,n){if(n<20)return 1;let b=0;for(let i=1;i<ll.length;i++)if(ll[i]>ll[b])b=i;return GAMMAS[b]}
+// 標準正規分布で、x より下になる確率（区分の境目をぼかすのに使う。誤差は0.0000002以下）
+const below=x=>{const t=1/(1+.2316419*Math.abs(x)),p=.3989422804014327*Math.exp(-x*x/2)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return x<0?p:1-p};
+// オッズが締切までに動く幅（6.23.0）：来た組の「確定の払戻÷見込んだ払戻」の対数の散らばりを、票数の区分ごとと、3連単から見込んだときとで、別々にためる
+export class Haba{
+  constructor(){this.by=new Map()}
+  add(key,ratios){for(const v of ratios||[]){if(!(v>0))continue;const e=this.by.get(key)||[0,0];this.by.set(key,[e[0]+1,e[1]+Math.min(1,Math.log(v)**2)])}} // 1回の大きな動きに引っ張られないように、上は2.7倍（対数で1）まで
+  of(key,first,n0){const [n,s]=this.by.get(key)||[0,0];return Math.sqrt((n0*first*first+s)/Math.max(1e-9,n0+n))}
+  copy(){const c=new Haba();c.by=new Map(this.by);return c}
+}
+// 区分の材料：結果が堅め寄り・標準寄り・荒れ寄りになる見込み（6.23.0）。x：pm・odds・gamma・dmed と、3連単があれば p3・qc（来やすさ）・oc（締切のオッズの見込み）
+export function outlookOf(x,cuts,pol,haba,votes){
+  if(!cuts)return null;const first=pol.typeSpread??policyDefaults.typeSpread;
+  if(!(first>0))return outlookP(x,{gamma:x.gamma||1,drift:x.dmed||1,cuts});
+  const tan=(pol.typeTan??true)&&!!x.p3&&!!x.oc&&!!x.qc,n0=pol.typeSpreadN??policyDefaults.typeSpreadN,s=haba.of(tan?'3連単':voteClass(votes),first,n0),[a,b]=cuts.map(Math.log),P=[0,0,0];let z=0;
+  for(let i=0;i<x.pm.length;i++){const w=tan?x.qc[i]:x.pm[i]**(x.gamma||1),m=Math.log(100*(tan?x.oc[i]:x.odds[i]*(x.dmed||1))),u=below((a-m)/s),v=below((b-m)/s);z+=w;P[0]+=w*u;P[1]+=w*(v-u);P[2]+=w*(1-v)}
+  return P.map(v=>v/z);
+}
 export function outlookP(ctx,{gamma=1,drift=1,cuts}){
   if(!cuts)return null;
   const w=ctx.pm.map(p=>p**gamma),s=w.reduce((a,b)=>a+b,0),P=[0,0,0];

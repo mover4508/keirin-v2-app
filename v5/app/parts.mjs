@@ -68,3 +68,5 @@ export function toggle(label,note,on,fn){
   b.append(t,el('span','sw'));b.onclick=()=>fn(b);return b;
 }
 export function toast(text){const t=$('#toast');t.textContent=text;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,3600)}
+// 穴・大穴専用（6.23.0）：前の版の記録の文に残っている、今は使わない分け方の話。画面には出さない
+export const OLD=/堅め|標準|中穴|本命/;

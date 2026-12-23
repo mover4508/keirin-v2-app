@@ -211,7 +211,7 @@ test('PDCA：計画と実績の差を、的中のずれとオッズの下がり�
   assert.equal(P.focus.bands,1,'偶然と区別できない差では、優先を変えない');
   assert.ok(!P.actions.some(a=>a.text.includes('優先して検証')&&a.text.includes('帯の境目')),'偶然と区別できない差を原因と呼ばない');
   assert.ok(P.hyp.every(h=>h.v!=='採用'),'3Rでは、どの仮説も採用にしない');
-  assert.equal(P.plan.find(k=>k.name==='的中率').actual,'33.3%（1/3R）');
+  assert.equal(P.plan.find(k=>k.name==='的中率').actual,'33.3% （1/3R）');
 });
 test('自信度ごとの点数：★の上限と下限で、点数と買い目が変わる（取りガミ防止は守る）',()=>{
   for(let i=0;i<30;i++){
@@ -507,8 +507,8 @@ test('36エンジン：5.17.1までに採用された値（確信の強さ・効
   assert.deepEqual(c.use,[...DEFAULT_USE]);
   assert.deepEqual(useOf({use:[3,3,99,1]}),[1,3]);assert.deepEqual(useOf({use:[]}),[...DEFAULT_USE]);
   // 前の版で記録した予想のエンジン番号は、その時の名前で出す
-  assert.equal(engineName(1,'5.17.1'),'市場そのまま');assert.equal(engineName(38,'5.17.1'),'統計の模型（ふつう）');assert.equal(engineName(15,'5.17.1'),'ライン内の組');
-  assert.equal(engineName(1,'6.0.0'),'予想の自己較正（全体）');assert.equal(engineName(31,'6.0.0'),'統計の模型（ふつう）');
+  assert.equal(engineName(1,'5.17.1'),'市場そのまま');assert.equal(engineName(38,'5.17.1'),'統計の模型（中くらい）');assert.equal(engineName(15,'5.17.1'),'ライン内の組');
+  assert.equal(engineName(1,'6.0.0'),'予想の自己較正（全体）');assert.equal(engineName(31,'6.0.0'),'統計の模型（中くらい）');
 });
 test('36エンジン：全部を使うと学習データがたまり、メタループが重みを付ける。学習のループは「使い始める／やめる」を試す',()=>{
   const races=Array.from({length:40},(_,i)=>{const r=fake(i,7),k=r.result.k;r.riders.forEach((x,j)=>{x.pref=['愛知','東京'][j%2];x.recent=[1+(i+j)%5,1+(i*j)%7]});return r});
@@ -719,7 +719,7 @@ test('区分の物差しの画面と後検証：レースに1番人気の配当�
 });
 test('区分の割合は共通：区分・結果（払戻）・買う帯を同じ割合で分ける。学習のループも1つの割合を動かす',()=>{
   assert.deepEqual(withPolicyDefaults({typeQ:[.3,.6],payQ:[.5,.8]}).payQ,[.3,.6]);
-  const M=policyMoves(policyDefaults).filter(m=>/^typeQ/.test(m.id));assert.equal(M.length,4);for(const m of M)assert.deepEqual(m.value.payQ,m.value.typeQ);
+  const M=policyMoves(policyDefaults).filter(m=>/^typeQ/.test(m.id));assert.equal(M.length,2,'荒れの境目だけを動かす（6.23.0）');for(const m of M)assert.deepEqual(m.value.payQ,m.value.typeQ);
 });
 test('区分と配当の関係表：区分ごとに、それより前の結果の割合と払戻の中央を学ぶ（予想の時点の値）',async()=>{
   const {relTable}=await import('../core/brain.mjs');
@@ -880,4 +880,12 @@ test('変えたことの確かめ：買っていないレースは数えない�
   // 前の数え方で済ませた分は、1回だけ数え直す
   const st=structuredClone(L.state);st.loop.applied=st.loop.applied.filter(x=>x!=='6.17.0-数え直し');st.loop.post=[{...V,done:true,ok:true,n:20,prev:{...L.pol,ptsCap:3},value:structuredClone(L.pol)}];
   const r=new System(st,{now});assert.equal(r.state.loop.post[0].done,false);assert.ok(r.state.loop.metaLog.some(m=>/数え直す/.test(m.text)));
+});
+
+test('言葉（6.23.0）：統計の模型の名前は、レースの区分とまぎらわしくない言い方にする。まとめ案は「10個」と数え、一言で済ませる所では中身を省く',async()=>{
+  const {engines}=await import('../core/engines.mjs'),{brief,modelMoves}=await import('../core/moves.mjs');for(const e of engines)assert.doesNotMatch(e.name,/ゆるめ|ふつう|かため/);
+  assert.equal(brief('まとめ案（10個）：同じラインの上乗せ 0.5→0.75／「ギア倍数」の効き 0.5→0.3333'),'まとめ案（10個）');assert.equal(brief('点数の上限 2→3'),'点数の上限 2→3');
+  const s=new System(emptyState(new Date(0).toISOString())),L=s.state.loop;L.applied=(L.applied||[]).filter(x=>x!=='6.23.0-名前');const old='まとめ案（2つ）：「統計の模型（かため）」の確信の強さ 1→1.5／「統計の模型（ふつう）」の確信の強さ 1→1.5';
+  L.trials=[{kind:'model',change:old,need:473,value:{a:1}}];L.log=[{text:'確かめに回した：'+old}];L.scan={model:{rows:{x:{change:'統計の模型の事前の強さ（ゆるめ） 1→2',z:1}},draft:{changes:['「統計の模型（かため）」を予想に使うのをやめる']}}};
+  s.defaultChanges();assert.equal(L.trials[0].change,'まとめ案（2個）：「統計の模型（控えめ）」の確信の強さ 1→1.5／「統計の模型（中くらい）」の確信の強さ 1→1.5');assert.deepEqual(L.trials[0].value,{a:1});assert.match(L.log[0].text,/控えめ/);assert.equal(L.scan.model.rows.x.change,'統計の模型の事前の強さ（細かめ） 1→2');assert.match(L.scan.model.draft.changes[0],/控えめ/);
 });

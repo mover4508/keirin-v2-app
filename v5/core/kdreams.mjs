@@ -6,7 +6,14 @@ import {venues} from './venues.mjs';
 
 export const SITE='楽天Kドリームス';
 // 読み取りの版（6.10.1）：変えたら、前の版で読み取れなかったレースを取り直す
-export const PARSER='4';
+export const PARSER='5';
+// 保守（システムメンテナンス）中のページか（6.23.0）。どの住所を開いても、同じ短い知らせのページになる。終わる時刻が書いてあれば、それも返す
+//  ふつうのページにある「メンテナンスのお知らせ」と間違えないように、レースへのつながりが1つも無いページだけを見る
+export function maintenance(html){
+  const s=String(html||'');if(!/メンテナンス中/.test(s)||/racedetail\//.test(s))return null;
+  const t=s.replace(/<[^>]*>/g,' ').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)),m=/メンテナンス時間[^0-9]{0,12}(\d{1,2})[:：時](\d{2})?分?\s*[~〜～\-－―ー]\s*翌?日?\s*(\d{1,2})[:：時](\d{2})?/.exec(t),hm=(h,k)=>+h<=24&&+(k||0)<60?+h+':'+String(k||'00').padStart(2,'0'):null;
+  return {from:m?hm(m[1],m[2]):null,to:m?hm(m[3],m[4]):null};
+}
 export const HOST='https://keirin.kdreams.jp';
 export const indexURL=day=>HOST+'/kaisai/'+day.replace(/-/g,'/')+'/';
 const base=r=>HOST+'/'+(r.slug?r.slug+'/':'')+'racedetail/'+r.code+'/';

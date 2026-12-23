@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {screen} from './dom.mjs';
 const scr=screen();globalThis.document=scr.document;globalThis.Node=scr.Node;
-const {zu,legend,lap,bars,columns,sides,katachi,range,share,dots,strip,flow,chips,touching,ticks}=await import('../app/charts.mjs');
+const {zu,legend,lap,bars,columns,sides,katachi,range,dots,strip,flow,chips,touching,ticks}=await import('../app/charts.mjs');
 const all=(n,cls)=>[...n.walk()].filter(x=>x.classList.contains(cls)||String(x.attrs.class||'').split(' ').includes(cls)),one=(n,cls)=>{const a=all(n,cls);assert.equal(a.length,1,cls+' は1つ（'+a.length+'）');return a[0]},w=x=>parseFloat(x);
 
 test('バンク：1周で100円。戻った分だけ塗り、100円に届いたら緑で1周',()=>{
@@ -41,8 +41,7 @@ test('幅：悪い・ふつう・良いの順に並び、0円をはさんで赤�
   assert.ok(Math.abs(w(d.style.left)+w(d.style.width)-z)<.02);assert.ok(Math.abs(w(u.style.left)-z)<.02);assert.ok(w(one(a,'r-mid').style.left)<z);assert.match(a.textContent,/悪いと−4,200円ふつう−1,420円良いと\+2,477円/);
   assert.equal(all(range({lo:-900,mid:-500,hi:-100}),'r-band').length,1);assert.equal(all(range({lo:100,mid:500,hi:900}),'r-band').length,1);
 });
-test('割合の帯・点・並び：合計で割り、見立てどおりの所だけ青',()=>{
-  const a=share([{name:'堅め',value:18,on:false},{name:'標準',value:43},{name:'荒れ',value:40,on:true},{name:'無し',value:0}]);assert.equal(all(a,'on').length,1);assert.match(one(a,'on').textContent,/40％荒れ/);assert.equal(a.children.length,3);assert.match(a.attrs['aria-label'],/堅め 18％、標準 43％、荒れ 40％/);
+test('点・並び',()=>{
   const d=dots(.218),f=d.children.map(x=>x.children[0].style.width);assert.deepEqual(f.slice(0,4),['100.00%','100.00%','18.00%','0.00%']);assert.equal(d.children.length,10);assert.equal(d.attrs['aria-label'],'10回に2.2回');
   const s=strip([false,true,false]);assert.deepEqual(s.children.map(x=>x.className),['','on','']);assert.equal(s.attrs['aria-label'],'3レースのうち1回当たり');
 });

@@ -24,7 +24,7 @@ const NEAR=5,FAR=60,MID=Math.sqrt(NEAR*FAR);
 // 5分前より締切に近いとき、これから入る票の割合（5分前を1とした大きさ。5分前に入っているのは36％）
 const coming=min=>min>=NEAR?1:(1-Math.min(1,.36*(NEAR/Math.max(.2,min))**.4))/(1-.36);
 // 1つの時刻での動き方（4つの数）を学ぶ
-class Move{
+export class Move{
   constructor(fuku,tan,o){this.f0=fuku;this.t0=tan;this.lam=o.lam;this.pow=o.pow;this.top=o.top;
     // 1レースのふつうの散らばり（人気の対数の分散 1.2・割安さの対数の分散 0.06）で、初めの値の強さをそろえる
     this.S=[[1.2*o.lam,0],[0,.06*o.lam]];this.f=[0,0];this.t=[0,0];this.n=0;this.said=this.real=0;this.fit()}
