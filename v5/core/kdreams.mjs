@@ -9,6 +9,19 @@ export const SITE='楽天Kドリームス';
 export const PARSER='5';
 // 保守（システムメンテナンス）中のページか（6.23.0）。どの住所を開いても、同じ短い知らせのページになる。終わる時刻が書いてあれば、それも返す
 //  ふつうのページにある「メンテナンスのお知らせ」と間違えないように、レースへのつながりが1つも無いページだけを見る
+// 中止のレースか（6.26.1、12/24の全場中止のページで確かめた）：①「中止になりました。」の文がある ②そのレースの日の欄が「中止」（日程は「情報（2日目）…ライブ映像／中止／レース詳細（2日目）」と、日の順に並ぶ）
+//  「中止」の2文字だけで決めない：ふつうに行われたレースのページにも、日程の欄に、ほかの日の「中止」が出る
+//  ②は、途中から中止になった日にも出るので、結果の出たレースには使わない（これから行われるレースか、結果の無いレースだけに使う）
+const plain=html=>String(html).replace(/<script\b[\s\S]*?<\/script>/gi,' ').replace(/<style\b[\s\S]*?<\/style>/gi,' ').replace(/<!--[\s\S]*?-->/g,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,'');
+const SAID=/中止[にと]なりました/;
+export function isCancelled(html,code){
+  const s=plain(html);if(SAID.test(s))return true;
+  const no=code?decode(code)?.dayNo:null;if(!no)return false;
+  // 日の順に、「レース詳細（◯日目）」の直前までを1日分として分ける
+  const parts=s.split(/レース詳細[（(](?:初日|最終日|\d+日目)[）)]/);
+  return parts.length>no&&/中止/.test(parts[no-1].slice(-60));
+}
+export const saysCancel=html=>/中止/.test(plain(html));
 export function maintenance(html){
   const s=String(html||'');if(!/メンテナンス中/.test(s)||/racedetail\//.test(s))return null;
   const t=s.replace(/<[^>]*>/g,' ').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)),m=/メンテナンス時間[^0-9]{0,12}(\d{1,2})[:：時](\d{2})?分?\s*[~〜～\-－―ー]\s*翌?日?\s*(\d{1,2})[:：時](\d{2})?/.exec(t),hm=(h,k)=>+h<=24&&+(k||0)<60?+h+':'+String(k||'00').padStart(2,'0'):null;
@@ -313,7 +326,7 @@ export function parseResult(html){
   const st3=textOf(sec).match(/3連複\s*[【\[]?\s*(未発売|返還|不成立)/);if(st3)raws.push(st3[1]);
   const joined=raws.join(' '),trioState=trio.length?'paid':!raws.length?'none':/未発売/.test(joined)?'not_offered':/返還|返金|不成立/.test(joined)?'refund':'special';
   const w=page.match(/天候\s*[:：]?\s*(晴|曇|雨|雪)/),wind=page.match(/風速\s*[:：]?\s*(\d+(?:\.\d+)?)\s*m/);
-  const ranked=finish.filter(f=>/^\d+$/.test(f.rank)),cancelled=/レース不成立|競走不成立|レース中止/.test(page);
+  const ranked=finish.filter(f=>/^\d+$/.test(f.rank)),cancelled=/レース不成立|競走不成立|レース中止/.test(page)||(!trio.length&&isCancelled(html));
   // 確定：3連複の払戻（または返還・未発売）が出ていれば。着順が読めなくても、払戻が結果を決める
   const state=trioState!=='none'||cancelled?'確定':'待ち';
   return {site:SITE,state,finish,trio,trioState,cancelled,

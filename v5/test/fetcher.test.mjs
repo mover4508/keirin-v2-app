@@ -311,3 +311,48 @@ test('自動取得：手を止めてよいか（6.26.0。自動の更新の前�
   S.at('2026-12-10T11:45:30Z');assert.equal(S.f.quiet(),false,'決め直しまで1分半');
   S.at('2026-12-10T11:47:30Z');assert.equal(S.f.quiet(),false,'決め直しがまだ');await S.f.tick();assert.equal(S.f.quiet(),true,'決め直しのあと');
 });
+
+// ── 6.26.1 中止（12/24、全部の場が中止になった日の実物と同じ文。ページの中身は作りもの）
+const OFF=CARD.replace('</body>','<p>※マル乗り投票はログインしてご利用ください。</p><p>中止になりました。</p></body>').replace(/^(?![\s\S]*中止になりました)[\s\S]*$/,x=>x+'<p>中止になりました。</p>');
+const DAYS=CARD+'<ul><li>2日目 ライブ映像</li><li>中止</li></ul>'; // ふつうに行われるレースのページにも、日程の欄に、ほかの日の「中止」が出る
+const idx=list=>'<html>'+list.map(([slug,jcd,n])=>Array.from({length:n},(_,i)=>`<a href="https://keirin.kdreams.jp/${slug}/racedetail/${jcd}2026120902${String(i+1).padStart(4,'0')}/">${i+1}R</a>`).join('')).join('')+'</html>';
+test('中止：「中止になりました」のページだけを中止と読む。日程の欄の「中止」では決めない',async()=>{
+  const K=await import('../core/kdreams.mjs');
+  assert.equal(K.isCancelled(OFF),true);assert.equal(K.isCancelled(CARD),false);assert.equal(K.isCancelled(DAYS),false);assert.equal(K.saysCancel(DAYS),true);
+  assert.equal(K.isCancelled('<p>中止<br>に な り ま し た</p>'),true);assert.equal(K.isCancelled('<script>"中止になりました"</script><!-- 中止になりました -->'),false);
+  // スマホ向けのページの日程の欄（文が無くても、そのレースの日が中止なら中止）。レースの番号の、終わりから6・5桁目が何日目か
+  const days=(...x)=>CARD+x.map((s,i)=>{const n=['初日','2日目','最終日'][i];return `<div>情報（${n}）</div><a>レース詳細</a><a>出走表一覧</a><a>結果払戻金一覧</a><a>ライブ映像</a><span>${s}</span><a>シンプル投票</a><h3>レース詳細（${n}）</h3><a>1R</a>`}).join('');
+  const code=d=>'752026122301'.slice(0,10)+String(d).padStart(2,'0')+'0001',P=days('発売終了','中止','投票');
+  assert.deepEqual([1,2,3].map(d=>K.isCancelled(P,code(d))),[false,true,false]);assert.equal(K.isCancelled(P),false,'日が分からなければ、中止と決めない');
+  assert.equal(K.parseResult(RES+P).cancelled,false,'払戻が出ているレースは、中止と数えない');
+  assert.equal(K.parseResult(OFF).state,'確定');assert.equal(K.parseResult(OFF).cancelled,true);
+});
+test('中止：全部の場が中止の日。1つ見つけたら、場ごとに最初と最後の2ページだけで確かめ、予想の予定から外す',async()=>{
+  const S=setup(url=>url.includes('/kaisai/')?idx([['toyohashi','45',7],['matsuyama','75',7]]):url.includes('/racedetail/')?OFF:404);
+  S.f.set({enabled:true,leadFirst:60,leadLast:5,tan:false});
+  for(let i=0;i<6;i++)await S.f.tick();
+  const o=S.f.status().off;assert.equal(o.all,true);assert.equal(o.n,14);assert.deepEqual(o.venues.map(v=>[v.name,v.n,v.whole]),[['豊橋',7,true],['松山',7,true]]);
+  assert.ok(S.seen.length<=6,'一覧1回と、場ごとに2ページ（'+S.seen.length+'回）');
+  assert.equal(S.f.status().nextFirst,null);assert.deepEqual(S.f.status().trouble,[]);assert.equal(S.f.quiet(),true);assert.equal(S.sys.races.size,0);
+  const n=S.seen.length;await S.f.tick();assert.equal(S.seen.length,n,'何度も見に行かない');
+});
+test('中止：1つの場だけ中止なら、ほかの場はいつもどおり予想する。中止が取り消されたら、締切60分前に気づいて予想する',async()=>{
+  let bad=true;const S=setup(url=>url.includes('/kaisai/')?idx([['toyohashi','45',1],['matsuyama','75',2]]):url.includes('pageType=odds')?ODDS:url.includes('/matsuyama/')?(bad?OFF:DAYS):url.includes('/racedetail/')?DAYS:404);
+  S.f.set({enabled:true,leadFirst:60,leadLast:5,tan:false});for(let i=0;i<5;i++)await S.f.tick();
+  assert.deepEqual(S.f.status().off,{all:false,n:2,venues:[{name:'松山',n:2,whole:true}],races:[]});
+  assert.equal(S.f._state().races['2026-12-10|豊橋|1'].off,undefined,'日程の欄の「中止」では、中止にしない');
+  bad=false;S.at('2026-12-10T11:00:00Z');for(let i=0;i<5;i++)await S.f.tick();
+  assert.equal(S.f.status().off,null,'取り消されたら元に戻す');assert.ok(S.sys.races.get('2026-12-10|豊橋|1')?.frozen);assert.ok(S.sys.races.get('2026-12-10|松山|2')?.frozen);
+});
+test('中止：予想した後に中止になったら知らせ、買い目を無効にし、結果は「返還」と記録する（成績に数えない）',async()=>{
+  let bad=false;const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?(bad?OFF:CARD):404),id='2026-12-10|豊橋|1';
+  S.f.set({enabled:true,leadFirst:30,leadLast:5,tan:false});S.at('2026-12-10T11:23:00Z');await S.f.tick();await S.f.tick();assert.ok(S.sys.races.get(id)?.frozen);
+  bad=true;S.at('2026-12-10T11:47:30Z');await S.f.tick();await S.f.tick();
+  assert.deepEqual(S.f.status().off.races,[id]);
+  S.at('2026-12-10T12:03:00Z');await S.f.tick();const r=S.sys.races.get(id);assert.equal(r.result?.kind,'excluded');assert.equal(r.result.reason,'返還・中止等');
+  assert.equal(S.sys.screen().stats.live.n,0,'成績に数えない');
+});
+test('中止：一覧からレースが消えて「中止」とだけある日は、読み取りの失敗と数えない',async()=>{
+  const S=setup(url=>url.includes('/kaisai/')?'<html><h2>松山競輪</h2><p>2日目 中止</p></html>':404);S.f.set({enabled:true});await S.f.tick();
+  assert.deepEqual(S.f.status().trouble,[]);assert.equal(S.f.status().off.all,true);const n=S.seen.length;S.at('2026-12-10T10:10:00Z');await S.f.tick();assert.equal(S.seen.length,n,'次の一覧まで待つ');
+});

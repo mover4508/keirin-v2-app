@@ -79,6 +79,13 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
       a.go('yoso');for(const t of a.timers)if(t.ms===1000)t.f();assert.match(a.main.textContent,enabled?/あと\d+(分|時間|:)/:/締切 不明/)}
     finally{a.close()}
   }
+  // 中止（6.26.1）：予想した後に中止になったレースの買い目は出さない。全部中止の日は、大きく伝える
+  const show=async off=>{const sum={...structuredClone(S),...base,fetch:{...F(true),off,trouble:[]}};for(const v of [...sum.pending,...sum.races])if(v.id===last.id)Object.assign(v,structuredClone(wait),{close:last.close,closeBasis:'公式',before:30});
+    const a=await open({mode:'server',summary:sum});try{a.go('yoso');return a.main.textContent}finally{a.close()}};
+  const one=await show({all:false,n:3,venues:[{name:last.venue,n:2,whole:true},{name:'試験場',n:1,whole:false}],races:[last.id]});
+  assert.match(one,new RegExp(last.venue+'は、今日は中止です。試験場は、1レースが中止です。'));assert.match(one,/中止になったレースの買い目は無効です/);assert.doesNotMatch(one,/このレースをくわしく見る/);
+  const all=await show({all:true,n:74,venues:Array.from({length:8},(_,i)=>({name:'場'+i,n:9,whole:true})),races:[last.id]});
+  assert.match(all,/今日のレースはすべて中止8場・74レースとも開催なし/);assert.doesNotMatch(all,/このレースをくわしく見る/);
 });
 test('画面：はじめて開いた時は使い方が開いていて、「読みました」で閉じる',async()=>{
   const a=await open({read:false});
