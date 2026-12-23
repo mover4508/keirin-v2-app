@@ -95,14 +95,15 @@ function ahead(b,S){
   if(R?.n)b.append(el('p',null,'今の方式で'+R.n+'レースを予想し直すと、回収率'+pct(R.stake?R.back/R.stake:0)+(R.ci?'（運の幅 '+pct(R.ci[0],0)+'〜'+pct(R.ci[1],0)+'）':'')+'。'));
   if(K?.tickets)b.append(el('h4',null,'賭け金を増やす根拠'),el('p',null,'直近の買い目'+K.tickets+'点のうち、期待値が元の金額を超えるのは'+K.plus+'点（平均'+K.mean.toFixed(2)+'倍）。'+(K.plus?'':'超える買い目が無いので、賭け金を増やす根拠はありません。')));
 }
-// 自信度で分けて、「10回に何回当たったか」と「100円がいくらになったか」を見せる（荒れのレースだけ。6.23.0）
+// 自信度で分けて、「10回に何回当たったか」と「100円がいくらになったか」を見せる（荒れのレースだけ。6.23.0）。
+// 6.26.0から、★は「当たりやすさ」。前の決め方で付けた★と混ざらないように、今の決め方を記録に当てはめて数える
 function split(b,S){
   const part=rows=>{const A=rows.filter(x=>x.n),solid=A.filter(x=>x.n>=10),top=(f)=>solid.length?solid.reduce((a,x)=>f(x)>f(a)?x:a):null,h=top(x=>x.hit/x.n),r=top(per100);if(!A.length)return;
     const list=el('div','rates');for(const x of rows)list.append(add(el('p'),el('b',null,x.name),x.n?dots(x.hit/x.n):el('span'),el('b','r',x.n?(10*x.hit/x.n).toFixed(1)+'回':'まだ'),el('small','r',x.n?x.hit+'／'+x.n:'')));
     b.append(zu(h?'いちばん当たるのは「'+h.name+'」':'当たりやすさ',list,{how:'10回買うと、何回当たるか。右の小さい数字は、当たり／レースです。'}),
       zu(r?'いちばん戻るのは「'+r.name+'」で、100円が'+Math.round(per100(r))+'円に':'100円あたりの戻り',bars(rows.map(x=>({name:x.name,value:x.n?per100(x):NaN})),{goal:100}),{keys:[['goal','100円（元どおり）']]}))};
-  part(S.stats.byStar.map(x=>({name:'★'+x.s,...x})));
-  b.append(el('p','note','自信度★の元は「'+(S.learning?.pol?.starBasis||'期待値')+'」です。件数が少ない所は、運で大きく動きます。'));
+  part(S.stats.recStar.map(x=>({name:'★'+x.s,...x})));
+  b.append(el('p','note',(S.learning?.pol?.starBasis==='当たる確率'?'★は、買った組のどれかが当たりやすい順です。★5がいちばん当たりやすいレースです。':'自信度★の元は「'+S.learning?.pol?.starBasis+'」です。')+'実際に買った成績ではなく、今の決め方を、これまでのレースに当てはめた計算です。件数が少ない所は、運で大きく動きます。'));
 }
 function compare(b,S){
   const L=S.stats.live,R=S.stats.recalc,V4=S.stats.v4,cv=S.stats.curve,at=cv.findIndex(x=>x.live!==0),start=at<0?0:Math.max(0,at-1),

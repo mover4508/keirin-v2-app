@@ -49,7 +49,7 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
   S.learning.loop={rounds:1234,tests:3,status:['予想の案を1つずつ調べています。169通りのうち42通りが済みました'],counts:{'⑥メタループ':3},log:[{category:'②増やすべきもの',kind:'買い方',text:'試験の記録'}],trials:[{kind:'policy',change:'1レースの点数の上限 2点→1点',progress:12,need:86,screen:{n:124,gain:.06,z:2.9,base:.91,cand:.97}},{kind:'model',change:'試験の案',progress:0,need:300,wait:true,screen:{n:400,gain:.004,z:1.4}}],
     board:{policy:{step:'済み',n:60,total:59,done:59,inert:39,result:'確かめに回した',top:[{change:'1レースの点数の上限 2点→1点',z:2.9,gain:.06,base:.91,cand:.97}]},buy:{step:'済み',n:60,total:18,done:18,inert:2,result:'差が小さい',top:[{change:'3連単のオッズを半分信じる票数 10,000→3,333',z:.8,gain:.004,base:.91,cand:.914}]},model:{step:'調べる',n:400,total:169,done:42,inert:3,result:null,top:[{change:'試験の案',z:-.4,gain:-.001,base:null,cand:null}]}}};
   S.yardCheck={n:60,hits:2,expected:1.6,stake:12000,ev:10900,back:9000,low:.7,high:.5,few:false,races:130};S.anaCompare={races:60,rows:[{name:'穴',pts:90,hit:4,stake:9000,back:6900,exp:{pts:80,ev:6000}},{name:'大穴',pts:30,hit:0,stake:3000,back:0,exp:{pts:25,ev:1800}}]};
-  S.stats.byStar[2]={s:3,n:60,hit:3,stake:12000,back:6900};S.kubun={...S.kubun,n:300,M:[[60,30,20],[30,40,20],[16,41,43]],live:{n:100,ok:43}};
+  S.stats.recStar[2]={s:3,n:60,hit:3,stake:12000,back:6900};S.kubun={...S.kubun,n:300,M:[[60,30,20],[30,40,20],[16,41,43]],live:{n:100,ok:43}};
   // 前の版で買った、荒れ以外のレース（買い目つき）が残っていても、画面に出さない
   {const v=S.races.find(x=>x.status!=='結果待ち');Object.assign(v,{type:'標準',status:'不的中',stake:100,back:0,tickets:[{k:'1-2-3',odds:5.1,pc:.1}]})}
   S.learning.loss.points={n:459,all:87.8,sd:7,by:[{from:1,to:100,v:77,sd:8},{from:101,to:200,v:91,sd:7},{from:201,to:300,v:89,sd:6}]};

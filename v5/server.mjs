@@ -64,7 +64,7 @@ const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))
 // 控え（backup.mjs）：全部の控えと、増えた分だけの控え（差分）。自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
 const backup=createBackup({home:HOME,shared:SHARED,getSys:()=>sys,driveConfig,send:sendDrive,log,extra:()=>({自動取得:fetcher.diag(),サーバーの停止:stops.slice(0,10)}),
   // 重くなっていないかを、次の作業のときに読めるようにする（6.20.0）
-  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length}})});
+  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length,見回り:COMMAND?fs.existsSync(path.join(HOME,'mimawari')):null,更新:{自動:upd.auto,前回:upd.last,動かなかった版:upd.bad}}})});
 try{sys=fs.existsSync(STATE)?new System(loadState(),{weather:forecast,now,stash}):new System(emptyState(now()),{weather:forecast,now})}
 catch(e){log('記録を読めません：',e.message,'→ 元のファイルは state.broken.json に残します');
   if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));
@@ -145,7 +145,12 @@ function readBody(req,limit=30e6){return new Promise((ok,ng)=>{let n=0;const par
 // 新しい版の確認と更新（6.2.0）：ギットハブの公開リポジトリ（決まった1か所）だけを見る。更新は「早送りだけ」（手元を書き換えない）。
 // 更新したらサーバーを終え、見張り役（supervise.sh）が新しい版で起動し直す。記録（keirin-data）には触れない。
 const REPO=path.dirname(ROOT);
-const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false};
+// 自動の更新（6.26.0）：利用者がギットハブで合流した新しい版に、自分で切り替える（設定タブで切れる）。前は、合流しても「更新する」を押すまで前の版のままだった。
+//  ・切り替える前に、新しい版が本物の記録で動くかを試す（tameshi.mjs）。動かなければ前の版に戻し、同じ版は二度と試さない。サーバーは止まらない
+//  ・締切直前の決め直しが近いとき・取得の途中は待つ。受け取る相手はギットハブ（https）だけ。早送りだけで、書き換えられた履歴は受け取らない
+const UPD=path.join(HOME,'koushin.json'),BEFORE=path.join(HOME,'koushin-mae'),upd={auto:true,bad:null,last:null,...(()=>{try{return JSON.parse(fs.readFileSync(UPD,'utf8'))}catch{return {}}})()};
+const saveUpd=()=>{try{writeAtomic(UPD,JSON.stringify(upd))}catch(e){log('更新の設定を書けません：',e.message)}};
+const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
 const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
 const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
 let checking=null,lastTry=0;
@@ -160,13 +165,28 @@ async function checkUpdate(){
   Object.assign(update,{latest:v,available:!!v&&verNum(v)>verNum(VERSION),checked:new Date().toISOString(),error:null});
 }
 setTimeout(checkSoon,5000);setInterval(checkSoon,30*60e3).unref();
-async function doUpdate(){
+const trial=()=>new Promise(ok=>{const f=path.join(ROOT,'tameshi.mjs');if(!fs.existsSync(f))return ok({ok:true});execFile(process.execPath,['--optimize-for-size','--max-semi-space-size=2',f,HOME],{timeout:5*60e3,maxBuffer:1e6},(e,out)=>ok({ok:!e,cut:!!(e&&(e.killed||e.signal)),why:String(out||'').trim().split('\n').pop()||'理由不明'}))}); // cut＝答えが出る前に、スマホに止められた（版が悪いとは限らない）
+let cuts=0,trialRest=0;
+async function doUpdate(how='手動'){
   if(update.busy)throw Error('更新中です');
   update.busy=true;
   try{
+    const from=(await git(['remote','get-url','origin'])).out.trim();
+    if(!/^https:\/\/github\.com\//.test(from)&&!process.env.KEIRIN_UPDATE_ANY)throw Error('更新の受け取り先がギットハブではないので、更新しません（'+from+'）');
+    const prev=(await git(['rev-parse','HEAD'])).out.trim();save(true);
     const p=await git(['pull','-q','--ff-only','origin','main'],120000);
     if(!p.ok)throw Error('更新できませんでした（'+p.err.trim().split('\n').pop()+'）');
-    installCommand();save(true);log('更新しました。新しい版で起動し直します');
+    const t=await trial();
+    if(!t.ok){
+      const v=/export const VERSION='([\d.]+)'/.exec(fs.readFileSync(path.join(ROOT,'core/system.mjs'),'utf8'))?.[1]||'？',b=await git(['reset','-q','--keep',prev]);
+      // スマホに止められただけなら、30分おいて試し直す（3回続いたら、動かない版として扱う）
+      if(t.cut&&++cuts<3&&b.ok){trialRest=Date.now()+30*60e3;throw Error('新しい版（Ver.'+v+'）を試している途中で、スマホに止められました。今の版のまま続け、あとで試し直します')}
+      upd.bad=v;saveUpd();log('新しい版（Ver.'+v+'）は動きませんでした：'+t.why+(b.ok?'。前の版に戻しました':'。前の版に戻せませんでした：'+b.err.trim()));
+      throw Error('新しい版（Ver.'+v+'）を試したら動かなかったので、今の版のまま続けます（'+t.why+'）');
+    }
+    update.available=false; // 終えるまでの間に、もう一度走らせない（「前の版」の印が、新しい版で上書きされてしまう）
+    upd.last={from:VERSION,to:update.latest,at:now(),how};saveUpd();try{fs.writeFileSync(BEFORE,prev)}catch{}
+    installCommand();save(true);log('更新しました（'+how+'）。新しい版で起動し直します');
     // 見張り役（supervise.sh）なしで動いていたとき（6.7.2）：終わる前に見張り役を起動しておく（3秒待ってから。前の版が番号を空けるのを待つ）。
     // 前は、見張り役がアンドロイドに止められていると、更新のあと起動し直されず「接続が拒否されました」になっていた
     if(!process.env.KEIRIN_SUPERVISED&&!process.env.KEIRIN_NO_RESPAWN)try{const out=fs.openSync(path.join(HOME,'server.log'),'a');
@@ -175,6 +195,15 @@ async function doUpdate(){
     setTimeout(()=>process.exit(0),800);
   }finally{update.busy=false}
 }
+// 自動の更新：1分ごとに、切り替えてよいかを見る
+async function autoUpdate(){
+  if(!upd.auto||!update.available||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest||!fetcher.quiet())return;
+  log('合流した新しい版（Ver.'+update.latest+'）に、自動で切り替えます');
+  try{await serial(()=>doUpdate('自動'))}catch(e){update.error=e.message;log('自動の更新：',e.message)}
+}
+setInterval(autoUpdate,+(process.env.KEIRIN_AUTO_MS||60e3)).unref();
+// 1分動いたら、この版で大丈夫。前の版の印を消す（消えるまでに何度も落ちたら、見張り役が前の版に戻す）
+setTimeout(()=>{try{fs.unlinkSync(BEFORE)}catch{}},60e3).unref();
 // 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
@@ -227,6 +256,7 @@ answer=async(req,res)=>{
       if(req.method==='POST'&&url.pathname==='/api/paired'){if(!canReopen())return send(res,200,{ok:false});if(!fs.existsSync(PAIRED)){fs.writeFileSync(PAIRED,now()+'\n');log('画面が鍵をしまいました。これからは、ほかのアプリが画面のページを読んでも鍵は入っていません')}fs.rmSync(OPEN,{force:true});return send(res,200,{ok:true})}
       if(req.method==='POST'&&url.pathname==='/api/backup'){await backup.run('手動');return send(res,200,{backup:backup.state})}
       if(req.method==='POST'&&url.pathname==='/api/update-check'){await checkUpdate();return send(res,200,{update})}
+      if(req.method==='POST'&&url.pathname==='/api/update-auto'){upd.auto=JSON.parse(await readBody(req,1e3)).on===true;saveUpd();log('自動の更新を'+(upd.auto?'入':'切')+'にしました');return send(res,200,{update})}
       if(req.method==='POST'&&url.pathname==='/api/update'){await serial(()=>doUpdate());return send(res,200,{ok:true})}
       // スマホ内の控えから戻す（ファイルを選ばずに、画面のボタンだけで）
       if(req.method==='POST'&&url.pathname==='/api/restore-local'){

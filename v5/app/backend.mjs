@@ -32,6 +32,7 @@ export async function connect(){
       restoreLocal:(where,name)=>call('/api/restore-local',{where,name}),
       update:()=>call('/api/update',{}),
       updateCheck:()=>call('/api/update-check',{}),
+      updateAuto:on=>call('/api/update-auto',{on}),
       // 自動取得（6.9.0）：入・切と、今すぐ取りに行く
       fetchSet:patch=>call('/api/fetch',patch),
       fetchRun:()=>call('/api/fetch/run',{}),

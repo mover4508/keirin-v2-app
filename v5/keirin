@@ -41,7 +41,10 @@ case "$1" in
     pkill -f "$APP/supervise.sh"; pkill -f "node $APP/server.mjs" && echo "止めました。"; termux-wake-unlock ;;
   update)
     # 更新して、動いていれば自動で起動し直す（見張り役が新しい版で立ち上げる）。記録には触れない
-    git -C "$HOME/keirin-app" pull --ff-only && install -m 755 "$APP/keirin" "$PREFIX/bin/keirin" || exit 1
+    prev=$(git -C "$HOME/keirin-app" rev-parse HEAD); git -C "$HOME/keirin-app" pull --ff-only || exit 1
+    # 切り替える前に、新しい版が本物の記録で動くかを試す（6.26.0）。だめなら前の版に戻す
+    if [ -f "$APP/tameshi.mjs" ] && ! node "$APP/tameshi.mjs" "$DATA"; then git -C "$HOME/keirin-app" reset -q --keep "$prev"; echo "新しい版が動かなかったので、今の版のまま続けます。"; exit 1; fi
+    install -m 755 "$APP/keirin" "$PREFIX/bin/keirin" || exit 1
     if pgrep -f "node $APP/server.mjs" >/dev/null; then pkill -f "node $APP/server.mjs"; sleep 2; wait_open || exit 1; echo "更新して、新しい版で起動し直しました。"; open_page
     else echo "更新しました。keirin で起動します。"; fi ;;
   drive)

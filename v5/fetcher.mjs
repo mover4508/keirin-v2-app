@@ -330,6 +330,12 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       for(const f of fs.readdirSync(SAMPLES).filter(f=>/^ng-[a-z]+\.html$/.test(f))){const p=path.join(SAMPLES,f);if(fs.statSync(p).mtimeMs<lim)continue;out.samples.push({name:f,html:fs.readFileSync(p,'utf8').slice(0,100000)})}}catch{}
     return out;
   }
+  // いま手を止めてよいか（6.26.0。自動の更新で起動し直す前に見る）：取得の途中でなく、sec 秒以内に始める決め直しも無いとき
+  function quiet(sec=120){
+    if(busy)return false;const t=Date.parse(now()),sys=getSys();
+    for(const x of Object.values(st.races)){if(!st.cfg.enabled||!x.close||x.updAt||!sys.races.has(x.id)||sys.races.get(x.id).result)continue;const c=Date.parse(x.close);if(c-min>t&&c-st.cfg.leadLast*min-t<sec*1e3)return false}
+    return true;
+  }
   function set(patch){
     for(const [k,v] of Object.entries(patch||{})){if(!(k in FETCH_DEFAULTS)||typeof v!==typeof FETCH_DEFAULTS[k])continue;
       if(typeof v==='number'){if(!Number.isFinite(v))continue;const [lo,hi]=BOUNDS[k];st.cfg[k]=Math.min(hi,Math.max(lo,Math.round(v)))}else st.cfg[k]=v}
@@ -339,7 +345,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   function start(every=30000){stop();timer=setInterval(()=>tick().catch(e=>log('自動取得：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),5000)}
   function stop(){if(timer)clearInterval(timer);timer=null}
-  return {tick,status,set,start,stop,diag,trouble,_state:()=>st,_jobs:jobs,_fills:fills,_sample:sample};
+  return {tick,status,quiet,set,start,stop,diag,trouble,_state:()=>st,_jobs:jobs,_fills:fills,_sample:sample};
 }
 // スマホの通知（ターマックスの「Termux:API」が入っているときだけ。無ければ何もしない）
 function defaultNotify(title,content){

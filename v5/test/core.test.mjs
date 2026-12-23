@@ -404,7 +404,7 @@ test('予想の案：選別での差とばらつきから、見分けるのに�
   assert.ok(racesNeeded(-.05,.03,.05,.8)<10);
 });
 
-// ── 5.13.0 自信度★の元を変数に（初めの値は期待値）
+// ── 5.13.0 自信度★の元を変数に（初めの値は、6.26.0から当たる確率）
 import {starValues,STAR_BASES} from '../core/policy.mjs';
 test('自信度★の元：期待値・有利さ・当たる確率を出し、元は変数。点数が同じなら買い目は変わらない',()=>{
   const L={keys:['1-2-3','1-2-4','1-3-4'],pm:[.5,.3,.2],odds:[1.5,2.5,3.8],gamma:1,dmed:1};
@@ -412,11 +412,11 @@ test('自信度★の元：期待値・有利さ・当たる確率を出し、�
   assert.equal(v.有利さ,1.1);assert.ok(Math.abs(v.当たる確率-.8)<1e-9);assert.ok(Math.abs(v.期待値-(.5*1.5+.3*2.5)/2)<1e-9);
   assert.deepEqual(STAR_BASES,['期待値','有利さ','当たる確率']);
   assert.equal(stars(.7,[],undefined,10,undefined,'期待値'),3,'記録が少ない間は★3');
-  assert.equal(policyDefaults.starBasis,'期待値');
+  assert.equal(policyDefaults.starBasis,'当たる確率');
   const races=Array.from({length:30},(_,i)=>fake(i,7));
   const a=replay(races,{pol:{...PD,starBasis:'有利さ'}}),b=replay(races,{pol:PD});
   for(const r of races){const x=a.derived.get(r.id),y=b.derived.get(r.id);assert.deepEqual(x.decision.tickets.map(t=>t.k),y.decision.tickets.map(t=>t.k))}
-  const f=predict(b,fake(99,7));assert.equal(f.starBasis,'期待値');assert.ok(f.starValue>0&&f.stars>=1&&f.stars<=5);
+  const f=predict(b,fake(99,7));assert.equal(f.starBasis,'当たる確率');assert.ok(f.starValue>0&&f.stars>=1&&f.stars<=5);
   assert.ok(policyMoves(policyDefaults).some(m=>m.change.startsWith('②自信度★の元')));
 });
 
@@ -783,9 +783,9 @@ test('荒れ専門の運用（6.8.0）：購入候補は荒れの区分だけ（
     const a=applyScope(decide(ctx,q,'荒れ',policyDefaults,1,3),'荒れ',policyDefaults);assert.ok(!a.outOfScope&&a.tickets.length>=1,'荒れは見送りなし')}
   assert.ok(inScope('荒れ',policyDefaults)&&!inScope('堅め',policyDefaults));
   for(const c of policyMoves(policyDefaults))assert.deepEqual(c.value.buyTypes,['荒れ']);
-  // 自信度の順位は、買わない区分も含めた全レースで数える（買わない区分の値0で順位がずれない）
+  // 自信度の順位は、買うレースどうしで数える（6.26.0。前は、買わない堅いレースも混ぜて比べていた）
   const races=Array.from({length:40},(_,i)=>fake(i,7)),B=replay(races);
-  assert.equal(B.edges.length,races.length);
+  assert.equal(B.edges.length,races.filter(r=>B.derived.get(r.id).type==='荒れ').length);
   for(const r of races){const d=B.derived.get(r.id);if(d.type!=='荒れ')assert.ok(d.decision.outOfScope&&!d.decision.tickets.length)}
 });
 test('6.8.1：荒れ見込みの較正は順位を変えない（ロジスティック）',async()=>{

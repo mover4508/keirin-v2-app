@@ -302,3 +302,12 @@ test('自動取得：別のサイトへ移されたページと、大きすぎ�
     const f=createFetcher({home,getSys:()=>sys,run:fn=>fn(),save:()=>{},now,sleep:async()=>{},fetchImpl:async()=>({ok:true,status:200,url,headers:{get:k=>k==='content-length'?String(len):'text/html'},arrayBuffer:async()=>{read++;return new TextEncoder().encode(IDX).buffer}})});
     f.set({enabled:true});await f.tick();assert.match(f.status().errors[0].text,why);assert.equal(read,0,'中身は読まない');assert.equal(Object.keys(f._state().races).length,0)}
 });
+
+test('自動取得：手を止めてよいか（6.26.0。自動の更新の前に見る）：取得の途中と、締切前の決め直しが近いときは、いけない',async()=>{
+  const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('SHOW_RESULT')?RES:url.includes('/racedetail/')?CARD:404);
+  assert.equal(S.f.quiet(),true,'切のときは、いつでもよい');
+  S.f.set({enabled:true,leadFirst:30,leadLast:5,tan:false});const p=S.f.tick();assert.equal(S.f.quiet(),false,'取得の途中');await p;
+  S.at('2026-12-10T11:23:00Z');await S.f.tick();assert.equal(S.f.quiet(),true,'予想のあと、締切29分前');
+  S.at('2026-12-10T11:45:30Z');assert.equal(S.f.quiet(),false,'決め直しまで1分半');
+  S.at('2026-12-10T11:47:30Z');assert.equal(S.f.quiet(),false,'決め直しがまだ');await S.f.tick();assert.equal(S.f.quiet(),true,'決め直しのあと');
+});
