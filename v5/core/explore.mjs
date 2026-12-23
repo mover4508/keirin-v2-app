@@ -32,7 +32,7 @@ export function policyOutcome(derived,pol,ids){
     }
     for(const x of ['h','o','fav','are'])if(v[x]!=null)H[x].add(v[x],d.field);
     if(d.samples){addDrift(pools,d.votes,d.samples);learnHaba(haba,d,dmed)}
-    if(e0!=null)edges.push(e0);
+    if(e0!=null&&(!pol.buyTypes||pol.buyTypes.includes(type)))edges.push(e0);
   }
   return out;
 }

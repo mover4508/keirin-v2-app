@@ -23,7 +23,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.25.0';
+export const VERSION='6.26.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -785,11 +785,11 @@ export class System{
     const L=agg(live);
     const hitTest=L.n?(tooFewHits(L.theory)?'データ不足：現時点では理論より悪いか判断できません':'理論より少ない方向の片側検定 '+pText(poissonBinomLower(L.theory,L.hit))):'まだ確定した予想がありません';
     const byType=Object.fromEntries(TYPES.map(t=>[t,agg(live.filter(r=>r.frozen.type===t))]));
-    const byStar=[1,2,3,4,5].map(s=>({s,...agg(live.filter(r=>r.frozen.stars===s&&inScope(r.frozen.type,this.pol)))}));
+    const byStar=[1,2,3,4,5].map(s=>({s,...agg(live.filter(r=>r.frozen.stars===s&&(r.frozen.starBasis||'有利さ')===this.pol.starBasis&&inScope(r.frozen.type,this.pol)))}));
     // 参考：引き継いだ記録を含む全確定レースを、Ver.5の方式で予想時点から再現した成績（実際の購入ではない）
     const rec=all.filter(settled).map(r=>({r,d:this.brain.derived.get(r.id)})).filter(x=>x.d?.decision);
     const recBy=f=>{const g={n:rec.filter(f).length,hit:0,stake:0,back:0,skip:0};for(const x of rec.filter(f)){g.hit+=x.d.hit?1:0;g.stake+=x.d.stake;g.back+=x.d.back;if(!x.d.stake)g.skip++}g.net=g.back-g.stake;return g};
-    const recType=Object.fromEntries(TYPES.map(t=>[t,recBy(x=>x.d.type===t)])),recStar=[1,2,3,4,5].map(s=>({s,...recBy(x=>x.d.stars===s)}));
+    const recType=Object.fromEntries(TYPES.map(t=>[t,recBy(x=>x.d.type===t)])),recStar=[1,2,3,4,5].map(s=>({s,...recBy(x=>x.d.stars===s&&inScope(x.d.type,this.pol))}));
     const recAgg={n:rec.length,skip:rec.filter(x=>!x.d.stake).length,hit:rec.filter(x=>x.d.hit).length,stake:rec.reduce((s,x)=>s+x.d.stake,0),back:rec.reduce((s,x)=>s+x.d.back,0)};
     const v4=all.filter(r=>r.source==='v4'&&settled(r));
     const v4Agg={n:v4.length,hit:v4.filter(r=>r.v4.tickets.some(t=>t.k===r.result.k)).length,stake:v4.reduce((s,r)=>s+100*r.v4.tickets.length,0),back:v4.reduce((s,r)=>s+(r.v4.tickets.some(t=>t.k===r.result.k)?r.result.pay:0),0)};

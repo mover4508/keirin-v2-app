@@ -72,7 +72,7 @@ function moreOf(box,v){
     if(A&&v.tickets.length&&v.tickets.every(t=>t.kind))more.push('買う組は、払戻の見込みが'+r(A[0])+'以上の組（穴'+(A[1]?'。'+r(A[1])+'以上は大穴':'')+'）から、'+(v.rank==='割安'?'来やすさ（3連単のオッズ・'+(v.tan?.votes?.toLocaleString('ja-JP')||'—')+'票から）と、締切のオッズの見込みを掛けて、高い順':'来やすい順')+'に選びました。')}
   if(v.source==='v5'&&v.type==='荒れ'&&v.rel?.n)more.push('「荒れ」と見たこれまでの'+v.rel.n+'レースのうち、本当に荒れたのは'+p(v.rel.share[2])+'。払戻のまん中は'+yen(v.rel.payMed)+'。');
   if(v.resultClass&&v.cuts&&v.type==='荒れ')more.push('払戻が'+r(v.cuts[1])+'以上なら、荒れたと数えます。');
-  if(v.ev!=null&&v.source==='v5'&&v.tickets.length)more.push('見込みは100円あたり'+Math.round(100*v.ev)+'円（締切までのオッズの動きを見込んだ値）。1つ以上当たる確率 '+pct(v.pAny)+'。自信度 '+(v.stars||0)+'／5。');
+  if(v.ev!=null&&v.source==='v5'&&v.tickets.length)more.push('見込みは100円あたり'+Math.round(100*v.ev)+'円（締切までのオッズの動きを見込んだ値）。1つ以上当たる確率 '+pct(v.pAny)+'。自信度 ★'+(v.stars||0)+'（5がいちばん当たりやすい）。');
   if(v.P!=null&&v.tickets.length&&v.edge!=null)more.push((v.buyProb==='組み合わせ'?'当たりやすさは、予想と市場の組み合わせで出しています。':'')+'市場の見方の'+v.edge.toFixed(2)+'倍。');
   if(v.votes!=null&&v.source==='v5')more.push('予想したときの票数 '+v.votes.toLocaleString('ja-JP')+'票。');
   if(v.lateRepaste)more.push('締切のあとの貼り直し'+v.lateRepaste+'回は数えていません。');

@@ -38,6 +38,8 @@ export function settei(m,x){
   const v=panel(section(m,'アプリ'));
   v.append(add(el('div','line'),facts([['いまの版','Ver.'+S.version],['動き方',S.server.mode],['学習の計算',S.server.loopRest?'休み中（新しい結果を待っています）':'していることがあります（全体の5％以内）'],['記録',num(S.counts.races)+'レース・'+num(S.counts.events)+'件']]),
     onServer?button('新しい版を確かめる',q=>work(q,'確かめています…',async()=>{const r=await api.updateCheck();S.update=r.update;if(r.update?.available){render();scrollTo(0,0)}else toast(r.update?.error?'確かめられませんでした：'+r.update.error:'今の版（Ver.'+S.version+'）が最新です')})):null));
+  if(onServer&&S.update)v.append(toggle('自動で更新する','ギットハブで合流した新しい版に、自分で切り替えます。先に試して、動かなければ今の版のまま続けます',S.update.auto!==false,q=>work(q,'',async()=>{const r=await api.updateAuto(S.update.auto===false);S.update=r.update;render();toast('自動の更新を'+(r.update.auto?'入れました':'切りました'))})));
+  if(S.update?.last)v.append(add(el('div','line'),facts([['前の更新',when(S.update.last.at)+'　Ver.'+S.update.last.from+' → '+S.update.last.to+'（'+S.update.last.how+'）'],['動かなかった版',S.update.bad?'Ver.'+S.update.bad+'（前の版のまま続けました）':null]])));
   // 止められても自動で起動し直すか（6.23.0）
   if(S.server.watch){const w=S.server.watch,ol=el('ol','plain-ol');
     if(w.on)v.append(add(el('div','line'),facts([['止められたとき','15分おきの見回りが、自動で起動し直します']])));

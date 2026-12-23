@@ -48,7 +48,7 @@ function lastMessage(m){
 // ── お知らせ（あるときだけ、いちばん上に）
 function notices(m){
   const U=S.update;
-  if(U?.available)m.append(add(el('div','news'),add(el('div'),el('b',null,'新しい版（Ver.'+U.latest+'）があります'),el('small',null,'記録はそのまま、新しい版で起動し直します')),
+  if(U?.available)m.append(add(el('div','news'),add(el('div'),el('b',null,'新しい版（Ver.'+U.latest+'）があります'),el('small',null,U.latest===U.bad?'試したら動かなかったので、今の版のまま動いています。次の版を待っています':U.auto?'まもなく自動で切り替わります（締切が近いレースがある間は待ちます）':'記録はそのまま、新しい版で起動し直します')),
     button('更新する',b=>work(b,'更新しています…',async()=>{const old=S.version;await api.update();for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,1500));try{const x=await api.summary();if(x.version!==old){location.reload();return}}catch{}}toast('更新に時間がかかっています。少ししてから開き直してください')}),'main')));
   const big=(S.backup?.files||[]).filter(f=>f.count!=null&&f.count>S.counts.events).sort((a,b)=>b.count-a.count)[0];
   if(big&&tab!=='hozon')m.append(add(el('div','news'),add(el('div'),el('b',null,'前の記録の控えがあります'),el('small',null,'今の記録（'+S.counts.events+'件）より多い'+big.count+'件です。戻すと、両方が足し合わさります')),button('設定で戻す',()=>go('hozon'))));
@@ -59,7 +59,7 @@ function alerts(m){
   if(F.pausedUntil&&Date.parse(F.pausedUntil)>t)put(F.rest?F.site+'が保守中です'+(F.rest.to?'（'+(F.rest.from||'')+'〜'+F.rest.to+'）':'')+'。'+hm(F.pausedUntil)+'に、自動で再開します。':'自動取得は'+hm(F.pausedUntil)+'まで休んでいます。');
   for(const x of F.trouble||[])put(x);
   if(H?.ng?.length&&!H.left)put('自動取得で抜けている項目があります：'+H.ng.join('・')+'。');
-  if(sp&&t-Date.parse(sp.to)<6*3600e3)put(hm(sp.from)+'から'+hm(sp.to)+'まで、サーバーが止まっていました（'+sp.how+'）。この間は、予想と締切5分前の決め直しができていません。');
+  if(sp&&t-Date.parse(sp.to)<6*3600e3)put(hm(sp.from)+'から'+hm(sp.to)+'まで、サーバーが止まっていました（'+sp.how+'）。この間は、予想と締切5分前の決め直しができていません。'+(S.server.watch&&!S.server.watch.on?'「設定」の「止められても、自動で起動し直すようにする」を済ませると、自動で戻ります。':''));
 }
 
 // ── 予想
@@ -150,7 +150,8 @@ function render(){
 async function refresh(){
   if(touching())return;
   if(['TEXTAREA','INPUT'].includes(document.activeElement?.tagName)&&document.activeElement.value)return;
-  try{take(await api.summary());render()}catch{const st=$('#status');st.className='status ng';st.textContent='つながっていません（ターマックスで keirin と入力）'}
+  // 版が変わっていたら（自動の更新。6.26.0）、画面も新しい版に読み直す。貼り付けの途中なら、終わるまで待つ
+  try{const old=S.version,x=await api.summary();if(x.version!==old&&x.server?.version&&!draft.trim()){location.reload();return}take(x);render()}catch{const st=$('#status');st.className='status ng';st.textContent='つながっていません（ターマックスで keirin と入力）'}
 }
 async function start(){
   $('#tabs').onclick=e=>{const t=e.target.closest('button');if(t&&S)go(t.dataset.tab)};

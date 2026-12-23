@@ -19,7 +19,7 @@ pkg install -y git && { [ -d ~/keirin-app/.git ] || git clone --depth 1 https://
 | --- | --- |
 | `keirin` | 起動して画面を開く（画面を閉じても学習は続く） |
 | `keirin stop` | 止める |
-| `keirin update` | 新しい版にして、起動し直す（画面の「更新する」でも同じ） |
+| `keirin update` | 新しい版にして、起動し直す（6.26.0から、ギットハブで合流すれば自動で切り替わるので、ふだんは要らない） |
 | `keirin drive` | グーグルドライブへの保存の設定のしかたを出す（初回だけ） |
 | `keirin log` | 動きの記録を見る |
 

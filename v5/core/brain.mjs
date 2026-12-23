@@ -117,7 +117,7 @@ export function learnOne(B,r,keep=true){
     const key=groupKey(r.div,ctx.field);B.vt.hist.add(+r.result.pay,key,ctx.field);B.vt.keys.set(key,ctx.field)}
   d.edge0=edge0;d.sv=sv;
   B.hist.h.add(ctx.h,ctx.field);if(o!=null)B.hist.o.add(o,ctx.field);if(ctx.fav!=null)B.hist.fav.add(ctx.fav,ctx.field);if(oP)B.hist.are.add(oP[2],ctx.field);
-  B.edges.push(sv[basis]);
+  if(!d.decision?.outOfScope)B.edges.push(sv[basis]); // ★は、買うレースどうしで比べる（6.26.0。前は、買わない堅いレースも混ぜて比べていた）
   B.derived.set(r.id,d);
 }
 export function replay(races,{keep=true,...o}={}){const B=newBrain(o);for(const r of sortRaces(races))learnOne(B,r,keep);return B}

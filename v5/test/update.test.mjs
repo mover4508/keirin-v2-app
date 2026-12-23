@@ -21,7 +21,7 @@ test('画面からの更新：新しい版を知らせ、早送りで更新し�
   const sf=path.join(work,'v5/core/system.mjs');fs.writeFileSync(sf,fs.readFileSync(sf,'utf8').replace("VERSION='"+VERSION+"'","VERSION='99.0.0'"));
   g(work,'commit','-q','-am','新しい版');g(work,'push','-q','origin','HEAD:main');
   const port=String(20000+Math.floor(Math.random()*20000));
-  const child=spawn(process.execPath,[path.join(app,'v5/server.mjs')],{env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'60000',PREFIX:''}});
+  const child=spawn(process.execPath,[path.join(app,'v5/server.mjs')],{env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'60000',KEIRIN_UPDATE_ANY:'1',KEIRIN_AUTO_MS:'9999999',PREFIX:''}});
   t.after(()=>child.kill());
   let out='';child.stdout.on('data',d=>out+=d);
   await new Promise((ok,ng)=>{child.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない '+out)),8000)});
@@ -39,4 +39,72 @@ test('画面からの更新：新しい版を知らせ、早送りで更新し�
   t.after(()=>{for(const f of ['v5/supervise.sh','v5/server.mjs'])try{execFileSync('pkill',['-f',path.join(app,f)])}catch{}});
   let ver=null;for(let i=0;i<60&&ver!=='99.0.0';i++){await new Promise(r=>setTimeout(r,500));try{ver=(await (await fetch(base+'/api/summary',{headers:H})).json()).version}catch{}}
   assert.equal(ver,'99.0.0','見張り役が新しい版で起動し直す');
+});
+
+// ── 6.26.0 自動の更新・試し起動・前の版に戻す
+const git=(cwd,...a)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@t','-c','init.defaultBranch=main',...a],{cwd,stdio:'pipe'}).toString().trim();
+// ギットハブの代わりと、スマホの代わりを作る。change は、新しい版で書き換える中身
+function place(t,change){
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-auto-')),origin=path.join(tmp,'origin.git'),work=path.join(tmp,'work'),app=path.join(tmp,'app'),home=path.join(tmp,'data');
+  git(tmp,'init','-q','--bare',origin);git(tmp,'clone','-q',origin,work);
+  fs.cpSync(v5,path.join(work,'v5'),{recursive:true,filter:s=>!s.includes(path.sep+'node_modules')});
+  git(work,'add','-A');git(work,'commit','-q','-m','今の版');git(work,'push','-q','origin','HEAD:main');git(tmp,'clone','-q','--depth','1','-b','main','file://'+origin,app);
+  for(const [f,fn] of Object.entries(change)){const p=path.join(work,'v5',f);fs.writeFileSync(p,fn(fs.readFileSync(p,'utf8')))}
+  git(work,'commit','-q','-am','新しい版');git(work,'push','-q','origin','HEAD:main');
+  t.after(()=>{for(const f of ['v5/supervise.sh','v5/server.mjs'])try{execFileSync('pkill',['-f',path.join(app,f)])}catch{}});
+  return {tmp,app,home,prev:git(app,'rev-parse','HEAD')};
+}
+async function boot(t,{app,home},env={}){
+  const port=String(20000+Math.floor(Math.random()*20000)),child=spawn(process.execPath,[path.join(app,'v5/server.mjs')],{env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'60000',KEIRIN_NO_FETCH:'1',KEIRIN_UPDATE_ANY:'1',KEIRIN_AUTO_MS:'9999999',KEIRIN_NO_RESPAWN:'1',PREFIX:'',...env}});
+  t.after(()=>child.kill());let out='';child.stdout.on('data',d=>out+=d);
+  await new Promise((ok,ng)=>{child.stdout.on('data',()=>out.includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない '+out)),15000)});
+  const base='http://127.0.0.1:'+port,H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim(),'Content-Type':'application/json'};
+  return {child,out:()=>out,exited:new Promise(ok=>child.on('exit',ok)),post:(p,b={})=>fetch(base+p,{method:'POST',headers:H,body:JSON.stringify(b)}),get:p=>fetch(base+p,{headers:H})};
+}
+const newer=s=>s.replace("VERSION='"+VERSION+"'","VERSION='99.0.0'"),wait=async(fn,n=80)=>{for(let i=0;i<n;i++){if(await fn())return true;await new Promise(r=>setTimeout(r,250))}return false};
+
+test('自動の更新：合流した新しい版に、自分で切り替える。切にすると切り替えない',async t=>{
+  const P=place(t,{'core/system.mjs':newer}),off=await boot(t,P,{KEIRIN_AUTO_MS:'300'});
+  assert.equal((await (await off.post('/api/update-auto',{on:false})).json()).update.auto,false);
+  await off.post('/api/update-check');await new Promise(r=>setTimeout(r,1500));
+  assert.equal(git(P.app,'rev-parse','HEAD'),P.prev,'切なら、新しい版があっても切り替えない');
+  off.child.kill();await off.exited;
+  const S=await boot(t,P,{KEIRIN_AUTO_MS:'300'});assert.equal((await (await S.get('/api/summary')).json()).update.auto,false,'切は、起動し直しても残る');
+  await S.post('/api/update-check');await S.post('/api/update-auto',{on:true});
+  assert.equal(await S.exited,0,'自分で切り替えて終える（見張り役が新しい版で起動し直す）');
+  assert.match(fs.readFileSync(path.join(P.app,'v5/core/system.mjs'),'utf8'),/VERSION='99\.0\.0'/);
+  const u=JSON.parse(fs.readFileSync(path.join(P.home,'koushin.json'),'utf8'));assert.deepEqual([u.last.from,u.last.to,u.last.how,u.bad],[VERSION,'99.0.0','自動',null]);
+  assert.equal(fs.readFileSync(path.join(P.home,'koushin-mae'),'utf8'),P.prev,'前の版の印を残す');
+});
+
+test('試し起動：動かない版には切り替えず、今の版のまま動き続ける。同じ版は、自動では二度と試さない',async t=>{
+  const P=place(t,{'core/system.mjs':s=>newer(s)+"\nthrow Error('わざと壊した版');\n"}),S=await boot(t,P,{KEIRIN_AUTO_MS:'300'});
+  const before=JSON.parse(fs.readFileSync(path.join(P.home,'state.json'),'utf8')).events.length;
+  await S.post('/api/update-check');
+  assert.ok(await wait(async()=>(await (await S.get('/api/summary')).json()).update.bad==='99.0.0'),'動かない版と分かる');
+  assert.equal(git(P.app,'rev-parse','HEAD'),P.prev,'前の版に戻っている');assert.equal(git(P.app,'status','--porcelain'),'');
+  const n=(S.out().match(/自動で切り替えます/g)||[]).length;await new Promise(r=>setTimeout(r,1500));
+  assert.equal((S.out().match(/自動で切り替えます/g)||[]).length,n,'同じ版は二度と試さない');
+  assert.equal((await (await S.get('/api/summary')).json()).version,VERSION,'今の版のまま動いている');
+  const r=await S.post('/api/update');assert.equal(r.status,400);assert.match((await r.json()).error,/今の版のまま/);assert.equal(git(P.app,'rev-parse','HEAD'),P.prev);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(P.home,'state.json'),'utf8')).events.length,before,'記録は変わらない');
+});
+
+test('受け取り先：ギットハブ以外からは、新しい版を受け取らない',async t=>{
+  const P=place(t,{'core/system.mjs':newer}),S=await boot(t,P,{KEIRIN_UPDATE_ANY:''});
+  await S.post('/api/update-check');const r=await S.post('/api/update');assert.equal(r.status,400);assert.match((await r.json()).error,/ギットハブではない/);assert.equal(git(P.app,'rev-parse','HEAD'),P.prev);
+});
+
+test('見張り役：更新のあと、すぐ落ちるのが5回続いたら、前の版に戻す',async t=>{
+  const P=place(t,{'server.mjs':()=>'process.exit(1)\n'});git(P.app,'pull','-q','--ff-only','origin','main');fs.mkdirSync(P.home,{recursive:true});fs.writeFileSync(path.join(P.home,'koushin-mae'),P.prev);
+  const c=spawn('bash',[path.join(P.app,'v5/supervise.sh')],{env:{...process.env,KEIRIN_HOME:P.home,KEIRIN_AGAIN:'0',KEIRIN_PORT:String(20000+Math.floor(Math.random()*20000)),KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PREFIX:''}});
+  let out='';c.stdout.on('data',d=>out+=d);t.after(()=>c.kill());
+  assert.ok(await wait(()=>out.includes('起動しました')),'前の版で起動する '+out);
+  assert.match(out,/前の版に戻しました/);assert.equal(git(P.app,'rev-parse','HEAD'),P.prev);
+});
+
+test('試し起動：途中でスマホに止められただけなら、動かない版とは決めつけない',async t=>{
+  const P=place(t,{'core/system.mjs':newer,'tameshi.mjs':()=>"process.kill(process.pid,'SIGKILL');setInterval(()=>{},1e3);\n"}),S=await boot(t,P);
+  await S.post('/api/update-check');const r=await S.post('/api/update');assert.equal(r.status,400);assert.match((await r.json()).error,/試し直します/);
+  assert.equal(git(P.app,'rev-parse','HEAD'),P.prev);assert.equal((await (await S.get('/api/summary')).json()).update.bad,null);
 });
