@@ -26,6 +26,7 @@ export const LOOP_DEFAULTS=Object.freeze({
   horizonDays:45,horizonMin:200,                     // 待てる長さ：この日数で入るレースの数（少なくとも horizonMin）。これより多く要る案は確かめない
   rescan:.2,rescanMin:40,                            // 調べ直し：記録が2割（少なくとも40R）増えたら、もう一度全部の案を調べる
   pickZ:1,draftMax:10,trialMax:3,                    // まとめ案に入れる目安（差÷ばらつき。前半でも後半でも良いこと）・重ねる手の数の上限・同時に確かめる案の数（予想と買い方それぞれ）
+  hitKeep:.98,                                       // 買い方の案は、当たりの見込みが今のこの倍率を下回るなら使わない（6.24.0。利用者の指示：当たりを増やす。点数を減らして回収率だけ良くする案を選ばないため）
   yardMin:30,                                        // 買い方の案を比べ始める件数（締切前と締切後の3連単のオッズがそろったレース）
   width:{},widthMin:1.1,widthMax:8,                  // 変数ごとの動かす幅（ループが自分で直す）
   postLooks:[50,100,200,400],postP:.05,postHits:8,postEV:[30,60,120,240], // 変えたことの確かめ（6.17.0・6.18.0）：判定する件数・偶然と区別する基準。見込みで比べられるときは postEV の件数で
@@ -130,15 +131,17 @@ function* judgeTrials(sys){
     if(t.kind==='buy')s=yield* measureBuy(sys,t.value,ids);
     if(!L.trials.includes(t))return null; // 計算している間に外れた案
     L.tests++;L.trials=L.trials.filter(x=>x!==t);const W0=P.wealth;if(s.p<=P.free)P.wealth=+Math.max(0,W0-cost).toFixed(6);
-    const few=t.kind!=='model'&&s.buysCand<s.buysBase/2,why='新しい'+s.n+'Rで'+gainText(t.kind,s)+(s.wide?'（買わない区分のレースにも当てはめて比べた）':'')+'、偶然でそうなる確率 '+pText(s.p);
-    if(s.mean>0&&s.p<P.alpha&&!few){adopt(sys,t.kind,t.value,t.change,{n:s.n,gain:s.gain,base:s.base,cand:s.cand,p:s.p,alpha:P.alpha});rewardWealth(P);return log(sys,'tune',t.kind,'使い始めた：'+t.change+'（'+why+'）',{adopt:true})}
-    return log(sys,'drop',t.kind,'使わない：'+t.change+'（'+why+(few?'。買うレースが半分より減る':'')+'）');
+    const few=t.kind!=='model'&&s.buysCand<s.buysBase/2,less=t.kind!=='model'&&fewerHits(P,s),why='新しい'+s.n+'Rで'+gainText(t.kind,s)+(s.wide?'（買わない区分のレースにも当てはめて比べた）':'')+'、偶然でそうなる確率 '+pText(s.p);
+    if(s.mean>0&&s.p<P.alpha&&!few&&!less){adopt(sys,t.kind,t.value,t.change,{n:s.n,gain:s.gain,base:s.base,cand:s.cand,p:s.p,alpha:P.alpha});rewardWealth(P);return log(sys,'tune',t.kind,'使い始めた：'+t.change+'（'+why+'）',{adopt:true})}
+    return log(sys,'drop',t.kind,'使わない：'+t.change+'（'+why+(few?'。買うレースが半分より減る':'')+(less?'。当たりの見込みが '+r1(s.hits[0])+'％→'+r1(s.hits[1])+'％に減る':'')+'）');
   }
   return null;
 }
 
 // 良い手か：答えが変わり、件数が足り、差がばらつきの pickZ 倍以上で、記録の前半でも後半でも良く、買うレースが半分より減らない
-const isGood=(P,x)=>!x.same&&!x.few&&x.z>=P.pickZ&&x.half.every(h=>h>0)&&!(x.buys&&x.buys[1]<x.buys[0]/2);
+//  6.24.0：当たりの見込みが今より減る案は、回収率が良くても選ばない（hitKeep）
+export const fewerHits=(P,x)=>!!x.hits&&x.hits[1]<x.hits[0]*P.hitKeep;
+const isGood=(P,x)=>!x.same&&!fewerHits(P,x)&&!x.few&&x.z>=P.pickZ&&x.half.every(h=>h>0)&&!(x.buys&&x.buys[1]<x.buys[0]/2);
 // 案を調べる：1手ずつ全部 → 良い手を重ねてまとめ案 → 確かめに回す（または、差が小さすぎるので見送る）
 function* scan(sys,kind){
   const L=sys.state.loop,P=L.params,T=L.scan||(L.scan={}),EV=kind!=='model',now=()=>valueOf(sys,kind),keyNow=()=>scanKey(sys,kind),key=keyNow(),ids=EV?evalIds(sys):null,size=EV?ids.length:sys.brain.loss.length;
@@ -149,7 +152,7 @@ function* scan(sys,kind){
   if(B.step==='済み')return null;
   const moves=v=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](v,P.width);
   const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);const base=sys.brain.loss;return measureModel(base,yield* lossSteps(sys.frozenRaces(),value))};
-  const row=s=>({z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),mean:s.mean,sd:s.sd,n:s.n,half:s.half.map(x=>+x.toFixed(4)),...(s.same?{same:true}:{}),...(EV?{base:s.base,cand:s.cand,buys:[s.buysBase,s.buysCand],...(s.wide?{wide:true}:{}),...(!s.same&&s.n<P.yardMin?{few:true}:{})}:{})});
+  const row=s=>({z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),mean:s.mean,sd:s.sd,n:s.n,half:s.half.map(x=>+x.toFixed(4)),...(s.same?{same:true}:{}),...(EV?{base:s.base,cand:s.cand,buys:[s.buysBase,s.buysCand],hits:s.hits.map(x=>+x.toFixed(4)),...(s.wide?{wide:true}:{}),...(!s.same&&s.n<P.yardMin?{few:true}:{})}:{})});
   if(B.step==='調べる'){
     const M=moves(now());B.total=M.length;
     for(const m of M){if(B.rows[m.id])continue;

@@ -20,7 +20,7 @@ export function seiseki(m,{S,render}){
   add(s,add(el('p','told'),el('b',null,'当たりは'+oneIn(L.hit/L.n)),el('span',null,num(L.n)+'レースで'+num(L.hit)+'回')));
   if(last.length>=5)s.append(strip(last.map(v=>v.status==='的中')),add(el('div','strip-foot'),legend([['hit','当たり'],['miss','外れ']]),el('span',null,'直近'+last.length+'レースで'+hits+'回（右が新しい）')));
   // 前の買い方（人気の組も買っていた）の当たりも入っているので、今の買い方の目安を添える（6.23.0）
-  const hope=S.anaCompare?.hope;if(hope?.n>=10&&hope.p>0)s.append(el('p','note','いまは穴と大穴だけを買うので、当たるのは'+oneIn(hope.p)+'くらいが目安です。外れが続くのはふつうのことです。'));
+  const hope=S.anaCompare?.hope;if(hope?.n>=10&&hope.p>0)s.append(el('p','note','いまは穴と大穴だけを買うので、当たるのは'+oneIn(hope.p)+'くらいが目安です（締切後のオッズから計算）。'));
 
   money(m,S,render);
 
@@ -35,18 +35,19 @@ export function seiseki(m,{S,render}){
   const A=S.anaCompare;
   if(A?.rows?.some(x=>x.pts)){const luck=x=>x.exp?.pts?x.exp.ev/x.exp.pts:NaN,ok=A.rows.every(x=>!x.pts||x.exp.pts>=20),ex=A.rows.reduce((a,x)=>a+x.exp.pts,0),p=panel(section(m,'穴と大穴'));
     p.append(add(el('div','pad16'),zu(ok&&ex?'運を除いた見込みは、'+A.rows.filter(x=>x.exp.pts).map(x=>x.name+Math.round(luck(x))+'円').join('・'):'今の買い方で選ぶ組の、戻り',
-      bars(A.rows.map(x=>({name:x.name,sub:x.pts?num(x.pts)+'点で当たり'+x.hit:'',value:x.pts?per100(x):NaN,pin:luck(x)})),{goal:100}),
+      bars(A.rows.filter(x=>x.pts).map(x=>({name:x.name,sub:x.pts?num(x.pts)+'点で当たり'+x.hit:'',value:x.pts?per100(x):NaN,pin:luck(x)})),{goal:100}),
       {how:'今の買い方を、これまでの荒れのレース（'+num(A.races)+'レース）に当てはめて、100円買うといくら戻るか。',keys:[['s1','これまでの実際'],...(ex?[['pin','運を除いた見込み']]:[]),['goal','100円（元どおり）']]}),
+      A.rows.some(x=>x.name==='大穴'&&!x.pts)?el('p','note','大穴は、来やすい順に選ぶと入らないので、いまは買う組に出ていません。'):null,
       el('p','note','穴や大穴は当たりが少ないので、実際の戻りは運で大きく動きます。見込みは、締切後のオッズから計算した、当たり外れの運を除いた値です（'+num(ex)+'点）。')))}
 
-  // 選び方の見比べ（6.17.0）：同じ穴の組の中で、見込みの高い順（今）と来やすい順（前）
-  const C=S.rankCompare;
-  if(C?.rows?.some(x=>x.n)){const v=C.rows.map(x=>x.stake?100*x.exp/x.stake:NaN),d=Math.round(v[0]-v[1]),n=C.rows[0].n,few=n<30,p=panel(section(m,'選び方の見比べ'));
-    p.append(add(el('div','pad16'),zu(!Number.isFinite(d)?'今の選び方と、前の選び方':n<10?'まだ'+n+'レース。どちらが良いかは、これから':d===0?'今の選び方と前の選び方は、同じくらいです':'今の選び方の方が、100円あたり'+Math.abs(d)+'円'+(d>0?'多く戻る':'少ない')+'見込み',
-      bars(C.rows.map((x,i)=>({name:x.name.replace(/（.*$/,''),sub:i?'前の選び方':'今の選び方',now:!i,value:v[i]})),{goal:100}),
-      {how:'同じ穴の組から同じ点数を選んで、100円買うといくら戻るかの見込みです。'+(n>=10&&few?'まだ'+n+'レースなので、目安です。':''),keys:[['goal','100円（元どおり）']]})));
-    fold(p,'s-rank','表で見る',{lazy:b=>b.append(table(['選び方','見込み','当たり','回収率'],C.rows.map((x,i)=>[x.name.replace(/（.*$/,'')+(i?'（前）':'（今）'),x.stake?pct(x.exp/x.stake,0):'—',x.hit+'／'+x.n,roi(x)]),{num:[1,2,3]}),
-      el('p','note','見込みは、'+(C.by||'買う時のオッズ')+'から計算した、当たり外れの運を除いた回収率です。実際の回収率は、当たりが少ないうちは運で大きく動きます。'))})}
+  // 買い方の見比べ（6.24.0）：今の買い方と前の買い方を、同じ荒れのレースに当てはめる
+  const C=S.buyCompare;
+  if(C?.races){const [N,O]=C.rows,p=panel(section(m,'今と前の買い方'));
+    p.append(add(el('div','pad16'),zu(N.hit>O.hit?'当たりは、前の買い方の'+O.hit+'回から'+N.hit+'回に':N.hit===O.hit?'当たりの数は、前の買い方と同じです':'当たりは、前の買い方の'+O.hit+'回より少ない'+N.hit+'回です',
+      bars(C.rows.map((x,i)=>({name:x.name,sub:'100円あたり'+Math.round(per100(x))+'円',value:x.hit,now:!i})),{format:v=>num(v)+'回'}),
+      {how:'これまでの荒れのレース（'+num(C.races)+'レース）を、それぞれの買い方で買っていたら、何回当たったか。'})));
+    fold(p,'s-buys','表で見る',{lazy:b=>b.append(table(['','今','前'],[['当たり',N.hit+'／'+N.n,O.hit+'／'+O.n],['使ったお金',yen(N.stake),yen(O.stake)],['戻ったお金',yen(N.back),yen(O.back)],['いちばん長い外れ',N.miss+'レース',O.miss+'レース'],...(N.ny>=10?[['運を除いた当たり',pct(N.p/N.ny),pct(O.p/O.ny)],['運を除いた回収率',pct(N.exp/N.ys,0),pct(O.exp/O.ys,0)]]:[])],{num:[1,2]}),
+      el('p','note','今の買い方は、穴の組（いま約10倍以上）から来やすい順に3点。前（6.23.0まで）は、約14倍以上から割安な順に2点でした。実際に買った成績ではなく、記録に当てはめた計算です。'))})}
 
   // 版ごと
   if(S.byVersion?.length){const V=S.byVersion,cur=V.slice(0,4),old=V.slice(4),sum=a=>a.reduce((x,y)=>({n:x.n+y.n,hit:x.hit+y.hit,stake:x.stake+y.stake,back:x.back+y.back}),{n:0,hit:0,stake:0,back:0});

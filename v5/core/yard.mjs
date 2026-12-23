@@ -31,9 +31,9 @@ const split=tk=>tk?tk.split(' '):[];
 export function compareEV(yard,base,cand,ids){
   const rows=[];
   for(const id of ids){const x=base.get(id),y=cand.get(id);if(!x||!y||(!x.stake&&!y.stake)||!yard.has(id))continue;
-    rows.push({sb:x.stake,sc:y.stake,eb:yard.value(id,split(x.tk)).ev,ec:yard.value(id,split(y.tk)).ev,same:x.tk===y.tk})}
+    const b=yard.value(id,split(x.tk)),c=yard.value(id,split(y.tk));rows.push({sb:x.stake,sc:y.stake,eb:b.ev,ec:c.ev,pb:b.p,pc:c.p,same:x.tk===y.tk})}
   const sum=f=>rows.reduce((a,r)=>a+f(r),0),SB=sum(r=>r.sb),SC=sum(r=>r.sc),R=SB?sum(r=>r.eb)/SB:0,d=rows.map(r=>(r.ec-R*r.sc)-(r.eb-R*r.sb)),n=d.length,mean=n?d.reduce((a,b)=>a+b,0)/n:0,sd=n>1?Math.sqrt(d.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)):0,h=n>>1,avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
-  return {n,mean,sd,z:sd>0?mean/(sd/Math.sqrt(n)):0,p:pairedLess(d.map(x=>-x)),pWorse:pairedLess(d),base:R,cand:SC?sum(r=>r.ec)/SC:0,buysBase:rows.filter(r=>r.sb).length,buysCand:rows.filter(r=>r.sc).length,half:[avg(d.slice(0,h)),avg(d.slice(h))],stake:[SB,SC],ev:[sum(r=>r.eb),sum(r=>r.ec)],same:rows.every(r=>r.same)};
+  return {n,mean,sd,z:sd>0?mean/(sd/Math.sqrt(n)):0,p:pairedLess(d.map(x=>-x)),pWorse:pairedLess(d),base:R,cand:SC?sum(r=>r.ec)/SC:0,buysBase:rows.filter(r=>r.sb).length,buysCand:rows.filter(r=>r.sc).length,half:[avg(d.slice(0,h)),avg(d.slice(h))],stake:[SB,SC],ev:[sum(r=>r.eb),sum(r=>r.ec)],hits:[sum(r=>r.pb)/Math.max(1,rows.filter(r=>r.sb).length),sum(r=>r.pc)/Math.max(1,rows.filter(r=>r.sc).length)],same:rows.every(r=>r.same)};
 }
 // 物差しの点検：見込みの当たりと実際の当たり。list：[{id,tickets:['1-2-3',…],back}]
 export function checkYard(yard,list){
