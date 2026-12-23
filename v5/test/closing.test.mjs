@@ -72,8 +72,8 @@ test('買い目への使われ方：締切の見込みで帯と見込みを決�
   assert.equal(s.flowCheck(),null,'まだ記録が無い');s.append('import',{from:'試験',races:W.slice(0,150)});s.rebuild();c.now=W[149].close;
   const F=s.flowCheck();assert.equal(F.n,150);assert.equal(F.learned,150);near(F.keep,.61,.1,'割安さの残る割合');assert.ok(F.model<.7*F.now,'今のオッズのままより、ずれが小さい '+JSON.stringify(F));assert.equal(F.pick,null,'まだ買っていない');
   // 新しい予想：買う組は、締切の見込みでも穴（荒れの配当）に入る。見込みは「来やすさ×締切のオッズの見込み」
-  let n=0;for(const r of W.slice(150)){const f=predict(s.brain,{...r,result:undefined}),cuts=f.cuts;
-    for(const t of f.tickets){n++;assert.ok(t.oc>0);near(t.ev,t.pc*t.oc*s.brain.kau.flow.near.honest,.01);assert.ok(t.oc*100>=cuts[1]-10,'締切の見込みでも穴の組 '+t.oc+'倍')}}
+  let n=0;for(const r of W.slice(150)){const f=predict(s.brain,{...r,result:undefined});assert.ok(f.ana>0&&f.ana<f.cuts[1],'穴とみなす境目は、荒れの境目より低い');
+    for(const t of f.tickets){n++;assert.ok(t.oc>0);near(t.ev,t.pc*t.oc*s.brain.kau.flow.near.honest,.01);assert.ok(t.oc*100>=f.ana-10,'締切の見込みでも穴の組 '+t.oc+'倍')}}
   assert.ok(n>0);
   // 今のオッズのままの見込みより、締切後のオッズから出した見込みに近い
   let now=0,oc=0,real=0,m=0;const D=s.brain.derived;for(const id of s.closed.slice(40)){const L=D.get(id).lite,cl=s.races.get(id).result.closing;for(const t of D.get(id).decision.tickets){const i=L.keys.indexOf(t.k);m++;now+=L.qc[i]*L.odds[i];oc+=L.qc[i]*L.oc[i];real+=L.qc[i]*cl.odds[t.k]}}

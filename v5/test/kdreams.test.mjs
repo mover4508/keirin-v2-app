@@ -316,11 +316,11 @@ test('3連単で割安な組を選ぶ：帯（穴）の中から、来やすさ�
   clock='2026-12-10T10:25:00Z';assert.equal((await sys.autoRace(c,{...o,tan:{p,votes:260000,n:210}},{})).state,'記録済み','オッズが同じで3連単もあれば、予想し直さない');
   // 選び方そのもの：穴の帯の中で、3連単から見て割安な組が先に来る。上の限り（帯の下の境目の10倍）より高い組は選ばない
   const keys=o.odds.map(x=>x.k),odds=o.odds.map(x=>x.odds),pm=odds.map(x=>1/x/inv),lift=keys.map((k,i)=>k===cheap?pm[i]*2:pm[i]),z=lift.reduce((a,x)=>a+x,0),q=Float64Array.from(lift,x=>x/z);
-  const ctx={keys,odds,pm,cum:pm.map(()=>.9),cuts:[1500,2500],dmed:1,gamma:1,p3:true},pol=withPolicyDefaults({}),a=decide(ctx,q,'荒れ',pol),b=decide({...ctx,p3:null},q,'荒れ',pol);
+  const ctx={keys,odds,pm,cum:pm.map(()=>.9),cuts:[1500,2500],dmed:1,gamma:1,p3:true},pol=withPolicyDefaults({rankBasis:'割安',ptsCap:2}),a=decide(ctx,q,'荒れ',pol),b=decide({...ctx,p3:null},q,'荒れ',pol);
   assert.equal(a.rank,'割安');assert.equal(a.tickets[0].k,cheap);assert.equal(b.rank,'来やすい');assert.ok(a.tickets.concat(b.tickets).every(t=>t.odds*100>=2500));
   const top=[...b.tickets].map(t=>q[keys.indexOf(t.k)]);assert.ok(top[0]>=top.at(-1),'3連単が無ければ来やすい順');
   const far=decide({...ctx,odds:odds.map((x,i)=>keys[i]==='5-6-7'?900:x)},Float64Array.from(q,(x,i)=>keys[i]==='5-6-7'?.2:x),'荒れ',pol);assert.ok(!far.tickets.some(t=>t.k==='5-6-7'),'高すぎるオッズの組は選ばない');
-  // 結果が出たら、割安な順と前の選び方を、見込みと実績で比べる
-  clock='2026-12-10T12:10:00Z';sys.autoResult(id,parseResult(RES));const K=sys.rankCompare();assert.equal(K.races,1);assert.equal(K.rows.length,2);
+  // 結果が出たら、今の買い方と前の買い方を、荒れのレースに当てはめて比べる（6.24.0）
+  clock='2026-12-10T12:10:00Z';sys.autoResult(id,parseResult(RES));const K=sys.buyCompare();assert.deepEqual(K.rows.map(x=>x.name),['今の買い方','前の買い方']);assert.equal(K.rows[0].n,K.rows[1].n);assert.equal(K.races,[...sys.outcome(sys.pol).values()].filter(x=>x.stake).length);
   const S=sys.summary();assert.equal(S.learning.kau.plain.n,1);assert.ok(S.learning.kau.tan.c>0);
 });

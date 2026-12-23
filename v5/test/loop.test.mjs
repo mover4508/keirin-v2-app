@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {System,emptyState,LOOP_DEFAULTS,loopParams,stepsFor} from '../core/system.mjs';
 import {modelMoves,buyMoves,policyMoves,widthOf} from '../core/moves.mjs';
-import {scanKey,measureModel,measureBuy,comparePolicies,evalIds,horizon,loopStatus} from '../core/loop.mjs';
+import {scanKey,measureModel,measureBuy,comparePolicies,evalIds,horizon,loopStatus,fewerHits} from '../core/loop.mjs';
 import {Yard,compareEV,checkYard} from '../core/yard.mjs';
 import {Ranked,Hist,quant,median} from '../core/ranked.mjs';
 import {replay,lossOf} from '../core/brain.mjs';
@@ -15,6 +15,8 @@ import {world} from './world.mjs';
 System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする（6.20.0）
 
 const T0='2026-12-06T00:00:00Z',make=(races,at=T0)=>{const c={now:at},s=new System(emptyState(at),{now:()=>c.now});if(races?.length)s.append('import',{from:'試験',races});s.rebuild();s.clock=c;return s};
+// 学習のループの動きを見る試験は、割安な順が本当に良い作り物の世界で行う。買い方は6.23.0の形から始め、当たりを減らさない決まり（6.24.0）は切る（別の試験で見る）
+const OLD={rankBasis:'割安',ptsCap:2,anaQ:2/3},old=races=>{const s=make(races);s.append('adopt',{kind:'policy',value:{...s.pol,...OLD},change:'試験の初めの値'});s.rebuild();s.state.loop.params=loopParams({...s.state.loop.params,hitKeep:0});return s};
 const add=(s,races)=>{s.append('import',{from:'試験',races});s.rebuild();s.clock.now=races.at(-1).close};
 // 調べ終わったことにする種類（見込みの案は、only が無ければいつも済みにする）
 const skip=(s,...kinds)=>{const S=s.state.loop.scan||(s.state.loop.scan={});for(const k of new Set([...kinds,'buy']))S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}}};
@@ -47,7 +49,7 @@ test('案の一覧：でたらめに300手進めても、値は意味のある�
 });
 test('2点目からの条件（evMin）：割安の順で、見込みが届かない組は足さない。1点目はいつも買う',()=>{
   const ctx={keys:['1-2-3','1-2-4','1-2-5','1-3-4'],odds:[20,30,40,50],pm:Float64Array.from([.04,.03,.02,.01]),cum:Float64Array.from([0,.04,.07,.09]),cuts:[500,1500],dmed:1,p3:Float64Array.from([.05,.02,.02,.01])},q=Float64Array.from([.055,.031,.022,.008]);
-  const pick=ch=>decide(ctx,q,'荒れ',withPolicyDefaults({ptsCap:3,...ch}),1,3).tickets.map(t=>t.k);
+  const pick=ch=>decide(ctx,q,'荒れ',withPolicyDefaults({ptsCap:3,rankBasis:'割安',...ch}),1,3).tickets.map(t=>t.k);
   assert.deepEqual(pick({}),['1-2-3','1-2-4','1-2-5'],'来やすさ×オッズの高い順（1.1・0.93・0.88）');
   assert.deepEqual(pick({evMin:.9}),['1-2-3','1-2-4']);assert.deepEqual(pick({evMin:1}),['1-2-3']);assert.deepEqual(pick({evMin:2}),['1-2-3'],'見送りなし');
 });
@@ -100,7 +102,7 @@ test('物差し：締切後のオッズから出す確率の合計は1。3連単
   const ck=checkYard(Y,W.map((r,i)=>({id:r.id,tickets:[e.keys[i%35]],back:r.result.k===e.keys[i%35]?r.result.pay:0})));assert.ok(ck.low>.01&&ck.high>.01,JSON.stringify(ck));assert.ok(Math.abs(ck.stake-40000)<1);
 });
 test('買い方の見比べ：同じ買い方なら差は0。点数を減らしただけでは勝たない。割安な組を選ぶ方が良いと、少ないレースで分かる',()=>{
-  const s=make(world(360,{seed:6})),ids=evalIds(s),o=p=>s.outcome(withPolicyDefaults({...s.pol,...p}));assert.ok(ids.length>300);
+  const s=make(world(360,{seed:6})),ids=evalIds(s),o=p=>s.outcome(withPolicyDefaults({...s.pol,...OLD,...p}));assert.ok(ids.length>300);
   const z=compareEV(s.yard,o({}),o({}),ids);assert.equal(z.same,true);assert.equal(z.mean,0);assert.equal(z.p,1);assert.ok(z.n>=80&&z.n<=ids.length/2,'買ったレースだけを数える：'+z.n);
   const a=compareEV(s.yard,o({rankBasis:'予想'}),o({}),ids);assert.ok(a.cand>a.base&&a.p<.001,JSON.stringify([a.base,a.cand,a.p]));
   const b=compareEV(s.yard,o({}),o({rankBasis:'予想'}),ids);assert.ok(b.mean<0&&b.p>.99&&b.pWorse<.001);
@@ -111,13 +113,13 @@ test('買い方の見比べ：同じ買い方なら差は0。点数を減らし�
 
 // ── ループ
 test('ループ：本当に良い案を1回の調べで見つけ、新しい結果だけで確かめてから使い始める。その後も確かめる',()=>{
-  const W=world(900,{seed:1}),s=make(W.slice(0,300));s.append('adopt',{kind:'policy',value:{...s.pol,rankBasis:'予想'},change:'前のやり方'});s.rebuild();skip(s,'model');
+  const W=world(900,{seed:1}),s=old(W.slice(0,300));s.append('adopt',{kind:'policy',value:{...s.pol,rankBasis:'予想'},change:'前のやり方'});s.rebuild();skip(s,'model');
   const L=s.state.loop,e=s.exploreOnce();assert.equal(e.category,'②増やすべきもの',e.text);assert.equal(L.trials.length,1);assert.equal(s.pol.rankBasis,'予想','過去の記録で良いだけでは使わない');
   const t=L.trials[0];assert.equal(t.value.rankBasis,'割安');assert.ok(t.need>=LOOP_DEFAULTS.yardMin&&t.screen.cand>t.screen.base);assert.ok(L.scan.policy.rows['rank.割安'].z>5);assert.ok(Object.values(L.scan.policy.rows).some(x=>x.same),'答えが変わらない案は見分ける');
   // 新しい結果が無ければ、同じ案を試し直さずに休む
   const n=L.rounds;for(let i=0;i<5;i++)assert.equal(s.exploreOnce().rest,true);assert.equal(L.rounds,n);assert.match(loopStatus(s).join(),/新しい結果が入るのを待っています/);
   let k=300,used=null;while(!used&&k<900){add(s,W.slice(k,k+40));k+=40;for(let i=0;i<3;i++){const x=s.exploreOnce();if(x.adopt)used=x}}
-  assert.ok(used,'使い始める');assert.match(used.text,/^使い始めた/);assert.equal(s.pol.rankBasis,'割安');assert.equal(L.tests,1);assert.equal(s.adoptions.length,2);assert.equal(s.integrity.ok,true);
+  assert.ok(used,'使い始める');assert.match(used.text,/^使い始めた/);assert.equal(s.pol.rankBasis,'割安');assert.equal(L.tests,1);assert.equal(s.adoptions.length,3);assert.equal(s.integrity.ok,true);
   assert.equal(L.post.at(-1).done,false);while(!L.post[0].done&&k<900){add(s,W.slice(k,k+40));k+=40;for(let i=0;i<3;i++)s.exploreOnce()}
   assert.equal(L.post[0].state,'良い',JSON.stringify(L.post[0]));assert.equal(L.post[0].by,'見込み');assert.equal(s.pol.rankBasis,'割安');
   // 記録から作り直しても同じ値
@@ -141,17 +143,17 @@ test('ループ：買う側の見込みの案は、見込みの回収率で比�
   assert.ok(back);assert.match(back.text,/前の値に戻しました/);assert.deepEqual(c.cfg.comb,good);
 });
 test('ループ：使い始めた後に悪いと分かったら、すぐ前の値に戻す。版の更新で変えた既定は、採用の基準を動かさない',()=>{
-  const W=world(600,{seed:8}),s=make(W.slice(0,60)),good=structuredClone(s.pol),L=s.state.loop;
+  const W=world(600,{seed:8}),s=old(W.slice(0,60)),good=structuredClone(s.pol),L=s.state.loop;
   s.append('adopt',{kind:'policy',value:{...s.pol,rankBasis:'予想'},change:'悪い案'});s.rebuild();L.post=[{kind:'policy',prev:good,value:structuredClone(s.pol),change:'悪い案',since:s.state.events.length,done:false}];skip(s,'model','policy');
   let k=60,e=null;while(!e&&k<600){add(s,W.slice(k,k+40));k+=40;const x=s.exploreOnce();if(x.adopt)e=x}
   assert.ok(e);assert.equal(e.category,'③直すべきもの');assert.match(e.text,/前の値に戻しました/);assert.equal(s.pol.rankBasis,'割安');assert.equal(L.post[0].state,'悪い');assert.match(s.adoptions.at(-1).change,/^戻した：悪い案/);
   // 基準：自分の採用の外れが多ければ厳しく、無ければ緩める。版の更新の分は数えない
-  const run=(posts,first)=>{const x=make(W.slice(0,60));x.state.loop.params=loopParams({postMin:3});x.state.loop.post=[...posts,{kind:'policy',prev:{...structuredClone(x.pol),starQ:[.1,.4,.6,.8]},value:structuredClone(x.pol),change:'買い目の変わらない変更',since:-1,done:false,...first}];skip(x,'model','policy');x.exploreOnce();assert.equal(x.state.loop.post.at(-1).state,'違いなし');return x.state.loop.params.alpha};
+  const run=(posts,first)=>{const x=old(W.slice(0,60));x.state.loop.params=loopParams({postMin:3});x.state.loop.post=[...posts,{kind:'policy',prev:{...structuredClone(x.pol),starQ:[.1,.4,.6,.8]},value:structuredClone(x.pol),change:'買い目の変わらない変更',since:-1,done:false,...first}];skip(x,'model','policy');x.exploreOnce();assert.equal(x.state.loop.post.at(-1).state,'違いなし');return x.state.loop.params.alpha};
   const P=(ok,n,o={})=>Array.from({length:n},()=>({kind:'policy',done:true,ok,change:'案',...o}));
   assert.equal(run(P(true,3)),.075);assert.equal(run(P(false,3)),.025);assert.equal(run(P(false,3,{byVersion:'6.6.0'})),.05);
 });
 test('ループ：判定は決めた件数がたまるまでしない。採用の余裕が足りなければ、戻るまで待つ。良くなければ使わない',()=>{
-  const W=world(400,{seed:9}),s=make(W.slice(0,120)),L=s.state.loop;skip(s,'model','policy');
+  const W=world(400,{seed:9}),s=old(W.slice(0,120)),L=s.state.loop;skip(s,'model','policy');
   L.trials=[{kind:'policy',value:{...s.pol,rankBasis:'予想'},change:'悪い案',since:s.state.events.length,progress:0,need:60}];
   add(s,W.slice(120,160));assert.equal(s.exploreOnce().rest,true);assert.equal(L.trials[0].progress,40,'どの組を買うかだけの案は、買わない区分のレースも材料にする');assert.equal(L.tests,0);
   L.params.wealth=0;L.params.seen=1e9;add(s,W.slice(160,260));assert.equal(s.exploreOnce().rest,true);assert.equal(L.trials[0].wait,true);assert.ok(L.metaLog.some(m=>m.text.startsWith('判定を待つ：悪い案')));
@@ -182,15 +184,24 @@ test('ループ：記録が増えたら調べ直す。動かす幅は、どち�
   assert.ok(L.params.width.typeQ1<widthOf('typeQ1')&&L.params.width.starQ0>widthOf('starQ0'),JSON.stringify(L.params.width));assert.ok(L.metaLog.some(m=>/動かす幅/.test(m.text)));
   assert.ok(horizon(s,'model')>=LOOP_DEFAULTS.horizonMin);
 });
+test('当たりを減らさない（6.24.0）：回収率の見込みが良くても、当たりの見込みが減る案は、調べる段でも判定の段でも使わない。版で当たりを増やした変更は、戻さない',()=>{
+  const W=world(600,{seed:1}),s=old(W.slice(0,300)),L=s.state.loop;s.append('adopt',{kind:'policy',value:{...s.pol,rankBasis:'予想',ptsCap:3},change:'来やすい順に3点'});s.rebuild();L.params=loopParams({hitKeep:.98});skip(s,'model');s.exploreOnce();
+  const R=L.scan.policy.rows,x=R['ptsCap.2'];assert.ok(x.hits[1]<x.hits[0]*.98,JSON.stringify(x));assert.ok(x.z>1&&x.half.every(h=>h>0),'2点に減らすと回収率の見込みは良くなる世界 '+x.z);assert.ok(fewerHits(L.params,x));assert.ok(!L.trials.some(t=>t.value.ptsCap<3));
+  L.trials=[{kind:'policy',value:{...s.pol,ptsCap:2},change:'点数を減らす',since:s.state.events.length,progress:0,need:60}];L.params.wealth=wealthMax(L.params);add(s,W.slice(300,600));let e;for(let i=0;i<4&&!/点数を減らす/.test(e?.text||'');i++)e=s.exploreOnce();
+  assert.match(e.text,/^使わない：点数を減らす/);assert.match(e.text,/当たりの見込みが [\d.]+％→[\d.]+％に減る/);assert.equal(s.pol.ptsCap,3);
+  // 後の確かめ：前（2点）の方が回収率の見込みは良くても、当たりが増えていれば戻さない
+  const a={kind:'policy',prev:{...s.pol,ptsCap:2},value:structuredClone(s.pol),change:'点数の上限 2点→3点',since:-1,done:false},j=s.judgePost(a);assert.equal(j.state,'当たりは増えた',JSON.stringify(j.hits));assert.equal(j.done,true);
+  L.params.hitKeep=0;assert.equal(s.judgePost(a).state,'悪い');
+});
 test('買い方の比べ方：どの組を買うかだけの案は全部のレースで、どのレースを買うかが変わる案は買ったレースだけで比べる。件数が足りない案は数えない',()=>{
-  const s=make(world(120,{seed:17})),ids=evalIds(s),a=comparePolicies(s,s.pol,withPolicyDefaults({...s.pol,ptsCap:1}),ids),b=comparePolicies(s,s.pol,withPolicyDefaults({...s.pol,typeBasis:'混戦度'}),ids);
+  const s=old(world(120,{seed:17})),ids=evalIds(s),a=comparePolicies(s,s.pol,withPolicyDefaults({...s.pol,ptsCap:1}),ids),b=comparePolicies(s,s.pol,withPolicyDefaults({...s.pol,typeBasis:'混戦度'}),ids);
   assert.equal(a.wide,true);assert.equal(a.n,ids.length);assert.equal(b.wide,false);assert.ok(b.n<ids.length);
-  const c=make(world(40,{seed:18}));skip(c,'model');c.exploreOnce();const R=c.state.loop.scan.policy.rows;assert.equal(R['type.混戦度'].few,true,'買ったレースが30に満たないうちは、どのレースを買うかの案は良いと数えない');assert.ok(!R['ptsCap.1'].few);
+  const c=old(world(40,{seed:18}));skip(c,'model');c.exploreOnce();const R=c.state.loop.scan.policy.rows;assert.equal(R['type.混戦度'].few,true,'買ったレースが30に満たないうちは、どのレースを買うかの案は良いと数えない');assert.ok(!R['ptsCap.1'].few);
 });
 test('ループ：少しずつ計算し、合間にほかの仕事を通す。答えは続けて計算したときと同じ。途中で結果が入っても壊れない',async()=>{
-  const W=world(260,{seed:14}),a=make(W.slice(0,220)),b=make(W.slice(0,220));for(const s of [a,b])skip(s,'model');
+  const W=world(260,{seed:14}),a=old(W.slice(0,220)),b=old(W.slice(0,220));for(const s of [a,b])skip(s,'model');
   let n=0;const x=a.exploreOnce(),y=await b.explore(async()=>{n++},1);assert.ok(n>5,String(n));assert.equal(y.text,x.text);assert.ok(y.busy>0);assert.deepEqual(b.state.loop.scan.policy.rows,a.state.loop.scan.policy.rows);
-  const c=make(W.slice(0,220));skip(c,'model');let k=220;await c.explore(async()=>{if(k<260){c.append('import',{from:'途中',races:[W[k++]]});c.rebuild()}},1);assert.equal(c.integrity.ok,true);assert.ok(k>225);assert.equal(c.state.loop.scan.policy.step,'済み');
+  const c=old(W.slice(0,220));skip(c,'model');let k=220;await c.explore(async()=>{if(k<260){c.append('import',{from:'途中',races:[W[k++]]});c.rebuild()}},1);assert.equal(c.integrity.ok,true);assert.ok(k>225);assert.equal(c.state.loop.scan.policy.step,'済み');
 });
 test('前の版からの引き継ぎ：前のループの変数と、判定までの件数が決まっていない案は外し、1回だけ理由を記録に残す',()=>{
   const s=make(world(40,{seed:15})),st=JSON.parse(JSON.stringify(s.state));st.loop.applied=st.loop.applied.filter(x=>x!=='6.18.0-ループ');

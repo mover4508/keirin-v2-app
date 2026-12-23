@@ -664,9 +664,9 @@ test('既定の変更：後検証に登録し、同じ変数の案は外し、�
     {kind:'policy',value:{...policyDefaults,ptsCap:4},change:'点数の上限 3点→4点',since:1,need:50},{kind:'policy',value:{...policyDefaults,buyBand:OLD,ptsCap:3,tau:1.3},change:'基準 1→1.3',since:1,need:50},{kind:'model',value:{},change:'予想の案',since:1,need:50}];
   const s2=new System(st,{now:()=>'2026-12-01T00:00:00Z'}),L=s2.state.loop;
   assert.ok(L.applied.includes('6.13.0-点数')&&L.applied.includes('6.15.0-区分通り'));
-  assert.deepEqual(L.trials.map(t=>t.change),['基準 1→1.3','予想の案'],'買う帯・帯を問わない選び方・点数を動かす案は外す');
-  assert.equal(L.trials[0].value.ptsCap,2,'ほかの案は新しい既定に合わせる');
-  const post=L.post.find(a=>a.byVersion==='6.13.0-点数');assert.ok(post&&!post.done);assert.equal(post.prev.ptsCap,3);assert.equal(post.value.ptsCap,2);
+  assert.deepEqual(L.trials.map(t=>t.change),['予想の案'],'前の買い方を元にした買い方の案は外す（6.24.0）');
+  const post=L.post.find(a=>a.byVersion==='6.24.0-点数');assert.ok(post&&!post.done);assert.equal(post.prev.ptsCap,2);assert.equal(post.value.ptsCap,3);assert.ok(!L.post.some(a=>a.byVersion==='6.13.0-点数'),'同じ変数の古い変更は登録しない');
+  const an=L.post.find(a=>a.byVersion==='6.24.0');assert.equal(an.prev.anaQ,2/3);assert.equal(an.value.anaQ,.55);assert.equal(an.prev.ptsCap,3,'変えた変数の分だけを見る');
   assert.ok(!L.post.some(a=>/6\.6\.0|6\.13\.0（?）?：荒れのレースは中穴/.test(a.change)),'利用者の運用で前の値に戻しても同じになる変更は、後検証に登録しない');
   assert.ok(L.metaLog.some(m=>/買う帯の変更（Ver\.6\.15\.0/.test(m.text)));
   const s3=new System(structuredClone(s2.state),{now:()=>'2026-12-01T00:00:00Z'});
@@ -795,14 +795,17 @@ test('6.8.1：荒れ見込みの較正は順位を変えない（ロジスティ
   assert.ok(Math.abs(A.aucOf([{p:.9,y:1},{p:.1,y:0}])-1)<1e-9);
 });
 test('帯で来やすい順（6.13.0・6.15.0）：荒れの区分は荒れの配当の組から来やすい順に、点数の上限まで。取りガミ防止は守る。学習のループは帯の決まりの中の選び方だけを行き来する',()=>{
-  assert.equal(policyDefaults.pickMode,'帯で来やすい順');assert.equal(policyDefaults.ptsCap,2);assert.equal(policyDefaults.buyBand.荒れ,'荒れ');
+  assert.equal(policyDefaults.pickMode,'帯で来やすい順');assert.equal(policyDefaults.ptsCap,3);assert.equal(policyDefaults.rankBasis,'予想');assert.equal(policyDefaults.buyBand.荒れ,'荒れ');
   let banded=0;
   for(let i=0;i<30;i++){const r=fake(i,7),ctx0=context(r,null),q=ctx0.pm.map((p,j)=>p*(1+.5*Math.sin(i+j)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
     const pays=ctx0.odds.filter(o=>o<9999).map(o=>o*100).sort((a,b)=>a-b),ctx={...ctx0,cuts:[pays[Math.floor(pays.length/3)],pays[Math.floor(2*pays.length/3)]],dmed:1};
-    const d=decide(ctx,q,'荒れ',policyDefaults,1,3);assert.equal(d.mode,'帯で来やすい順');assert.equal(d.band,'荒れ');assert.ok(d.tickets.length>=1&&d.tickets.length<=2);
+    const d=decide(ctx,q,'荒れ',policyDefaults,1,3);assert.equal(d.mode,'帯で来やすい順');assert.equal(d.band,'荒れ');assert.ok(d.tickets.length>=1&&d.tickets.length<=3);
     const inBand=[...q.keys()].filter(j=>ctx.odds[j]<9999&&payClass(ctx.odds[j]*100,ctx.cuts)===2).sort((a,b)=>q[b]-q[a]);
-    if(inBand.length>=2){banded++;assert.deepEqual(d.tickets.map(t=>t.k),inBand.slice(0,2).map(j=>ctx.keys[j]),'荒れの配当の組の中で来やすい順')}
-    for(const t of d.tickets)assert.ok(t.odds*1>d.tickets.length,'取りガミ防止')}
+    if(inBand.length>=3){banded++;assert.deepEqual(d.tickets.map(t=>t.k),inBand.slice(0,3).map(j=>ctx.keys[j]),'荒れの配当の組の中で来やすい順')}
+    for(const t of d.tickets)assert.ok(t.odds*1>d.tickets.length,'取りガミ防止');
+    // 穴とみなす境目（6.24.0）：荒れの境目より低ければ、その間の組も買う。ほかの帯の選び方は変わらない
+    const ana=pays[Math.floor(.55*pays.length)],e=decide({...ctx,ana},q,'荒れ',policyDefaults,1,3),wide=[...q.keys()].filter(j=>ctx.odds[j]<9999&&ctx.odds[j]*100>=ana).sort((a,b)=>q[b]-q[a]);assert.deepEqual(e.tickets.map(t=>t.k),wide.slice(0,3).map(j=>ctx.keys[j]));
+    assert.deepEqual(decide({...ctx,ana},q,'標準',{...policyDefaults,buyTypes:['標準']},1,3).tickets,decide(ctx,q,'標準',{...policyDefaults,buyTypes:['標準']},1,3).tickets)}
   assert.ok(banded>20);
   assert.deepEqual(policyMoves(policyDefaults).filter(m=>/^pick\./.test(m.id)).map(m=>m.value.pickMode),['帯']);
 });
@@ -867,11 +870,11 @@ test('区分の境目を決める履歴の長さ（6.14.0）：直近だけで�
 // ── 6.17.0 変えたことの確かめ：買ったレースだけを数え、偶然と区別できるときだけ良い・悪いと言う
 test('変えたことの確かめ：買っていないレースは数えない。50レース買うまでは判定しない。片方だけの当たりが少ないうちは良い・悪いと言わない（6.17.0）',()=>{
   const now=()=>'2026-12-01T00:00:00Z',make=n=>{const s=new System(emptyState(now()),{now});s.append('import',{from:'試験',races:Array.from({length:n},(_,i)=>fake(i,7))});s.rebuild();return s};
-  const s=make(40),V={kind:'policy',value:structuredClone(s.pol),change:'試験の既定の変更（Ver.6.13.0）',since:-1,done:false,byVersion:'6.13.0-点数',prev:{...s.pol,ptsCap:3}};
+  const s=make(40),V={kind:'policy',value:structuredClone(s.pol),change:'試験の既定の変更（Ver.6.24.0）',since:-1,done:false,byVersion:'6.24.0-点数',prev:{...s.pol,ptsCap:2}};
   const j=s.judgePost(V),bought=[...s.brain.derived.values()].filter(d=>d.decision?.stake&&d.lite).length;
   assert.equal(j.n,bought,'買ったレースだけを数える');assert.ok(bought<40);
   assert.ok(bought<50);assert.equal(j.state,'確かめ中');assert.equal(j.done,false);assert.equal(j.next,50);
-  const L=make(200),J=L.judgePost({...V,prev:{...L.pol,ptsCap:3},value:structuredClone(L.pol)});assert.ok(J.n>=50,String(J.n));assert.ok(J.was.stake>=J.now.stake,'3点の方が投資は多い');if(J.only<8)assert.ok(!['良い','悪い'].includes(J.state));
+  const L=make(200),J=L.judgePost({...V,prev:{...L.pol,ptsCap:2},value:structuredClone(L.pol)});assert.ok(J.n>=50,String(J.n));assert.ok(J.was.stake<=J.now.stake,'3点の方が投資は多い');if(J.only<8)assert.ok(!['良い','悪い'].includes(J.state));
   assert.equal(L.judgePost({...V,prev:{...L.pol,ptsMax:[2,2,2,2,2]},value:L.pol,byVersion:undefined}).state,'違いなし','今の買い方で効かない変数は「違いなし」');
   assert.equal(L.judgePost({...V,byVersion:undefined,prev:structuredClone(L.pol)}).state,'比べられない');
   assert.equal(L.judgePost({...V,value:{...L.pol,ptsCap:5},prev:{...L.pol,ptsCap:3}}).state,'比べられない','そのあと別の値に変えたもの');
