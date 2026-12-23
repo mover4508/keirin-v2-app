@@ -14,8 +14,8 @@ export function guide(box,done,seen=true){
   for(const [k,t] of [['3連複','3着までに入る3人を当てる買い方です。順番は関係ありません。'],
     ['1点','買う組1つのことです。1点は100円です。'],
     ['オッズ','当たると何倍になるか。124.0倍なら、100円が12,400円になります。'],
-    ['荒れ・標準・堅め','レースの見立てです。荒れは、人気のない選手が来て払戻が高くなりそうなレース。堅めは、人気どおりに決まりそうなレース。標準はその間です。'],
-    ['穴・中穴・本命','買う組の種類です。穴は払戻が高くめったに当たらない組、本命は払戻が低く当たりやすい組です。'],
+    ['荒れ','人気のない選手が来て、払戻が高くなりそうなレースです。このアプリは、荒れそうなレースだけを選んで買います。'],
+    ['穴・大穴','買う組の種類です。穴は、払戻が高くてめったに当たらない組。大穴は、その中でもとくに払戻が高い組です。'],
     ['割安','同じ3人の組を、票数がずっと多い3連単のオッズと見比べて、当たったときの払戻が高めに付いている組です。締切が近づくと、差は縮みます。'],
     ['見込み','当たり外れの運をならした、100円あたりの戻りです。競輪は売上の25％が引かれるので75円がふつうで、100円を超えて初めてもうかる計算です。'],
     ['並び（ライン）','レースの途中まで、いっしょに走る仲間です。左が先頭で、うしろの選手の風よけになります。'],
@@ -38,6 +38,11 @@ export function settei(m,x){
   const v=panel(section(m,'アプリ'));
   v.append(add(el('div','line'),facts([['いまの版','Ver.'+S.version],['動き方',S.server.mode],['学習の計算',S.server.loopRest?'休み中（新しい結果を待っています）':'していることがあります（全体の5％以内）'],['記録',num(S.counts.races)+'レース・'+num(S.counts.events)+'件']]),
     onServer?button('新しい版を確かめる',q=>work(q,'確かめています…',async()=>{const r=await api.updateCheck();S.update=r.update;if(r.update?.available){render();scrollTo(0,0)}else toast(r.update?.error?'確かめられませんでした：'+r.update.error:'今の版（Ver.'+S.version+'）が最新です')})):null));
+  // 止められても自動で起動し直すか（6.23.0）
+  if(S.server.watch){const w=S.server.watch,ol=el('ol','plain-ol');
+    if(w.on)v.append(add(el('div','line'),facts([['止められたとき','15分おきの見回りが、自動で起動し直します']])));
+    else fold(v,'v-watch','止められても、自動で起動し直すようにする',{note:'まだ',lazy:z=>{for(const t of ['Termux を入れたのと同じ所（F-Droid など）から、追加アプリ「Termux:API」を入れる','Termux で pkg install termux-api と入力する','つづけて keirin と入力する'])ol.append(el('li',null,t));
+      z.append(el('p',null,'夜などに、スマホが電池を守るために Termux を止めることがあります。次の3つをすると、15分おきに見回り、止まっていれば自動で起動し直します（夜中など、スマホが深く眠っている間は、見回りが遅れることがあります）。'),ol,el('p','note','あわせて、スマホの設定で Termux の電池の使い方を「制限なし」にすると、止められにくくなります。'))}})}
   if(S.server.stops?.length)fold(v,'v-stops','止まっていた間',{note:S.server.stops.length+'回',lazy:z=>{const ul=el('ul','plain');for(const e of S.server.stops)ul.append(el('li',null,when(e.from)+'〜'+hm(e.to)+'（約'+e.min+'分・'+e.how+'）'));z.append(ul,el('p','note','「スマホに止められた可能性」が続くときは、スマホの設定で Termux の電池の使い方を「制限なし」にしてください。'))}});
   fold(v,'v-guide','使い方とことば',{lazy:z=>guide(z)});
   // 保存

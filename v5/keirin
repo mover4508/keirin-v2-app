@@ -15,9 +15,29 @@ wait_open(){
   done
   echo "起動できませんでした。 keirin log と入力すると、理由が出ます。"; return 1
 }
+# 見回りの予約（6.23.0）：追加アプリ「Termux:API」があれば、アンドロイドに15分ごとの見回りを頼む（同じ番号で頼み直すと上書きになる）。
+# アプリの側が入っていないと命令が返ってこないことがあるので、10秒で見切る。「Termux:Boot」があれば、電源を入れ直したときにも起動する
+# 自分で止めたとき（keirin stop）は、止めた印を残す。印がある間は、予約も見回りも起動しない（起動の直後に止めても、あとから予約が入り直さないように）
+JOB=5555
+STOPPED="$DATA/tometa"
+yoyaku(){
+  [ -e "$STOPPED" ] && return 0
+  chmod +x "$APP/mimawari.sh" 2>/dev/null; mkdir -p "$HOME/.termux/boot" "$DATA" && ln -sf "$APP/mimawari.sh" "$HOME/.termux/boot/keirin"
+  rm -f "$DATA/mimawari"
+  command -v termux-job-scheduler >/dev/null 2>&1 || return 0
+  timeout 10 termux-job-scheduler --job-id $JOB --script "$APP/mimawari.sh" --period-ms 900000 --persisted true --network none --battery-not-low false >/dev/null 2>&1 && date +%s > "$DATA/mimawari"
+  [ -e "$STOPPED" ] && yoyaku_off
+  return 0
+}
+yoyaku_off(){
+  rm -f "$HOME/.termux/boot/keirin" "$DATA/mimawari"
+  command -v termux-job-scheduler >/dev/null 2>&1 && timeout 10 termux-job-scheduler --cancel --job-id $JOB >/dev/null 2>&1
+  return 0
+}
 running(){ pgrep -f "$APP/supervise.sh" >/dev/null || pgrep -f "node $APP/server.mjs" >/dev/null; }
 case "$1" in
   stop)
+    mkdir -p "$DATA"; touch "$STOPPED"; yoyaku_off
     pkill -f "$APP/supervise.sh"; pkill -f "node $APP/server.mjs" && echo "止めました。"; termux-wake-unlock ;;
   update)
     # 更新して、動いていれば自動で起動し直す（見張り役が新しい版で立ち上げる）。記録には触れない
@@ -33,14 +53,24 @@ case "$1" in
     else
       node "$APP/drive-setup.mjs" "$2"
     fi ;;
+  mimawari)
+    # 見回り：止まっていたら起動し直す（動いていれば何もしない）
+    if ! running && ! [ -e "$STOPPED" ]; then
+      mkdir -p "$DATA"; termux-wake-lock
+      echo "$(date +%H:%M:%S) 見回り：止まっていたので、起動し直します" >> "$DATA/server.log"
+      nohup bash "$APP/supervise.sh" >> "$DATA/server.log" 2>&1 &
+    fi ;;
+  yoyaku)
+    yoyaku ;;
   log)
     tail -n 40 "$DATA/server.log" ;;
   *)
-    mkdir -p "$DATA"
+    mkdir -p "$DATA"; rm -f "$STOPPED"
     termux-wake-lock
     if ! running; then
       nohup bash "$APP/supervise.sh" >> "$DATA/server.log" 2>&1 &
     fi
+    yoyaku >/dev/null 2>&1 &
     wait_open || exit 1
     open_page
     echo "起動中です：$URL（画面を閉じても、学習のループは回り続けます。止めるときは keirin stop）" ;;

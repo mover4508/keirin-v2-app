@@ -3,6 +3,7 @@
 // ・スマホの中だけで動く（127.0.0.1 だけで受け付け、外からはつながらない）。
 // ・画面を閉じていても、学習のループ（メタループ）を回し続ける。
 // ・記録のたびに、スマホ内の控えとグーグルドライブ（受け口を設定した場合）へ保存する。
+import './karuku.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
 import {createFetcher} from './fetcher.mjs';
 import {packEvents,unpack} from './pack.mjs';
-import {readState,writeState,writeAtomic,addJournal} from './store.mjs';
+import {readState,writeState,writeAtomic,addJournal,readStash,writeStash,codeOf,sha} from './store.mjs';
 import {createBackup} from './backup.mjs';
 import {join,isRecord,SET} from './core/hikae.mjs';
 
@@ -54,6 +55,8 @@ await new Promise(ok=>http.createServer((req,res)=>answer?answer(req,res):early.
 
 // 記録の読み込み（6.9.1）：state.json（全体）に、その後に足した出来事（追記の控え events.add.jsonl）をつなぐ（store.mjs）
 function loadState(){const st=readState(STATE),n=addJournal(st,JOURNAL);if(n)log('追記の控えから'+n+'件の出来事をつなぎました');return st}
+// 学びの写し（6.23.0）：途中まで学んだ状態。起動のたびに全部のレースを学び直さず、続きから計算する。使えなければ、初めから計算する（答えは同じ）
+const STASH=path.join(HOME,'manabi.bin'),CODE=codeOf(path.join(ROOT,'core')),stash=readStash(STASH,CODE);
 installCommand();
 let sys;
 const DRIVE_FILE=path.join(HOME,'drive.json');
@@ -62,7 +65,7 @@ const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))
 const backup=createBackup({home:HOME,shared:SHARED,getSys:()=>sys,driveConfig,send:sendDrive,log,extra:()=>({自動取得:fetcher.diag(),サーバーの停止:stops.slice(0,10)}),
   // 重くなっていないかを、次の作業のときに読めるようにする（6.20.0）
   top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length}})});
-try{sys=fs.existsSync(STATE)?new System(loadState(),{weather:forecast,now}):new System(emptyState(now()),{weather:forecast,now})}
+try{sys=fs.existsSync(STATE)?new System(loadState(),{weather:forecast,now,stash}):new System(emptyState(now()),{weather:forecast,now})}
 catch(e){log('記録を読めません：',e.message,'→ 元のファイルは state.broken.json に残します');
   if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));
   try{if(fs.existsSync(JOURNAL))fs.copyFileSync(JOURNAL,path.join(HOME,'events.broken.jsonl'))}catch{}
@@ -94,6 +97,11 @@ function save(full){
 save(true);
 // 追記の控えがたまっていれば、1日に1回、記録全体へまとめる
 setInterval(()=>{if(saved.n>saved.fullN&&Date.now()-saved.fullAt>=FULL_EVERY)serial(()=>save(true)).catch(e=>log('保存：',e.message))},Math.min(FULL_EVERY,5*60e3)).unref();
+// 学びの写しを新しくする（6.23.0）：30分に1回、前に書いた分から進んでいるとき（または過去のレースの中身が変わったとき）だけ書く
+let stashed=sys.woke?stash.key+stash.n+stash.sum:'';
+function saveStash(){const x=sys.stash(sha);if(!x)return;const sum=x.sum(),id=x.key+x.n+sum;if(id===stashed)return;try{writeStash(STASH,{code:CODE,key:x.key,n:x.n,sum,brain:x.brain()});stashed=id}catch(e){log('学びの写しを書けません：',e.message)}}
+setTimeout(()=>serial(saveStash),+(process.env.KEIRIN_STASH_MS||60e3)).unref();setInterval(()=>serial(saveStash),30*60e3).unref();
+if(sys.rebuilt)log('起動の計算：'+sys.rebuilt.races+'レースのうち'+sys.rebuilt.ran+'レースを計算しました'+(sys.woke?'（'+sys.woke+'レース目までは、前に学んだ状態の続き）':''));
 // 復元：記録が空なら控えをそのまま使い、記録があれば今の記録を脇に残してから、控えに今の記録を足し合わせる（System.merge）
 function restoreFrom(json){
   if(!sys.state.events.length){sys=System.restore(json,{weather:forecast,now});save(true);return {restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}
@@ -170,7 +178,9 @@ async function doUpdate(){
 // 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
-const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5)}});
+const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
+  // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている
+  watch:COMMAND?{on:fs.existsSync(path.join(HOME,'mimawari')),can:fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler'))}:null}});
 
 answer=async(req,res)=>{
   try{
@@ -257,7 +267,13 @@ function markAlive(clean){try{fs.writeFileSync(ALIVE,JSON.stringify({at:new Date
   if(gap>3*60e3){const how=a.clean?'止めた（keirin stop・更新）':'終了の記録なし（スマホに止められた可能性）';
     stops.unshift({from:a.at,to:new Date().toISOString(),min:Math.round(gap/60e3),how});stops.splice(20);try{fs.writeFileSync(STOPS,JSON.stringify(stops))}catch{}
     log('前回は '+new Date(a.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' まで動いていました（約'+Math.round(gap/60e3)+'分止まっていた・'+how+'）')}}
-markAlive();setInterval(()=>markAlive(),60e3).unref();
+// 眠らされていた間（6.23.0）：止められてはいないが、スマホが動きを止めていて、1分ごとの印が3分より空いたとき。起動し直しが無いので、前は記録に残らなかった
+const ALIVE_MS=+(process.env.KEIRIN_ALIVE_MS||60e3);let awake=Date.now();
+function heartbeat(){const t=Date.now(),gap=t-awake,from=new Date(awake).toISOString();awake=t;markAlive();
+  if(gap>3*ALIVE_MS){stops.unshift({from,to:new Date(t).toISOString(),min:Math.round(gap/60e3),how:'眠っていた（スマホが動きを止めていた）'});stops.splice(20);try{fs.writeFileSync(STOPS,JSON.stringify(stops))}catch{}log('約'+Math.round(gap/60e3)+'分眠っていました')}}
+markAlive();setInterval(heartbeat,ALIVE_MS).unref();
+// 見回りの予約（6.23.0）：画面から更新した直後にも頼んでおく（keirin と打ち直さなくてよいように）
+if(COMMAND&&fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler')))try{spawn('bash',[COMMAND,'yoyaku'],{stdio:'ignore',detached:true}).on('error',()=>{}).unref()}catch{}
 // 想定外の失敗でもサーバーを落とさない（記録して動き続ける）
 process.on('uncaughtException',e=>log('想定外の失敗：',e?.stack||e));
 process.on('unhandledRejection',e=>log('想定外の失敗：',e?.stack||e));

@@ -5,6 +5,7 @@
 // 改善は、差の大きい原因から「使う人がすること」と「システムが優先して検証すること」を決め、次の計画（学習のループの重点）へ入れる。
 import {poissonBinomLower,pText,tooFewHits,tooFewSign,signTest,binomUpper,pairedLess} from './stats.mjs';
 import {rng} from './explore.mjs';
+import {brief} from './moves.mjs';
 
 // ── 判定（利用者の行動規範：採用・条件付き採用・保留・棄却・追加調査）
 // 仮説ごとに片側検定のp値を出し、表に並べた仮説の数で基準を割る（多くの検定の中の偶然を割り引く）。
@@ -23,7 +24,6 @@ export function judge({p,pOpp=1,few=false,m=1,cond=null,level=.05}){
 const pct=x=>(100*x).toFixed(1)+'%';
 const yenS=x=>(x>=0?'+':'−')+Math.abs(Math.round(x)).toLocaleString('ja-JP')+'円';
 const med=a=>{if(!a.length)return null;const x=[...a].sort((p,q)=>p-q),m=x.length>>1;return x.length%2?x[m]:(x[m-1]+x[m])/2};
-export const TYPES3=['堅め','標準','荒れ'];
 
 // 1レース分の、計画と実績の内訳
 export function raceLedger(r,winsOf,closeAt){
@@ -66,16 +66,11 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   // 自動取得のレース（6.12.2）：締切の直前に自動で取り直すので、使う人に貼り直しを勧めるのは、自動取得を始めた後にも早い時刻に貼ったレースがあるときだけ
   const autoTimed=rows.filter(x=>x.mins!=null&&x.fetched),firstAuto=rows.findIndex(x=>x.fetched),recentFar=firstAuto<0?far:far.filter(x=>rows.indexOf(x)>firstAuto);
   const dropOf=a=>{const h=a.filter(x=>x.hit);const atOdds=sum(h,x=>x.back-x.drop);return atOdds?sum(h,x=>x.back)/atOdds:null};
-  const typeRows=TYPES3.map(t=>{const a=rows.filter(x=>x.type===t);return {type:t,n:a.length,hits:a.filter(x=>x.hit).length,planHits:sum(a,x=>x.P),
-    stake:sum(a,x=>x.stake),plan:sum(a,x=>x.plan),back:sum(a,x=>x.back),luck:sum(a,x=>x.luck),drop:sum(a,x=>x.drop)}});
   // ── 検証する仮説（反証できる形で）と判定
   const hyp=[];
   const hitsOf=a=>a.filter(x=>x.hit).length;
-  for(const t of [{type:'全体',a:rows},...TYPES3.map(type=>({type,a:rows.filter(x=>x.type===type)}))]){
-    if(!t.a.length)continue;const ps=t.a.map(x=>x.P),k=hitsOf(t.a);
-    hyp.push({key:'hit:'+t.type,text:'的中が理論（市場）より少ない（'+t.type+'）',n:t.a.length+'R・的中'+k+'／理論'+sum(t.a,x=>x.P).toFixed(1),
-      p:poissonBinomLower(ps,k),pOpp:k>0?1-poissonBinomLower(ps,k-1):1,few:tooFewHits(ps)});
-  }
+  if(n){const ps=rows.map(x=>x.P);
+    hyp.push({key:'hit',text:'的中が理論（市場）より少ない',n:n+'R・的中'+hits+'／理論'+sum(rows,x=>x.P).toFixed(1),p:poissonBinomLower(ps,hits),pOpp:hits>0?1-poissonBinomLower(ps,hits-1):1,few:tooFewHits(ps)})}
   if(drift?.length){const below=drift.filter(x=>x<1).length;
     hyp.push({key:'drop',text:'的中組の払戻は、予想時のオッズより下がる',n:drift.length+'件中'+below+'件',p:binomUpper(drift.length,below,.5),pOpp:binomUpper(drift.length,drift.length-below,.5),few:tooFewSign(drift.length)})}
   const pairs=rows.filter(x=>x.first&&x.final);
@@ -104,7 +99,7 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   const J=k=>hyp.find(h=>h.key===k);
   // ── 計画（目標とKPI）
   const kpi=[
-    {name:'的中率',plan:n?pct(sum(rows,x=>x.P)/n)+'（理論）・予想'+pct(sum(rows,x=>x.Pq??x.P)/n):'—',actual:n?pct(hits/n)+'（'+hits+'/'+n+'R）':'—',check:J('hit:全体')?'【'+J('hit:全体').judge.v+'】'+hc.text:hc.text},
+    {name:'的中率',plan:n?pct(sum(rows,x=>x.P)/n)+'（理論）・予想'+pct(sum(rows,x=>x.Pq??x.P)/n):'—',actual:n?pct(hits/n)+' （'+hits+'/'+n+'R）':'—',check:J('hit')?'【'+J('hit').judge.v+'】'+hc.text:hc.text},
     {name:'回収率',plan:stake?pct(plan/stake)+'（理論）':'—',actual:stake?pct(back/stake):'—',
       check:n?'差 '+yenS(back-plan)+'＝的中のずれ '+yenS(luck)+'・オッズの下がり '+yenS(drop):'—'},
     {name:'取りガミ',plan:'0回',actual:gami+'回',check:gami?'取りガミ防止の見込みを検証します':'○'},
@@ -118,16 +113,14 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   if(lossCheck)kpi.push(lossCheck);
   // ── 評価：日ごと（計画と実績）と、原因の内訳（円）
   const days=[...new Set(rows.map(x=>x.date))].sort().map(date=>{const a=rows.filter(x=>x.date===date);
-    const t=TYPES3.map(type=>({type,v:sum(a.filter(x=>x.type===type),x=>x.luck)})).sort((p,q)=>p.v-q.v)[0];
-    const parts=[{name:'的中のずれ（'+t.type+'）',v:t.v},{name:'オッズの下がり',v:sum(a,x=>x.drop)}].sort((p,q)=>p.v-q.v);
+    const parts=[{name:'的中のずれ',v:sum(a,x=>x.luck)},{name:'オッズの下がり',v:sum(a,x=>x.drop)}].sort((p,q)=>p.v-q.v);
     return {date,n:a.length,hits:a.filter(x=>x.hit).length,planHits:sum(a,x=>x.P),stake:sum(a,x=>x.stake),back:sum(a,x=>x.back),plan:sum(a,x=>x.plan),
       cause:parts[0].v<0?parts[0].name+' '+yenS(parts[0].v):'計画どおり以上'}});
   // 日ごとの差は件数が少なく、ほとんどが偶然と区別できない。原因の判定は下の「検証の判定」で行う。
-  const causes=[...typeRows.map(t=>({name:'的中のずれ・'+t.type,yen:t.luck,key:'band',type:t.type,judge:J('hit:'+t.type)?.judge})),{name:'オッズの下がり',yen:drop,key:'gami',judge:J('drop')?.judge}];
+  const causes=[{name:'的中のずれ',yen:luck,key:'band',judge:J('hit')?.judge},{name:'オッズの下がり',yen:drop,key:'gami',judge:J('drop')?.judge}];
   // ── 改善：差の大きさ（円）ではなく、証拠の強さ（検定のp値）で優先を決める。偶然と区別できない差は原因と呼ばない。
   const strength=h=>h&&!h.few&&h.p<level?-Math.log10(Math.max(h.p,1e-12)):0;
-  const worst=[...typeRows].filter(t=>J('hit:'+t.type)).sort((a,b)=>J('hit:'+a.type).p-J('hit:'+b.type).p)[0];
-  const ws=worst?strength(J('hit:'+worst.type)):0;
+  const ws=J('hit')?strength(J('hit')):0;
   const focus={basis:1+strength(J('fav')),gami:1+strength(J('drop'))+Math.min(gami,3),bands:1+ws,tau:1,pts:1+ws,rank:1+strength(J('long')),type:1+strength(J('k_fav'))+strength(J('k_more')),bandBy:1+strength(J('k_fav')),buyBand:1+strength(J('fav'))+ws};
   const actions=[];
   const dj=J('drop');
@@ -135,11 +128,11 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
     (dj&&dj.judge.v!=='追加調査'?'根拠：的中組の払戻は予想時のオッズより下がる傾向（'+dj.n+'、'+pText(dj.p)+'）。':'')+'直前に貼る効果そのものは、貼り直したレースで確かめます。'});
   if(pendingLate)actions.push({who:'使う人',text:'締切を過ぎたレースの結果表を貼る（'+pendingLate+'R）。評価と学習に使います。'});
   if(dj&&dj.p<level||gami)actions.push({who:'システム',text:'取りガミ防止の見込み（締切までのオッズの下がり）を優先して検証'});
-  {const h=J('k_fav');if(h&&h.p<level)actions.push({who:'システム',text:'「標準」「荒れ」と分けたレースで、堅め寄りの結果が理論より多い【'+h.judge.v+'】。区分の決め方と帯の決め方の案を優先して検証'})}
-  if(worst){const h=J('hit:'+worst.type);
-    actions.push(h.p<level?{who:'システム',text:'「'+worst.type+'」の的中が理論より少ない【'+h.judge.v+'】。帯の境目と、自信度ごとの点数を優先して検証'}
-      :{who:'システム',text:'区分ごとの差は偶然と区別できない（最も小さいp：'+worst.type+' '+pText(h.p)+'）。方式は変えず、検証を続ける'})}
-  const act=[...adoptions.slice(-3).reverse().map(a=>'採用：'+a.change),...trials.map(t=>'検証中：'+t.change+'（新しい結果 '+(t.progress||0)+'R）')];
+  {const h=J('k_fav');if(h&&h.p<level)actions.push({who:'システム',text:'「荒れ」と見たレースで、人気どおりの結果が理論より多い【'+h.judge.v+'】。見立ての決め方の案を優先して検証'})}
+  if(J('hit')){const h=J('hit');
+    actions.push(h.p<level?{who:'システム',text:'的中が理論より少ない【'+h.judge.v+'】。買う組の選び方と点数を優先して検証'}
+      :{who:'システム',text:'的中の少なさは、偶然と区別できない（'+pText(h.p)+'）。方式は変えず、検証を続ける'})}
+  const act=[...adoptions.slice(-3).reverse().map(a=>'採用：'+a.change),...trials.map(t=>'検証中：'+brief(t.change)+'（新しい結果 '+(t.progress||0)+'R）')];
   return {plan:kpi,actions,hyp:hyp.map(h=>({key:h.key,text:h.text,n:h.n,p:h.p,v:h.judge.v,why:h.judge.why})),do:{settled:n,stake,back,repaste:rows.filter(x=>x.repaste).length},
-    check:{days,types:typeRows,causes,totals:{n,stake,plan,back,luck,drop,hits,planHits:sum(rows,x=>x.P),gami},hit:hc},act,focus};
+    check:{days,causes,totals:{n,stake,plan,back,luck,drop,hits,planHits:sum(rows,x=>x.P),gami},hit:hc},act,focus};
 }

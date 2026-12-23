@@ -8,7 +8,6 @@ const roi=x=>x.stake?pct(x.back/x.stake):'—';
 const per100=x=>x?.stake?100*x.back/x.stake:NaN; // 100円あたりの戻り（円）
 const day=id=>String(id).split('|')[0],short=d=>+d.slice(5,7)+'/'+ +d.slice(8,10);
 const raceName=id=>{const [d,v,r]=String(id).split('|');return short(d)+' '+v+r+'R'};
-const BAND={荒れ:'穴',標準:'中穴',堅め:'本命'};
 const daysAgo=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')-n*864e5).toISOString().slice(0,10);
 
 export function seiseki(m,{S,render}){
@@ -20,6 +19,8 @@ export function seiseki(m,{S,render}){
   const last=S.races.filter(v=>v.source==='v5'&&v.tickets.length&&['的中','不的中'].includes(v.status)).sort((a,b)=>(closeAt(a)??Date.parse(a.at))-(closeAt(b)??Date.parse(b.at))).slice(-30),hits=last.filter(v=>v.status==='的中').length;
   add(s,add(el('p','told'),el('b',null,'当たりは'+oneIn(L.hit/L.n)),el('span',null,num(L.n)+'レースで'+num(L.hit)+'回')));
   if(last.length>=5)s.append(strip(last.map(v=>v.status==='的中')),add(el('div','strip-foot'),legend([['hit','当たり'],['miss','外れ']]),el('span',null,'直近'+last.length+'レースで'+hits+'回（右が新しい）')));
+  // 前の買い方（人気の組も買っていた）の当たりも入っているので、今の買い方の目安を添える（6.23.0）
+  const hope=S.anaCompare?.hope;if(hope?.n>=10&&hope.p>0)s.append(el('p','note','いまは穴と大穴だけを買うので、当たるのは'+oneIn(hope.p)+'くらいが目安です。外れが続くのはふつうのことです。'));
 
   money(m,S,render);
 
@@ -30,16 +31,13 @@ export function seiseki(m,{S,render}){
       {how:'100円あたり、いくら戻ったか（円）です。',keys:[['goal','100円（元どおり）'],['up','元を取れた日']]}));
     p.append(box);fold(p,'s-days','表で見る',{lazy:b=>b.append(table(['日','当たり','回収率','収支'],[...D].reverse().map(x=>[short(x.date),x.hit+'／'+x.n,roi(x),cash(x.net)]),{num:[1,2,3]}))})}
 
-  // 買う組の見比べ（6.15.0）：買うのは区分どおり。ほかの組ならどうだったかを、購入とは別の試算で見せる
-  const B=S.bandCompare;
-  if(B?.rows?.some(x=>x.all.n)){const n=Math.max(...B.rows.map(x=>x.all.n)),ex=Math.max(...B.rows.map(x=>x.exp?.n||0)),luck=x=>x.exp?.stake?100*x.exp.ev/x.exp.stake:NaN,p=panel(section(m,'買う組の見比べ'));
-    p.append(add(el('div','pad16'),zu(ex>=10?'運を除いた見込みは、'+B.rows.map(x=>BAND[x.band]+Math.round(luck(x))+'円').join('・'):'同じレースを、別の組で買っていたら',
-      bars(B.rows.map(x=>({name:BAND[x.band],sub:x.band===B.own?'いま買っている組':'',now:x.band===B.own,value:per100(x.all),pin:luck(x)})),{goal:100}),
-      {how:'「荒れ」のレースで100円買うと、いくら戻るか。同じ点数を、別の組で買った場合と比べます。',keys:[['s1','これまでの実際'],...(ex?[['pin','運を除いた見込み']]:[]),['goal','100円（元どおり）']]}),
-      el('p','note','実際の戻りは、当たりが少ないうちは運で大きく動きます。')));
-    fold(p,'s-band','表で見る',{lazy:b=>b.append(table(['買う組','当たり','回収率',...(ex?['見込み']:[])],B.rows.map(x=>[BAND[x.band],x.all.hit+'／'+x.all.n,roi(x.all),...(ex?[x.exp.stake?pct(x.exp.ev/x.exp.stake,0):'—']:[])]),{num:[1,2,3]}),
-      el('p','note','これまでの'+n+'レースに、同じ点数で当てはめた試算です。'+(ex?'見込みは、締切後のオッズがある'+ex+'レースで、当たり外れの運を除いて計算した回収率です。':'')),
-      B.rows.some(x=>x.since.n)?el('p','note','区分どおりに買い始めたVer.6.15からの'+Math.max(...B.rows.map(x=>x.since.n))+'レースでは、当たりは'+B.rows.map(x=>BAND[x.band]+x.since.hit+'回').join('・')+'です。'):'')})}
+  // 穴と大穴（6.23.0。買う組の見比べ（穴・中穴・本命）と入れ替えた）：今の買い方で選ぶ組が、どちらでどれだけ戻るか
+  const A=S.anaCompare;
+  if(A?.rows?.some(x=>x.pts)){const luck=x=>x.exp?.pts?x.exp.ev/x.exp.pts:NaN,ok=A.rows.every(x=>!x.pts||x.exp.pts>=20),ex=A.rows.reduce((a,x)=>a+x.exp.pts,0),p=panel(section(m,'穴と大穴'));
+    p.append(add(el('div','pad16'),zu(ok&&ex?'運を除いた見込みは、'+A.rows.filter(x=>x.exp.pts).map(x=>x.name+Math.round(luck(x))+'円').join('・'):'今の買い方で選ぶ組の、戻り',
+      bars(A.rows.map(x=>({name:x.name,sub:x.pts?num(x.pts)+'点で当たり'+x.hit:'',value:x.pts?per100(x):NaN,pin:luck(x)})),{goal:100}),
+      {how:'今の買い方を、これまでの荒れのレース（'+num(A.races)+'レース）に当てはめて、100円買うといくら戻るか。',keys:[['s1','これまでの実際'],...(ex?[['pin','運を除いた見込み']]:[]),['goal','100円（元どおり）']]}),
+      el('p','note','穴や大穴は当たりが少ないので、実際の戻りは運で大きく動きます。見込みは、締切後のオッズから計算した、当たり外れの運を除いた値です（'+num(ex)+'点）。')))}
 
   // 選び方の見比べ（6.17.0）：同じ穴の組の中で、見込みの高い順（今）と来やすい順（前）
   const C=S.rankCompare;
@@ -56,7 +54,7 @@ export function seiseki(m,{S,render}){
 
   const more=panel(section(m,'くわしい成績'));
   fold(more,'s-ahead','これからの見通し',{lazy:b=>ahead(b,S)});
-  fold(more,'s-split','見立て・自信度で分ける',{lazy:b=>split(b,S)});
+  fold(more,'s-split','自信度で分ける',{lazy:b=>split(b,S)});
   if(S.bySource?.length)fold(more,'s-src','取り込み方で分ける',{lazy:b=>{
     b.append(table(['取り込み','当たり','回収率','収支'],S.bySource.map(x=>[x.src,x.hit+'／'+x.n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),el('p','note','自動取得は締切5分前のオッズ、貼り付けは貼った時刻のオッズで選びます。'));
     const c=S.crossChecks;if(c?.n)b.append(el('p','note','同じレースを両方で取り込んだ'+c.n+'件のうち、出走表の値が一致したのは'+c.same+'件です。'))}});
@@ -96,14 +94,13 @@ function ahead(b,S){
   if(R?.n)b.append(el('p',null,'今の方式で'+R.n+'レースを予想し直すと、回収率'+pct(R.stake?R.back/R.stake:0)+(R.ci?'（運の幅 '+pct(R.ci[0],0)+'〜'+pct(R.ci[1],0)+'）':'')+'。'));
   if(K?.tickets)b.append(el('h4',null,'賭け金を増やす根拠'),el('p',null,'直近の買い目'+K.tickets+'点のうち、期待値が元の金額を超えるのは'+K.plus+'点（平均'+K.mean.toFixed(2)+'倍）。'+(K.plus?'':'超える買い目が無いので、賭け金を増やす根拠はありません。')));
 }
-// 見立て（区分）と自信度で分けて、「10回に何回当たったか」と「100円がいくらになったか」を見せる
+// 自信度で分けて、「10回に何回当たったか」と「100円がいくらになったか」を見せる（荒れのレースだけ。6.23.0）
 function split(b,S){
-  const part=(title,rows)=>{const A=rows.filter(x=>x.n),solid=A.filter(x=>x.n>=10),top=(f)=>solid.length?solid.reduce((a,x)=>f(x)>f(a)?x:a):null,h=top(x=>x.hit/x.n),r=top(per100);if(!A.length)return;
+  const part=rows=>{const A=rows.filter(x=>x.n),solid=A.filter(x=>x.n>=10),top=(f)=>solid.length?solid.reduce((a,x)=>f(x)>f(a)?x:a):null,h=top(x=>x.hit/x.n),r=top(per100);if(!A.length)return;
     const list=el('div','rates');for(const x of rows)list.append(add(el('p'),el('b',null,x.name),x.n?dots(x.hit/x.n):el('span'),el('b','r',x.n?(10*x.hit/x.n).toFixed(1)+'回':'まだ'),el('small','r',x.n?x.hit+'／'+x.n:'')));
-    b.append(el('h4',null,title),zu(h?'いちばん当たるのは「'+h.name+'」':'当たりやすさ',list,{how:'10回買うと、何回当たるか。右の小さい数字は、当たり／レースです。'}),
+    b.append(zu(h?'いちばん当たるのは「'+h.name+'」':'当たりやすさ',list,{how:'10回買うと、何回当たるか。右の小さい数字は、当たり／レースです。'}),
       zu(r?'いちばん戻るのは「'+r.name+'」で、100円が'+Math.round(per100(r))+'円に':'100円あたりの戻り',bars(rows.map(x=>({name:x.name,value:x.n?per100(x):NaN})),{goal:100}),{keys:[['goal','100円（元どおり）']]}))};
-  part('見立てごと',Object.entries(S.stats.byType).map(([name,x])=>({name,...x})));
-  part('自信度ごと',S.stats.byStar.map(x=>({name:'★'+x.s,...x})));
+  part(S.stats.byStar.map(x=>({name:'★'+x.s,...x})));
   b.append(el('p','note','自信度★の元は「'+(S.learning?.pol?.starBasis||'期待値')+'」です。件数が少ない所は、運で大きく動きます。'));
 }
 function compare(b,S){
