@@ -26,6 +26,13 @@ export const policyDefaults=Object.freeze({
   //  前は区分の境目（typeQ の 2/3。いま約14倍）と同じだった。穴の組としては高すぎて、当たりが少なかった。0.55＝いま約10倍。
   //  区分（どのレースを荒れと見るか）と、荒れたかどうかの判定は、今までどおり typeQ で決める。学習のループが新しい結果で直す
   anaQ:.55,
+  // 大穴とみなす境目（6.25.0）：過去の払戻の、下から何割の所か。.9＝上位10％（いま約45倍）
+  bigQ:.9,
+  // 大穴の1点（6.25.0。利用者の指示「穴、大穴専用って伝えてますよね？」）：いちばん来やすい大穴の、100円あたりの見込みがこの倍率以上なら、必ず1点入れる。
+  //  6.24.0で来やすい順にしたら、大穴がほとんど選ばれなくなっていた。0＝分けない（6.24.0まで）。穴・大穴専用は利用者の運用なので、学習のループは動かさない
+  bigMin:.6,
+  // 2点目からの条件（6.25.0。利用者の指示「いつも2点予想はおかしい」）：来る見込みがこの割合以上の穴だけを足す。来やすい穴が多いレースは3点、少ないレースは1点になる。0＝いつも上限まで
+  addMin:.05,
   evMin:0,         // 2点目からの条件（6.18.0）：100円あたりの見込み（買うための確率×オッズ×締切までの下がり）がこの倍率以上の組だけを足す。0＝条件なし。1点目はいつも買う（見送りなし）。学習のループが動かす
   valueMax:10,     // 割安の順で選ぶときの、オッズの上の限り（帯の下の境目の何倍まで）。高すぎるオッズの組は、来やすさの見積もりが粗く、割安に見えやすいため
   // ①区分の決め方：「1番人気の配当」（いちばん低いオッズ×100円）・「混戦度」（市場の確率の散らばり）・「荒れ具合」（結果の荒れ具合の見込み）。学習のループが、区分と結果の一致で比べる。
@@ -195,13 +202,17 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
     if(!list.length)list=[...q.keys()].filter(ok).sort((a,b)=>q[b]-q[a]);
     // 割安の順のときは、帯の下の境目の valueMax 倍までの組から選ぶ（当てはまる組が無ければ帯の全部から）
     if(value&&ctx.cuts){const lo=Math.max(lo0,Math.min(...list.map(payAt))),near=list.filter(i=>payAt(i)<=lo*(pol.valueMax??10));if(near.length)list=near}
-    const W=Math.max(1,toPts(pol.ptsCap,3));let pick=list.slice(0,W);
+    const W=Math.max(1,toPts(pol.ptsCap,3));
+    // 荒れの帯：大穴は大穴だけで比べて1点（見込みが bigMin 以上のときだけ）、残りを穴から。穴が無ければ大穴の1点（6.25.0）
+    let big=null,rest=list;
+    if(t===2&&ctx.cuts&&own.length&&ctx.big!=null&&pol.bigMin>0){const B=own.filter(i=>payAt(i)>=ctx.big).sort((a,b)=>by[b]-by[a]),A=list.filter(i=>payAt(i)<ctx.big),b=B[0];if(A.length){rest=A;if(b!=null&&W>1&&q[b]*payAt(b)/100*(ctx.honest||1)>=pol.bigMin)big=b}else rest=B.slice(0,1)}
+    let pick=rest.slice(0,W-(big!=null?1:0));if(t===2&&pol.addMin>0)pick=pick.filter((i,j)=>j===0||q[i]>=pol.addMin);if(big!=null)pick.push(big);
     // 2点目からの条件（6.18.0）：見込みが evMin 倍に届かない組は足さない
     if(value&&pol.evMin>0)pick=pick.filter((i,j)=>j===0||by[i]>=pol.evMin);
     for(let k=pick.length;k>=1;k--){const g=pick.filter(i=>ctx.odds[i]*drift>k);if(g.length>=k||k===1){pick=(g.length?g:pick).slice(0,k);break}}
     const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
     return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
-      expected:Math.round(pick.reduce((s,i)=>s+q[i]*payAt(i),0)),stake:100*pick.length,candidates:list.length,drift,band,mode:'帯で来やすい順',rank:value?'割安':'来やすい'};
+      expected:Math.round(pick.reduce((s,i)=>s+q[i]*payAt(i),0)),stake:100*pick.length,candidates:list.length,drift,band,mode:'帯で来やすい順',rank:value?'割安':'来やすい',add:t===2&&pol.addMin>0?pol.addMin:undefined};
   }
   // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組（組ごとに荒れ具合は1つなので、帯は重ならない）。
   // 区分と同じ荒れ具合の組が1つも無いとき（例：堅めなのに払戻の低い組が無い）だけ、人気順の確率の帯で選ぶ。

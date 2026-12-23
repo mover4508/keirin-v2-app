@@ -166,12 +166,13 @@ test('サーバー：止まっていた間を記録する（6.12.3）',async t=>
   let S=await sum();assert.equal(S.server.stops.length,1);assert.match(S.server.stops[0].how,/スマホに止められた/);assert.ok(Math.abs(S.server.stops[0].min-60)<=1);
   assert.match(s1.out(),/約60分止まっていた/);
   assert.ok(Date.now()-Date.parse(JSON.parse(fs.readFileSync(A,'utf8')).at)<10e3,'起動したら動いている印を書く');
-  s1.c.kill('SIGTERM');await new Promise(r=>s1.c.on('exit',r));
+  s1.c.kill('SIGTERM');await new Promise(r=>s1.c.on('exit',r));assert.equal(JSON.parse(fs.readFileSync(A,'utf8')).why,'signal');
   const a=JSON.parse(fs.readFileSync(A,'utf8'));assert.equal(a.clean,true,'止めたときは「止めた」と書く');
   fs.writeFileSync(A,JSON.stringify({...a,at:ago(10)}));
   const s2=await start();t.after(()=>s2.c.kill('SIGKILL'));
-  S=await sum();assert.equal(S.server.stops.length,2);assert.match(S.server.stops[0].how,/止めた/);
-  s2.c.kill('SIGTERM');await new Promise(r=>s2.c.on('exit',r));
+  S=await sum();assert.equal(S.server.stops.length,2);assert.match(S.server.stops[0].how,/止める合図で終わった（スマホの再起動・電源切れ/);
+  // 止めた印（keirin stop）があれば、自分で止めたと分かる（6.25.0）
+  const mark=path.join(path.dirname(A),'tometa');fs.writeFileSync(mark,'');s2.c.kill('SIGTERM');await new Promise(r=>s2.c.on('exit',r));assert.equal(JSON.parse(fs.readFileSync(A,'utf8')).why,'stop');fs.rmSync(mark);
   const s3=await start();t.after(()=>s3.c.kill('SIGKILL'));
   S=await sum();assert.equal(S.server.stops.length,2,'すぐ起動し直したとき（3分以内）は数えない');
 });

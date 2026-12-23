@@ -1,6 +1,7 @@
 // 中核の部品の試験（公開されているレースのページだけを使う。個人の記録は使わない）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {world} from './world.mjs';
 import fs from 'node:fs';
 import {splitPages,readRace} from '../core/paste.mjs';
 import {readCard} from '../core/card.mjs';
@@ -796,18 +797,32 @@ test('6.8.1：荒れ見込みの較正は順位を変えない（ロジスティ
 });
 test('帯で来やすい順（6.13.0・6.15.0）：荒れの区分は荒れの配当の組から来やすい順に、点数の上限まで。取りガミ防止は守る。学習のループは帯の決まりの中の選び方だけを行き来する',()=>{
   assert.equal(policyDefaults.pickMode,'帯で来やすい順');assert.equal(policyDefaults.ptsCap,3);assert.equal(policyDefaults.rankBasis,'予想');assert.equal(policyDefaults.buyBand.荒れ,'荒れ');
-  let banded=0;
+  let banded=0;const base={...policyDefaults,addMin:0,bigMin:0};
   for(let i=0;i<30;i++){const r=fake(i,7),ctx0=context(r,null),q=ctx0.pm.map((p,j)=>p*(1+.5*Math.sin(i+j)));const s=q.reduce((a,b)=>a+b,0);for(let j=0;j<q.length;j++)q[j]/=s;
     const pays=ctx0.odds.filter(o=>o<9999).map(o=>o*100).sort((a,b)=>a-b),ctx={...ctx0,cuts:[pays[Math.floor(pays.length/3)],pays[Math.floor(2*pays.length/3)]],dmed:1};
-    const d=decide(ctx,q,'荒れ',policyDefaults,1,3);assert.equal(d.mode,'帯で来やすい順');assert.equal(d.band,'荒れ');assert.ok(d.tickets.length>=1&&d.tickets.length<=3);
+    const d=decide(ctx,q,'荒れ',base,1,3);assert.equal(d.mode,'帯で来やすい順');assert.equal(d.band,'荒れ');assert.ok(d.tickets.length>=1&&d.tickets.length<=3);
     const inBand=[...q.keys()].filter(j=>ctx.odds[j]<9999&&payClass(ctx.odds[j]*100,ctx.cuts)===2).sort((a,b)=>q[b]-q[a]);
     if(inBand.length>=3){banded++;assert.deepEqual(d.tickets.map(t=>t.k),inBand.slice(0,3).map(j=>ctx.keys[j]),'荒れの配当の組の中で来やすい順')}
     for(const t of d.tickets)assert.ok(t.odds*1>d.tickets.length,'取りガミ防止');
     // 穴とみなす境目（6.24.0）：荒れの境目より低ければ、その間の組も買う。ほかの帯の選び方は変わらない
-    const ana=pays[Math.floor(.55*pays.length)],e=decide({...ctx,ana},q,'荒れ',policyDefaults,1,3),wide=[...q.keys()].filter(j=>ctx.odds[j]<9999&&ctx.odds[j]*100>=ana).sort((a,b)=>q[b]-q[a]);assert.deepEqual(e.tickets.map(t=>t.k),wide.slice(0,3).map(j=>ctx.keys[j]));
-    assert.deepEqual(decide({...ctx,ana},q,'標準',{...policyDefaults,buyTypes:['標準']},1,3).tickets,decide(ctx,q,'標準',{...policyDefaults,buyTypes:['標準']},1,3).tickets)}
+    const ana=pays[Math.floor(.55*pays.length)],e=decide({...ctx,ana},q,'荒れ',base,1,3),wide=[...q.keys()].filter(j=>ctx.odds[j]<9999&&ctx.odds[j]*100>=ana).sort((a,b)=>q[b]-q[a]);assert.deepEqual(e.tickets.map(t=>t.k),wide.slice(0,3).map(j=>ctx.keys[j]));
+    assert.deepEqual(decide({...ctx,ana},q,'標準',{...base,buyTypes:['標準']},1,3).tickets,decide(ctx,q,'標準',{...base,buyTypes:['標準']},1,3).tickets)}
   assert.ok(banded>20);
   assert.deepEqual(policyMoves(policyDefaults).filter(m=>/^pick\./.test(m.id)).map(m=>m.value.pickMode),['帯']);
+});
+test('点数はレースごとに1〜3点・大穴も買う（6.25.0）：来る見込みの足りない穴は足さない。見込みの良い大穴があれば、必ず1点入れる',()=>{
+  // 穴＝10倍以上、大穴＝45倍以上
+  const keys=['1-2-3','1-2-4','1-2-5','1-3-4','1-3-5','2-3-4'],odds=[5,12,15,20,50,90],base={keys,odds,pm:odds.map(o=>.75/o),cum:odds.map(()=>.9),cuts:[430,1400],ana:900,big:4500,dmed:1};
+  const go=(q,ch)=>decide(base,Float64Array.from(q),'荒れ',withPolicyDefaults(ch||{}),1,3),k=d=>d.tickets.map(t=>t.k);
+  assert.deepEqual(k(go([.2,.08,.07,.06,.005,.003])),['1-2-4','1-2-5','1-3-4'],'来やすい穴が3つなら3点');
+  assert.deepEqual(k(go([.2,.08,.07,.03,.005,.003])),['1-2-4','1-2-5'],'2つなら2点');assert.deepEqual(k(go([.2,.04,.03,.03,.005,.003])),['1-2-4'],'1つも無くても、1点は買う（見送りなし）');
+  assert.deepEqual(k(go([.2,.08,.07,.06,.013,.003])),['1-2-4','1-2-5','1-3-5'],'見込み65円の大穴があれば、3点のうち1点にする');assert.deepEqual(k(go([.2,.04,.03,.03,.013,.003])),['1-2-4','1-3-5']);
+  assert.deepEqual(k(go([.2,.08,.07,.06,.013,.003],{bigMin:0})),['1-2-4','1-2-5','1-3-4']);assert.equal(go([.2,.08,.07,.06,.013,.003]).add,.05);
+  assert.deepEqual(k(decide({...base,ana:4000},Float64Array.from([.2,.08,.07,.06,.013,.003]),'荒れ',withPolicyDefaults({}),1,3)),['1-3-5'],'穴が無ければ、大穴を1点');
+  // 作り物の世界で：点数がばらける。大穴も入る。並行記録や学習の再現（policyOutcome）も同じ答え
+  const s=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2027-01-01T00:00:00Z'});s.append('import',{from:'試験',races:world(200,{seed:23})});s.rebuild();
+  const n=[0,0,0];let big=0;const o=s.outcome(s.pol);for(const [id,d] of s.brain.derived){if(!d.decision?.stake)continue;n[d.decision.tickets.length-1]++;assert.equal(o.get(id).tk,k(d.decision).join(' '));if(d.big)for(const t of d.decision.tickets){const i=d.lite.keys.indexOf(t.k);if(100*(d.lite.oc?d.lite.oc[i]:d.lite.odds[i]*(d.lite.dmed||1))>=d.big)big++}}
+  assert.ok(n.every(x=>x>0),'1点・2点・3点のどれもある '+n);assert.ok(big>0,'大穴も買う');
 });
 test('取りガミ防止の見込み幅は25％（6.8.3）。オッズが4割まで下がっても、取りガミにならない組だけを買う',()=>{
   assert.equal(policyDefaults.gamiQ,.25);assert.equal(withPolicyDefaults({gamiPick:'最大'}).gamiPick,undefined,'使わなくなった変数は受け取らない');
