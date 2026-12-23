@@ -57,12 +57,18 @@ function alerts(m){
   // 予想に差しさわることだけを上に出す（抜けを補っている途中などは、設定と自己分析に出す）
   if(!auto())return;const F=S.fetch,H=S.health,sp=S.server?.stops?.[0],t=now(),put=x=>m.append(el('p','msg due',x));
   if(F.pausedUntil&&Date.parse(F.pausedUntil)>t)put(F.rest?F.site+'が保守中です'+(F.rest.to?'（'+(F.rest.from||'')+'〜'+F.rest.to+'）':'')+'。'+hm(F.pausedUntil)+'に、自動で再開します。':'自動取得は'+hm(F.pausedUntil)+'まで休んでいます。');
+  // 中止（6.26.1）：全部の場が中止の日は、上の図で大きく伝える
+  if(F.off&&!F.off.all){const V=F.off.venues,w=V.filter(x=>x.whole),p=V.filter(x=>!x.whole);
+    put([w.length?w.map(x=>x.name).join('・')+'は、今日は中止です':'',...p.map(x=>x.name+'は、'+x.n+'レースが中止です')].filter(Boolean).join('。')+'。')}
+  if(gone(S).some(v=>v.tickets.length))put('中止になったレースの買い目は無効です。買った車券は返還されます。');
   for(const x of F.trouble||[])put(x);
   if(H?.ng?.length&&!H.left)put('自動取得で抜けている項目があります：'+H.ng.join('・')+'。');
   if(sp&&t-Date.parse(sp.to)<6*3600e3)put(hm(sp.from)+'から'+hm(sp.to)+'まで、サーバーが止まっていました（'+sp.how+'）。この間は、予想と締切5分前の決め直しができていません。'+(S.server.watch&&!S.server.watch.on?'「設定」の「止められても、自動で起動し直すようにする」を済ませると、自動で戻ります。':''));
 }
 
 // ── 予想
+// 予想した後に中止になったレース（6.26.1）。買い目を出さない。結果のページで「返還」と記録するまでの間
+const gone=S=>{const I=S.fetch?.off?.races||[];return I.length?S.pending.filter(v=>I.includes(v.id)):[]};
 const byClose=(a,b)=>(closeAt(a)??Infinity)-(closeAt(b)??Infinity)||a.round-b.round;
 function hero(m,v){
   const s=section(m,v?'次に買うレース':'次の予想'),F=S.fetch;s.classList.add('hero');dial=null;
@@ -80,6 +86,7 @@ function hero(m,v){
     if(F){s.append(button('自動取得を入れる',b=>work(b,'入れています…',async()=>{const r=await api.fetchSet({enabled:true});take(r.summary);render();toast('自動取得を入れました')}),'main wide'),el('p','note','入れると、出走表・オッズ・結果を自動で取り、買うレースがここに出ます。'))}
     return}
   const N=F.nextFirst;
+  if(F.off?.all){const V=F.off.venues;say('今日のレースは','すべて中止',V.length?V.length+'場・'+F.off.n+'レースとも開催なし':'どの場も開催なし');s.append(el('p','note center','次に開催がある日は、自動で予想を始めます。'));return}
   if(N)say('次の予想は',hm(N.at),N.race+'から（残り'+N.left+'レース）');
   else if(F.today?.races)say('今日の予想は','終わりました','あすも自動で始まります');
   else say('今日のレースを','調べています','しばらくお待ちください');
@@ -105,7 +112,7 @@ function yoso(m){
   if(!auto())m.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして、ここに貼ってください。'));
   lastMessage(m);
   if(last?.kind==='予想')for(const it of last.items)if(it.state==='予想'||it.state==='更新'){const s=section(m,'いま予想したレース');add(panel(s,'pad'),el('h3',null,nameOf(it.race)),detail(it.race,S,now(),{open:true}))}
-  const t=now(),buys=S.pending.filter(v=>v.tickets.length).sort(byClose),up=buys.filter(v=>stillOpen(v,t)),wait=buys.filter(v=>!stillOpen(v,t));
+  const t=now(),off=new Set(gone(S).map(v=>v.id)),buys=S.pending.filter(v=>v.tickets.length&&!off.has(v.id)).sort(byClose),up=buys.filter(v=>stillOpen(v,t)),wait=buys.filter(v=>!stillOpen(v,t));
   hero(m,up[0]);
   if(up.length>1){const p=panel(section(m,'そのあとに買うレース',{aside:(up.length-1)+'レース'}));for(const v of up.slice(1))raceRow(p,v,S,t)}
   today(m);
