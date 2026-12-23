@@ -53,7 +53,7 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
     ['見立て',v.type==='荒れ'?add(el('span'),kubun('荒れ'),are):v.outOfScope?'荒れそうにない'+are:null],
     ['並び',v.source!=='v5'?null:v.lines?lineup(v.lines):v.status==='結果待ち'?'まだ発表されていません':null],
     ['結果',v.resultAna&&v.type==='荒れ'?(v.resultAna==='荒れず'?'荒れませんでした（見立てと違う）':v.resultAna==='荒れる手前の穴'?'穴の組でしたが、荒れるほどではありませんでした':'荒れました：'+v.resultAna+'（見立てどおり）'):null],
-    ['選び方',v.tickets.length&&v.rank?(v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':'穴の組の中で、来やすい順'):null],
+    ['選び方',v.tickets.length&&v.rank?(v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':'穴の組の中で、来やすい順'+(v.add?'。2点目からは、来る見込みが約'+Math.round(1/v.add)+'回に1回より高い組だけ':'')+(v.add&&v.tickets.some(t=>t.kind==='大穴')?'。見込みの良い大穴も1点':'')):null],
     ['天気',v.weather?.sky?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+'（予報）':null],
     ['欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
     ['オッズ',v.source==='v5'&&v.before!=null?(v.before>=0?'締切の'+v.before+'分前の値':'締切のあとの値（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):null]]));

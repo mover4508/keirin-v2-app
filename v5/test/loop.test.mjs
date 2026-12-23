@@ -16,7 +16,7 @@ System.guard=true; // 出来事の中身を書き換えようとしたら止ま�
 
 const T0='2026-12-06T00:00:00Z',make=(races,at=T0)=>{const c={now:at},s=new System(emptyState(at),{now:()=>c.now});if(races?.length)s.append('import',{from:'試験',races});s.rebuild();s.clock=c;return s};
 // 学習のループの動きを見る試験は、割安な順が本当に良い作り物の世界で行う。買い方は6.23.0の形から始め、当たりを減らさない決まり（6.24.0）は切る（別の試験で見る）
-const OLD={rankBasis:'割安',ptsCap:2,anaQ:2/3},old=races=>{const s=make(races);s.append('adopt',{kind:'policy',value:{...s.pol,...OLD},change:'試験の初めの値'});s.rebuild();s.state.loop.params=loopParams({...s.state.loop.params,hitKeep:0});return s};
+const OLD={rankBasis:'割安',ptsCap:2,anaQ:2/3,addMin:0,bigMin:0},old=races=>{const s=make(races);s.append('adopt',{kind:'policy',value:{...s.pol,...OLD},change:'試験の初めの値'});s.rebuild();s.state.loop.params=loopParams({...s.state.loop.params,hitKeep:0});return s};
 const add=(s,races)=>{s.append('import',{from:'試験',races});s.rebuild();s.clock.now=races.at(-1).close};
 // 調べ終わったことにする種類（見込みの案は、only が無ければいつも済みにする）
 const skip=(s,...kinds)=>{const S=s.state.loop.scan||(s.state.loop.scan={});for(const k of new Set([...kinds,'buy']))S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}}};
@@ -35,8 +35,8 @@ test('案の一覧：変数を1つだけ動かした案が、もれなく・重�
   assert.ok(!M.some(m=>/^comb/.test(m.id)||canonical(m.value.comb)!==canonical(comb({}))));for(const k of Object.keys(comb({})))assert.ok(K.some(m=>canonical(m.value[k])!==canonical(comb({})[k])),k);
   // 買い方のすべての変数（1点100円・買う区分・買う帯のほか）
   const moved=new Set(P.flatMap(m=>Object.keys(m.value).filter(k=>canonical(m.value[k])!==canonical(withPolicyDefaults({})[k]))));
-  const fixed=new Set(['buyTypes','buyBand','starInit']);for(const k of Object.keys(policyDefaults))if(!fixed.has(k))assert.ok(moved.has(k),k+'：ループが動かす');
-  for(const k of ['buyTypes','buyBand'])assert.ok(!moved.has(k),k+'：利用者の運用なので動かさない');
+  const fixed=new Set(['buyTypes','buyBand','starInit','bigMin']);for(const k of Object.keys(policyDefaults))if(!fixed.has(k))assert.ok(moved.has(k),k+'：ループが動かす');
+  for(const k of ['buyTypes','buyBand','bigMin'])assert.ok(!moved.has(k),k+'：利用者の運用なので動かさない');
 });
 test('案の一覧：でたらめに300手進めても、値は意味のある範囲に収まる（見送りなし・割合は0〜1・整数は1以上）',()=>{
   const r=rng(7);let p=withPolicyDefaults({}),c=withDefaults({});
@@ -49,7 +49,7 @@ test('案の一覧：でたらめに300手進めても、値は意味のある�
 });
 test('2点目からの条件（evMin）：割安の順で、見込みが届かない組は足さない。1点目はいつも買う',()=>{
   const ctx={keys:['1-2-3','1-2-4','1-2-5','1-3-4'],odds:[20,30,40,50],pm:Float64Array.from([.04,.03,.02,.01]),cum:Float64Array.from([0,.04,.07,.09]),cuts:[500,1500],dmed:1,p3:Float64Array.from([.05,.02,.02,.01])},q=Float64Array.from([.055,.031,.022,.008]);
-  const pick=ch=>decide(ctx,q,'荒れ',withPolicyDefaults({ptsCap:3,rankBasis:'割安',...ch}),1,3).tickets.map(t=>t.k);
+  const pick=ch=>decide(ctx,q,'荒れ',withPolicyDefaults({ptsCap:3,rankBasis:'割安',addMin:0,...ch}),1,3).tickets.map(t=>t.k);
   assert.deepEqual(pick({}),['1-2-3','1-2-4','1-2-5'],'来やすさ×オッズの高い順（1.1・0.93・0.88）');
   assert.deepEqual(pick({evMin:.9}),['1-2-3','1-2-4']);assert.deepEqual(pick({evMin:1}),['1-2-3']);assert.deepEqual(pick({evMin:2}),['1-2-3'],'見送りなし');
 });

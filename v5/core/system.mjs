@@ -23,7 +23,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.24.0';
+export const VERSION='6.25.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -95,7 +95,9 @@ export const stepsFor=n=>{const out=new Set();for(let s=20;s<=n;s*=5){const k=Ma
 const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data:ev.data}));
 
 // 版の更新で変えた既定（後検証に登録する）
-const DEFAULT_CHANGES=[{id:'6.24.0',key:'anaQ',prev:2/3,short:'穴とみなす境目：約14倍 → 約10倍',
+const DEFAULT_CHANGES=[{id:'6.25.0',key:'addMin',prev:0,short:'1レースの点数：いつも上限まで → 来やすい穴の数で1〜3点',
+  change:'2点目からの条件の既定の変更（Ver.6.25.0）：条件なし（いつも上限まで）→来る見込みが5％以上の穴だけを足す。利用者の指示「いつも2点予想はおかしい」'},
+  {id:'6.24.0',key:'anaQ',prev:2/3,short:'穴とみなす境目：約14倍 → 約10倍',
   change:'穴とみなす境目の既定の変更（Ver.6.24.0）：過去の払戻の下から67％（約14倍）→55％（約10倍）。利用者の指示「買ったレースを的中するように」「今までのデータを活かして」。荒れの151Rの再現で、並べ方・点数の変更と合わせて的中7→27'},
   {id:'6.24.0-並べ方',key:'rankBasis',prev:'割安',short:'穴の組の並べ方：割安な順 → 来やすい順',
   change:'穴の組の並べ方の既定の変更（Ver.6.24.0）：100円あたりの見込みが高い順→来やすい順（当たりを増やす。見込みはほとんど変わらない）'},
@@ -132,7 +134,8 @@ export function pointsOf(L,size=100){
 }
 const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
 // 穴か大穴か（6.23.0）：払戻の見込み（円）が、同じ組（男子7車など）の過去の払戻の上位5％に入るなら大穴
-const anaOf=(pay,vt)=>vt?.yard?.o!=null&&pay>=vt.yard.o?'大穴':'穴';
+// 6.25.0：大穴の境目は、買い目の決め方と同じもの（bigQ）。前の版の予想には無いので、そのときの物差し（上位5％）で言う
+const anaOf=(pay,vt,big)=>(big??vt?.yard?.o)!=null&&pay>=(big??vt.yard.o)?'大穴':'穴';
 const freeze=o=>{if(o&&typeof o==='object'&&!Object.isFrozen(o)){Object.freeze(o);for(const v of Object.values(o))freeze(v)}return o};
 export class System{
   constructor(state,{now=()=>new Date().toISOString(),weather=async()=>null,stash=null}={}){
@@ -192,14 +195,14 @@ export class System{
     const key=this.gen+'|'+this.closed.length;if(this._ana?.key===key)return this._ana.v;
     const o=this.outcome(this.pol),D=this.brain.derived,Y=this.yard,row=name=>({name,pts:0,hit:0,stake:0,back:0,exp:{pts:0,ev:0}}),T={穴:row('穴'),大穴:row('大穴')},hope={n:0,p:0};let races=0;
     for(const [id,x] of o){if(!x.stake)continue;races++;const d=D.get(id),L=d.lite;if(Y.has(id)){hope.n++;hope.p+=Y.value(id,x.tk.split(' ')).p}
-      for(const k of x.tk.split(' ')){const i=L.keys.indexOf(k),t=T[anaOf(100*(L.oc?L.oc[i]:L.odds[i]*(L.dmed||1)),d.vt)];t.pts++;t.stake+=100;if(k===L.result.k){t.hit++;t.back+=+L.result.pay}if(Y.has(id)){t.exp.pts++;t.exp.ev+=Y.value(id,[k]).ev}}}
+      for(const k of x.tk.split(' ')){const i=L.keys.indexOf(k),t=T[anaOf(100*(L.oc?L.oc[i]:L.odds[i]*(L.dmed||1)),d.vt,d.big)];t.pts++;t.stake+=100;if(k===L.result.k){t.hit++;t.back+=+L.result.pay}if(Y.has(id)){t.exp.pts++;t.exp.ev+=Y.value(id,[k]).ev}}}
     const v={races,rows:[T.穴,T.大穴],hope:hope.n?{n:hope.n,p:hope.p/hope.n}:null};this._ana={key,v};return v;
   }
   // 買い方の見比べ（6.24.0。帯の中の選び方の見比べ（6.17.0）と入れ替えた）：今の買い方と、6.23.0までの買い方（約14倍以上を、割安な順に2点）を、荒れのレース全部に当てはめて比べる。
   //  hit・back：実際の結果。exp・p：締切後のオッズから出した、運を除いた戻りと当たり（yard.mjs。ny レース）
   buyCompare(){
     const key=this.gen+'|'+this.closed.length;if(this._buys?.key===key)return this._buys.v;
-    const Y=this.yard,rows=[['今の買い方',{}],['前の買い方',{anaQ:2/3,rankBasis:'割安',ptsCap:2}]].map(([name,ch])=>{const t={name,n:0,hit:0,stake:0,back:0,miss:0,ny:0,p:0,exp:0,ys:0};let run=0;
+    const Y=this.yard,rows=[['今の買い方',{}],['前の買い方',{anaQ:2/3,rankBasis:'割安',ptsCap:2,bigMin:0,addMin:0}]].map(([name,ch])=>{const t={name,n:0,hit:0,stake:0,back:0,miss:0,ny:0,p:0,exp:0,ys:0};let run=0;
       for(const [id,x] of this.outcome({...this.pol,...ch})){if(!x.stake)continue;t.n++;t.stake+=x.stake;t.back+=x.profit+x.stake;if(x.hit){t.hit++;run=0}else t.miss=Math.max(t.miss,++run);if(Y.has(id)){const y=Y.value(id,x.tk.split(' '));t.ny++;t.p+=y.p;t.exp+=y.ev;t.ys+=x.stake}}return t});
     const v={races:rows[0].n,rows};this._buys={key,v};return v;
   }
@@ -641,7 +644,7 @@ export class System{
     return {
       観察:race.riders.length+'車・全'+race.odds.length+'組のオッズ'+(f.votes!=null?'（票数'+f.votes.toLocaleString('ja-JP')+'票）':'')+(before!=null?'・締切'+before+'分前'+(c.basis==='推定'?'（推定）':c.basis==='前日'?'（前日の時刻から推定）':''):'')+'・天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+w.source+'）':'不明')+'・学習済み'+f.learned+'R',
       状況判断:(f.by==='荒れの見込み'?'荒れの見込み（結果が荒れ寄りになる確率）'+Math.round(100*f.value)+'% → '+(f.type==='荒れ'?'「荒れ」と見る':'荒れないと見る')+'（境目 '+Math.round(100*f.bounds[1])+'%以上、'+f.basis+'）':f.by==='1番人気の配当'?'1番人気の配当'+yenOf(f.value)+' → 区分「'+f.type+'」（境目 '+f.bounds.map(yenOf).join('・')+'、'+f.basis+'）':(f.by==='荒れ具合'?'結果の荒れ具合の見込み'+f.value.toFixed(3):'混戦度'+f.h.toFixed(3))+' → 区分「'+f.type+'」（境目 '+f.bounds.map(x=>x.toFixed(3)).join('〜')+'、'+f.basis+'）')+(f.drift!=null&&f.drift<1?'。締切までにオッズが'+f.drift.toFixed(2)+'倍まで下がる見込み（これまでの結果から）':''),
-      意思決定:f.outOfScope?'荒れそうなレースではないので、買わない（予想は記録して学習に使う）':'穴・大穴の組'+f.candidates+'組から → '+((f.rank==='割安'?'締切のオッズの見込みで、100円あたりの見込みが高い順に':f.mode==='帯'?'予想が市場の'+f.tau+'倍以上の組を':'来やすい順に')+f.tickets.length+'点'+(f.ev!=null?'（100円あたりの見込み'+Math.round(100*f.ev)+'円・自信度★'+f.stars+'）':''))+(f.drift!=null&&f.drift<1?'。取りガミ防止：オッズが'+f.drift.toFixed(2)+'倍まで下がっても、払戻が投資を上回る組だけ':''),
+      意思決定:f.outOfScope?'荒れそうなレースではないので、買わない（予想は記録して学習に使う）':'穴・大穴の組'+f.candidates+'組から → '+((f.rank==='割安'?'締切のオッズの見込みで、100円あたりの見込みが高い順に':f.mode==='帯'?'予想が市場の'+f.tau+'倍以上の組を':'来やすい順に'+(f.add?'、2点目からは来る見込み'+Math.round(1000*f.add)/10+'％以上だけ。見込みの良い大穴があれば1点。計':''))+f.tickets.length+'点'+(f.ev!=null?'（100円あたりの見込み'+Math.round(100*f.ev)+'円・自信度★'+f.stars+'）':''))+(f.drift!=null&&f.drift<1?'。取りガミ防止：オッズが'+f.drift.toFixed(2)+'倍まで下がっても、払戻が投資を上回る組だけ':''),
       実行:hm(this.now())+'に記録・投資'+f.stake+'円。締切の直前に貼り直すと最新のオッズで予想し直し、結果が出たら勝因・敗因を学習'
     };
   }
@@ -657,7 +660,7 @@ export class System{
     const {hit,back}=payOf(res,tickets);
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade,div:r.div,field:r.riders.length,source:r.source,
       close:this.closeOf(r)?.at||null,closeBasis:this.closeOf(r)?.basis||null,at:r.at,weather:r.weather,votes:d?.votes??null,
-      type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,band:f?.band??null,mode:f?.mode||null,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
+      type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,band:f?.band??null,mode:f?.mode||null,add:f?.add??null,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
       top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engineName(x.id,f.version),w:x.w}))||[],
       version:f?.version||null,outOfScope:!!f?.outOfScope,
       status:!res?'結果待ち':paid(r)?(!tickets.length?(f?.outOfScope?'購入なし':'見送り'):hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
@@ -682,9 +685,9 @@ export class System{
       if(ps.length){v.ev=ps.reduce((a,x)=>a+x.ev,0)/ps.length;v.pAny=ps.reduce((a,x)=>a+x.p,0)}}
     if(res?.kind==='normal'&&d?.cuts){const k=payClass(+res.pay,d.cuts);v.resultClass=KUBUN_RESULT[k];v.kubunHit=(v.type==='荒れ')===(k===2);v.cuts=d.cuts}
     // 穴・大穴（6.23.0）：買った組ごとの払戻の見込みと、結果の払戻。境目より低い組（前の版で買ったもの）には付けない
-    const y=(f?.vt||d?.vt)?.yard,cu=f?.cuts||d?.cuts,an=f?f.ana??cu?.[1]:d?.ana??cu?.[1];if(cu)v.anaFrom=[Math.round(an),y?.o!=null?Math.round(y.o):null];
-    if(cu&&tickets.length)v.tickets=tickets.map(t=>{const pay=100*(t.oc??t.odds*(f?.dmed??d?.dmed??1));return pay>=an?{...t,kind:anaOf(pay,{yard:y})}:t});
-    if(res?.kind==='normal'&&d?.cuts)v.resultAna=+res.pay>=d.cuts[1]?anaOf(+res.pay,d.vt):cu&&+res.pay>=an?'荒れる手前の穴':'荒れず';
+    const y=(f?.vt||d?.vt)?.yard,cu=f?.cuts||d?.cuts,an=f?f.ana??cu?.[1]:d?.ana??cu?.[1];const bg=f?f.big:d?.big;if(cu)v.anaFrom=[Math.round(an),(bg??y?.o)!=null?Math.round(bg??y.o):null];
+    if(cu&&tickets.length)v.tickets=tickets.map(t=>{const pay=100*(t.oc??t.odds*(f?.dmed??d?.dmed??1));return pay>=an?{...t,kind:anaOf(pay,{yard:y},bg)}:t});
+    if(res?.kind==='normal'&&d?.cuts)v.resultAna=+res.pay>=d.cuts[1]?anaOf(+res.pay,d.vt,bg??d.big):cu&&+res.pay>=an?'荒れる手前の穴':'荒れず';
     if(res?.kind==='normal'&&d?.review){const x=d.review[0];v.next='来た組は、人気'+x.actualRank+'位・予想'+x.actualQRank+'位。次の予想の材料にします'}
     if(r.source==='v4'&&d?.decision)v.recalc={type:d.type,tickets:d.decision.tickets.map(t=>({k:t.k,odds:t.odds})),hit:d.hit};
     return v;
@@ -728,6 +731,8 @@ export class System{
       {name:'1点の金額',value:'100円',how:'固定'},
       {name:'買うレースと組（穴・大穴専用）',value:'荒れそうなレースだけを、穴と大穴の組で買う',how:'利用者が決める（学習のループは動かさない）'},
       {name:'1レースの点数の上限',value:(P.ptsCap??3)+'点（初めの値3点＝指針Ver.6。天井なし）',how:L},
+      {name:'2点目から足す条件',value:P.addMin>0?'来る見込みが'+Math.round(1000*P.addMin)/10+'％以上の穴だけ（1〜'+(P.ptsCap??3)+'点で変わる）':'なし（いつも上限まで）',how:L},
+      {name:'大穴の1点',value:P.bigMin>0?'払戻の見込みが上位'+Math.round(100*(1-P.bigQ))+'％の組で、100円あたりの見込みが'+Math.round(100*P.bigMin)+'円以上なら入れる':'分けない',how:'穴・大穴専用（利用者の指示）。境目は'+L},
       {name:'自信度★1〜★5の点数',value:[0,1,2,3,4].map(i=>'★'+(i+1)+' '+(P.ptsMin?.[i]??1)+'〜'+(P.ptsMax?.[i]??3)).join('・')+'（下限は1点＝見送りなし。利用者の決まり）',how:L},
       {name:'買い目の選び方',value:P.pickMode==='帯'?'穴・大穴の組のうち、市場より有利な組だけ':'穴・大穴の組から、下の並べ方の順に',how:L+'（当たりを減らさずに、回収率を良くするものだけ）'},
       {name:'①「荒れ」の見分け方',value:P.typeBasis,how:L},{name:'①「荒れ」と見る境目（見込みを並べて、下からの割合）',value:f(P.typeQ[1]),how:L},{name:'①境目を決める履歴',value:P.typeWin?'直近'+P.typeWin+'R':'全部',how:L},

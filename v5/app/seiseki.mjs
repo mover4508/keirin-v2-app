@@ -37,7 +37,7 @@ export function seiseki(m,{S,render}){
     p.append(add(el('div','pad16'),zu(ok&&ex?'運を除いた見込みは、'+A.rows.filter(x=>x.exp.pts).map(x=>x.name+Math.round(luck(x))+'円').join('・'):'今の買い方で選ぶ組の、戻り',
       bars(A.rows.filter(x=>x.pts).map(x=>({name:x.name,sub:x.pts?num(x.pts)+'点で当たり'+x.hit:'',value:x.pts?per100(x):NaN,pin:luck(x)})),{goal:100}),
       {how:'今の買い方を、これまでの荒れのレース（'+num(A.races)+'レース）に当てはめて、100円買うといくら戻るか。',keys:[['s1','これまでの実際'],...(ex?[['pin','運を除いた見込み']]:[]),['goal','100円（元どおり）']]}),
-      A.rows.some(x=>x.name==='大穴'&&!x.pts)?el('p','note','大穴は、来やすい順に選ぶと入らないので、いまは買う組に出ていません。'):null,
+      A.rows.some(x=>x.name==='大穴'&&!x.pts)?el('p','note','見込みの良い大穴が、まだ出ていません。'):null,
       el('p','note','穴や大穴は当たりが少ないので、実際の戻りは運で大きく動きます。見込みは、締切後のオッズから計算した、当たり外れの運を除いた値です（'+num(ex)+'点）。')))}
 
   // 買い方の見比べ（6.24.0）：今の買い方と前の買い方を、同じ荒れのレースに当てはめる
@@ -47,7 +47,7 @@ export function seiseki(m,{S,render}){
       bars(C.rows.map((x,i)=>({name:x.name,sub:'100円あたり'+Math.round(per100(x))+'円',value:x.hit,now:!i})),{format:v=>num(v)+'回'}),
       {how:'これまでの荒れのレース（'+num(C.races)+'レース）を、それぞれの買い方で買っていたら、何回当たったか。'})));
     fold(p,'s-buys','表で見る',{lazy:b=>b.append(table(['','今','前'],[['当たり',N.hit+'／'+N.n,O.hit+'／'+O.n],['使ったお金',yen(N.stake),yen(O.stake)],['戻ったお金',yen(N.back),yen(O.back)],['いちばん長い外れ',N.miss+'レース',O.miss+'レース'],...(N.ny>=10?[['運を除いた当たり',pct(N.p/N.ny),pct(O.p/O.ny)],['運を除いた回収率',pct(N.exp/N.ys,0),pct(O.exp/O.ys,0)]]:[])],{num:[1,2]}),
-      el('p','note','今の買い方は、穴の組（いま約10倍以上）から来やすい順に3点。前（6.23.0まで）は、約14倍以上から割安な順に2点でした。実際に買った成績ではなく、記録に当てはめた計算です。'))})}
+      el('p','note','今の買い方は、来やすい穴（いま約10倍以上）を1〜3点。見込みの良い大穴（約45倍以上）があれば、そのうち1点にします。前（6.23.0まで）は、約14倍以上から割安な順に2点でした。実際に買った成績ではなく、記録に当てはめた計算です。'))})}
 
   // 版ごと
   if(S.byVersion?.length){const V=S.byVersion,cur=V.slice(0,4),old=V.slice(4),sum=a=>a.reduce((x,y)=>({n:x.n+y.n,hit:x.hit+y.hit,stake:x.stake+y.stake,back:x.back+y.back}),{n:0,hit:0,stake:0,back:0});

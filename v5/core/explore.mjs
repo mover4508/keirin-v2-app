@@ -21,7 +21,7 @@ export function policyOutcome(derived,pol,ids){
     let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;
     if(d.lite&&type){
       // noTan（6.17.0）：3連単を使わない前の選び方なら、という見比べ
-      const L={...d.lite,cuts,ana:anaCut(pays,d.field,pol.anaQ,N.pay),dmed,...(pol.noTan?{p3:null,oc:null,honest:1,qc:d.lite.qc0||d.lite.qc}:{})},real=d.lite.qc||d.lite.q;
+      const L={...d.lite,cuts,ana:anaCut(pays,d.field,pol.anaQ,N.pay),big:anaCut(pays,d.field,pol.bigQ,N.pay),dmed,...(pol.noTan?{p3:null,oc:null,honest:1,qc:d.lite.qc0||d.lite.qc}:{})},real=d.lite.qc||d.lite.q;
       const qb=pol.buyProb==='予想'||!L.qc?L.q:L.qc;
       const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,qb,type,pol,drift);e0=starValues(first,L)[sb];
       if(want.has(id)){const dec=applyScope(decide(L,qb,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),type,pol),hit=dec.tickets.some(t=>t.k===L.result.k);
