@@ -1,5 +1,6 @@
 // オートレースの画面（6.27.0）：1枚で全部見える。6.28.0から、1レース目から買い目を出す。
-import {el,add,pct,yen,num,signed,hm,md,fold,section,panel,stats,facts,button,toggle,table,caps,oneIn} from './parts.mjs';
+import {el,add,pct,yen,num,signed,hm,md,fold,section,panel,facts,button,toggle,table,caps,oneIn} from './parts.mjs';
+import {lap,flow,strip,legend} from './charts.mjs';
 const times=o=>o==null?'—':Number(o).toFixed(1)+'倍';
 const nameOf=v=>v.place+' '+v.no+'R';
 function lines(box,v,list,mark){for(const [i,p] of list.entries()){const r=el('div','au-top');r.append(caps(p.k,mark&&v.result?.k===p.k?'hit':''),el('span',null,oneIn(p.p)),add(el('span'),el('b',null,times(p.o))));if(!i)r.classList.add('first');box.append(r)}}
@@ -27,7 +28,7 @@ export function autoScreen(m,A,{api,work,render,toast,setA}){
       p.append(el('h3',null,nameOf(up)),el('p',null,'締切 '+hm(up.close)+'（あと'+mins+'分）'));
       if(up.picks.length>1)p.append(el('p',null,'このレースの当たる見込み：'+oneIn(up.chance)));
       detail(p,up);
-      p.append(el('p','note',A.learned<50?'まだ'+A.learned+'レースしか学んでいないので、見込みは大きくずれることがあります。':'締切5分前に、最新のオッズで決め直します。'));
+      p.append(el('p','note',A.learned<50?'まだ'+A.learned+'レースしか学んでいないので、見込みは大きくずれることがあります。':mins>5?'締切5分前に、最新のオッズで決め直します。':'最新のオッズで決めました。もう変わりません。'));
       if(ups.length>1){const q=panel(section(m,'このあとのレース',{aside:ups.length-1+'レース'}));for(const v of ups.slice(1))raceLine(q,v,now)}}
     else if(!F.on)p.append(el('p',null,'自動取得が切れています。下の「自動で取る」を入れると始まります。'));
     else if(F.rest)p.append(el('h3',null,hm(F.rest)+'まで休んでいます'),el('p','note','サイトから読み取れなかったので、間をあけています。'));
@@ -40,11 +41,17 @@ export function autoScreen(m,A,{api,work,render,toast,setA}){
   // 成績
   {const s=section(m,'成績');
     if(!T.n)s.append(el('p','note','まだありません。結果が入ると、ここに出ます。'));
-    else{s.append(stats([['当たり',T.hit+'／'+T.buys],['収支',T.stake?signed(T.back-T.stake):'—',T.back>=T.stake?'plus':'minus'],['予想の点数',A.score?A.score.points+'点':'—']]));
-      s.append(el('p','note','出した買い目を、全部1点100円で買ったときの計算です。点数は、でたらめを0点、オッズを100点としたものです。'+(T.n<50?'件数が少ないうちは、大きく動きます。':'')));
+    else{const net=T.back-T.stake,C=A.curve||[];s.classList.add('hero');
+      s.append(el('p','bigno '+(net>=0?'plus':'minus'),signed(net)),el('p','lead',num(T.buys)+'レースで'+yen(T.stake)+'分を買うと、'+yen(T.back)+'が戻る計算です。'),
+        lap({value:T.stake?100*T.back/T.stake:0,top:'100円あたり',sub:'戻る計算です',flag:'1周で100円（元どおり）'}));
+      add(s,add(el('p','told'),el('b',null,T.hit?'当たりは'+oneIn(T.hit/T.buys):'当たりはまだありません'),el('span',null,num(T.buys)+'レースで'+num(T.hit)+'回')));
+      if(C.length>=5){const L=C.slice(-30);s.append(strip(L.map(x=>x.hit)),add(el('div','strip-foot'),legend([['hit','当たり'],['miss','外れ']]),el('span',null,'右が新しい')));
+        let t=0;const V=[0,...C.map(x=>t+=x.d)];s.append(flow([{name:'収支',cls:'s1',values:V}],{marks:[{at:0,text:md(C[0].id.slice(0,10)).replace(/（.*/,'')},{at:V.length-1,text:'いま'}],tell:i=>i?[C[i-1].id.split('|').slice(1).join('')+'R',signed(V[i]),C[i-1].d>=0?'当たり（'+signed(C[i-1].d)+'）':'外れ（'+signed(C[i-1].d)+'）']:null}))}
+      s.append(el('p','note','出した買い目を、全部1点100円で買ったときの計算です。'+(T.n<50?'まだ'+T.n+'レースなので、運で大きく動きます。':'')));
       const p=panel(s);
       fold(p,'auto-days','日ごとの成績',{lazy:b=>b.append(table(['日','レース','当たり','収支'],A.days.map(d=>[md(d.day),d.n,d.hit,signed(d.back-d.stake)]),{num:[1,2,3]}))});
-      fold(p,'auto-manabi','学んでいること',{lazy:b=>{b.append(facts([['結果から学んだレース',num(A.learned)],['いちばん来やすいとみた組が来た',T.top1+'回（'+pct(T.top1/T.n)+'）'],['予想の作り方の試し',num(A.loop.rounds)+'回・入れ替え'+num(A.loop.changes)+'回']]));
+      fold(p,'auto-manabi','学んでいること',{lazy:b=>{b.append(facts([['予想の点数',A.score?A.score.points+'点（でたらめ0点・オッズ100点）':null],['結果から学んだレース',num(A.learned)],['学んだ選手の過去走',A.hashiri?num(A.riders)+'人・'+num(A.hashiri)+'走':null],['いちばん来やすいとみた組が来た',T.top1+'回（'+pct(T.top1/T.n)+'）'],['予想の作り方の試し',num(A.loop.rounds)+'回・入れ替え'+num(A.loop.changes)+'回'],['買い方の試し',num(A.loop.buyRounds)+'回・入れ替え'+num(A.loop.buyChanges)+'回']]));
+        b.append(el('h4',null,'今の買い方（結果で自動で変わります）'),facts([['買う組','およそ'+num(A.buy.anaMin)+'倍以上'],['点数','1〜'+A.buy.cap+'点'],['2点目からの条件','来る見込み'+pct(A.buy.addMin,0)+'以上'],['必ず入れる大穴','およそ'+num(A.buy.bigFrom)+'倍以上で、100円あたりの見込みが'+num(A.buy.bigMin*100)+'円以上']]));
         if(A.loop.top.length)b.append(el('h4',null,'重く見ているもの'),table(['項目','重さ'],A.loop.top.map(x=>[x.name,x.w.toFixed(2)]),{num:[1]}))}})}}
   // 設定
   {const p=panel(section(m,'設定'));

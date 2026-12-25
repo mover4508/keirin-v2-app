@@ -1,19 +1,19 @@
 // オートレースの自動取得（6.27.0）。人が画面で見るのと同じくらいの量・速さにとどめる（公式サイトの利用規約が、大量のアクセスを禁じているため）。
-// 1レースにつき、出走表2〜4回・オッズ2回・結果1〜3回。1回ごとに4秒以上あけ、1日の上限は400回。過去のレースをまとめて集めない。
-// 段取り：朝に今日の開催とレースの時刻を調べる → 締切15分前（試走タイムが出たころ）に予想 → 締切5分前に最新のオッズで決め直す → 締切8分後に結果
+// 1レースにつき、レース情報2回・出走表2〜4回・オッズ2回・結果2〜4回。1回ごとに4秒以上あけ、1日の上限は400回。過去のレースをまとめて集めない。
+// 段取り：朝に今日の開催とレースの時刻を調べる → 締切15分前（試走タイムが出たころ）に予想 → 締切5分前に最新のオッズで決め直す → 締切8分後に結果（3着までと払戻） → 締切45分後に、全員の着順とタイム（予想の学びに使う。6.29.0）
 import fs from 'node:fs';
 import path from 'node:path';
 import {writeAtomic} from '../store.mjs';
-import {HOST,PATHS,PLACES,placeOf,pageURL,parseToday,parseInfo,parseCard,parseOdds,parseResult,failed,empty} from './yomi.mjs';
-export const REV=2; // 読み方を直した版。変えたら、前の版の休み・失敗の印を消してやり直す
-export const CFG={on:true,gap:4000,dailyMax:400,lead:15,last:5,after:8,again:3,resultTries:8,perTick:4};
+import {HOST,PATHS,PLACES,placeOf,pageURL,parseToday,parseInfo,parseCard,parseOdds,parseResult,votesOf,failed,empty} from './yomi.mjs';
+export const REV=3; // 読み方を直した版。変えたら、前の版の休み・失敗の印を消してやり直す
+export const CFG={on:true,gap:4000,dailyMax:400,lead:15,last:5,after:8,again:3,resultTries:8,perTick:4,fullAfter:45,fullTries:4,need:7};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString(),dayOf=iso=>jst(iso).slice(0,10),hmOf=iso=>jst(iso).slice(11,16);
 export const closeISO=(day,hm)=>new Date(Date.parse(day+'T'+hm+':00+09:00')).toISOString();
 const MAX=3e6;
 export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),changed=()=>{},notify=()=>{}}){
   const FILE=path.join(dir,'toru.json'),SAMPLES=path.join(dir,'mihon');
-  const fresh=()=>({on:CFG.on,day:null,places:null,races:{},count:{day:null,n:0},errors:[],seen:{},rest:null,todayAt:null,todayFail:0,row:0});
+  const fresh=()=>({on:CFG.on,day:null,places:null,races:{},count:{day:null,n:0},errors:[],seen:{},rest:null,todayAt:null,todayFail:0,row:0,full:{}});
   let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),busy=false,last=0,ses=null,timer=null;
   if(st.rev!==REV){st={...st,rev:REV,day:null,places:null,todayAt:null,nextToday:null,todayFail:0,rest:null,row:0,errors:[],races:Object.fromEntries(Object.entries(st.races).filter(([,x])=>x.first||x.last))}}
   const persist=()=>{try{writeAtomic(FILE,JSON.stringify(st))}catch(e){log('オート：',e.message)}};
@@ -63,15 +63,23 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
     if(!I.time)throw Error('締切の時刻が見つかりません');
     // その日の最後のレースの番号が分かったら、それより後ろは調べない
     if(I.races)for(const y of list())if(y.date===x.date&&y.place===x.place&&y.no>I.races)y.done=true;
-    x.close=closeISO(x.date,I.time.close);x.basis=I.time.basis;x.distance=I.distance||null;x.track=I.track||null;
+    x.close=closeISO(x.date,I.time.close);x.basis=I.time.basis;x.distance=I.distance||null;x.track=I.track||null;x.air=I.air||null;x.infoAt=now();
+  }
+  // 予想の直前に、走路（良・湿・斑）と締切の時刻を取り直す（6.29.0）。朝に調べた値のままだと、雨や時刻の変更に気づかない。だめでも、朝の値で続ける
+  async function again(x){
+    if(x.infoAt&&Date.parse(now())-Date.parse(x.infoAt)<20*min)return;x.infoAt=now();
+    try{const I=parseInfo(await ask('info',x));if(I.track)x.track=I.track;if(I.distance)x.distance=I.distance;if(I.air)x.air=I.air;
+      if(I.time?.basis==='締切'){const c=closeISO(x.date,I.time.close);if(Date.parse(c)!==Date.parse(x.close)){log('オート：'+x.place+x.no+'R の締切が変わりました（'+hmOf(x.close)+'→'+hmOf(c)+'）');x.close=c}}}
+    catch(e){if(e.stop)throw e;log('オート：'+x.place+x.no+'R の走路を取り直せません（'+e.message+'）')}
   }
   async function yosou(x,final){
+    if(!final)await again(x);
     const j=await ask('card',x);let C;try{C=parseCard(j)}catch(e){sample('card',j,e.message);throw e}sample('card',j,null);
     // 試走タイムがまだなら、出るまで少し待つ（締切が近ければ、無いまま平均タイムで予想する）
     if(C.trials<C.cars*.6&&!final&&Date.parse(x.close)-Date.parse(now())>(CFG.last+2)*min){x.next=new Date(Date.parse(now())+CFG.again*min).toISOString();return false}
     const o=await ask('odds',x),odds=parseOdds(o,C.cars);sample('odds',o,odds?null:'3連複のオッズが見つからない');if(!odds)note('3連複のオッズを読み取れません（'+x.place+x.no+'R。見本を残しました）','odds');else clear('odds');
     if(Date.parse(now())>=Date.parse(x.close)){x.done=true;return false}
-    K.card({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track,riders:C.riders});K.yosou(x.id,odds);
+    K.card({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track,...(x.air?{air:x.air}:{}),riders:C.riders});K.yosou(x.id,odds,votesOf(o));
     // 買い目の知らせ（6.28.0）：初めに決まったときと、締切5分前の決め直しで変わったとき
     {const L=K.races.get(x.id)?.yosou?.picks||[],keys=L.map(p=>p.k).join('・');if(keys&&x.told!==keys){notify((x.told?'買い目が変わりました：':'オート：')+x.place+x.no+'R','締切'+hmOf(x.close)+'・'+L.length+'点 '+keys);x.told=keys}}
     x[final?'last':'first']=now();if(final)x.first??=now();x.next=null;changed();return true;
@@ -82,6 +90,16 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
     sample('result',j,R.state==='確定'&&!R.pay?'3連複の払戻が見つからない':null);if(R.pay)clear('result');
     K.result(x.id,R);x.done=true;changed();
   }
+  // 全員の着順とタイム（6.29.0）。結果のページは、締切の8分後は3着までしか出ていない。4着より後ろも学びに使う（作り物の世界で、使う方が外れ具合が小さかった）
+  async function chaku(x){
+    const f=st.full[x.id]=st.full[x.id]||{n:0};f.n++;const R=parseResult(await ask('result',x));
+    if(R.full&&R.finish.length>3){K.chaku(x.id,R.finish);delete st.full[x.id];changed()}else f.next=new Date(Date.parse(now())+90*min).toISOString();
+  }
+  // 残りのレースの分の回数を取っておき、余っているときだけ取りに行く。前の日までの分も、3日前までは取る
+  function fullJobs(t){
+    if(st.fullRest&&Date.parse(st.fullRest)>t)return [];const day=dayOf(now()),left=list().filter(x=>x.date===day&&!x.done).length,used=st.count.day===day?st.count.n:0;if(used+left*CFG.need>=CFG.dailyMax)return [];
+    return K.lacking(new Date(t+9*3600e3-3*864e5).toISOString().slice(0,10)).filter(r=>{const f=st.full[r.id];return t>=Date.parse(r.close)+CFG.fullAfter*min&&!(f?.n>=CFG.fullTries)&&!(f?.next&&Date.parse(f.next)>t)}).map(r=>{const p=PLACES.find(p=>p.name===r.place);return p?{kind:'full',due:Date.parse(r.close),x:{id:r.id,code:p.code,slug:p.slug,place:r.place,no:r.no,date:r.date}}:null}).filter(Boolean);
+  }
   function jobs(){
     const t=Date.parse(now()),out=[],ok=x=>!x.next||Date.parse(x.next)<=t;
     for(const x of list()){if(x.done)continue;const c=x.close?Date.parse(x.close):null;
@@ -89,20 +107,24 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
       if(t<c-min){if(!x.first&&t>=c-CFG.lead*min&&ok(x))out.push({kind:'first',due:c-CFG.lead*min,x});else if(!x.last&&t>=c-CFG.last*min)out.push({kind:'last',due:0,x})}
       else if(!K.races.has(x.id)){if(t>c)x.done=true}
       else if(t>=c+CFG.after*min&&ok(x)){if(t-c>2*864e5)x.done=true;else out.push({kind:'result',due:c+CFG.after*min,x})}}
-    return out.sort((a,b)=>(a.kind==='last'?0:a.kind==='first'?1:a.kind==='result'?2:3)-(b.kind==='last'?0:b.kind==='first'?1:b.kind==='result'?2:3)||a.due-b.due);
+    const RANK={last:0,first:1,result:2,time:3,full:4};
+    return [...out,...fullJobs(t)].sort((a,b)=>RANK[a.kind]-RANK[b.kind]||a.due-b.due);
   }
-  const NAME={time:'時刻',first:'予想',last:'決め直し',result:'結果'};
+  const NAME={time:'時刻',first:'予想',last:'決め直し',result:'結果',full:'全員の着順'};
   async function tick(){
     if(!st.on||busy||(st.rest&&Date.parse(st.rest)>Date.parse(now())))return;busy=true;
     try{
       const day=dayOf(now()),h=hmOf(now());
-      if(st.day!==day){st.day=day;st.places=null;st.todayAt=null;st.todayFail=0;for(const [id,x] of Object.entries(st.races))if(x.date<day&&(x.done||Date.parse(now())-Date.parse(x.date)>3*864e5))delete st.races[id]}
+      if(st.day!==day){st.day=day;st.places=null;st.todayAt=null;st.todayFail=0;for(const [id,x] of Object.entries(st.races))if(x.date<day&&(x.done||Date.parse(now())-Date.parse(x.date)>3*864e5))delete st.races[id];for(const id of Object.keys(st.full))if(Date.parse(now())-Date.parse(id.slice(0,10))>5*864e5)delete st.full[id]}
       // 開催は朝8時から調べる。見つからない・失敗したときは、間をのばしながら見直す（1日6回まで）
       if(h>='08:00'&&h<'22:30'&&(!st.todayAt||(!st.places?.length&&Date.parse(now())-Date.parse(st.todayAt)>180*min))&&st.todayFail<6&&(!st.nextToday||Date.parse(st.nextToday)<=Date.parse(now())))
         try{await today(day);clear('today')}catch(e){if(e.stop)throw e;st.todayFail++;st.nextToday=new Date(Date.parse(now())+Math.min(60,5*2**st.todayFail)*min).toISOString();note('今日の開催を読み取れません（'+e.message+'）','today')}
       let n=0;for(const j of jobs()){if(n++>=CFG.perTick)break;const x=j.x;
-        try{if(j.kind==='time')await timeFor(x);else if(j.kind==='result')await result(x);else await yosou(x,j.kind==='last');clear(j.kind);x.fails=0;st.row=0}
-        catch(e){if(e.stop)throw e;if(e.none&&j.kind==='time'){x.done=true;continue}x.fails=(x.fails||0)+1;x.next=new Date(Date.parse(now())+Math.min(15,2*x.fails)*min).toISOString();if(j.kind==='last'){x.last=now()}note(x.place+x.no+'R の'+NAME[j.kind]+'：'+e.message,j.kind);
+        try{if(j.kind==='time')await timeFor(x);else if(j.kind==='result')await result(x);else if(j.kind==='full'){await chaku(x);st.fullRow=0}else await yosou(x,j.kind==='last');clear(j.kind);x.fails=0;if(j.kind!=='full')st.row=0}
+        catch(e){if(e.stop)throw e;if(e.none&&j.kind==='time'){x.done=true;continue}
+          // 全員の着順は、学びの足しにするだけのもの。取れなくても予想は止めない。3回続けてだめなら、これだけを3時間休む
+          if(j.kind==='full'){const f=st.full[x.id];if(f)f.next=new Date(Date.parse(now())+90*min).toISOString();log('オート：'+x.place+x.no+'R の全員の着順：'+e.message);st.fullRow=(st.fullRow||0)+1;if(st.fullRow>=3){st.fullRow=0;st.fullRest=new Date(Date.parse(now())+180*min).toISOString();break}continue}
+          x.fails=(x.fails||0)+1;x.next=new Date(Date.parse(now())+Math.min(15,2*x.fails)*min).toISOString();if(j.kind==='last'){x.last=now()}note(x.place+x.no+'R の'+NAME[j.kind]+'：'+e.message,j.kind);
           // 続けて6回だめなら、こちらの読み方が合っていないおそれがある。サイトに何度も行かないように3時間休む
           if(++st.row>=6){st.row=0;st.rest=new Date(Date.parse(now())+180*min).toISOString();note('続けて読み取れないので、3時間休みます（見本を残しました）','stop');break}}}
     }catch(e){if(e.refused){st.rest=new Date(Date.parse(now())+180*min).toISOString();note(e.message+'。3時間休みます','stop')}else note(e.message,'stop')}
