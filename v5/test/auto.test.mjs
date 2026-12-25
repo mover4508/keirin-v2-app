@@ -20,9 +20,9 @@ function make(seed,n=8){const r=Y.rng(seed),g=()=>Math.sqrt(-2*Math.log(r()+1e-1
   const fin=[...R].sort((a,b)=>a.t-b.t),k=fin.slice(0,3).map(x=>x.n).sort((a,b)=>a-b),w=R.map(x=>Math.exp(-(x.t-106.5)*.5)),O=new Map(trios(n).map(c=>[c.join('-'),+Math.max(1.5,Math.min(900,3/(c.reduce((a,i)=>a*w[i-1],1)))).toFixed(1)]));
   return {R,fin,k:k.join('-'),O}}
 // 形その1：公式サイトにありそうな名前（入れ子のオッズ）
-const cardA=(x,trial=true)=>({result:'Success',body:{raceInfo:{distance:3100,trackConditionCode:0,startTime:'10:45',telVoteCloseTime:'10:43'},playerList:x.R.map(p=>({carNo:p.n,playerCode:1000+p.n,playerName:p.name,placeName:'飯塚',rank:'A-'+(p.n*10),point:String(p.pt),handicap:p.h,trialRunTime:trial?String(p.trial):'',goodTrackTrialRunAve:p.at,goodTrackRaceAve:p.ar,averageSt:p.st,rate3:p.r3,absent:'0'}))}});
+const cardA=(x,trial=true)=>({result:'Success',body:{raceInfo:{distance:3100,trackConditionCode:0,startTime:'10:45',telVoteCloseTime:'10:43'},playerList:x.R.map(p=>({carNo:p.n,playerCode:1000+p.n,playerName:p.name,placeName:'飯塚',rank:'A-'+(p.n*10),point:String(p.pt),handicap:p.h,trialRunTime:trial?String(p.trial):'',goodTrackTrialRunAve:p.at,goodTrackRaceAve:p.ar,stAve:p.st,raceDev:'0.08'+p.n,rate2:p.r3/2,rate3:p.r3,absent:'0',trialRetryCode:null})),latest3List:[],salesInfo:{rf3:1}}});
 const oddsA=x=>{const rf3={},rt3={};for(const [k,o] of x.O){const [a,b,c]=k.split('-');((rf3[a]??={})[b]??={})[c]=String(o);for(const p of [[a,b,c],[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a]])((rt3[p[0]]??={})[p[1]]??={})[p[2]]=String((o*5).toFixed(1))}return {result:'Success',body:{tns:{1:'2.3',2:'5.0'},rt3OddsList:rt3,rf3OddsList:rf3}}};
-const resA=x=>{const pay=Math.round(x.O.get(x.k)*10)*10,[a,b,c]=x.k.split('-').map(Number),f=x.fin.map(p=>p.n);return {result:'Success',body:{raceResult:x.fin.map((p,i)=>({carNo:p.n,playerName:p.name,order:i+1,raceTime:(p.t/(3100+p.h)*100).toFixed(3),st:p.st})),refundInfo:{rt3:{list:[{'1thCarNo':f[0],'2thCarNo':f[1],'3thCarNo':f[2],refund:pay*5,pop:9}]},rf3:{list:[{'1thCarNo':a,'2thCarNo':b,'3thCarNo':c,refund:pay,pop:3}]}}}}};
+const resA=x=>{const pay=Math.round(x.O.get(x.k)*10)*10,[a,b,c]=x.k.split('-').map(Number),f=x.fin.map(p=>p.n);return {result:'Success',body:{raceResult:x.fin.map((p,i)=>({carNo:p.n,playerName:p.name,order:i+1,handicap:p.h,traialTime:String(p.trial),raceTime:(p.t/(3100+p.h)*100).toFixed(3),st:p.st})),refundInfo:{rt3:{list:[{'1thCarNo':f[0],'2thCarNo':f[1],'3thCarNo':f[2],refund:pay*5,pop:9}]},rf3:{list:[{'1thCarNo':a,'2thCarNo':b,'3thCarNo':c,refund:pay,pop:3}]}}}}};
 
 test('読み取り：項目の名前がちがっても、形で見分ける（出走表・3連複のオッズ・結果と払戻）',()=>{
   const x=make(1),c=M.parseCard(cardA(x));
@@ -39,6 +39,11 @@ test('読み取り：項目の名前がちがっても、形で見分ける（�
   // 読めないものを、読めたことにしない
   assert.throws(()=>M.parseCard({body:{playerList:[]}}),/見つかりません/);assert.throws(()=>M.parseCard({body:{list:x.R.map(p=>({carNo:p.n,playerName:p.name}))}}),/ハンデ/);
   assert.equal(M.parseOdds({body:{rt3:oddsA(x).body.rt3OddsList}},8),null);assert.equal(M.parseResult({body:{raceResult:[]}}).state,'待ち');assert.equal(M.parseResult({body:{message:'レース中止'}}).state,'中止');
+  // 落車などで、同じ大きな着順が何人もつく。払戻の車番の書き方が分からなくても、1つだけなら使う
+  const acc=structuredClone(resA(x));for(const i of [6,7])acc.body.raceResult[i].order=9;acc.body.refundInfo.rf3.list=[{pattern:'？',refund:String(resA(x).body.refundInfo.rf3.list[0].refund),pop:3}];delete acc.body.refundInfo.rt3;const ra=M.parseResult(acc,{odds:o});assert.deepEqual([ra.state,ra.k,ra.pay],['確定',x.k,r.pay]);
+  // 実物と同じ形のレース情報：締切は telvoteTime、走路は raceSituationCode（そのレースの方）
+  assert.deepEqual(M.parseInfo({body:{distance:3100,situationCode:0,raceSituationCode:1,finalRaceNo:12,raceStartTime:'10:56',telvoteTime:'10:54'}}),{races:12,track:'湿',distance:3100,time:{close:'10:54',basis:'締切'}});
+  assert.equal(M.empty({result:'Failure',errors:[{code:'4101',message:'レスポンス件数0件'}],body:[]}),true);
   assert.equal(M.parseInfo({body:{startTime:'2026-12-25 10:45:00'}}).time.close,'10:43','締切が無ければ、発走の2分前');
   assert.deepEqual(M.parseToday({body:{today:[{placeCode:'5',placeName:'飯塚'},{placeCode:2,raceDate:'2026-12-24'}]}},'2026-12-25').map(p=>[p.name,p.races]),[['飯塚',12]]);
 });
@@ -64,10 +69,10 @@ function site({races=3,kinds={}}={}){
   const f=async(url,o={})=>{seen.push({url,at:clock,o});const p=url.replace('https://autorace.jp',''),res=(b,s=200,h={})=>({ok:s<400,status:s,url,headers:{getSetCookie:()=>h.cookie||[]},text:async()=>typeof b==='string'?b:JSON.stringify(b)});
     if(kinds.down)return res('だめ',kinds.down);
     if(p.startsWith('/race_info/Program/'))return res('<html><meta name="csrf-token" content="しるし"></html>',200,{cookie:['ses=abc; path=/; HttpOnly']});
-    if(p==='/race_info/XML/Hold/Today')return res({result:'Success',body:{today:[{placeCode:5,placeName:'飯塚',raceCount:races},{placeCode:2,placeName:'川口',raceCount:races}]}});
+    if(p==='/race_info/XML/Hold/Today')return res({result:'Success',errors:[],body:{date:'2026-12-25 08:00:00',today:[{placeCode:5,placeKey:'iizuka',placeName:'飯塚',cancelFlg:'0',telvoteTime:'09:40'},{placeCode:2,placeKey:'kawaguchi',placeName:'川口',cancelFlg:'0'},{placeCode:6,placeName:'山陽',cancelFlg:'1'}],next:[{placeCode:4,placeName:'浜松',periodStartDate:'2027-01-01'}],tomorrow:[{placeCode:3,placeName:'伊勢崎'}],yesterday:[{placeCode:3,placeName:'伊勢崎'}]}});
     if(o.headers['X-CSRF-TOKEN']!=='しるし'||!/ses=abc/.test(o.headers.Cookie||''))return res('印がちがう',419);
     const b=JSON.parse(o.body),x=race(b.placeCode,b.raceNo),close=Date.parse(closeISO(b.raceDate,hm(b.placeCode,b.raceNo))),t=Date.parse(clock);
-    if(p==='/race_info/OtherRaceInfo')return res({result:'Success',body:{raceNo:b.raceNo,distance:3100,closeTime:hm(b.placeCode,b.raceNo)}});
+    if(p==='/race_info/OtherRaceInfo')return res(![2,5].includes(b.placeCode)||b.raceNo>races?{result:'Failure',errors:[{code:'4101',message:'レスポンス件数0件'}],body:[]}:{result:'Success',errors:[],body:{placeCode:b.placeCode,raceNo:b.raceNo,distance:3100,situationCode:0,raceSituationCode:1,finalRaceNo:races,raceStartTime:'23:59',telvoteTime:hm(b.placeCode,b.raceNo)}});
     if(p==='/race_info/Program')return kinds.card?res(kinds.card):res(cardA(x,t>close-13*6e4));
     if(p==='/race_info/Odds')return res(oddsA(x));
     if(p==='/race_info/RaceResult')return res(t>close+10*6e4?resA(x):{result:'Success',body:{raceResult:[]}});
@@ -77,7 +82,7 @@ function site({races=3,kinds={}}={}){
 test('自動取得：朝に開催を調べ、試走タイムが出てから予想し、締切前に決め直し、結果で学ぶ。1日の量と間隔を守る',async t=>{
   const d=tmp(t),S=site(),K=new Kiroku(d,{now:S.now}),waits=[],T=createToru({dir:d,K,now:S.now,fetchImpl:S.f,sleep:async ms=>{waits.push(ms)}});
   for(let i=0;i<8*60;i++){await T.tick();S.step(30)}
-  const R=[...K.races.values()];assert.equal(R.length,6);assert.ok(R.every(r=>r.result?.state==='確定'&&r.yosou.trial),'全部、試走タイムを見て予想し、結果が入る');
+  const R=[...K.races.values()];assert.equal(R.length,6);assert.deepEqual(T.status().places.map(p=>p.name),['飯塚','川口'],'今日の開催だけ（次回・明日・昨日・中止の場は数えない）');assert.deepEqual(T.status().errors,[]);assert.ok(R.every(r=>r.result?.state==='確定'&&r.yosou.trial),'全部、試走タイムを見て予想し、結果が入る');
   assert.ok(R.every(r=>r.times===2),'予想と決め直しの2回');assert.ok(R.every(r=>Date.parse(r.yosou.at)<Date.parse(r.close)&&Date.parse(r.close)-Date.parse(r.yosou.at)<=5*6e4),'最後の予想は締切の5分以内');
   assert.ok(R.every(r=>r.yosou.odds.length===56&&r.result.pay>0));
   assert.ok(waits.length>S.seen.length*.8&&Math.max(...waits)<=CFG.gap,'1回ごとに間をあける');assert.ok(S.seen.length<=6*9+6,'1レースおよそ9回まで（'+S.seen.length+'回）');
@@ -113,4 +118,12 @@ test('まとめ役と画面：控えを送ったら知らせる（競輪の控�
   await A.backup();await A.backup();assert.equal(sent.length,1,'6時間に1回まで');assert.equal(sent[0][0],DRIVE_NAME);assert.match(DRIVE_NAME,/^keirin-v5_[0-9A-Za-z_.\-]+\.json$/);assert.equal(after,1);
   const back=unpackAuto(JSON.parse(sent[0][1]));assert.equal(back.events.length,A.K.events.length);assert.ok(back.見本.length>=4,'届いた実物の見本を入れる');
   await A.backup(true);assert.equal(sent.length,2);
+});
+
+test('版を直したら：前の版の休みと失敗の印を消して、すぐやり直す（予想したレースは残す）',async t=>{
+  const d=tmp(t),S=site();S.at('2026-12-25T00:00:00Z');
+  fs.writeFileSync(path.join(d,'toru.json'),JSON.stringify({on:true,day:'2026-12-25',places:[{code:4,name:'浜松',races:12}],todayAt:S.now(),rest:'2026-12-25T03:00:00Z',row:0,errors:[{at:S.now(),text:'続けて読み取れないので、3時間休みます',key:'stop'}],count:{day:'2026-12-25',n:32},seen:{},races:{'2026-12-25|浜松|1':{id:'2026-12-25|浜松|1',code:4,no:1,date:'2026-12-25',place:'浜松',tries:1}}}));
+  const T=createToru({dir:d,K:new Kiroku(d,{now:S.now}),now:S.now,fetchImpl:S.f,sleep:async()=>{}});assert.equal(T.status().rest,null);assert.equal(T.status().races,0);assert.equal(T.status().count,32,'今日使った回数は引き継ぐ');
+  await T.tick();assert.deepEqual(T.status().places.map(p=>p.name),['飯塚','川口']);
+  T.set(false);const T2=createToru({dir:d,K:new Kiroku(d,{now:S.now}),now:S.now,fetchImpl:S.f,sleep:async()=>{}});assert.equal(T2.status().on,false,'切は残る');assert.equal(T2.status().places.length,2,'同じ版なら、やり直さない');
 });
