@@ -23,7 +23,7 @@ test('HTMLの読み取り：閉じ忘れ・入れ子の表・文字参照・scri
   assert.match(textOf(root),/あ い/);
 });
 test('レースの番号：開催初日＋何日目からレースの日を出す',()=>{
-  assert.deepEqual(decode('4520261209020001'),{jcd:'45',venue:'豊橋',start:'2026-12-09',dayNo:2,round:1,date:'2026-12-10'});
+  assert.deepEqual(decode('4520261209020001'),{jcd:'45',venue:'豊橋',start:'2026-12-09',dayNo:2,late:0,round:1,date:'2026-12-10'});
   assert.equal(decode('4520261309020001'),null);assert.notEqual(decode('45202612090200'),null);
   assert.equal(decode('45202612090200').round,null);
 });

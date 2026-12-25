@@ -358,3 +358,16 @@ test('中止：一覧にレースが無く「中止」の文字だけがある�
   const n=S.seen.length;S.at('2026-12-10T10:10:00Z');await S.f.tick();assert.equal(S.seen.length,n,'10分後はまだ見ない');
   ok=true;S.at('2026-12-10T10:31:00Z');await S.f.tick();assert.equal(S.f.status().today.races,2,'30分後に見直して、載っていれば予想に入る');assert.deepEqual(S.f.status().trouble,[]);
 });
+
+test('順延明け（6.28.1）：番号に入っている「順延の回数」を読み、今日のレースとして予想に入れる',async()=>{
+  const K=await import('../core/kdreams.mjs'),d=c=>{const x=K.decode(c);return x&&[x.venue,x.date,x.dayNo,x.late,x.round]};
+  assert.deepEqual(d('2320261225010101'),['取手','2026-12-26',1,1,1]);assert.deepEqual(d('4720261224010212'),['松阪','2026-12-26',1,2,12]);
+  assert.deepEqual(d('2620261224030001'),['西武園','2026-12-26',3,0,1]);assert.deepEqual(d('8520261226010007'),['佐世保','2026-12-26',1,0,7]);assert.deepEqual(d('23202612250101'),['取手','2026-12-26',1,1,null]);
+  assert.equal(d('2320261225010113'),null);assert.equal(d('2320261225010100'),null);
+  const link=(slug,code)=>`<a href="https://keirin.kdreams.jp/${slug}/racedetail/${code}/">1R</a>`,I=K.parseIndex(link('kishiwada','5620261223010001')+link('toride','2320261225010101')+link('toride','2320261225010102')+link('matsusaka','4720261224010201')+link('seibuen','2620261224030001'),'2026-12-26');
+  assert.deepEqual(I.races.map(r=>r.id),['2026-12-26|取手|1','2026-12-26|取手|2','2026-12-26|松阪|1','2026-12-26|西武園|1'].sort((a,b)=>I.races.findIndex(r=>r.id===a)-I.races.findIndex(r=>r.id===b)));assert.equal(I.races.length,4,'終わった日（12/23の岸和田）は入れない');
+  // 取り込みまで通す
+  const late=CARD.replaceAll('racedetail/45','racedetail/45'),S=setup(url=>url.includes('/kaisai/')?link('toyohashi','4520261209010101'):url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?late:404);
+  S.f.set({enabled:true,leadFirst:60,leadLast:5,tan:false});S.at('2026-12-10T11:00:00Z');for(let i=0;i<3;i++)await S.f.tick();
+  assert.deepEqual(S.f.status().errors.filter(e=>e.top),[]);assert.ok(S.sys.races.get('2026-12-10|豊橋|1')?.frozen,'順延明けのレースを予想する');assert.ok(S.seen.some(u=>String(u.url||u).includes('4520261209010101')));
+});

@@ -6,7 +6,7 @@ import {venues} from './venues.mjs';
 
 export const SITE='楽天Kドリームス';
 // 読み取りの版（6.10.1）：変えたら、前の版で読み取れなかったレースを取り直す
-export const PARSER='5';
+export const PARSER='6';
 // 保守（システムメンテナンス）中のページか（6.23.0）。どの住所を開いても、同じ短い知らせのページになる。終わる時刻が書いてあれば、それも返す
 //  ふつうのページにある「メンテナンスのお知らせ」と間違えないように、レースへのつながりが1つも無いページだけを見る
 // 中止のレースか（6.26.1、12/24の全場中止のページで確かめた）：①「中止になりました。」の文がある ②そのレースの日の欄が「中止」（日程は「情報（2日目）…ライブ映像／中止／レース詳細（2日目）」と、日の順に並ぶ）
@@ -16,7 +16,8 @@ const plain=html=>String(html).replace(/<script\b[\s\S]*?<\/script>/gi,' ').repl
 const SAID=/中止[にと]なりました/;
 export function isCancelled(html,code){
   const s=plain(html);if(SAID.test(s))return true;
-  const no=code?decode(code)?.dayNo:null;if(!no)return false;
+  // 順延のあった開催は、日の欄の並び方が確かめられていないので、文だけで見分ける（6.28.1）
+  const at=code?decode(code):null,no=at?.late?null:at?.dayNo;if(!no)return false;
   // 日の順に、「レース詳細（◯日目）」の直前までを1日分として分ける
   const parts=s.split(/レース詳細[（(](?:初日|最終日|\d+日目)[）)]/);
   return parts.length>no&&/中止/.test(parts[no-1].slice(-60));
@@ -40,14 +41,17 @@ export const meetingURL=m=>HOST+'/'+m.slug+'/racecard/'+m.code+'/';
 
 const pad=n=>String(n).padStart(2,'0');
 const dayAdd=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
-// レースの番号（16桁）：場2桁＋開催初日8桁＋何日目2桁＋レース番号4桁。開催の番号（14桁）は、レース番号の代わりに「00」
+// レースの番号（16桁）：場2桁＋開催初日8桁＋何日目2桁＋順延の回数2桁＋レース番号2桁。開催の番号（14桁）は、順延の回数まで
+//  順延の回数（6.28.1）：12/24・25の全国中止のあとの実物で分かった。取手の初日（12/25→26）は 23 20261225 01 01 01、松阪の初日（12/24→26）は 47 20261224 01 02 01。
+//  前は後ろの4桁をレース番号と読んでいたので、順延明けの場（取手・平塚・松阪）のレースを1つも読めなかった
 export function decode(code){
-  const m=/^(\d{2})(\d{4})(\d{2})(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(String(code||''));if(!m)return null;
-  const start=m[2]+'-'+m[3]+'-'+m[4],dayNo=+m[5],round=+m[6];
+  const m=/^(\d{2})(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?$/.exec(String(code||''));if(!m)return null;
+  const start=m[2]+'-'+m[3]+'-'+m[4],dayNo=+m[5],late=+m[6],round=m[7]==null?null:+m[7];
+  if(late>9)return null;
   if(!Number.isFinite(Date.parse(start+'T00:00:00Z'))||new Date(start+'T00:00:00Z').toISOString().slice(0,10)!==start||dayNo<1||dayNo>9)return null;
-  if(m[6].length===4&&(round<1||round>12))return null;
+  if(round!=null&&(round<1||round>12))return null;
   const v=venues.find(x=>x.code===m[1]);
-  return {jcd:m[1],venue:v?.name||null,start,dayNo,round:m[6].length===4?round:null,date:dayAdd(start,dayNo-1)};
+  return {jcd:m[1],venue:v?.name||null,start,dayNo,late,round,date:dayAdd(start,dayNo-1+late)};
 }
 // 開催一覧のページ：その日のレース（場・レース番号・番号）と、レースの見つからない開催（開催ごとのページから探す）
 export function parseIndex(html,day){
@@ -57,7 +61,7 @@ export function parseIndex(html,day){
     const slug=/\/([a-z0-9_-]+)\/racedetail\//i.exec(m[1])?.[1]||null,id=[d.date,d.venue,d.round].join('|');
     if(!races.has(id))races.set(id,{id,code:m[2],slug,venue:d.venue,jcd:d.jcd,date:d.date,round:d.round,dayNo:d.dayNo,start:d.start});
   }
-  for(const m of s.matchAll(/href\s*=\s*["'][^"']*?\/([a-z0-9_-]+)\/racecard\/(\d{12}00)\/?[^"']*["']/gi)){
+  for(const m of s.matchAll(/href\s*=\s*["'][^"']*?\/([a-z0-9_-]+)\/racecard\/(\d{14})\/?[^"']*["']/gi)){
     const d=decode(m[2]);if(!d||d.date!==day||!d.venue)continue;
     if(![...races.values()].some(r=>r.jcd===d.jcd))meetings.set(m[2],{code:m[2],slug:m[1],venue:d.venue,jcd:d.jcd,date:d.date,dayNo:d.dayNo,start:d.start});
   }
