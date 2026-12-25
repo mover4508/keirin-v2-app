@@ -17,5 +17,8 @@ try{
   if(!s.integrity.ok)throw Error('記録の検査に合いません（'+s.integrity.message+'）');
   if(s.state.events.length<n)throw Error('記録の数が減ります（'+n+'→'+s.state.events.length+'）');
   const v=s.screen();if(v.version!==VERSION||JSON.stringify(v).length<100)throw Error('画面の中身を作れません');
+  // オートレース版（6.27.0）：記録のまねを作らず、読み込めるか・今ある記録を読めるかだけを見る（元のファイルには触らない）
+  {const {check,Kiroku}=await import('./auto/kiroku.mjs');await import('./auto/index.mjs');const f=path.join(HOME||'','auto','kiroku.jsonl');
+    if(HOME&&fs.existsSync(f)){const os=await import('node:os'),d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-auto-'));try{fs.copyFileSync(f,path.join(d,'kiroku.jsonl'));const n0=fs.readFileSync(f,'utf8').split('\n').filter(x=>x.trim()).length,k=new Kiroku(d);k.summary(new Date().toISOString().slice(0,10));if(check(k.events).length<n0-1)throw Error('オートの記録の数が減ります')}finally{fs.rmSync(d,{recursive:true,force:true})}}}
   console.log('Ver.'+VERSION+' は動きます（'+s.races.size+'レース）');process.exit(0);
 }catch(e){console.log(String(e?.message||e).split('\n').filter(x=>x.trim()).slice(0,1).join('').slice(0,200));process.exit(1)}

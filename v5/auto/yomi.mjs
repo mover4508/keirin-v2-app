@@ -1,0 +1,151 @@
+// オートレースの読み取り（6.27.0）：公式サイト（autorace.jp）が画面を作るために配っているデータ（JSON）を読む。
+// 項目の名前は公開されていないので、名前だけで決めつけない。形（車番ごとに1行・3連複はちょうど nC3 通り・試走タイムは3秒台）で見分け、合わなければ「読み取れない」とする。
+// 実物の名前が分かったら、下の決まり（正規表現）を足すだけで済むようにしておく。
+export const HOST='https://autorace.jp';
+export const SITE='オートレース公式サイト';
+export const PLACES=[{code:2,name:'川口',slug:'kawaguchi'},{code:3,name:'伊勢崎',slug:'isesaki'},{code:4,name:'浜松',slug:'hamamatsu'},{code:5,name:'飯塚',slug:'iizuka'},{code:6,name:'山陽',slug:'sanyou'},{code:12,name:'川口（2回目）',slug:'kawaguchi'}];
+export const placeOf=code=>PLACES.find(p=>p.code===+code)||null;
+export const PATHS={today:'/race_info/XML/Hold/Today',info:'/race_info/OtherRaceInfo',card:'/race_info/Program',odds:'/race_info/Odds',result:'/race_info/RaceResult'};
+export const pageURL=(slug,day,no)=>HOST+'/race_info/Program/'+slug+'/'+day+'_'+no;
+
+const JA=/[\u3040-\u30ff\u4e00-\u9fff々]/;
+const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+// 数（文字の数も）。「3.41」「10m」「1,230円」。空・「-」は無し
+export const numOf=v=>{if(typeof v==='number')return Number.isFinite(v)?v:null;if(typeof v!=='string')return null;const t=v.replace(/[,，\s円m％%]/g,'').replace(/[０-９．]/g,c=>c==='．'?'.':String.fromCharCode(c.charCodeAt(0)-0xfee0));return /^-?\d+(?:\.\d+)?$/.test(t)||/^\.\d+$/.test(t)?+t:null};
+// すべての入れ物・配列・値を順に見る。path は名前の並び
+export function* walk(node,path=[]){yield {path,node};if(node&&typeof node==='object')for(const [k,v] of Object.entries(node))yield* walk(v,[...path,k])}
+// 1人分・1レース分の値（1段下まで）を [名前, 値] で並べる
+function leaves(o,pre='',depth=0){const out=[];for(const [k,v] of Object.entries(o||{})){const key=pre?pre+'.'+k:k;if(isObj(v)){if(depth<2)out.push(...leaves(v,key,depth+1))}else if(!Array.isArray(v))out.push([key,v])}return out}
+
+const CAR=/(^|[._])(car|sha)_?(no|number|ban|num)?$/i,CARLOOSE=/car.?no|car.?num|sha.?ban/i;
+// 車番の欄：全員ちがう1〜9の整数
+function carKey(list){
+  const keys=Object.keys(list[0]||{}),ok=k=>{const v=list.map(x=>numOf(x?.[k]));return v.every(n=>Number.isInteger(n)&&n>=1&&n<=9)&&new Set(v).size===v.length};
+  return keys.filter(k=>CAR.test(k)||CARLOOSE.test(k)).find(ok)||keys.filter(k=>/(^no$|number$)/i.test(k)).find(ok)||null;
+}
+const listsOf=json=>{const out=[];for(const {path,node} of walk(json)){let a=null;if(Array.isArray(node))a=node;else if(isObj(node)&&Object.keys(node).length>=2&&Object.keys(node).every(k=>/^\d+$/.test(k)))a=Object.values(node);if(a&&a.length>=2&&a.length<=9&&a.every(isObj)){const k=carKey(a);if(k)out.push({path,list:a,car:k})}}return out};
+
+const between=(v,a,b)=>v!=null&&v>=a&&v<=b;
+const AVE=/ave|avg|average|mean|heikin/i,TRIAL=/trial|shiso|sisou/i,BEST=/best|high|fast|max|min(?!ute)|top_?time/i,WET=/wet|rain|heavy|(^|[^a-z])bad|shitsu|湿/i,DEV=/dev|deviation|diff|hensa/i;
+// 選手1人分。x には、数の項目を全部そのまま入れる（どれが効くかは、結果から学ぶ）
+export function rider(o,car){
+  const L=leaves(o).filter(([k])=>k!==car),r={n:numOf(o[car]),name:null,hande:null,trial:null,dev:null,aveTrial:null,aveRace:null,wetTrial:null,wetRace:null,best:null,st:null,point:null,rank:null,lg:null,top3:null,gone:false,x:{}};
+  for(const [k,v] of L){
+    const n=numOf(v),s=typeof v==='string'?v.trim():'';
+    if(/absent|scratch|kesha|ketsujo|欠/i.test(k)&&(v===true||(n!=null&&n>0)||/欠/.test(s)))r.gone=true;
+    if(/欠車|欠場/.test(s))r.gone=true;
+    if(n==null){
+      if(!r.name&&/name/i.test(k)&&!/kana|place|lg|bike|car|kyosha|group/i.test(k)&&JA.test(s))r.name=s.replace(/\s+/g,' ');
+      if(!r.rank&&/rank|class/i.test(k)&&/^[SAB]\s*-?\s*\d+$/.test(s))r.rank=s.replace(/\s/g,'');
+      if(!r.lg&&/place|(^|[._])lg|belong|group/i.test(k)&&/川口|伊勢崎|浜松|飯塚|山陽/.test(s))r.lg=s;
+      continue}
+    const wet=WET.test(k),time=between(n,2.9,4.9);
+    if(/handi/i.test(k)&&between(n,0,200)){r.hande??=n;continue}
+    if(TRIAL.test(k)){
+      if(DEV.test(k)){if(between(n,-.2,.5))r.dev??=n}
+      else if(AVE.test(k)){if(time)wet?r.wetTrial??=n:r.aveTrial??=n}
+      else if(time&&!BEST.test(k)&&!/rank|order|code/i.test(k)){r.trial??=n;continue}}
+    else if(DEV.test(k)&&between(n,-.2,.5))r.dev??=n;
+    else if(time&&AVE.test(k))wet?r.wetRace??=n:r.aveRace??=n;
+    else if(time&&BEST.test(k)&&!wet)r.best??=n;
+    else if((/(^|[._])(ave_?)?st($|[^a-z])|st_?ave|start_?(ave|time)/i.test(k)||/[a-z]S[tT]($|[A-Z\d])/.test(k))&&between(n,0,.9))r.st??=n;
+    else if(/point|shinsa|exam/i.test(k)&&between(n,20,250))r.point??=n;
+    if(!/code|(^|[._])id$|date|birth|reg|number|_no$|No$|race_?time|result|order|arrival/i.test(k)&&Math.abs(n)<1e6)r.x[k]=n;
+  }
+  const t3=L.find(([k,v])=>/3.{0,12}rate|rate.{0,12}3|3ren|sanren|top_?3|three/i.test(k)&&between(numOf(v),0,100));if(t3)r.top3=numOf(t3[1]);
+  return r;
+}
+// 走路：0＝良、1＝湿、5＝斑（まだら）、ほかは不明。文字でも読む
+const trackOf=json=>{for(const {path,node} of walk(json)){const k=String(path.at(-1)??'');if(node&&typeof node==='object')continue;const s=String(node??'').trim();if(/^(良|湿|斑|風|オイル)(走路)?$/.test(s))return s.replace('走路','')==='良'?'良':/湿/.test(s)?'湿':'斑';if(/(track|runway|road|soro|souro|course).{0,12}(cond|status|state|code)/i.test(k)&&/^\d$/.test(s))return s==='0'?'良':s==='1'?'湿':'斑'}return null};
+// 時刻：「10:45」「2026-12-25 10:45:00」「2026-12-25T10:45」か、4けただけの「1045」。日付の年（2026）を時刻と読まない
+const hhmm=v=>{const s=String(v??'').trim(),m=/(?:^|[T\s])([01]?\d|2[0-3])[:：]([0-5]\d)(?=$|[^\d])/.exec(s)||/^([01]\d|2[0-3])([0-5]\d)$/.exec(s);return m?m[1].padStart(2,'0')+':'+m[2]:null};
+// 締切：締切の項目があればその時刻、無ければ発走の2分前
+export function timeOf(json){
+  let close=null,start=null;
+  for(const {path,node} of walk(json)){if(node&&typeof node==='object')continue;const k=path.join('.'),t=hhmm(node);if(!t||t<'08:00')continue;const key=String(path.at(-1)??'');
+    if(/(tel|vote|sale|sell|bet|ticket|close|limit|dead|end|shime).{0,14}(time|at|close|limit)|(close|limit|deadline)/i.test(key)&&!/first|last|begin|open|start/i.test(key))close??=t;
+    else if(/start|hasso|depart/i.test(key)&&/time|at$/i.test(key)&&!/first|last|sale|vote|sell/i.test(key))start??=t}
+  if(close&&(!start||(close<=start)))return {close,basis:'締切'};
+  if(start){const m=+start.slice(0,2)*60+ +start.slice(3)-2;return {close:String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'),basis:'発走の2分前'}}
+  return null;
+}
+const distOf=json=>{for(const {path,node} of walk(json)){if(node&&typeof node==='object')continue;if(/dist|kyori|race_?length/i.test(String(path.at(-1)??''))){const n=numOf(node);if(between(n,1000,8000))return n}}return null};
+const bodyOf=json=>isObj(json)&&json.body!==undefined?json.body:json;
+export const failed=json=>isObj(json)&&typeof json.result==='string'&&!/success|ok/i.test(json.result);
+
+// 今日の開催：場の番号のある並び
+export function parseToday(json,day){
+  const out=new Map();
+  for(const {node} of walk(bodyOf(json))){if(!isObj(node))continue;const k=Object.keys(node).find(k=>/place.?code|jyo.?c|joc/i.test(k)),p=k&&placeOf(numOf(node[k]));if(!p||out.has(p.code))continue;
+    // 日付の項目があって、今日でなければ数えない
+    const d=Object.entries(node).filter(([k,v])=>/date|ymd/i.test(k)&&/\d{4}\D?\d{2}\D?\d{2}/.test(String(v))&&!/start|end|from|to|first|last/i.test(k)).map(([,v])=>String(v).replace(/\D/g,'').slice(0,8));
+    if(d.length&&!d.includes(day.replace(/-/g,'')))continue;
+    if(Object.entries(node).some(([k,v])=>/cancel|chushi|status|hold/i.test(k)&&/中止/.test(String(v))))continue;
+    const n=Object.entries(node).filter(([k,v])=>/race.?(count|num|cnt|total|max)|last.?race.?no|number.?of/i.test(k)&&between(numOf(v),1,12)).map(([,v])=>numOf(v));
+    out.set(p.code,{...p,races:n.length?Math.max(...n):12})}
+  return [...out.values()];
+}
+// 出走表：いちばん項目の多い「車番ごとの並び」。名前とハンデがそろっているもの
+export function parseCard(json){
+  const b=bodyOf(json),L=listsOf(b).map(x=>({...x,riders:x.list.map(o=>rider(o,x.car))})).filter(x=>x.riders.filter(r=>r.name).length>=x.riders.length*.7);
+  if(!L.length)throw Error('出走表の選手の並びが見つかりません');
+  const score=x=>x.riders.reduce((a,r)=>a+Object.keys(r.x).length+(r.hande!=null?20:0)+(r.trial!=null?20:0),0);L.sort((a,c)=>score(c)-score(a));
+  const riders=L[0].riders.sort((a,c)=>a.n-c.n);
+  if(riders.filter(r=>!r.gone).length<3)throw Error('走る選手が3人いません');
+  if(riders.every(r=>r.hande==null))throw Error('ハンデを読み取れません');
+  const run=riders.filter(r=>!r.gone);
+  return {riders,track:trackOf(b),distance:distOf(b),time:timeOf(b),trials:run.filter(r=>r.trial!=null).length,cars:run.length};
+}
+export function parseInfo(json){const b=bodyOf(json);return {track:trackOf(b),distance:distOf(b),time:timeOf(b)}}
+const nC3=n=>n*(n-1)*(n-2)/6;
+const key3=a=>[...a].sort((x,y)=>x-y).join('-');
+// 組と値を集める：①名前が車番の入れ子（{"1":{"2":{"3":12.3}}}）②1行に車番が3つと値 ③「1-2-3」のような文字
+function trios(node){
+  const out=[];
+  const put=(cars,v,k='')=>{if(cars.length===3&&new Set(cars).size===3&&cars.every(c=>c>=1&&c<=9)&&v!=null&&v>=0)out.push({cars,v,k})};
+  const SPLIT=/^([1-9])\s*[-=＝－ー]?\s*([1-9])\s*[-=＝－ー]?\s*([1-9])$/;
+  (function go(x,digits){
+    if(Array.isArray(x)){x.forEach(y=>go(y,digits));return}
+    if(!isObj(x)){const n=numOf(x);if(digits.length===3&&n!=null)put(digits,n);return}
+    const E=Object.entries(x),flat=E.filter(([,v])=>v===null||typeof v!=='object');
+    if(flat.length>=2){
+      // 「1-2-3」のような文字。オッズの 124（倍）を「1・2・4番」と読まないように、値の項目と、区切りの無い数は除く
+      const str=flat.filter(([k,v])=>!/odds|refund|pay|pop|amount|money|value|price/i.test(k)&&(/[-=＝－ー]/.test(String(v))||/kumi|combi|pattern/i.test(k))).map(([,v])=>SPLIT.exec(String(v))).find(Boolean);
+      const cars=str?str.slice(1).map(Number):flat.filter(([k,v])=>/car|sha|first|second|third|1st|2nd|3rd|1th|2th|3th|no\d$|\dno/i.test(k)&&Number.isInteger(numOf(v))&&between(numOf(v),1,9)&&!/odds|pop|rank|refund|pay|race|place/i.test(k)).map(([,v])=>numOf(v));
+      const val=flat.filter(([k])=>/odds|refund|pay|dividend|amount|money|haito|price|value/i.test(k)).map(([k,v])=>[k,numOf(v)]).filter(([k,v])=>v!=null&&!/pop|rank/i.test(k));
+      if(cars.length===3&&val.length){for(const [k,v] of val)put(cars,v,k);return}
+      if(digits.length===3){const v=val[0]?.[1];if(v!=null){put(digits,v);return}}}
+    for(const [k,v] of E){const m=SPLIT.exec(k);if(m&&digits.length===0){const o=isObj(v)?numOf(Object.entries(v).find(([kk])=>/odds|value/i.test(kk))?.[1]):numOf(v);if(o!=null){put(m.slice(1).map(Number),o);continue}}
+      go(v,/^[1-9]$/.test(k)&&!Array.isArray(x)?[...digits,+k].slice(-3):digits)}
+  })(node,[]);
+  return out;
+}
+// 3連複のオッズ：順番を問わない組が、ちょうど nC3 通りそろうもの（3連単は nP3 通りなので、数で見分けられる）
+export function parseOdds(json,cars){
+  const want=nC3(cars),b=bodyOf(json),cand=[];
+  for(const {path,node} of walk(b)){if(!node||typeof node!=='object'||path.length>4)continue;
+    const T=trios(node).filter(t=>t.v>0);if(!T.length)continue;
+    const ordered=new Set(T.map(t=>t.cars.join('-'))).size,m=new Map(T.map(t=>[key3(t.cars),t.v]));
+    if(ordered!==m.size)continue; // 同じ3人がちがう順番で出てくる＝3連単が混じっている
+    cand.push({m,name:path.join('.'),fuku:/rf3|fuku|trio|3ren.?f/i.test(path.join('.'))})}
+  const good=cand.filter(c=>c.m.size<=want&&c.m.size>=want*.8).sort((a,c)=>(c.fuku-a.fuku)||c.m.size-a.m.size)[0];
+  if(!good)return null;
+  return [...good.m].map(([k,o])=>({k,o})).sort((a,c)=>a.k.localeCompare(c.k));
+}
+// 結果：車番と着順。払戻は、上位3人の組で、3連複と分かるもの（名前か、オッズとの近さで確かめる）
+export function parseResult(json,{odds=null}={}){
+  const b=bodyOf(json);let best=null;
+  for(const {list,car} of listsOf(b)){
+    for(const k of Object.keys(list[0])){if(k===car||!/order|arriv|chaku|rank|place|position|finish|result/i.test(k)||/place.?(code|name)|pop|trial/i.test(k))continue;
+      const f=list.map(o=>({n:numOf(o[car]),rank:numOf(o[k]),raw:o})).filter(x=>x.rank!=null&&x.rank>=1&&x.rank<=9);
+      if(![1,2,3].every(r=>f.some(x=>x.rank===r))||new Set(f.map(x=>x.rank)).size<f.length)continue;
+      const sc=(/order|arriv|chaku/i.test(k)?10:0)+f.length;if(!best||sc>best.sc)best={sc,f}}}
+  const cancelled=[...walk(b)].some(({node})=>typeof node==='string'&&/中止|不成立/.test(node)&&node.length<40);
+  if(!best)return {state:cancelled?'中止':'待ち',finish:[],k:null,pay:null,track:trackOf(b)};
+  const finish=best.f.sort((a,c)=>a.rank-c.rank).map(({n,rank,raw})=>{const L=leaves(raw),t=L.find(([k,v])=>/race.?time|run.?time|kyoso|compe|(^|[._])time$/i.test(k)&&!TRIAL.test(k)&&between(numOf(v),2.9,4.9)),s=L.find(([k,v])=>/(^|[._])st($|[^a-z])|start.?time/i.test(k)&&between(numOf(v),0,.9));return {n,rank,time:t?numOf(t[1]):null,st:s?numOf(s[1]):null}});
+  const k=key3(finish.slice(0,3).map(f=>f.n)),o=odds?.find(x=>x.k===k)?.o??null,pays=[];
+  for(const {path,node} of walk(b)){if(!node||typeof node!=='object')continue;for(const t of trios(node))if(key3(t.cars)===k&&t.v>=100&&Number.isInteger(t.v)&&t.v%10===0&&!/odds/i.test(t.k))pays.push({pay:t.v,fuku:/rf3|fuku|trio|3ren.?f/i.test(path.join('.')),near:o?Math.abs(Math.log(t.v/100/o)):9})}
+  pays.sort((a,c)=>(c.fuku-a.fuku)||a.near-c.near);
+  const p=pays[0],sure=p&&(p.fuku||p.near<Math.log(2));
+  return {state:'確定',finish,k,pay:sure?p.pay:null,basis:sure?(p.fuku?'払戻':'払戻（オッズとの近さで確かめた）'):null,track:trackOf(b)};
+}

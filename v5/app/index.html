@@ -18,9 +18,10 @@
 </head>
 <body>
 <header class="head">
-  <h1>競輪予想<small id="ver">Ver.6</small></h1>
+  <h1><span id="title">競輪予想</span><small id="ver">Ver.6</small></h1>
   <p id="status" class="status">起動中…</p>
 </header>
+<div id="kind" class="kind" role="group" aria-label="競輪とオートレースの切り替え" hidden><button type="button" data-kind="keirin">競輪</button><button type="button" data-kind="auto">オート</button></div>
 <main id="main"></main>
 <nav class="tabs" id="tabs" aria-label="画面の切り替え">
   <button type="button" data-tab="yoso" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16v3a2 2 0 0 0 0 3.9v3H4v-3a2 2 0 0 0 0-3.900z"/><path d="M14.500 7.500v1.600M14.500 11.700v1.500M14.500 15.800v1.600"/></svg><span>予想</span></button>

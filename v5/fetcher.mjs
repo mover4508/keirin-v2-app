@@ -119,9 +119,11 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       try{const h=await get(K.meetingURL(m)),J=K.parseIndex(h,day);I.races.push(...J.races.filter(r=>!I.races.some(x=>x.id===r.id)))}
       catch(e){if(e.stop)throw e;if(e.net&&!(e.http<500))cut++;note('失敗',m.venue+'の開催ページ：'+e.message,null,!e.net)}
     }
-    // 全部中止の日（6.26.1）：一覧からレースへのつながりが消える。読み取りの失敗とは数えない
-    if(!I.races.length&&!cut&&K.saysCancel(html)){st.allOff=day;st.indexAt[day]=now();const n=Object.values(st.races).filter(x=>x.date===day).length;return {n,cut:0,off:true}}
-    if(I.races.length&&st.allOff===day)st.allOff=null;
+    // 一覧にレースへのつながりが無く、ページに「中止」の文字がある日（6.27.0）：中止の当日のほか、中止の翌日（順延で、今日の分がまだ載っていない）もある。
+    //  6.26.1は、ここで「今日はすべて中止」と決めていたので、翌日に開催があっても中止と出るおそれがあった。決めつけず、30分おきに見直す。中止と決めるのは、レースのページで確かめたときだけ
+    delete st.allOff;
+    if(!I.races.length&&!cut&&K.saysCancel(html)){const n=Object.values(st.races).filter(x=>x.date===day).length;st.indexAt[day]=new Date(Date.parse(now())-Math.max(0,st.cfg.indexEvery-30)*min).toISOString();st.noList=n?null:day;return {n,cut:0,off:true}}
+    st.noList=null;
     if(!I.races.length&&!cut){sample('index',day,html,'レースが見つからない');note('失敗',day+'の開催一覧にレースが見つかりません（見本を保存しました）')}
     else sample('index',day,html);
     for(const r of I.races){const o=st.races[r.id]||{};st.races[r.id]={...o,id:r.id,code:r.code,slug:r.slug,venue:r.venue,round:r.round,date:r.date}}
@@ -291,7 +293,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       const bad=text=>{st.indexFail={day,at:now(),n:(fi?.day===day?fi.n:0)+1,text}};
       if(!waitIdx&&(fi?.day===day||!st.indexAt[day]||Date.parse(st.indexAt[day])<Date.parse(t)-st.cfg.indexEvery*min)){
         // 0レースの日は無いので、読めなかったとみなして、間をあけて取り直す（6.23.0。前は次の一覧まで3時間待っていた）
-        try{const {n,cut,off}=await index(day);if(cut||(!n&&!off))bad(cut?cut+'つの開催のページ':'開催の一覧');else st.indexFail=null;note('一覧',day+'：'+(off?'開催がすべて中止と出ています':n+'レース'))}
+        try{const {n,cut,off}=await index(day);if(cut||(!n&&!off))bad(cut?cut+'つの開催のページ':'開催の一覧');else st.indexFail=null;note('一覧',day+'：'+(off?'一覧に今日のレースがありません（中止か、順延でまだ載っていない）。30分おきに見直します':n+'レース'))}
         catch(e){if(e.stop)throw e;bad('開催の一覧');throw e}}
       // 貼り付けで予想したレース（一覧にあるもの）も、結果と予想し直しの対象にする（番号は一覧から）
       let n=0,down=0;
@@ -334,13 +336,14 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       if(x.cardFails>=3){if(t-Date.parse(f.at)<60*min)put(close??t,name+' は、'+f.text+'。このレースは予想しません。');continue}
       if(x.fails>=2||f.kind==='last')put(close??t,name+' の'+JOB[f.kind]+'がまだ取れていません（'+f.text+'）'+again(x.nextTry));
     }
+    if(st.noList===jstDay(now()))put(0,'今日のレースが、まだ一覧に載っていません（中止の当日や翌日にあります）。30分おきに見直します');
     const fi=st.indexFail;if(fi?.day===jstDay(now())&&fi.n>=2)put(0,'今日の'+(fi.text||'開催の一覧')+'がまだ取れていません'+again(new Date(Date.parse(fi.at)+Math.min(60,2**fi.n)*min).toISOString()));
     for(const e of st.errors){if(!e.top||t-Date.parse(e.at)>=60*min)continue;if(e.id&&st.races[e.id]?.off)continue;const r=e.id&&sys.races.get(e.id);if(r&&/オッズを読み取れません/.test(e.text)&&r.at>e.at)continue;put(t,e.text)}
     return out.filter(x=>x.text).sort((a,b)=>a.key-b.key).map(x=>x.text).slice(0,3);
   }
   function off(day,today){
     const O=today.filter(x=>x.off),v={};for(const x of O)v[x.venue]=(v[x.venue]||0)+1;
-    if(!O.length)return st.allOff===day?{all:true,n:today.length,venues:[...new Set(today.map(x=>x.venue))].map(name=>({name,n:today.filter(x=>x.venue===name).length})),races:[]}:null;
+    if(!O.length)return null;
     return {all:O.length===today.length,n:O.length,venues:Object.entries(v).map(([name,n])=>({name,n,whole:n===today.filter(x=>x.venue===name).length})),races:O.filter(x=>getSys().races.get(x.id)?.frozen).map(x=>x.id)};
   }
   function status(){

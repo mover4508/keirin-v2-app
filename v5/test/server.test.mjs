@@ -176,3 +176,15 @@ test('サーバー：止まっていた間を記録する（6.12.3）',async t=>
   const s3=await start();t.after(()=>s3.c.kill('SIGKILL'));
   S=await sum();assert.equal(S.server.stops.length,2,'すぐ起動し直したとき（3分以内）は数えない');
 });
+// 6.27.0：オートレース版は、同じサーバーの中で動き、記録を分ける。合言葉の無い相手には渡さない
+test('サーバー：オートレース版の受け渡し（合言葉つき・記録は別のフォルダ・入と切・戻す）',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000)),c=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'600000',KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PATH:'/nonexistent'}});t.after(()=>c.kill('SIGKILL'));
+  await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない')),8000)});
+  const base='http://127.0.0.1:'+port,H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim(),'Content-Type':'application/json'};
+  assert.equal((await fetch(base+'/api/auto/summary')).status,403,'合言葉が無ければ断る');
+  assert.equal((await (await fetch(base+'/api/summary',{headers:H})).json()).auto,true);
+  const a=await (await fetch(base+'/api/auto/summary',{headers:H})).json();assert.equal(a.goal,200);assert.equal(a.total.n,0);assert.equal(a.fetch.on,true);
+  assert.equal((await (await fetch(base+'/api/auto/set',{method:'POST',headers:H,body:'{"on":false}'})).json()).fetch.on,false);
+  const bad=await fetch(base+'/api/auto/import',{method:'POST',headers:H,body:'{"format":"keirin-v5"}'});assert.equal(bad.status,400);assert.match((await bad.json()).error,/オートレースの控えではありません/);
+  assert.ok(fs.existsSync(path.join(home,'auto')));assert.equal((await fetch(base+'/auto/kiroku.mjs')).status,404,'中の仕組みは配らない');
+});

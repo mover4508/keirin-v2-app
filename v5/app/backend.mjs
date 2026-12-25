@@ -36,6 +36,8 @@ export async function connect(){
       // 自動取得（6.9.0）：入・切と、今すぐ取りに行く
       fetchSet:patch=>call('/api/fetch',patch),
       fetchRun:()=>call('/api/fetch/run',{}),
+      // オートレース版（6.27.0）
+      auto:{summary:()=>call('/api/auto/summary'),set:on=>call('/api/auto/set',{on}),backup:()=>call('/api/auto/backup',{}),importJSON:j=>call('/api/auto/import',j)},
       // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
       exportURL:async()=>{const r=await fetch('/api/export',{headers:{'X-Keirin':token}});if(!r.ok)throw Error('書き出せませんでした');return URL.createObjectURL(await r.blob())}};
   }

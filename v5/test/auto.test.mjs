@@ -1,0 +1,116 @@
+// オートレース版の試験（6.27.0）。データはすべて作りもの（実物の項目の名前はまだ分からないので、いろいろな名前・形で確かめる）
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as M from '../auto/yomi.mjs';
+import * as Y from '../auto/yosoku.mjs';
+import {Kiroku,check} from '../auto/kiroku.mjs';
+import {createToru,CFG,closeISO} from '../auto/toru.mjs';
+import {createAuto,pack,unpackAuto,DRIVE_NAME} from '../auto/index.mjs';
+import {screen} from './dom.mjs';
+
+const tmp=t=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-oto-'));t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return d};
+const NAMES=['青木 一','石井 二','上田 三','江口 四','大野 五','加藤 六','木村 七','久保 八'];
+function trios(n){const a=[];for(let i=1;i<=n;i++)for(let j=i+1;j<=n;j++)for(let k=j+1;k<=n;k++)a.push([i,j,k]);return a}
+// 1レースの作りもの：r＝乱数。速い人ほど勝ちやすい
+function make(seed,n=8){const r=Y.rng(seed),g=()=>Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(6.283*r()),R=[];
+  for(let i=0;i<n;i++){const h=[0,0,10,10,20,20,30,30][i],s=g()*.03,ave=3.48-h*.0011+s;R.push({n:i+1,name:NAMES[i],h,trial:+(ave-.08+g()*.012).toFixed(2),at:+(ave-.08).toFixed(3),ar:+ave.toFixed(3),st:+(.1+Math.abs(g())*.04).toFixed(2),pt:+(75-s*200).toFixed(3),r3:+Math.min(95,Math.max(5,45-s*500)).toFixed(1),t:ave*(3100+h)/100+g()*.8})}
+  const fin=[...R].sort((a,b)=>a.t-b.t),k=fin.slice(0,3).map(x=>x.n).sort((a,b)=>a-b),w=R.map(x=>Math.exp(-(x.t-106.5)*.5)),O=new Map(trios(n).map(c=>[c.join('-'),+Math.max(1.5,Math.min(900,3/(c.reduce((a,i)=>a*w[i-1],1)))).toFixed(1)]));
+  return {R,fin,k:k.join('-'),O}}
+// 形その1：公式サイトにありそうな名前（入れ子のオッズ）
+const cardA=(x,trial=true)=>({result:'Success',body:{raceInfo:{distance:3100,trackConditionCode:0,startTime:'10:45',telVoteCloseTime:'10:43'},playerList:x.R.map(p=>({carNo:p.n,playerCode:1000+p.n,playerName:p.name,placeName:'飯塚',rank:'A-'+(p.n*10),point:String(p.pt),handicap:p.h,trialRunTime:trial?String(p.trial):'',goodTrackTrialRunAve:p.at,goodTrackRaceAve:p.ar,averageSt:p.st,rate3:p.r3,absent:'0'}))}});
+const oddsA=x=>{const rf3={},rt3={};for(const [k,o] of x.O){const [a,b,c]=k.split('-');((rf3[a]??={})[b]??={})[c]=String(o);for(const p of [[a,b,c],[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a]])((rt3[p[0]]??={})[p[1]]??={})[p[2]]=String((o*5).toFixed(1))}return {result:'Success',body:{tns:{1:'2.3',2:'5.0'},rt3OddsList:rt3,rf3OddsList:rf3}}};
+const resA=x=>{const pay=Math.round(x.O.get(x.k)*10)*10,[a,b,c]=x.k.split('-').map(Number),f=x.fin.map(p=>p.n);return {result:'Success',body:{raceResult:x.fin.map((p,i)=>({carNo:p.n,playerName:p.name,order:i+1,raceTime:(p.t/(3100+p.h)*100).toFixed(3),st:p.st})),refundInfo:{rt3:{list:[{'1thCarNo':f[0],'2thCarNo':f[1],'3thCarNo':f[2],refund:pay*5,pop:9}]},rf3:{list:[{'1thCarNo':a,'2thCarNo':b,'3thCarNo':c,refund:pay,pop:3}]}}}}};
+
+test('読み取り：項目の名前がちがっても、形で見分ける（出走表・3連複のオッズ・結果と払戻）',()=>{
+  const x=make(1),c=M.parseCard(cardA(x));
+  assert.equal(c.riders.length,8);assert.deepEqual([c.distance,c.track,c.time.close,c.trials],[3100,'良','10:43',8]);
+  assert.deepEqual([c.riders[2].name,c.riders[2].hande,c.riders[2].trial,c.riders[2].aveRace,c.riders[2].st],['上田 三',10,x.R[2].trial,x.R[2].ar,x.R[2].st]);
+  assert.equal(M.parseCard(cardA(x,false)).trials,0,'試走タイムがまだ');
+  const o=M.parseOdds(oddsA(x),8);assert.equal(o.length,56);assert.equal(o.find(y=>y.k===x.k).o,x.O.get(x.k),'3連単（順番あり）と取りちがえない');
+  const r=M.parseResult(resA(x),{odds:o});assert.deepEqual([r.state,r.k,r.pay],['確定',x.k,Math.round(x.O.get(x.k)*10)*10]);assert.ok(r.finish[0].time>3);
+  // 形その2：1行に車番が3つ・別の名前・走らない人
+  const B={riders:x.R.map(p=>({sha_no:String(p.n),name:p.name,handi:p.h+'m',shisoTime:p.trial.toFixed(2),avgRaceTime:p.ar,status:p.n===8?'欠車':''}))},cb=M.parseCard(B);
+  assert.deepEqual([cb.cars,cb.riders[7].gone,cb.riders[4].hande,cb.riders[4].trial],[7,true,20,x.R[4].trial]);
+  const y=make(2,7),ob={sanrenfuku:[...y.O].map(([k,v])=>{const [a,b,c]=k.split('-');return {car1:a,car2:b,car3:c,odds:v,popularity:1}}).map(z=>({first:z.car1,second:z.car2,third:z.car3,odds:z.odds}))};
+  assert.equal(M.parseOdds(ob,7).length,35);assert.equal(M.parseOdds({trio:Object.fromEntries([...y.O].map(([k,v])=>[k,v]))},7).length,35);
+  // 読めないものを、読めたことにしない
+  assert.throws(()=>M.parseCard({body:{playerList:[]}}),/見つかりません/);assert.throws(()=>M.parseCard({body:{list:x.R.map(p=>({carNo:p.n,playerName:p.name}))}}),/ハンデ/);
+  assert.equal(M.parseOdds({body:{rt3:oddsA(x).body.rt3OddsList}},8),null);assert.equal(M.parseResult({body:{raceResult:[]}}).state,'待ち');assert.equal(M.parseResult({body:{message:'レース中止'}}).state,'中止');
+  assert.equal(M.parseInfo({body:{startTime:'2026-12-25 10:45:00'}}).time.close,'10:43','締切が無ければ、発走の2分前');
+  assert.deepEqual(M.parseToday({body:{today:[{placeCode:'5',placeName:'飯塚'},{placeCode:2,raceDate:'2026-12-24'}]}},'2026-12-25').map(p=>[p.name,p.races]),[['飯塚',12]]);
+});
+
+test('予想：確率の合計は1。オッズは予想に入らない。初めの決め方がまちがっていても、結果から学んで直る',()=>{
+  const x=make(3),c=M.parseCard(cardA(x)),F=Y.features({...c}),P=new Y.Brain().predict(F);assert.equal(P.length,56);assert.ok(Math.abs(P.reduce((a,y)=>a+y.p,0)-1)<1e-9);
+  // 本当は「ほかの項目 z」だけで決まる世界。初めは知らないが、学べば当てられる
+  const r=Y.rng(9),g=()=>Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(6.283*r()),D=[];
+  for(let i=0;i<260;i++){const x=make(100+i),R=M.parseCard(cardA(x)).riders.map(q=>({...q,x:{...q.x,z:g()}})),fin=R.map(q=>({n:q.n,v:q.x.z*2+g()*.7})).sort((a,b)=>b.v-a.v);D.push({F:Y.features({riders:R,distance:3100}),finish:fin.slice(0,3),k:fin.slice(0,3).map(f=>f.n).sort((a,b)=>a-b).join('-')})}
+  const B=new Y.Brain(),L=[];for(const d of D){L.push(-Math.log(B.predict(d.F).find(p=>p.k===d.k).p));B.add(d);if(B.done.length%4===0)B.loop()}
+  const m=a=>a.reduce((x,y)=>x+y,0)/a.length;assert.ok(m(L.slice(160))<m(L.slice(0,40))-.8,m(L.slice(0,40)).toFixed(2)+'→'+m(L.slice(160)).toFixed(2));
+  assert.equal(B.top(1)[0].name,'z','効いている項目を見つける');assert.ok(B.changes>0&&B.team.length<=Y.TEAM);
+});
+
+test('試しの買い目：穴（10倍以上）だけから、来やすい順に1〜3点。点数はレースで変わる',()=>{
+  const n=new Set();for(let i=0;i<60;i++){const x=make(500+i),P=new Y.Brain().predict(Y.features(M.parseCard(cardA(x)))),o=[...x.O].map(([k,v])=>({k,o:v})),p=Y.picks(P,o);n.add(p.length);assert.ok(p.length>=1&&p.length<=3);assert.ok(p.every(q=>q.o>=10));assert.ok(p.slice(1).every(q=>q.p>=.05))}
+  assert.ok(n.size>=2,[...n].join());assert.deepEqual(Y.picks([{k:'1-2-3',p:.5}],null),[]);
+});
+
+// 作りもののサイト：1日2場。印（csrf）が無いと断る
+function site({races=3,kinds={}}={}){
+  const seen=[],X=new Map();let clock='2026-12-24T23:00:00Z';const key=(c,n)=>c+'|'+n,race=(c,n)=>{const k=key(c,n);if(!X.has(k))X.set(k,make(c*100+n));return X.get(k)},hm=(c,n)=>{const m=9*60+30+(n-1)*30+(c===5?10:0);return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+  const f=async(url,o={})=>{seen.push({url,at:clock,o});const p=url.replace('https://autorace.jp',''),res=(b,s=200,h={})=>({ok:s<400,status:s,url,headers:{getSetCookie:()=>h.cookie||[]},text:async()=>typeof b==='string'?b:JSON.stringify(b)});
+    if(kinds.down)return res('だめ',kinds.down);
+    if(p.startsWith('/race_info/Program/'))return res('<html><meta name="csrf-token" content="しるし"></html>',200,{cookie:['ses=abc; path=/; HttpOnly']});
+    if(p==='/race_info/XML/Hold/Today')return res({result:'Success',body:{today:[{placeCode:5,placeName:'飯塚',raceCount:races},{placeCode:2,placeName:'川口',raceCount:races}]}});
+    if(o.headers['X-CSRF-TOKEN']!=='しるし'||!/ses=abc/.test(o.headers.Cookie||''))return res('印がちがう',419);
+    const b=JSON.parse(o.body),x=race(b.placeCode,b.raceNo),close=Date.parse(closeISO(b.raceDate,hm(b.placeCode,b.raceNo))),t=Date.parse(clock);
+    if(p==='/race_info/OtherRaceInfo')return res({result:'Success',body:{raceNo:b.raceNo,distance:3100,closeTime:hm(b.placeCode,b.raceNo)}});
+    if(p==='/race_info/Program')return kinds.card?res(kinds.card):res(cardA(x,t>close-13*6e4));
+    if(p==='/race_info/Odds')return res(oddsA(x));
+    if(p==='/race_info/RaceResult')return res(t>close+10*6e4?resA(x):{result:'Success',body:{raceResult:[]}});
+    return res('無い',404)};
+  return {f,seen,race,at:x=>{clock=x},now:()=>clock,step(sec){clock=new Date(Date.parse(clock)+sec*1e3).toISOString()}};
+}
+test('自動取得：朝に開催を調べ、試走タイムが出てから予想し、締切前に決め直し、結果で学ぶ。1日の量と間隔を守る',async t=>{
+  const d=tmp(t),S=site(),K=new Kiroku(d,{now:S.now}),waits=[],T=createToru({dir:d,K,now:S.now,fetchImpl:S.f,sleep:async ms=>{waits.push(ms)}});
+  for(let i=0;i<8*60;i++){await T.tick();S.step(30)}
+  const R=[...K.races.values()];assert.equal(R.length,6);assert.ok(R.every(r=>r.result?.state==='確定'&&r.yosou.trial),'全部、試走タイムを見て予想し、結果が入る');
+  assert.ok(R.every(r=>r.times===2),'予想と決め直しの2回');assert.ok(R.every(r=>Date.parse(r.yosou.at)<Date.parse(r.close)&&Date.parse(r.close)-Date.parse(r.yosou.at)<=5*6e4),'最後の予想は締切の5分以内');
+  assert.ok(R.every(r=>r.yosou.odds.length===56&&r.result.pay>0));
+  assert.ok(waits.length>S.seen.length*.8&&Math.max(...waits)<=CFG.gap,'1回ごとに間をあける');assert.ok(S.seen.length<=6*9+6,'1レースおよそ9回まで（'+S.seen.length+'回）');
+  assert.ok(S.seen.every(x=>x.url.startsWith('https://autorace.jp/')));
+  const s=K.summary('2026-12-25');assert.equal(s.total.n,6);assert.equal(s.learned,6);assert.equal(s.total.stake,s.today.reduce((a,v)=>a+100*v.picks.length,0));assert.ok(s.score.points!=null);
+  // 起動し直しても同じ
+  const K2=new Kiroku(d,{now:S.now});assert.deepEqual(K2.summary('2026-12-25').total,s.total);assert.deepEqual(K2.brain.weights(),K.brain.weights());
+});
+test('自動取得：続けて読めないときは3時間休む。断られたらすぐ休む。見本を残す',async t=>{
+  const d=tmp(t),S=site({kinds:{card:{result:'Success',body:{nazo:1}}}}),K=new Kiroku(d,{now:S.now}),T=createToru({dir:d,K,now:S.now,fetchImpl:S.f,sleep:async()=>{}});
+  S.at('2026-12-25T00:00:00Z');for(let i=0;i<2*120;i++){await T.tick();S.step(30)}
+  assert.equal(K.races.size,0);assert.ok(T.status().rest);assert.ok(S.seen.length<60,'何度も行かない（'+S.seen.length+'回）');assert.ok(T.samples().some(x=>x.name==='ng-card.json'));assert.match(T.status().errors.map(e=>e.text).join(),/3時間休みます/);
+  const d2=tmp(t),S2=site({kinds:{down:403}}),T2=createToru({dir:d2,K:new Kiroku(d2,{now:S2.now}),now:S2.now,fetchImpl:S2.f,sleep:async()=>{}});for(let i=0;i<100;i++){await T2.tick();S2.step(30)}assert.equal(S2.seen.length,1,'断られたら、すぐ休む');
+  const T3=createToru({dir:d2,K:new Kiroku(d2,{now:S2.now}),now:()=>'2026-12-26T00:00:00Z',fetchImpl:S2.f,sleep:async()=>{}});T3.set(false);const n=S2.seen.length;await T3.tick();assert.equal(S2.seen.length,n,'切なら取りに行かない');
+});
+test('記録：書き換え・抜けが分かる。切れた行は直す。控えから戻せる。締切後の予想は成績に数えない',async t=>{
+  const d=tmp(t);let clock='2026-12-25T00:00:00Z';const K=new Kiroku(d,{now:()=>clock}),x=make(7),c=M.parseCard(cardA(x)),o=M.parseOdds(oddsA(x),8),add=(id,at)=>{clock='2026-12-25T00:00:00Z';K.card({id,place:'飯塚',no:1,date:'2026-12-25',close:'2026-12-25T01:00:00Z',riders:c.riders,distance:3100,track:'良'});clock=at;K.yosou(id,o);clock='2026-12-25T01:10:00Z';K.result(id,M.parseResult(resA(x),{odds:o}))};
+  add('a','2026-12-25T00:55:00Z');add('b','2026-12-25T01:05:00Z');assert.equal(K.summary('2026-12-25').total.n,1,'締切後に予想したレースは数えない');
+  const bad=structuredClone(K.events);bad[1].data.picks=[];assert.equal(check(bad).length,1);
+  const json=unpackAuto(JSON.parse(pack(K.export())));fs.appendFileSync(K.file,'{"seq":7,"at"');
+  const K2=new Kiroku(d,{now:()=>clock});assert.equal(K2.events.length,6);assert.ok(fs.existsSync(K.file+'.kowareta'));
+  const e=new Kiroku(tmp(t),{now:()=>clock});assert.equal(e.import(json),6);assert.throws(()=>e.import(json),/新しい/);assert.throws(()=>e.import({format:'keirin-v5'}),/控えではありません/);
+  json.events[2].data.k='1-2-3';assert.throws(()=>new Kiroku(tmp(t)).import(json),/つながっていません/);
+});
+test('まとめ役と画面：控えを送ったら知らせる（競輪の控えを送り直すため）。画面は、買っていないことをはっきり書く',async t=>{
+  const home=tmp(t),S=site(),sent=[];let after=0;const A=createAuto({home,now:S.now,fetchImpl:S.f,sleep:async()=>{},send:async(n,x)=>{sent.push([n,x]);return {ok:true}},after:()=>after++});
+  const {autoScreen}=await import('../app/auto.mjs').catch(e=>{throw e});
+  const D=screen(),keep={document:globalThis.document,Node:globalThis.Node};Object.assign(globalThis,{document:D.document,Node:D.Node});t.after(()=>Object.assign(globalThis,keep));
+  const show=()=>{const m=D.make('div');autoScreen(m,JSON.parse(JSON.stringify(A.summary())),{api:{},work(){},render(){},toast(){},setA(){}});D.openAll(m);const s=m.textContent;assert.doesNotMatch(s,/undefined|NaN|null|\[object/);return s};
+  assert.match(show(),/今日の開催を調べています/);
+  for(let i=0;i<200;i++){await A.T.tick();S.step(30)}const mid=show();assert.match(mid,/買わずに、予想と記録だけをしています/);assert.match(mid,/試しの買い目（買っていません）/);
+  for(let i=0;i<300;i++){await A.T.tick();S.step(30)}const end=show();assert.match(end,/6レース記録しました。あと194レース/);assert.match(end,/実際には買っていません/);assert.match(end,/今日の予想は終わりました/);
+  await A.backup();await A.backup();assert.equal(sent.length,1,'6時間に1回まで');assert.equal(sent[0][0],DRIVE_NAME);assert.match(DRIVE_NAME,/^keirin-v5_[0-9A-Za-z_.\-]+\.json$/);assert.equal(after,1);
+  const back=unpackAuto(JSON.parse(sent[0][1]));assert.equal(back.events.length,A.K.events.length);assert.ok(back.見本.length>=4,'届いた実物の見本を入れる');
+  await A.backup(true);assert.equal(sent.length,2);
+});
