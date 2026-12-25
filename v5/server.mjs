@@ -14,7 +14,7 @@ import {fileURLToPath} from 'node:url';
 import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
-import {createFetcher} from './fetcher.mjs';
+import {createFetcher,defaultNotify} from './fetcher.mjs';
 import {packEvents,unpack} from './pack.mjs';
 import {readState,writeState,writeAtomic,addJournal,readStash,writeStash,codeOf,sha} from './store.mjs';
 import {createBackup} from './backup.mjs';
@@ -210,7 +210,7 @@ setTimeout(()=>{try{fs.unlinkSync(BEFORE)}catch{}},60e3).unref();
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
 // オートレース版（6.27.0）：記録は auto フォルダに分ける。受け口は、受け取るたびに「いちばん新しい控え」を上書きするので、オートの控えを送ったら、競輪の控えを送り直す
-let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start()}catch(e){log('オート：起動できません：',e.message)}
+let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,notify:(t,b)=>{if(fetcher.status().cfg?.notify!==false)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start()}catch(e){log('オート：起動できません：',e.message)}
 const summary=()=>({...sys.screen(),auto:!!auto,fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
   // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている
   watch:COMMAND?{on:fs.existsSync(path.join(HOME,'mimawari')),can:fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler'))}:null}});

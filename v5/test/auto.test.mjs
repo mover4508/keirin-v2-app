@@ -58,8 +58,9 @@ test('予想：確率の合計は1。オッズは予想に入らない。初め�
   assert.equal(B.top(1)[0].name,'z','効いている項目を見つける');assert.ok(B.changes>0&&B.team.length<=Y.TEAM);
 });
 
-test('試しの買い目：穴（10倍以上）だけから、来やすい順に1〜3点。点数はレースで変わる',()=>{
-  const n=new Set();for(let i=0;i<60;i++){const x=make(500+i),P=new Y.Brain().predict(Y.features(M.parseCard(cardA(x)))),o=[...x.O].map(([k,v])=>({k,o:v})),p=Y.picks(P,o);n.add(p.length);assert.ok(p.length>=1&&p.length<=3);assert.ok(p.every(q=>q.o>=10));assert.ok(p.slice(1).every(q=>q.p>=.05))}
+test('買い目：穴（10倍以上）だけから、来やすい順に1〜3点。点数はレースで変わる。見込みのある大穴を必ず1つ入れる',()=>{
+  const n=new Set();for(let i=0;i<60;i++){const x=make(500+i),P=new Y.Brain().predict(Y.features(M.parseCard(cardA(x)))),o=[...x.O].map(([k,v])=>({k,o:v})),p=Y.picks(P,o);n.add(p.length);assert.ok(p.length>=1&&p.length<=3);assert.ok(p.every(q=>q.o>=10));assert.ok(p.slice(1).every(q=>q.p>=.05||(q.o>=45&&q.p*q.o>=.6)))}
+  const P3=[{k:'1-2-3',p:.3},{k:'1-2-4',p:.2},{k:'1-2-5',p:.1},{k:'1-2-6',p:.06},{k:'6-7-8',p:.02}],o3=[['1-2-3',4],['1-2-4',12],['1-2-5',15],['1-2-6',20],['6-7-8',50]].map(([k,o])=>({k,o}));assert.deepEqual(Y.picks(P3,o3).map(x=>x.k),['1-2-4','1-2-5','6-7-8']);assert.deepEqual(Y.picks(P3,o3.map(x=>x.k==='6-7-8'?{...x,o:46}:x).filter(x=>x.k!=='1-2-6')).map(x=>x.k),['1-2-4','1-2-5','6-7-8']);assert.deepEqual(Y.picks(P3.map(x=>x.k==='6-7-8'?{...x,p:.005}:x),o3).map(x=>x.k),['1-2-4','1-2-5','1-2-6'],'見込みの低い大穴は入れない');
   assert.ok(n.size>=2,[...n].join());assert.deepEqual(Y.picks([{k:'1-2-3',p:.5}],null),[]);
 });
 
@@ -107,17 +108,20 @@ test('記録：書き換え・抜けが分かる。切れた行は直す。控�
   const e=new Kiroku(tmp(t),{now:()=>clock});assert.equal(e.import(json),6);assert.throws(()=>e.import(json),/新しい/);assert.throws(()=>e.import({format:'keirin-v5'}),/控えではありません/);
   json.events[2].data.k='1-2-3';assert.throws(()=>new Kiroku(tmp(t)).import(json),/つながっていません/);
 });
-test('まとめ役と画面：控えを送ったら知らせる（競輪の控えを送り直すため）。画面は、買っていないことをはっきり書く',async t=>{
-  const home=tmp(t),S=site(),sent=[];let after=0;const A=createAuto({home,now:S.now,fetchImpl:S.f,sleep:async()=>{},send:async(n,x)=>{sent.push([n,x]);return {ok:true}},after:()=>after++});
+test('まとめ役と画面：1レース目から買い目を出して知らせる。控えを送ったら、競輪の控えを送り直す。学びが少ないうちは、はっきり書く',async t=>{
+  const home=tmp(t),S=site(),sent=[],told=[];let after=0;const A=createAuto({home,notify:(a,b)=>told.push([a,b]),now:S.now,fetchImpl:S.f,sleep:async()=>{},send:async(n,x)=>{sent.push([n,x]);return {ok:true}},after:()=>after++});
   const {autoScreen}=await import('../app/auto.mjs').catch(e=>{throw e});
   const D=screen(),keep={document:globalThis.document,Node:globalThis.Node};Object.assign(globalThis,{document:D.document,Node:D.Node});t.after(()=>Object.assign(globalThis,keep));
   const show=()=>{const m=D.make('div');autoScreen(m,JSON.parse(JSON.stringify(A.summary())),{api:{},work(){},render(){},toast(){},setA(){}});D.openAll(m);const s=m.textContent;assert.doesNotMatch(s,/undefined|NaN|null|\[object/);return s};
   assert.match(show(),/今日の開催を調べています/);
-  for(let i=0;i<200;i++){await A.T.tick();S.step(30)}const mid=show();assert.match(mid,/買わずに、予想と記録だけをしています/);assert.match(mid,/試しの買い目（買っていません）/);
-  for(let i=0;i<300;i++){await A.T.tick();S.step(30)}const end=show();assert.match(end,/6レース記録しました。あと194レース/);assert.match(end,/実際には買っていません/);assert.match(end,/今日の予想は終わりました/);
+  for(let i=0;i<190;i++){await A.T.tick();S.step(30)}const mid=show();assert.match(mid,/次に買うレース/);assert.match(mid,/買い目（1点100円）/);assert.match(mid,/まだ\d+レースしか学んでいない/);assert.doesNotMatch(mid,/200レース|試し|いちばん来やすいとみた3組/);
+  assert.match(told[0][0],/^オート：(飯塚|川口)1R$/);assert.match(told[0][1],/^締切\d\d:\d\d・[1-3]点 \d-\d-\d/);
+  for(let i=0;i<310;i++){await A.T.tick();S.step(30)}const end=show();assert.match(end,/全部1点100円で買ったときの計算/);assert.equal(told.filter(x=>x[0].startsWith('オート：')).length,6,'1レース1回');assert.match(end,/今日の予想は終わりました/);
   await A.backup();await A.backup();assert.equal(sent.length,1,'6時間に1回まで');assert.equal(sent[0][0],DRIVE_NAME);assert.match(DRIVE_NAME,/^keirin-v5_[0-9A-Za-z_.\-]+\.json$/);assert.equal(after,1);
   const back=unpackAuto(JSON.parse(sent[0][1]));assert.equal(back.events.length,A.K.events.length);assert.ok(back.見本.length>=4,'届いた実物の見本を入れる');
-  await A.backup(true);assert.equal(sent.length,2);
+  // 新しい種類の実物が届いたら、6時間を待たずに送る（20分はあける）
+  fs.writeFileSync(path.join(home,'auto','mihon','ng-result.json'),'{}');await A.backup();assert.equal(sent.length,1,'20分たつまでは送らない');S.step(21*60);await A.backup();assert.equal(sent.length,2);await A.backup();assert.equal(sent.length,2);
+  await A.backup(true);assert.equal(sent.length,3);
 });
 
 test('版を直したら：前の版の休みと失敗の印を消して、すぐやり直す（予想したレースは残す）',async t=>{

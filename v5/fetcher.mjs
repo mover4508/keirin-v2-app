@@ -385,6 +385,6 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   return {tick,status,quiet,set,start,stop,diag,trouble,_state:()=>st,_jobs:jobs,_fills:fills,_sample:sample};
 }
 // スマホの通知（ターマックスの「Termux:API」が入っているときだけ。無ければ何もしない）
-function defaultNotify(title,content){
-  try{const p=spawn('termux-notification',['--title',title,'--content',content,'--id','keirin-'+title.replace(/\W/g,'').slice(-12),'--priority','high'],{stdio:'ignore',detached:true});p.on('error',()=>{});p.unref()}catch{}
+export function defaultNotify(title,content){
+  try{const p=spawn('termux-notification',['--title',title,'--content',content,'--id','keirin-'+[...title.split('：').at(-1)].map(c=>c.codePointAt(0).toString(36)).join('').slice(0,40),'--priority','high'],{stdio:'ignore',detached:true});p.on('error',()=>{});p.unref()}catch{}
 }

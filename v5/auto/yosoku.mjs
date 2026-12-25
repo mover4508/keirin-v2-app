@@ -4,8 +4,10 @@
 // ・重みの直し方がちがう予想を何組も並べ、当たっている組ほど重く使う（メタループ。組は、試して良かったものに入れ替わり続ける）。
 export const BASE=['ゴール時間（試走）','ゴール時間（平均）','前からのスタート','スタートの早さ','審査ポイント','3着までに入る割合','内側','最高タイム'];
 const PRIOR=[.9,.35,.08,.15,.2,.15,.06,.1];
-export const START={lr:.05,l2:.002,scale:1,g2:.9,g3:.8,all:true,wet:true}; // 直す速さ・もとに戻す強さ・初めの重みの強さ・2着と3着の決まり方・全項目を使うか・湿走路を分けるか
-export const RANGE={lr:[.005,.4],l2:[0,.08],scale:[.2,3],g2:[.3,1.3],g3:[.2,1.3]};
+// 直す速さ・もとに戻す強さ・初めの重みの強さ・2着と3着の決まり方・何着まで学ぶか・4着より後ろの重み・全項目を使うか・湿走路を分けるか
+//  6.28.0：3着までではなく7着まで学ぶ。作りものの40通りの世界で、21〜50レース目の外れ具合が 2.977→2.907（前の作りの51〜100レース目と同じ）になった
+export const START={lr:.1,l2:.002,scale:1,g2:.9,g3:.8,depth:7,deep:.5,all:true,wet:true};
+export const RANGE={lr:[.005,.4],l2:[0,.08],scale:[.2,3],g2:[.3,1.3],g3:[.2,1.3],depth:[3,7],deep:[.1,1]};
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 // レースの中での位置（平均0・ばらつき1）。無い人は0
@@ -42,7 +44,8 @@ export function trioProbs(s,ns,p){
 // 結果から重みを直す：1〜3着の順に、その人が選ばれる確率を上げる向きへ少し動かす（動かすほど、その項目の動きは小さくなる）
 export function learn(m,F,finish){
   const s=strength(m,F),on=F.n.map(()=>true),g=F.cols.map(()=>0);
-  for(const [t,gm] of [[0,1],[1,m.p.g2],[2,m.p.g3]]){const i=F.n.indexOf(finish[t]?.n);if(i<0)return;const q=soft(s,on,gm);for(let j=0;j<F.cols.length;j++){let e=0;for(let r=0;r<F.n.length;r++)if(on[r])e+=q[r]*F.X[r][j];g[j]+=gm*(F.X[i][j]-e)}on[i]=false}
+  const deep=Math.min(Math.round(m.p.depth??3),F.n.length-1);
+  for(let t=0;t<deep;t++){const i=F.n.indexOf(finish[t]?.n);if(i<0){if(t<3)return;break}const gm=t===0?1:t===1?m.p.g2:m.p.g3,k=gm*(t<3?1:m.p.deep??.5),q=soft(s,on,gm);for(let j=0;j<F.cols.length;j++){let e=0;for(let r=0;r<F.n.length;r++)if(on[r])e+=q[r]*F.X[r][j];g[j]+=k*(F.X[i][j]-e)}on[i]=false}
   const step=(key,base,gj)=>{const w=m.w[key]??base,d=gj-m.p.l2*(w-base)*10;m.h[key]=(m.h[key]||1)+d*d;m.w[key]=w+m.p.lr*d/Math.sqrt(m.h[key])};
   F.cols.forEach((c,j)=>{if(j>=F.base&&!m.p.all)return;step(c,prior(m,c),g[j]);if(F.wet&&m.p.wet)step('湿|'+c,0,g[j])});
 }
@@ -52,39 +55,44 @@ export function replay(p,done){const m=fresh(p),losses=[];for(const d of done){c
 
 // 決まった順番で出る乱数（同じ記録なら、いつでも同じ答えになる）
 export const rng=seed=>{let a=seed>>>0;return ()=>{a=a+0x6D2B79F5>>>0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}};
-export const SEEDS=[START,{...START,lr:.15},{...START,lr:.02,scale:1.6},{...START,all:false},{...START,scale:.6,g2:.7,g3:.6}];
+export const SEEDS=[START,{...START,lr:.2},{...START,lr:.03,scale:1.6},{...START,all:false},{...START,scale:.6,g2:.7,g3:.6}];
 export const TEAM=9,LOOP_FROM=30; // 並べる組の数、入れ替えを始めるレース数
 export function mutate(p,r){const q={...p},keys=Object.keys(RANGE),k=keys[Math.floor(r()*keys.length)];
   if(r()<.12)q.all=!q.all;else if(r()<.12)q.wet=!q.wet;
-  else{const [lo,hi]=RANGE[k],v=k==='l2'?(p.l2||.001)*Math.exp((r()-.5)*2):p[k]*Math.exp((r()-.5)*1.2);q[k]=+clamp(v,lo,hi).toPrecision(4)}
+  else{const [lo,hi]=RANGE[k],v=k==='l2'?(p.l2||.001)*Math.exp((r()-.5)*2):(p[k]??START[k])*Math.exp((r()-.5)*1.2);q[k]=k==='depth'?clamp((p.depth??3)+(r()<.5?-1:1),lo,hi):+clamp(v,lo,hi).toPrecision(4)}
   return q}
 // 組を合わせた予想。よく当たっている組ほど重く使う（外れ具合の合計で決める）
 export class Brain{
-  constructor(params=SEEDS){this.team=params.map(p=>fresh(p));this.done=[];this.rounds=0;this.changes=0}
+  constructor(params=SEEDS,pens=[]){this.team=params.map((p,i)=>({...fresh(p),pen:pens[i]||0}));this.done=[];this.rounds=0;this.changes=0}
   // 終わったレースを、記録の順に足す
   add(d){for(const m of this.team){const l=lossOf(trioProbs(strength(m,d.F),d.F.n,m.p).get(d.k));m.loss+=l;m.n++;(m.losses??=[]).push(l);learn(m,d.F,d.finish)}this.done.push(d)}
-  weights(){const b=Math.min(...this.team.map(m=>m.loss)),w=this.team.map(m=>Math.exp(-(m.loss-b)*.5)),t=w.reduce((a,x)=>a+x,0);return w.map(x=>x/t)}
+  // pen＝割引：何回も試すと、たまたま良く見える組が混じる。試した回数の分だけ、評価を割り引く（6.28.0。作りもの48通りの世界で、割り引かないより良かった）
+  weights(){const L=this.team.map(m=>m.loss+m.pen),b=Math.min(...L),w=L.map(l=>Math.exp(-(l-b)*.5)),t=w.reduce((a,x)=>a+x,0);return w.map(x=>x/t)}
   predict(F){const W=this.weights(),P=new Map();this.team.forEach((m,i)=>{for(const [k,p] of trioProbs(strength(m,F),F.n,m.p))P.set(k,(P.get(k)||0)+W[i]*p)});return [...P].map(([k,p])=>({k,p})).sort((a,b)=>b.p-a.p)}
   // メタループ1回：いまの組を少し変えたものを、全部の記録で試す。前の2/3と、使っていない後ろの1/3の両方で、いちばん弱い組より良ければ入れ替える
   loop(){
     const N=this.done.length;if(N<LOOP_FROM)return null;
     const r=rng(N*7919+this.rounds*104729+13);this.rounds++;
     const base=this.team[Math.floor(r()*this.team.length)].p,p=mutate(base,r);if(this.team.some(m=>JSON.stringify(m.p)===JSON.stringify(p)))return null;
-    const {m,losses}=replay(p,this.done);m.losses=losses;const cut=Math.floor(N*2/3),sum=(a,x,y)=>a.slice(x,y).reduce((s,v)=>s+v,0);
-    const worst=this.team.reduce((a,b)=>b.loss>a.loss?b:a),ok=sum(losses,0,cut)<sum(worst.losses,0,cut)&&sum(losses,cut)<sum(worst.losses,cut);
+    const {m,losses}=replay(p,this.done);m.losses=losses;m.pen=Math.log(1+this.rounds);const cut=Math.floor(N*2/3),sum=(a,x,y)=>a.slice(x,y).reduce((s,v)=>s+v,0);
+    const worst=this.team.reduce((a,b)=>b.loss+b.pen>a.loss+a.pen?b:a),ok=m.loss+m.pen<worst.loss+worst.pen&&sum(losses,0,cut)<sum(worst.losses,0,cut)&&sum(losses,cut)<sum(worst.losses,cut);
     if(this.team.length<TEAM){if(ok){this.team.push(m);this.changes++;return m}return null}
     if(!ok)return null;this.team[this.team.indexOf(worst)]=m;this.changes++;return m;
   }
   get params(){return this.team.map(m=>m.p)}
+  get pens(){return this.team.map(m=>+m.pen.toFixed(3))}
   // どの項目を重く見ているか（いちばん当たっている組）
-  top(n=6){const m=this.team.reduce((a,b)=>b.loss<a.loss?b:a),cols=new Set([...BASE,...Object.keys(m.w).filter(k=>!k.startsWith('湿|'))]);return [...cols].filter(c=>m.p.all||BASE.includes(c)).map(c=>({name:c.replace(/^・/,''),w:wOf(m,c,false)})).sort((a,b)=>Math.abs(b.w)-Math.abs(a.w)).slice(0,n)}
+  top(n=6){const m=this.team.reduce((a,b)=>b.loss+b.pen<a.loss+a.pen?b:a),cols=new Set([...BASE,...Object.keys(m.w).filter(k=>!k.startsWith('湿|'))]);return [...cols].filter(c=>m.p.all||BASE.includes(c)).map(c=>({name:c.replace(/^・/,''),w:wOf(m,c,false)})).sort((a,b)=>Math.abs(b.w)-Math.abs(a.w)).slice(0,n)}
 }
 
-// ── 試しの買い目（6.27.0では、買わずに記録だけ）：穴（およそ10倍以上）の中で、来やすい順に1〜3点。2点目からは、来る見込み5％以上だけ。
-export const BUY={anaMin:10,addMin:.05,cap:3};
+// ── 買い目（6.28.0から、1レース目から出す。競輪の6.25.0と同じ決め方）：穴（およそ10倍以上）の中で、来やすい順に1〜3点。2点目からは、来る見込み5％以上だけ。
+//  大穴（およそ45倍以上）で、100円あたりの見込みが60円以上の組があれば、いちばん来やすい1つを必ず入れる
+export const BUY={anaMin:10,addMin:.05,cap:3,bigFrom:45,bigMin:.6};
 export function picks(P,odds,b=BUY){
   if(!odds?.length)return [];const O=new Map(odds.map(o=>[o.k,o.o])),L=P.filter(x=>O.get(x.k)>=b.anaMin),pool=L.length?L:P.filter(x=>O.has(x.k)).slice(-1);
-  return pool.slice(0,b.cap).filter((x,i)=>i===0||x.p>=b.addMin).map(x=>({k:x.k,p:+x.p.toFixed(5),o:O.get(x.k)}));
+  const L2=pool.slice(0,b.cap).filter((x,i)=>i===0||x.p>=b.addMin),big=L.find(x=>O.get(x.k)>=b.bigFrom&&x.p*O.get(x.k)>=b.bigMin);
+  if(big&&!L2.includes(big)){if(L2.length>=b.cap)L2.pop();L2.push(big)}
+  return L2.map(x=>({k:x.k,p:+x.p.toFixed(5),o:O.get(x.k)}));
 }
 // オッズから見た来やすさ（予想の点数をつけるときだけ使う）
 export const market=odds=>{const t=odds.reduce((a,o)=>a+1/o.o,0);return new Map(odds.map(o=>[o.k,1/o.o/t]))};
