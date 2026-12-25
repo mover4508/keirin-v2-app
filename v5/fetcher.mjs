@@ -48,6 +48,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   // 読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）
   if(st.parser!==K.PARSER){for(const x of Object.values(st.races)){for(const k of ['cardFails','cardError','cardNet','predFails','skip','fails','nextTry','fail','resultError','oddsWait','nextOdds','resultTries','resultNext'])delete x[k];
       if(x.skip==null&&!x.close)delete x.cardAt}
+    st.indexAt={};st.indexFail=null;st.noList=null; // 一覧もすぐ取り直す（6.28.1。順延明けの場を、次の3時間後まで待たせない）
     st.fill={};st.parser=K.PARSER;st.parserAt=now();st.tanNg=null;st.tanOk=false;st.oddsOk=false;st.resultOk=false;st.resultNgSaved=false;st.errors=[];
     // 前の読み取りの版で読めなかった見本は、もう直した後のものなので消す（6.12.1。残すと控えに約20万字ずつ入り続けた）
     try{for(const f of fs.readdirSync(SAMPLES).filter(f=>f.startsWith('ng-')))fs.unlinkSync(path.join(SAMPLES,f))}catch{}}
