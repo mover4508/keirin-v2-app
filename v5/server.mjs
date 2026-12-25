@@ -19,6 +19,8 @@ import {packEvents,unpack} from './pack.mjs';
 import {readState,writeState,writeAtomic,addJournal,readStash,writeStash,codeOf,sha} from './store.mjs';
 import {createBackup} from './backup.mjs';
 import {join,isRecord,SET} from './core/hikae.mjs';
+// オートレース版（6.27.0）。読み込みや起動に失敗しても、競輪は止めない
+const autoLib=await import('./auto/index.mjs').catch(e=>{console.log('オート：読み込めません：',e.message);return null});
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
@@ -197,7 +199,7 @@ async function doUpdate(how='手動'){
 }
 // 自動の更新：1分ごとに、切り替えてよいかを見る
 async function autoUpdate(){
-  if(!upd.auto||!update.available||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest||!fetcher.quiet())return;
+  if(!upd.auto||!update.available||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest||!fetcher.quiet()||(auto&&!auto.quiet()))return;
   log('合流した新しい版（Ver.'+update.latest+'）に、自動で切り替えます');
   try{await serial(()=>doUpdate('自動'))}catch(e){update.error=e.message;log('自動の更新：',e.message)}
 }
@@ -207,7 +209,9 @@ setTimeout(()=>{try{fs.unlinkSync(BEFORE)}catch{}},60e3).unref();
 // 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
-const summary=()=>({...sys.screen(),fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
+// オートレース版（6.27.0）：記録は auto フォルダに分ける。受け口は、受け取るたびに「いちばん新しい控え」を上書きするので、オートの控えを送ったら、競輪の控えを送り直す
+let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start()}catch(e){log('オート：起動できません：',e.message)}
+const summary=()=>({...sys.screen(),auto:!!auto,fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
   // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている
   watch:COMMAND?{on:fs.existsSync(path.join(HOME,'mimawari')),can:fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler'))}:null}});
 
@@ -248,6 +252,15 @@ answer=async(req,res)=>{
         if(!r.ok)return send(res,400,{error:r.error});
         log('ドライブ保存：設定しました（'+r.folder+'）');backup.run('設定');
         return send(res,200,{folder:r.folder,summary:summary()});
+      }
+      if(url.pathname.startsWith('/api/auto/')){
+        if(!auto)return send(res,400,{error:'オートレース版を起動できていません'});
+        const what=url.pathname.slice(10);
+        if(req.method==='GET'&&what==='summary'){checkSoon();return send(res,200,{...auto.summary(),version:VERSION})}
+        if(req.method==='POST'&&what==='set'){auto.set(JSON.parse(await readBody(req,1e3)).on===true);return send(res,200,{...auto.summary(),version:VERSION})}
+        if(req.method==='POST'&&what==='backup'){await auto.backup(true);return send(res,200,{...auto.summary(),version:VERSION})}
+        if(req.method==='POST'&&what==='import'){const n=auto.import(JSON.parse(await readBody(req,150e6)));log('オート：控えから'+n+'件に戻しました');return send(res,200,{...auto.summary(),version:VERSION})}
+        return send(res,404,{error:'ありません'});
       }
       if(req.method==='GET'&&url.pathname==='/api/fetch')return send(res,200,fetcher.status());
       if(req.method==='POST'&&url.pathname==='/api/fetch'){const body=JSON.parse(await readBody(req,1e4));const st=fetcher.set(body);if(body.enabled)fetcher.tick().catch(()=>{});return send(res,200,{fetch:st,summary:summary()})}

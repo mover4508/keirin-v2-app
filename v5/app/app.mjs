@@ -8,8 +8,13 @@ import {seiseki} from './seiseki.mjs';
 import {touching} from './charts.mjs';
 import {gakushu} from './gakushu.mjs';
 import {settei,guide} from './settei.mjs';
+import {autoScreen} from './auto.mjs';
 
 let api,S=null,got=0,tab='yoso',last=null,draft='',dial=null;
+// 競輪とオートレースの切り替え（6.27.0）。選んだ方をこの端末のブラウザに覚えておく
+let kindNow=(()=>{try{return localStorage.getItem('keirin-kind')==='auto'?'auto':'keirin'}catch{return 'keirin'}})(),A=null;
+const isAuto=()=>kindNow==='auto'&&!!S?.auto&&!!api.auto;
+async function pickKind(k){kindNow=k;try{localStorage.setItem('keirin-kind',k)}catch{}if(isAuto())try{A=await api.auto.summary()}catch(e){toast(e.message)}move($('#main'));render();scrollTo(0,0)}
 // サーバーの時計での今（締切までの残りを、1秒ごとに正しく出す）
 const now=()=>Date.parse(S.now)+(Date.now()-got);
 const take=s=>{S=s;got=Date.now()};
@@ -150,7 +155,10 @@ function render(){
   st.className='status'+(ok?(on?' on':''):' ng');st.textContent=!ok?'記録に異常があります':auto()?'自動で動いています':'自動取得は切れています';
   $('#ver').textContent='Ver.'+S.version;
   for(const b of $('#tabs').children){const x=b.dataset.tab===tab;b.classList.toggle('on',x);x?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
+  const kd=$('#kind');if(kd){kd.hidden=!S.auto||!api.auto;for(const b of kd.children)b.setAttribute('aria-pressed',String((b.dataset.kind==='auto')===isAuto()))}
+  $('#tabs').hidden=isAuto();{const h=$('#title');if(h)h.textContent=isAuto()?'オート予想':'競輪予想'}
   const m=el('div');dial=null;
+  if(isAuto()){if(A){st.className='status'+(A.fetch.on?' on':'');st.textContent=A.fetch.on?'自動で記録しています':'自動取得は切れています';autoScreen(m,A,{api,work,render,toast,setA:x=>{A=x}})}else m.append(el('p','note center','読み込んでいます…'));$('#main').replaceChildren(...m.childNodes);return}
   notices(m);({yoso,kekka,seiseki:m=>seiseki(m,ctx()),gakushu:m=>gakushu(m,ctx()),hozon:m=>settei(m,ctx())})[tab](m);
   $('#main').replaceChildren(...m.childNodes);
 }
@@ -158,11 +166,12 @@ async function refresh(){
   if(touching())return;
   if(['TEXTAREA','INPUT'].includes(document.activeElement?.tagName)&&document.activeElement.value)return;
   // 版が変わっていたら（自動の更新。6.26.0）、画面も新しい版に読み直す。貼り付けの途中なら、終わるまで待つ
-  try{const old=S.version,x=await api.summary();if(x.version!==old&&x.server?.version&&!draft.trim()){location.reload();return}take(x);render()}catch{const st=$('#status');st.className='status ng';st.textContent='つながっていません（ターマックスで keirin と入力）'}
+  try{const old=S.version,x=await api.summary();if(x.version!==old&&x.server?.version&&!draft.trim()){location.reload();return}take(x);if(isAuto())A=await api.auto.summary();render()}catch{const st=$('#status');st.className='status ng';st.textContent='つながっていません（ターマックスで keirin と入力）'}
 }
 async function start(){
   $('#tabs').onclick=e=>{const t=e.target.closest('button');if(t&&S)go(t.dataset.tab)};
-  try{api=await connect();take(await api.summary());render()}
+  const kd=$('#kind');if(kd)kd.onclick=e=>{const b=e.target.closest('button');if(b&&S)pickKind(b.dataset.kind)};
+  try{api=await connect();take(await api.summary());if(isAuto())A=await api.auto.summary().catch(()=>null);render()}
   catch(e){$('#status').className='status ng';$('#status').textContent='起動できませんでした';$('#main').append(el('p','msg ng',e.message),el('p','note','開けるようになったら、この画面は自動で開き直します。'));comeBack(e);return}
   // サーバーが止まっているときに開いても、直し方が出るようにする（sw.js）
   if(api.mode==='server')navigator.serviceWorker?.register('sw.js').catch(()=>{});

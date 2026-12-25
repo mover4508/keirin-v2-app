@@ -339,3 +339,13 @@ button.col{cursor:pointer}.col.pick{background:var(--oku)}
 @media (min-width:384px){.strip i{width:9px;height:9px}}
 @media (max-width:379px){th,td{padding-left:6px;padding-right:6px}}
 @media (max-width:350px){main{padding-left:12px;padding-right:12px}th,td{padding-left:3px;padding-right:3px}.panel>.tablewrap th:first-child,.panel>.tablewrap td:first-child{padding-left:12px}.panel>.tablewrap th:last-child,.panel>.tablewrap td:last-child{padding-right:12px}}
+
+/* 競輪とオートレースの切り替え（6.27.0） */
+.kind{display:flex;gap:4px;width:calc(100% - 36px);max-width:524px;margin:8px auto 0;padding:4px;border-radius:14px;background:var(--oku)}
+.kind[hidden],.tabs[hidden]{display:none}
+.kind button{flex:1;min-height:44px;border:0;border-radius:11px;background:none;color:var(--usu);font:inherit;font-size:.92rem;cursor:pointer}
+.kind button[aria-pressed=true]{background:var(--men);color:var(--sumi);font-weight:700}
+.nagasa{height:12px;margin:10px 0 6px;border-radius:6px;background:var(--oku);overflow:hidden}
+.nagasa>i{display:block;height:100%;min-width:12px;border-radius:6px;background:var(--ki)}
+.au-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px 14px;padding:12px 0;border-top:1px solid var(--keisen)}
+.au-top b{font-weight:700}.au-top span:last-child{text-align:right;white-space:nowrap}
