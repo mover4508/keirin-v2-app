@@ -1,5 +1,7 @@
 // オートレースの読み取り（6.27.0）：公式サイト（autorace.jp）が画面を作るために配っているデータ（JSON）を読む。
-// 項目の名前は公開されていないので、名前だけで決めつけない。形（車番ごとに1行・3連複はちょうど nC3 通り・試走タイムは3秒台）で見分け、合わなければ「読み取れない」とする。
+// 分かっている名前（6.27.1、公式サイトの画面の部品で確かめた）：出走表 playerList{carNo,playerName,handicap,trialRunTime,raceDev,rate2,rate3,stAve,absent}、オッズ rf3OddsList・rt3OddsList、
+//  結果 raceResult{order,carNo,handicap,traialTime,raceTime}・refundInfo.rf3.list[{refund,pop}]、レース情報 telvoteTime・raceSituationCode・finalRaceNo
+// 返事の細かい形は公開されていないので、名前だけで決めつけない。形（車番ごとに1行・3連複はちょうど nC3 通り・試走タイムは3秒台）で見分け、合わなければ「読み取れない」とする。
 // 実物の名前が分かったら、下の決まり（正規表現）を足すだけで済むようにしておく。
 export const HOST='https://autorace.jp';
 export const SITE='オートレース公式サイト';
@@ -56,7 +58,7 @@ export function rider(o,car){
   return r;
 }
 // 走路：0＝良、1＝湿、5＝斑（まだら）、ほかは不明。文字でも読む
-const trackOf=json=>{for(const {path,node} of walk(json)){const k=String(path.at(-1)??'');if(node&&typeof node==='object')continue;const s=String(node??'').trim();if(/^(良|湿|斑|風|オイル)(走路)?$/.test(s))return s.replace('走路','')==='良'?'良':/湿/.test(s)?'湿':'斑';if(/(track|runway|road|soro|souro|course).{0,12}(cond|status|state|code)/i.test(k)&&/^\d$/.test(s))return s==='0'?'良':s==='1'?'湿':'斑'}return null};
+const trackOf=json=>{for(const {path,node} of walk(json)){const k=String(path.at(-1)??'');if(node&&typeof node==='object')continue;const s=String(node??'').trim();if(/^(良|湿|斑|風|オイル)(走路)?$/.test(s))return s.replace('走路','')==='良'?'良':/湿/.test(s)?'湿':'斑';if(/((track|runway|road|soro|souro|course).{0,12}(cond|status|state|code)|situation.?code)/i.test(k)&&/^\d$/.test(s))return s==='0'?'良':s==='1'?'湿':'斑'}return null};
 // 時刻：「10:45」「2026-12-25 10:45:00」「2026-12-25T10:45」か、4けただけの「1045」。日付の年（2026）を時刻と読まない
 const hhmm=v=>{const s=String(v??'').trim(),m=/(?:^|[T\s])([01]?\d|2[0-3])[:：]([0-5]\d)(?=$|[^\d])/.exec(s)||/^([01]\d|2[0-3])([0-5]\d)$/.exec(s);return m?m[1].padStart(2,'0')+':'+m[2]:null};
 // 締切：締切の項目があればその時刻、無ければ発走の2分前
@@ -71,17 +73,20 @@ export function timeOf(json){
 }
 const distOf=json=>{for(const {path,node} of walk(json)){if(node&&typeof node==='object')continue;if(/dist|kyori|race_?length/i.test(String(path.at(-1)??''))){const n=numOf(node);if(between(n,1000,8000))return n}}return null};
 const bodyOf=json=>isObj(json)&&json.body!==undefined?json.body:json;
+// 「件数0」の返事：その場・その日・その番号のレースが無い（読み取りの失敗ではない）
+export const empty=json=>isObj(json)&&Array.isArray(json.errors)&&json.errors.some(e=>String(e?.code)==='4101'||/件数\s*0/.test(String(e?.message||'')));
 export const failed=json=>isObj(json)&&typeof json.result==='string'&&!/success|ok/i.test(json.result);
 
-// 今日の開催：場の番号のある並び
+// 今日の開催：場の番号のある並び。実物（12/25）は {today:[…],next:[…],tomorrow:[…],yesterday:[…]} で、今日の分は today だけ（6.27.1。6.27.0は全部を今日と数え、開催の無い場に問い合わせて失敗を続けた）
 export function parseToday(json,day){
-  const out=new Map();
-  for(const {node} of walk(bodyOf(json))){if(!isObj(node))continue;const k=Object.keys(node).find(k=>/place.?code|jyo.?c|joc/i.test(k)),p=k&&placeOf(numOf(node[k]));if(!p||out.has(p.code))continue;
+  const out=new Map(),b=bodyOf(json),src=isObj(b)&&Array.isArray(b.today)?b.today:b;
+  for(const {node} of walk(src)){if(!isObj(node))continue;const k=Object.keys(node).find(k=>/place.?code|jyo.?c|joc/i.test(k)),p=k&&placeOf(numOf(node[k]));if(!p||out.has(p.code))continue;
     // 日付の項目があって、今日でなければ数えない
     const d=Object.entries(node).filter(([k,v])=>/date|ymd/i.test(k)&&/\d{4}\D?\d{2}\D?\d{2}/.test(String(v))&&!/start|end|from|to|first|last/i.test(k)).map(([,v])=>String(v).replace(/\D/g,'').slice(0,8));
     if(d.length&&!d.includes(day.replace(/-/g,'')))continue;
     if(Object.entries(node).some(([k,v])=>/cancel|chushi|status|hold/i.test(k)&&/中止/.test(String(v))))continue;
-    const n=Object.entries(node).filter(([k,v])=>/race.?(count|num|cnt|total|max)|last.?race.?no|number.?of/i.test(k)&&between(numOf(v),1,12)).map(([,v])=>numOf(v));
+    if(Object.entries(node).some(([k,v])=>/^cancel/i.test(k)&&numOf(v)>0))continue; // cancelFlg：0でなければ中止
+    const n=Object.entries(node).filter(([k,v])=>/final.?race.?no|race.?(count|num|cnt|total|max)|last.?race.?no|number.?of/i.test(k)&&between(numOf(v),1,12)).map(([,v])=>numOf(v));
     out.set(p.code,{...p,races:n.length?Math.max(...n):12})}
   return [...out.values()];
 }
@@ -96,7 +101,7 @@ export function parseCard(json){
   const run=riders.filter(r=>!r.gone);
   return {riders,track:trackOf(b),distance:distOf(b),time:timeOf(b),trials:run.filter(r=>r.trial!=null).length,cars:run.length};
 }
-export function parseInfo(json){const b=bodyOf(json);return {track:trackOf(b),distance:distOf(b),time:timeOf(b)}}
+export function parseInfo(json){const b=bodyOf(json),race=isObj(b)&&b.raceSituationCode!=null?{situationCode:b.raceSituationCode}:b;return {races:numOf(b?.finalRaceNo),track:trackOf(race),distance:distOf(b),time:timeOf(b)}}
 const nC3=n=>n*(n-1)*(n-2)/6;
 const key3=a=>[...a].sort((x,y)=>x-y).join('-');
 // 組と値を集める：①名前が車番の入れ子（{"1":{"2":{"3":12.3}}}）②1行に車番が3つと値 ③「1-2-3」のような文字
@@ -137,14 +142,17 @@ export function parseResult(json,{odds=null}={}){
   const b=bodyOf(json);let best=null;
   for(const {list,car} of listsOf(b)){
     for(const k of Object.keys(list[0])){if(k===car||!/order|arriv|chaku|rank|place|position|finish|result/i.test(k)||/place.?(code|name)|pop|trial/i.test(k))continue;
-      const f=list.map(o=>({n:numOf(o[car]),rank:numOf(o[k]),raw:o})).filter(x=>x.rank!=null&&x.rank>=1&&x.rank<=9);
-      if(![1,2,3].every(r=>f.some(x=>x.rank===r))||new Set(f.map(x=>x.rank)).size<f.length)continue;
+      // 8より大きい着順は、落車・失格などの印（同じ数が何人もつく）なので、着順には数えない
+      const f=list.map(o=>({n:numOf(o[car]),rank:numOf(o[k]),raw:o})).filter(x=>x.rank!=null&&x.rank>=1&&x.rank<=8);
+      if(![1,2,3].every(r=>f.filter(x=>x.rank===r).length===1)||new Set(f.map(x=>x.rank)).size<f.length)continue;
       const sc=(/order|arriv|chaku/i.test(k)?10:0)+f.length;if(!best||sc>best.sc)best={sc,f}}}
   const cancelled=[...walk(b)].some(({node})=>typeof node==='string'&&/中止|不成立/.test(node)&&node.length<40);
   if(!best)return {state:cancelled?'中止':'待ち',finish:[],k:null,pay:null,track:trackOf(b)};
   const finish=best.f.sort((a,c)=>a.rank-c.rank).map(({n,rank,raw})=>{const L=leaves(raw),t=L.find(([k,v])=>/race.?time|run.?time|kyoso|compe|(^|[._])time$/i.test(k)&&!TRIAL.test(k)&&between(numOf(v),2.9,4.9)),s=L.find(([k,v])=>/(^|[._])st($|[^a-z])|start.?time/i.test(k)&&between(numOf(v),0,.9));return {n,rank,time:t?numOf(t[1]):null,st:s?numOf(s[1]):null}});
   const k=key3(finish.slice(0,3).map(f=>f.n)),o=odds?.find(x=>x.k===k)?.o??null,pays=[];
   for(const {path,node} of walk(b)){if(!node||typeof node!=='object')continue;for(const t of trios(node))if(key3(t.cars)===k&&t.v>=100&&Number.isInteger(t.v)&&t.v%10===0&&!/odds/i.test(t.k))pays.push({pay:t.v,fuku:/rf3|fuku|trio|3ren.?f/i.test(path.join('.')),near:o?Math.abs(Math.log(t.v/100/o)):9})}
+  // 車番の書き方が分からなくても、3連複の払戻が1つだけなら、それを使う
+  if(!pays.some(p=>p.fuku)){const L=b?.refundInfo?.rf3?.list,v=Array.isArray(L)&&L.length===1?numOf(L[0]?.refund):null;if(v>=100&&v%10===0&&(!o||Math.abs(Math.log(v/100/o))<Math.log(3)))pays.push({pay:v,fuku:true,near:0})}
   pays.sort((a,c)=>(c.fuku-a.fuku)||a.near-c.near);
   const p=pays[0],sure=p&&(p.fuku||p.near<Math.log(2));
   return {state:'確定',finish,k,pay:sure?p.pay:null,basis:sure?(p.fuku?'払戻':'払戻（オッズとの近さで確かめた）'):null,track:trackOf(b)};

@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {writeAtomic} from '../store.mjs';
-import {HOST,PATHS,PLACES,placeOf,pageURL,parseToday,parseInfo,parseCard,parseOdds,parseResult,failed} from './yomi.mjs';
+import {HOST,PATHS,PLACES,placeOf,pageURL,parseToday,parseInfo,parseCard,parseOdds,parseResult,failed,empty} from './yomi.mjs';
+export const REV=2; // 読み方を直した版。変えたら、前の版の休み・失敗の印を消してやり直す
 export const CFG={on:true,gap:4000,dailyMax:400,lead:15,last:4,after:8,again:3,resultTries:8,perTick:4};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString(),dayOf=iso=>jst(iso).slice(0,10),hmOf=iso=>jst(iso).slice(11,16);
@@ -14,6 +15,7 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
   const FILE=path.join(dir,'toru.json'),SAMPLES=path.join(dir,'mihon');
   const fresh=()=>({on:CFG.on,day:null,places:null,races:{},count:{day:null,n:0},errors:[],seen:{},rest:null,todayAt:null,todayFail:0,row:0});
   let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),busy=false,last=0,ses=null,timer=null;
+  if(st.rev!==REV){st={...st,rev:REV,day:null,places:null,todayAt:null,nextToday:null,todayFail:0,rest:null,row:0,errors:[],races:Object.fromEntries(Object.entries(st.races).filter(([,x])=>x.first||x.last))}}
   const persist=()=>{try{writeAtomic(FILE,JSON.stringify(st))}catch(e){log('オート：',e.message)}};
   const note=(text,key=null)=>{st.errors=[{at:now(),text,key},...st.errors.filter(e=>!key||e.key!==key)].slice(0,12);log('オート：'+text)};
   const clear=key=>{st.errors=st.errors.filter(e=>e.key!==key)};
@@ -42,6 +44,7 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
       if(!ses?.token||Date.now()-ses.at>40*min)await open(x,x.date,x.no);
       try{const text=await raw(HOST+PATHS[kind],{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','X-Requested-With':'XMLHttpRequest','X-CSRF-TOKEN':ses.token,Origin:HOST,Referer:ses.page},body:JSON.stringify({placeCode:x.code,raceDate:x.date,raceNo:x.no})});
         let j;try{j=JSON.parse(text)}catch{throw Error('返事がデータの形ではありません')}
+        if(empty(j))throw Object.assign(Error('そのレースはありません'),{none:true});
         if(failed(j)){sample(kind,j,'失敗の返事');throw Error('サイトの返事が「失敗」でした')}
         return j}
       catch(e){if(i===0&&(e.http===419||e.http===401)){ses=null;continue}if(e.http)sample(kind,{status:e.http,body:e.body},'返事が '+e.http);throw e}}
@@ -58,6 +61,8 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
     x.tries=(x.tries||0)+1;const j=await ask('info',x);let I=parseInfo(j);sample('info',j,I.time?null:'時刻が見つからない');
     if(!I.time){const c=await ask('card',x);try{const C=parseCard(c);sample('card',c,null);I={time:C.time,distance:C.distance,track:C.track}}catch(e){sample('card',c,e.message)}}
     if(!I.time)throw Error('締切の時刻が見つかりません');
+    // その日の最後のレースの番号が分かったら、それより後ろは調べない
+    if(I.races)for(const y of list())if(y.date===x.date&&y.place===x.place&&y.no>I.races)y.done=true;
     x.close=closeISO(x.date,I.time.close);x.basis=I.time.basis;x.distance=I.distance||null;x.track=I.track||null;
   }
   async function yosou(x,final){
@@ -95,7 +100,7 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
         try{await today(day);clear('today')}catch(e){if(e.stop)throw e;st.todayFail++;st.nextToday=new Date(Date.parse(now())+Math.min(60,5*2**st.todayFail)*min).toISOString();note('今日の開催を読み取れません（'+e.message+'）','today')}
       let n=0;for(const j of jobs()){if(n++>=CFG.perTick)break;const x=j.x;
         try{if(j.kind==='time')await timeFor(x);else if(j.kind==='result')await result(x);else await yosou(x,j.kind==='last');clear(j.kind);x.fails=0;st.row=0}
-        catch(e){if(e.stop)throw e;x.fails=(x.fails||0)+1;x.next=new Date(Date.parse(now())+Math.min(15,2*x.fails)*min).toISOString();if(j.kind==='last'){x.last=now()}note(x.place+x.no+'R の'+NAME[j.kind]+'：'+e.message,j.kind);
+        catch(e){if(e.stop)throw e;if(e.none&&j.kind==='time'){x.done=true;continue}x.fails=(x.fails||0)+1;x.next=new Date(Date.parse(now())+Math.min(15,2*x.fails)*min).toISOString();if(j.kind==='last'){x.last=now()}note(x.place+x.no+'R の'+NAME[j.kind]+'：'+e.message,j.kind);
           // 続けて6回だめなら、こちらの読み方が合っていないおそれがある。サイトに何度も行かないように3時間休む
           if(++st.row>=6){st.row=0;st.rest=new Date(Date.parse(now())+180*min).toISOString();note('続けて読み取れないので、3時間休みます（見本を残しました）','stop');break}}}
     }catch(e){if(e.refused){st.rest=new Date(Date.parse(now())+180*min).toISOString();note(e.message+'。3時間休みます','stop')}else note(e.message,'stop')}
