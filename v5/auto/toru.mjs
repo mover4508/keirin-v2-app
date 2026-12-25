@@ -1,17 +1,17 @@
 // オートレースの自動取得（6.27.0）。人が画面で見るのと同じくらいの量・速さにとどめる（公式サイトの利用規約が、大量のアクセスを禁じているため）。
 // 1レースにつき、出走表2〜4回・オッズ2回・結果1〜3回。1回ごとに4秒以上あけ、1日の上限は400回。過去のレースをまとめて集めない。
-// 段取り：朝に今日の開催とレースの時刻を調べる → 締切15分前（試走タイムが出たころ）に予想 → 締切4分前に最新のオッズで決め直す → 締切8分後に結果
+// 段取り：朝に今日の開催とレースの時刻を調べる → 締切15分前（試走タイムが出たころ）に予想 → 締切5分前に最新のオッズで決め直す → 締切8分後に結果
 import fs from 'node:fs';
 import path from 'node:path';
 import {writeAtomic} from '../store.mjs';
 import {HOST,PATHS,PLACES,placeOf,pageURL,parseToday,parseInfo,parseCard,parseOdds,parseResult,failed,empty} from './yomi.mjs';
 export const REV=2; // 読み方を直した版。変えたら、前の版の休み・失敗の印を消してやり直す
-export const CFG={on:true,gap:4000,dailyMax:400,lead:15,last:4,after:8,again:3,resultTries:8,perTick:4};
+export const CFG={on:true,gap:4000,dailyMax:400,lead:15,last:5,after:8,again:3,resultTries:8,perTick:4};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString(),dayOf=iso=>jst(iso).slice(0,10),hmOf=iso=>jst(iso).slice(11,16);
 export const closeISO=(day,hm)=>new Date(Date.parse(day+'T'+hm+':00+09:00')).toISOString();
 const MAX=3e6;
-export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),changed=()=>{}}){
+export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),changed=()=>{},notify=()=>{}}){
   const FILE=path.join(dir,'toru.json'),SAMPLES=path.join(dir,'mihon');
   const fresh=()=>({on:CFG.on,day:null,places:null,races:{},count:{day:null,n:0},errors:[],seen:{},rest:null,todayAt:null,todayFail:0,row:0});
   let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),busy=false,last=0,ses=null,timer=null;
@@ -72,6 +72,8 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
     const o=await ask('odds',x),odds=parseOdds(o,C.cars);sample('odds',o,odds?null:'3連複のオッズが見つからない');if(!odds)note('3連複のオッズを読み取れません（'+x.place+x.no+'R。見本を残しました）','odds');else clear('odds');
     if(Date.parse(now())>=Date.parse(x.close)){x.done=true;return false}
     K.card({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track,riders:C.riders});K.yosou(x.id,odds);
+    // 買い目の知らせ（6.28.0）：初めに決まったときと、締切5分前の決め直しで変わったとき
+    {const L=K.races.get(x.id)?.yosou?.picks||[],keys=L.map(p=>p.k).join('・');if(keys&&x.told!==keys){notify((x.told?'買い目が変わりました：':'オート：')+x.place+x.no+'R','締切'+hmOf(x.close)+'・'+L.length+'点 '+keys);x.told=keys}}
     x[final?'last':'first']=now();if(final)x.first??=now();x.next=null;changed();return true;
   }
   async function result(x){

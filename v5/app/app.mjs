@@ -158,7 +158,7 @@ function render(){
   const kd=$('#kind');if(kd){kd.hidden=!S.auto||!api.auto;for(const b of kd.children)b.setAttribute('aria-pressed',String((b.dataset.kind==='auto')===isAuto()))}
   $('#tabs').hidden=isAuto();{const h=$('#title');if(h)h.textContent=isAuto()?'オート予想':'競輪予想'}
   const m=el('div');dial=null;
-  if(isAuto()){if(A){st.className='status'+(A.fetch.on?' on':'');st.textContent=A.fetch.on?'自動で記録しています':'自動取得は切れています';autoScreen(m,A,{api,work,render,toast,setA:x=>{A=x}})}else m.append(el('p','note center','読み込んでいます…'));$('#main').replaceChildren(...m.childNodes);return}
+  if(isAuto()){if(A){st.className='status'+(A.fetch.on?' on':'');st.textContent=A.fetch.on?'自動で動いています':'自動取得は切れています';autoScreen(m,A,{api,work,render,toast,setA:x=>{A=x}})}else m.append(el('p','note center','読み込んでいます…'));$('#main').replaceChildren(...m.childNodes);return}
   notices(m);({yoso,kekka,seiseki:m=>seiseki(m,ctx()),gakushu:m=>gakushu(m,ctx()),hozon:m=>settei(m,ctx())})[tab](m);
   $('#main').replaceChildren(...m.childNodes);
 }

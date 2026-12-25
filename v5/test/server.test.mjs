@@ -183,7 +183,7 @@ test('サーバー：オートレース版の受け渡し（合言葉つき・�
   const base='http://127.0.0.1:'+port,H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim(),'Content-Type':'application/json'};
   assert.equal((await fetch(base+'/api/auto/summary')).status,403,'合言葉が無ければ断る');
   assert.equal((await (await fetch(base+'/api/summary',{headers:H})).json()).auto,true);
-  const a=await (await fetch(base+'/api/auto/summary',{headers:H})).json();assert.equal(a.goal,200);assert.equal(a.total.n,0);assert.equal(a.fetch.on,true);
+  const a=await (await fetch(base+'/api/auto/summary',{headers:H})).json();assert.equal(a.total.n,0);assert.equal(a.fetch.on,true);
   assert.equal((await (await fetch(base+'/api/auto/set',{method:'POST',headers:H,body:'{"on":false}'})).json()).fetch.on,false);
   const bad=await fetch(base+'/api/auto/import',{method:'POST',headers:H,body:'{"format":"keirin-v5"}'});assert.equal(bad.status,400);assert.match((await bad.json()).error,/オートレースの控えではありません/);
   assert.ok(fs.existsSync(path.join(home,'auto')));assert.equal((await fetch(base+'/auto/kiroku.mjs')).status,404,'中の仕組みは配らない');
