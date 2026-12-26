@@ -21,25 +21,26 @@ export function gakushu(m,{S}){
   const K=G.loss.points;
   if(K){const q=section(m,'予想の点数');q.classList.add('hero');const d=100-K.all,rest=K.by.slice(1),avg=rest.reduce((a,x)=>a+x.v,0)/(rest.length||1);
     q.append(lap({value:K.all,unit:'点',top:'いまの予想',sub:d>=.5?'オッズまで、あと'+Math.round(d)+'点':d>-.5?'オッズと同じです':'オッズより上です',flag:'1周で100点（オッズと同じ）'}),
-      el('p','note','でたらめに選ぶ人を0点、オッズどおりに選ぶ人を100点としたときの点数です。オッズは大勢の人の予想を集めたものなので、100点はとても高い目標です。'));
+      el('p','note','でたらめに選ぶと0点、オッズどおりに選ぶと100点です。'));
     if(rest.length)panel(q,'pad').append(zu('はじめの100レースは'+Math.round(K.by[0].v)+'点、そのあとは平均'+Math.round(avg)+'点',
       columns(K.by.map((x,i)=>({label:'〜'+x.to,value:Math.max(0,x.v),strong:i===K.by.length-1})),{goal:100,good:100}),
       {how:'古い順に、100レースごとの点数です。1本ごとの'+Math.round(K.sd)+'点くらいの上下は、運の範囲です。',keys:[['goal','100点（オッズと同じ）']]}))}
   const s=section(m,'自分で学び直しています');if(!K)s.classList.add('hero');
-  s.append(el('p','lead','結果が入るたびに見方を直し、良くなりそうな案を自分で考えて試します。新しい結果でも良いと確かめられた案だけを、使い始めます。'),
-    stats([['学んだレース',num(G.meta.races)],['確かめ中の案',num(G.loop.trials.length)],['使い始めた案',num(G.adoptions.length)]]));
-  if(G.loop.status?.length){const p=panel(s,'pad');p.append(el('h3',null,'いましていること'));for(const t of G.loop.status)p.append(el('p',null,t.endsWith('。')?t:t+'。'))}
-  if(G.loop.trials.length){const p=panel(section(m,'確かめ中の案',{note:'これまでの記録で良かった案を、新しい結果だけで確かめています。'}));
+  s.append(stats([['学んだレース',num(G.meta.races)],['確かめ中の案',num(G.loop.trials.length)],['使い始めた案',num(G.adoptions.length)]]));
+  for(const t of G.loop.status||[])s.append(el('p','note',t.endsWith('。')?t:t+'。'));
+  // 大事なものだけを上に残し、残りは「くわしく」の1か所にまとめる（6.34.1。利用者の指示：見やすく、わかりやすく、シンプルに）
+  const p0=panel(section(m,'進め方',{note:'場面に合わせて、8つを使い分けています。'})),more=panel(section(m,'くわしく')),group=(key,title,note)=>fold(more,'k-'+key,title,{note,cls:'nest'});
+  if(G.loop.trials.length){const p=group('an','確かめ中の案',G.loop.trials.length+'件');p.append(el('p','note in','良さそうな案を、新しい結果だけで確かめています。良ければ、自動で使い始めます。'));
     for(const [i,t] of G.loop.trials.entries()){const many=/^まとめ案（(\d+)個）：([\s\S]*)$/.exec(t.change);
       p.append(item({policy:'買い方',buy:'見込み',model:'予想'}[t.kind],many?many[1]+'個の数を、まとめて変える案':t.change,'新しい結果 '+(t.progress||0)+'／'+(t.need||'—')+'レース'+(t.wait?'（判定の順番待ち）':'')+(t.screen?'。これまでの記録では、'+gain(t.kind,t.screen):'')));
       if(many)fold(p,'trial|'+i,'変える数を見る',{note:many[1]+'個',lazy:b=>{const u=el('ul','plain');for(const x of many[2].split('／'))u.append(el('li',null,x));b.append(u)}})}}
   // 自己分析は①〜⑥ごとに1行。押すと中身が開く
-  const a=panel(section(m,'自己分析'));
+  const a=group('jiko','自己分析',G.diag.length+'件');
   for(const c of CATS){const list=G.diag.filter(d=>d.cat===c);if(!list.length){a.append(add(el('div','none'),el('span','ft',c),el('span','fn','なし')));continue}
     fold(a,'diag|'+c,c,{note:list.length+'件',lazy:b=>{for(const d of list)b.append(el('p','item',d.text))}})}
 
   // 進め方（6.34.0）：場面ごとに、8つの進め方を使い分ける。見出しは「何のためか」、右に今の様子、開くと順番と中身
-  const p0=panel(section(m,'進め方',{note:'場面に合わせて、8つの進め方を使い分けています。押すと中身が出ます。'})),way=(key,title,steps,note,fill)=>fold(p0,'g-'+key,title,{note,lazy:b=>{b.append(el('p','note',steps));fill(b)}});
+  const way=(key,title,steps,note,fill)=>fold(p0,'g-'+key,title,{note,lazy:b=>{b.append(el('p','note',steps));fill(b)}});
   // 途中で別の変更をして比べられなくなったものは出さない。説明は、何をどう変えたかだけにする
   const X=S.gaiin,L=S.rules||[],bad=L.reduce((a,r)=>a+r.bad.length,0),posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change})),wait=posts.filter(a=>!a.done).length,yv=v=>(v>=0?'+':'−')+Math.abs(Math.round(v))+'円';
   way('pdca','長い目の見直し','計画 → 実行 → 評価 → 改善。目標と実際の差を見て、買い方を少しずつ直します。','確かめ中 '+G.loop.trials.length+'件',b=>pdca(b,S));
@@ -66,14 +67,14 @@ export function gakushu(m,{S}){
     for(const r of L)if(r.bad.length)b.append(el('p','note',r.name+'：'+r.bad.slice(-5).map(x=>x.label).join('・')+'。'));
     b.append(el('p','note','外れが出たら、予想の画面と朝のまとめで知らせます。新しい版は、同じ点検に通ったときだけ切り替えます。'))});
 
-  const p1=panel(section(m,'学習の記録'));
+  const p1=group('kiroku','学習の記録','');
   const B=G.loop.board||{},done=Object.values(B).reduce((a,x)=>a+(x?.done||0),0);if(Object.values(B).some(Boolean))fold(p1,'g-board','調べた案',{note:num(done)+'通り',lazy:b=>board(b,B)});
   fold(p1,'g-loop','学習のループの記録',{note:num(G.loop.rounds)+'周',lazy:b=>loop(b,S)});
   if(G.vars?.length)fold(p1,'g-vars','変数の一覧',{note:G.vars.length+'個',lazy:b=>{b.append(el('p','note','値は、記録から計算するか、学習のループが新しい結果で確かめて決めます。手では変えられません。固定は1点100円だけです。'));
     for(const x of G.vars)b.append(item(x.how.replace(/（.*$/,''),x.name+'：'+x.value));
     const ml=G.metaLog||[];if(ml.length){b.append(el('h4',null,'ループが自分の変数を直した記録'));for(const e of now([...ml].reverse()).slice(0,8))b.append(el('p','note',e.text))}}});
 
-  const p2=panel(section(m,'予想の確かさ'));
+  const p2=group('tashika','予想の確かさ','');
   fold(p2,'g-loss','市場との比べ',{lazy:b=>{b.append(el('p',null,G.loss.n?'確定した'+G.loss.n+'レースで、予想の外れ具合は市場より1レースあたり'+Math.abs(G.loss.mean).toFixed(3)+(G.loss.mean<0?'小さい（良い）です。':'大きい（悪い）です。'):'確定したレースがまだありません。'));
     const why=S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check;if(why)b.append(el('p','note',why));
     if(G.kau){const K=G.kau.tan,T=[['3連単のオッズ',Math.max(0,K.c)],['3連複のオッズ',Math.max(0,K.b-K.c)],['自分の予想',Math.max(0,K.a)]],all=T.reduce((a,x)=>a+x[1],0)||1,top=T.reduce((a,x)=>x[1]>a[1]?x:a);
@@ -103,7 +104,7 @@ export function gakushu(m,{S}){
     b.append(zu(v<100/3?'穴の組は、オッズの見た目より来ていません':'穴の組は、オッズの見た目どおりか、それより来ています',bars([{name:'人気の無い組が来た割合',sub:num(k)+'／'+num(N)+'レース',value:v}],{goal:100/3,max:60,format:P}),
       {how:'オッズの高い組を、来やすさの合計が3分の1になる所まで集めたものです。オッズどおりに来るなら33％です。少ない分は、穴の組が割高に買われていることを表します。',keys:[['goal','33％（オッズどおり）']]}))}});
 
-  const p3=panel(section(m,'しくみ'));
+  const p3=group('shikumi','しくみ','');
   fold(p3,'g-engine',G.weights.length+'エンジンの重み',{lazy:b=>{const A=[...G.groups].sort((x,y)=>y.w-x.w),W=G.weights,one=v=>v.toFixed(1)+'％',row=w=>({name:w.name,value:100*w.w});
     b.append(zu('いちばん頼りにしているのは「'+A[0].group+'」（'+P(100*A[0].w)+'）',bars(A.map((g,i)=>({name:g.group,value:100*g.w,now:!i})),{slim:true,format:P}),{how:'エンジンは、出走表などから3人の組を評価する計算です。種類ごとに、どれだけ頼りにしているかを足しました。どれも市場を使いません。'}),
       zu('頼りにしている順',bars(W.slice(0,10).map(row),{slim:true,max:100*W[0].w,format:one})));

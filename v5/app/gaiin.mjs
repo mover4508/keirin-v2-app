@@ -11,8 +11,8 @@ export function mostMiss(G){const R=G.shape.rows.slice(1),n=Math.max(...R.map(r=
 export function yenBox(Y){
   const down=Y.rows.reduce((a,b)=>b.yen<a.yen?b:a),pick=Y.rows.find(r=>r.name==='組の選び方'),need=Math.round(100-(Y.hope-pick.yen));
   return [zu('いちばん減らしているのは「'+down.name+'」の'+Math.abs(Math.round(down.yen))+'円',sides(Y.rows.map(r=>({name:r.name,value:r.yen})),{format:round,left:'減らす',right:'増やす'}),
-      {how:'荒れのレースで100円買うと、どこで減って、どこで増えるか。残ったのは'+Math.round(Y.back)+'円、運を除くと'+Math.round(Y.hope)+'円です。'}),
-    el('p','note','手数料は必ず引かれ、穴はふつうに買うと割高です。元を取るには、組の選び方で+'+need+'円が要ります。いまは'+round(pick.yen)+'です（締切後のオッズがある'+num(Y.races)+'レースで計算）。')];
+      {how:'100円買うと、残りは'+Math.round(Y.back)+'円（運を除くと'+Math.round(Y.hope)+'円）。荒れの'+num(Y.races)+'レースで計算。'}),
+    el('p','note','元を取るには、組の選び方で+'+need+'円が要ります。いまは'+round(pick.yen)+'です。')];
 }
 // 外れの形と、選手の種類ごとのずれ
 export function missBox(b,G,key){
