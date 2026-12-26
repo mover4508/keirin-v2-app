@@ -6,7 +6,8 @@ import {createHash} from 'node:crypto';
 import {lines,writeAtomic} from '../store.mjs';
 import {Brain,Kaikata,SEEDS,TEAM,Gaps,derive,kindOf,features,picks,power} from './yosoku.mjs';
 import {timeRows} from './jikan.mjs';
-import {gradeOf} from './yosoku.mjs';
+import {gradeOf,BUY} from './yosoku.mjs';
+import {shapes,kinds,causesOf,shapeOf,AUTO,autoKinds} from '../core/gaiin.mjs';
 import {PLACES,runKey} from './yomi.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashOf=e=>sha(JSON.stringify([e.seq,e.at,e.type,e.data,e.prev]));
@@ -24,7 +25,7 @@ export class Kiroku{
     this.load(ok);
   }
   load(events){
-    this.events=[];this.races=new Map();this.rows=[];this.runs=new Map();this.gaps=new Gaps();this.kau=[];this.known=new Map();
+    this.events=[];this.races=new Map();this.rows=[];this.runs=new Map();this.gaps=new Gaps();this.kau=[];this.known=new Map();this._why=null;
     // 6.28までの記録は、走路を読み違えていた。過去走に書かれた本当の走路で直してから学ぶ
     for(const e of events)if(e.type==='hashiri')for(const L of Object.values(e.data.runs))for(const x of L)this.known.set(runKey(x),x[7]);
     let team=null;try{team=JSON.parse(fs.readFileSync(this.teamFile,'utf8'))}catch{}
@@ -87,13 +88,21 @@ export class Kiroku{
     return {id:r.id,place:r.place,no:r.no,date:r.date,close:r.close,basis:r.basis,track:r.track,distance:r.distance,cars:r.riders.filter(x=>!x.gone).length,trial:!!y?.trial,at:ok?y.at:null,picks:ok?y.picks.map(p=>({k:p.k,p:p.p})):[],top:P.slice(0,3),
       riders:r.riders.map(x=>({n:x.n,name:x.name||null,hande:x.hande??null,trial:x.trial??null,gone:!!x.gone,rank:x.rank||null})),
       result:r.result?{state:r.result.state,k:r.result.k||W.map(w=>w.k).join('・')||null,pay:r.result.pay??W[0]?.pay??null,rank:ok&&r.result.k?P.findIndex(x=>x.k===r.result.k)+1||null:null,finish:(r.result.finish||[]).slice(0,3).map(f=>f.n)}:null,
-      chance:ok?Math.min(1,y.picks.reduce((a,p)=>a+p.p,0)):0,stake:ok?100*y.picks.length:0,back:won.reduce((a,w)=>a+(w.pay||0),0),hit}}
+      chance:ok?Math.min(1,y.picks.reduce((a,p)=>a+p.p,0)):0,stake:ok?100*y.picks.length:0,back:won.reduce((a,w)=>a+(w.pay||0),0),hit,
+      ...(ok&&!hit&&r.result?.k&&y.picks.length?{miss:shapeOf(y.picks.map(p=>p.k),r.result.k,(y.all[r.result.k]||0)>1/(y.buy?.ana||BUY.ana))}:{})}}
+  // 外れの中身（6.33.0、core/gaiin.mjs）：締切前に出した予想だけで、見込みと実際を比べる
+  gaiin(){
+    if(this._why?.n===this.rows.length)return this._why.v;const S=[],M=[];
+    for(const {id} of this.rows){const r=this.races.get(id),y=r.yosou,keys=Object.keys(y.all),p=Object.values(y.all),k=keys.indexOf(r.result.k),line=1/(y.buy?.ana||BUY.ana);if(k<0)continue;
+      M.push({keys,p,y:k,of:autoKinds(r)});if(y.picks.length)S.push({keys,p,y:k,T:y.picks.map(x=>x.k),low:i=>p[i]>line})}
+    const shape=shapes(S),kind=kinds(M,AUTO),v={shape,kinds:kind,from:M.length,causes:causesOf(shape,kind)};this._why={n:this.rows.length,v};return v;
+  }
   dayView(day){return [...this.races.values()].filter(r=>r.date===day).map(r=>this.view(r))}
   summary(day){
     const V=[...this.races.values()].map(r=>this.view(r)),done=V.filter(v=>v.result?.state==='確定'&&v.at),buys=done.filter(v=>v.picks.length&&!(v.hit&&!v.back)),sum=k=>buys.reduce((a,v)=>a+v[k],0);
     return {today:V.filter(v=>v.date===day).sort((a,b)=>a.close.localeCompare(b.close)),days:[...new Set(done.map(v=>v.date))].sort().reverse().slice(0,14).map(d=>{const L=buys.filter(v=>v.date===d);return {day:d,n:done.filter(v=>v.date===d).length,hit:L.filter(v=>v.hit).length,stake:L.reduce((a,v)=>a+v.stake,0),back:L.reduce((a,v)=>a+v.back,0)}}),
       total:{n:done.length,buys:buys.length,hit:buys.filter(v=>v.hit).length,stake:sum('stake'),back:sum('back'),top1:done.filter(v=>v.result.rank===1).length,top3:done.filter(v=>v.result.rank&&v.result.rank<=3).length,noPay:done.length-buys.length},
-      curve:buys.sort((a,b)=>a.close.localeCompare(b.close)).map(v=>({id:v.id,d:v.back-v.stake,hit:v.hit})),power:power(this.rows),learned:this.brain.done.length,events:this.events.length,loop:{rounds:this.brain.rounds,changes:this.brain.changes,team:this.brain.team.length,time:this.brain.timeShare,top:this.brain.done.length?this.brain.top():[],buyRounds:this.kai.rounds,buyChanges:this.kai.changes},buy:this.kai.b,hashiri:[...this.runs.values()].reduce((a,m)=>a+m.size,0),riders:this.runs.size,gaps:this.gaps.get()};
+      curve:buys.sort((a,b)=>a.close.localeCompare(b.close)).map(v=>({id:v.id,d:v.back-v.stake,hit:v.hit})),power:power(this.rows),gaiin:this.gaiin(),learned:this.brain.done.length,events:this.events.length,loop:{rounds:this.brain.rounds,changes:this.brain.changes,team:this.brain.team.length,time:this.brain.timeShare,top:this.brain.done.length?this.brain.top():[],buyRounds:this.kai.rounds,buyChanges:this.kai.changes},buy:this.kai.b,hashiri:[...this.runs.values()].reduce((a,m)=>a+m.size,0),riders:this.runs.size,gaps:this.gaps.get()};
   }
   export(extra={}){return {format:FORMAT,at:this.now(),events:this.events,...extra}}
   // 控えから戻す：指紋を確かめ、今の記録より長く、今の記録の続きになっているものだけ（空なら、どれでもよい）

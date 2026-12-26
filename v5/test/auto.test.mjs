@@ -139,6 +139,9 @@ test('自動取得：朝に開催を調べ、試走タイムが出てから予�
   assert.equal(K.events.filter(e=>e.type==='hashiri').length,1+0*R.length,'持っている過去走は、書き足さない');
   assert.ok(S.seen.every(x=>x.url.startsWith('https://autorace.jp/')));
   const s=K.summary('2026-12-25');assert.equal(s.total.n,6);assert.equal(s.learned,6);assert.equal(s.total.stake,s.today.reduce((a,v)=>a+100*v.picks.length,0));assert.ok(s.power.times>0);assert.equal(K.kau.length,6);
+  // 外れの中身（6.33.0）：形の合計は買ったレースの数、外れたレースには形が付く
+  assert.equal(s.gaiin.shape.rows.reduce((a,r)=>a+r.n,0),s.gaiin.shape.n);assert.equal(s.gaiin.from,6);assert.ok(Math.abs(s.gaiin.shape.rows.reduce((a,r)=>a+r.exp,0)-s.gaiin.shape.n)<1e-6);for(const v of s.today)assert.equal(!!v.miss,!!(v.picks.length&&v.result?.k&&!v.hit));
+  {const T={};for(const v of s.today)if(v.miss)T[v.miss]=(T[v.miss]||0)+1;for(const r of s.gaiin.shape.rows.slice(1))assert.equal(T[r.name]||0,r.n,r.name)}
   // 起動し直しても同じ
   const K2=new Kiroku(d,{now:S.now});assert.deepEqual(K2.summary('2026-12-25').total,s.total);assert.deepEqual(K2.brain.weights(),K.brain.weights());
 });

@@ -17,6 +17,7 @@ import {withDefaults} from './engines.mjs';
 import {withPolicyDefaults} from './policy.mjs';
 import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,racesNeeded,pText} from './stats.mjs';
+import {byCause,causeKey,say} from './gaiin.mjs';
 
 // 学習のループ自身の変数（初めの値）
 export const LOOP_DEFAULTS=Object.freeze({
@@ -31,6 +32,7 @@ export const LOOP_DEFAULTS=Object.freeze({
   width:{},widthMin:1.1,widthMax:8,                  // 変数ごとの動かす幅（ループが自分で直す）
   postLooks:[50,100,200,400],postP:.05,postHits:8,postEV:[30,60,120,240], // 変えたことの確かめ（6.17.0・6.18.0）：判定する件数・偶然と区別する基準。見込みで比べられるときは postEV の件数で
   level:.05,                                         // 検証の判定の基準（成績の表）
+  cause:{level:.05,share:.5,min:200,rest:10},        // 外れの原因（6.33.0、gaiin.mjs）：偶然と区別する基準（見た数で割る）・新しい方から見る割合と少なくともの数・新しい原因が見つかったときに調べ直すまでの、増えた結果の数
   share:.05,                                         // ループが使う計算の割合（スマホの負担）
   measure:{sims:20000,boot:5000,horizon:100,horizonSims:4000}  // 資金管理の試算の回数と見通しのレース数
 });
@@ -147,14 +149,16 @@ function* scan(sys,kind){
   const L=sys.state.loop,P=L.params,T=L.scan||(L.scan={}),EV=kind!=='model',now=()=>valueOf(sys,kind),keyNow=()=>scanKey(sys,kind),key=keyNow(),ids=EV?evalIds(sys):null,size=EV?ids.length:sys.brain.loss.length;
   let B=T[kind];
   if(EV&&size<P.yardMin){T[kind]={key,n:size,step:'待ち'};return null}
-  const again=B&&B.key===key&&B.step==='済み'&&size>=B.n+Math.max(P.rescanMin,P.rescan*B.n);
-  if(!B||B.key!==key||B.step==='待ち'||again){if(again)tuneWidth(sys,B);B=T[kind]={key,n:size,step:'調べる',rows:{},at:sys.now()}}
+  // 計画（6.33.0）：外れの原因が新しく見つかったら、結果が2割たまるのを待たずに調べ直し、原因に近い案から先に試す
+  const causes=kind==='model'?sys.gaiin?.().causes||[]:[],why=causeKey(causes),found=!!why&&B?.key===key&&B.step==='済み'&&why!==B.cause&&size>=B.n+P.cause.rest;
+  const again=found||B&&B.key===key&&B.step==='済み'&&size>=B.n+Math.max(P.rescanMin,P.rescan*B.n);
+  if(!B||B.key!==key||B.step==='待ち'||again){if(again)tuneWidth(sys,B);B=T[kind]={key,n:size,step:'調べる',rows:{},at:sys.now(),...(why?{cause:why}:{})};if(found)metaNote(sys,'外れの原因が見つかったので、近い案から調べ直す：'+causes.map(say).join('／'))}
   if(B.step==='済み')return null;
   const moves=v=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](v,P.width);
   const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);const base=sys.brain.loss;return measureModel(base,yield* lossSteps(sys.frozenRaces(),value))};
   const row=s=>({z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),mean:s.mean,sd:s.sd,n:s.n,half:s.half.map(x=>+x.toFixed(4)),...(s.same?{same:true}:{}),...(EV?{base:s.base,cand:s.cand,buys:[s.buysBase,s.buysCand],hits:s.hits.map(x=>+x.toFixed(4)),...(s.wide?{wide:true}:{}),...(!s.same&&s.n<P.yardMin?{few:true}:{})}:{})});
   if(B.step==='調べる'){
-    const M=moves(now());B.total=M.length;
+    const M=byCause(moves(now()),causes);B.total=M.length;
     for(const m of M){if(B.rows[m.id])continue;
       const s=yield* measure(m.value);if(T[kind]!==B||keyNow()!==key)return {rest:false};
       B.rows[m.id]={change:m.change,...row(s)};yield;
