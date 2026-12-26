@@ -140,7 +140,7 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .fold.plain>summary{padding:12px 0}.fold.plain>.in{padding:0 0 8px}
 .fold.sub>summary{padding-left:0;padding-right:0}.fold.sub>.in{padding:0}
 .fold>.in>.fold{border-top:1px solid var(--keisen)}
-/* まとめた折りたたみ（6.34.0）：中の行は、左に線を引いて少し下げる */
+/* まとめた折りたたみ（6.34.1）：中の行は、左に線を引いて少し下げる */
 .fold.nest>.in{margin:0 0 14px 16px;padding:0;border-left:3px solid var(--oku)}.fold.nest>.in>.item{padding:12px 16px}.fold.nest>.in>.note{padding:4px 16px 12px}.fold.nest>.in>:first-child{border-top:0}
 .fold>.in>.fold.race>summary{padding-left:0;padding-right:0}.fold>.in>.fold.race>.in{padding-left:0;padding-right:0}
 .dayfold>.in{padding-top:0;padding-bottom:6px}

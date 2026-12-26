@@ -28,7 +28,7 @@ export function gakushu(m,{S}){
   const s=section(m,'自分で学び直しています');if(!K)s.classList.add('hero');
   s.append(stats([['学んだレース',num(G.meta.races)],['確かめ中の案',num(G.loop.trials.length)],['使い始めた案',num(G.adoptions.length)]]));
   for(const t of G.loop.status||[])s.append(el('p','note',t.endsWith('。')?t:t+'。'));
-  // 大事なものだけを上に残し、残りは「くわしく」の1か所にまとめる（6.34.0。利用者の指示：見やすく、わかりやすく、シンプルに）
+  // 大事なものだけを上に残し、残りは「くわしく」の1か所にまとめる（6.34.1。利用者の指示：見やすく、わかりやすく、シンプルに）
   const p0=panel(section(m,'進め方',{note:'場面に合わせて、8つを使い分けています。'})),more=panel(section(m,'くわしく')),group=(key,title,note)=>fold(more,'k-'+key,title,{note,cls:'nest'});
   if(G.loop.trials.length){const p=group('an','確かめ中の案',G.loop.trials.length+'件');p.append(el('p','note in','良さそうな案を、新しい結果だけで確かめています。良ければ、自動で使い始めます。'));
     for(const [i,t] of G.loop.trials.entries()){const many=/^まとめ案（(\d+)個）：([\s\S]*)$/.exec(t.change);
