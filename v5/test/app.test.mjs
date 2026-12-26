@@ -61,6 +61,8 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
   for(const enabled of [true,false]){
     const sum={...structuredClone(S),...base,fetch:F(enabled)};for(const v of [...sum.pending,...sum.races])if(v.id===last.id)Object.assign(v,structuredClone(wait),enabled?{close:last.close,closeBasis:'公式',before:30}:{close:null,before:null});
     if(!enabled)sum.buyCompare.rows[0].hit=5;sum.gaiin=why(enabled?[]:[{name:'単騎',kind:'種類',n:88,exp:48.2,p:1e-5,over:false}]);
+    if(enabled)sum.autoNow={n:34,rounds:1200,changes:7};
+    sum.rules=[{of:'競輪',name:'1点は100円',n:20,bad:[]},{of:'オート',name:'どのレースも見送らない',n:9,bad:enabled?[]:[{label:'12/14 試験 3R',date:'2026-12-14'}]}];
     sum.matome={day:'2026-12-13',keirin:{n:3,hit:1,stake:600,back:1290,left:0,miss:{一人違い:1,荒れなかった:1}},auto:{n:2,hit:0,stake:400,back:0,left:1,miss:{一人違い:2}},off:0};
     const a=await open({mode:'server',summary:sum});
     try{assert.equal(a.status.textContent,enabled?'自動で動いています':'自動取得は切れています');
@@ -75,7 +77,11 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
       if(enabled){assert.match(T.seiseki.text,/当たりは、前の買い方の7回から27回に/);assert.match(T.seiseki.text,/いちばん長い外れ16レース55レース/);assert.match(T.seiseki.text,/実際に買った成績ではなく/)}else assert.match(T.seiseki.text,/当たりは、前の買い方の7回より少ない5回です/);
       // なぜ減ったか・外れの中身・観察→分析→計画→実行（6.33.0）
       assert.match(T.seiseki.text,/(なぜ減ったか|お金の中身)いちばん減らしているのは「車券の手数料」の25円/);assert.match(T.seiseki.text,/組の選び方で\+29円が要ります。いまは\+6円です/);assert.match(T.seiseki.text,/最多は「一人違い」/);assert.match(T.seiseki.text,/外れの中身一人違い 3回、荒れなかった 1回/);assert.match(T.seiseki.text,/単騎48人58人/);assert.doesNotMatch(T.seiseki.text,/番手2人3人/,'数が少ない種類は出さない');
-      assert.match(T.seiseki.text,enabled?/どれも見込みの範囲内です。/:/「単騎」の選手を、低く見すぎています。学習のループが、これに近い案から先に試します。/);assert.match(T.gakushu.text,/観察 → 分析 → 計画 → 実行.*観察荒れの178レースで、当たり27回・外れ151回。いちばん多い外れは「一人違い」の64回です。/);assert.match(T.gakushu.text,/100円の行き先は、車券の手数料−25円、穴の割高さ−4円、組の選び方\+6円、運−10円。/);
+      assert.match(T.seiseki.text,enabled?/どれも見込みの範囲内です。/:/「単騎」の選手を、低く見すぎています。学習のループが、これに近い案から先に試します。/);assert.match(T.gakushu.text,/観察 → 分析 → 計画 → 実行。.*観察荒れの178レースで、当たり27回・外れ151回。いちばん多い外れは「一人違い」の64回です。/);assert.match(T.gakushu.text,/100円の行き先は、車券の手数料−25円、穴の割高さ−4円、組の選び方\+6円、運−10円。/);
+      // 8つの進め方の使い分け（6.34.0）
+      for(const w of ['長い目の見直し','締切前の決め直し','外れの原因さがし','変えたことの点検','毎日の振り返り','1レースごとの学び','決まりを守る'])assert.ok(T.gakushu.text.includes(w),w);
+      assert.equal(/まずやって学ぶ（オート）34レース.*案を1,200回試し、7回入れ替えました/.test(T.gakushu.text),enabled,'オートが無いときは出さない');
+      if(enabled){assert.match(T.gakushu.text,/決まりを守る守れています/);assert.doesNotMatch(T.yoso.text,/決まりを外れた/)}else{assert.match(T.gakushu.text,/決まりを守る1件の外れ/);assert.match(T.gakushu.text,/どのレースも見送らない：12\/14 試験 3R。/);assert.match(T.yoso.text,/決まりを外れた予想があります（オート：どのレースも見送らない）/)}
       assert.match(T.gakushu.text,/3連単と3連複、どちらが正確か/);assert.match(T.gakushu.text,/変えた後に買った4レース（50レースで判定）/);
       assert.match(T.gakushu.text,/169通りのうち42通りが済みました。/);assert.match(T.gakushu.text,/新しい結果 12／86レース。これまでの記録では、見込みの回収率 91\.0％→97\.0％/);assert.match(T.gakushu.text,/見込みと実際の差は、偶然の範囲です/);assert.match(T.gakushu.text,/答えが変わらない案は39通り/);assert.match(T.seiseki.text,/運を除いた値です（105点）/);
       assert.match(T.gakushu.text,/①必要なもの/);assert.match(T.gakushu.text,/⑥メタループ/);assert.match(T.hozon.text,/異常なし/);assert.match(T.hozon.text,/この控えから戻す/);

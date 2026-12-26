@@ -38,20 +38,35 @@ export function gakushu(m,{S}){
   for(const c of CATS){const list=G.diag.filter(d=>d.cat===c);if(!list.length){a.append(add(el('div','none'),el('span','ft',c),el('span','fn','なし')));continue}
     fold(a,'diag|'+c,c,{note:list.length+'件',lazy:b=>{for(const d of list)b.append(el('p','item',d.text))}})}
 
-  const p1=panel(section(m,'進め方'));
-  if(S.ooda)fold(p1,'g-ooda','観察 → 状況判断 → 意思決定 → 実行',{lazy:b=>b.append(facts(Object.entries(S.ooda),'stack'))});
-  fold(p1,'g-pdca','計画 → 実行 → 評価 → 改善',{lazy:b=>pdca(b,S)});
-  // 観察 → 分析 → 計画 → 実行（6.33.0）：外れの本当の原因を出し、次に試す案の順番へつなげる
-  if(S.gaiin?.shape.n)fold(p1,'g-stpd','観察 → 分析 → 計画 → 実行',{lazy:b=>{const X=S.gaiin,R=X.shape.rows,W=mostMiss(X),e=v=>(v>=0?'+':'−')+Math.abs(Math.round(v))+'円',B=G.loop.board||{},done=Object.values(B).reduce((a,x)=>a+(x?.done||0),0);
-    b.append(facts([['観察','荒れの'+num(X.shape.n)+'レースで、当たり'+R[0].n+'回・外れ'+num(X.shape.n-R[0].n)+'回。いちばん多い外れは'+W.text+'の'+W.n+'回です。'],
-      ['分析',(X.yen?'100円の行き先は、'+X.yen.rows.map(r=>r.name+e(r.yen)).join('、')+'。':'')+'外れの中身は、'+verdict(X)],
-      ['計画',(X.causes.length?'':'原因と言えるずれが見つかったら、結果がたまるのを待たずに、近い案から調べ直します。')+(G.loop.status||[]).map(t=>t.endsWith('。')?t:t+'。').join('')],
-      ['実行','調べた案は'+num(done)+'通り、新しい結果で確かめ中の案は'+G.loop.trials.length+'件、使い始めた案は'+G.adoptions.length+'件です。']],'stack'))}});
+  // 進め方（6.34.0）：場面ごとに、8つの進め方を使い分ける。見出しは「何のためか」、右に今の様子、開くと順番と中身
+  const p0=panel(section(m,'進め方',{note:'場面に合わせて、8つの進め方を使い分けています。押すと中身が出ます。'})),way=(key,title,steps,note,fill)=>fold(p0,'g-'+key,title,{note,lazy:b=>{b.append(el('p','note',steps));fill(b)}});
   // 途中で別の変更をして比べられなくなったものは出さない。説明は、何をどう変えたかだけにする
-  const posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change}));
-  if(posts.length)fold(p1,'g-post','変えたことの確かめ',{note:posts.filter(a=>!a.done).length?'確かめ中 '+posts.filter(a=>!a.done).length+'件':'',lazy:b=>{b.append(el('p','note','変えたあとのレースだけを数え、前のやり方と比べます。差が偶然と区別できるときだけ「良い」「悪い」と言います。悪いと分かったら、前の値に戻します。'));
+  const X=S.gaiin,L=S.rules||[],bad=L.reduce((a,r)=>a+r.bad.length,0),posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change})),wait=posts.filter(a=>!a.done).length,yv=v=>(v>=0?'+':'−')+Math.abs(Math.round(v))+'円';
+  way('pdca','長い目の見直し','計画 → 実行 → 評価 → 改善。目標と実際の差を見て、買い方を少しずつ直します。','確かめ中 '+G.loop.trials.length+'件',b=>pdca(b,S));
+  way('ooda','締切前の決め直し','観察 → 状況判断 → 意思決定 → 実行。締切が近いと時間が無いので、見てすぐ決めます。',num(S.pdca.do.repaste)+'レース',b=>{if(S.ooda)b.append(facts(Object.entries(S.ooda),'stack'))});
+  // 外れの原因さがし（6.33.0）：本当の原因を出し、次に試す案の順番へつなげる
+  way('stpd','外れの原因さがし','観察 → 分析 → 計画 → 実行。先に事実を集めて、原因を見きわめてから直します。',X?.shape.n?(X.causes.length?'原因 '+X.causes.length+'つ':'かたよりなし'):'まだ',b=>{if(!X?.shape.n){b.append(el('p',null,'結果が入ると、ここに出ます。'));return}
+    const R=X.shape.rows,W=mostMiss(X),D=Object.values(G.loop.board||{}).reduce((a,x)=>a+(x?.done||0),0);
+    b.append(facts([['観察','荒れの'+num(X.shape.n)+'レースで、当たり'+R[0].n+'回・外れ'+num(X.shape.n-R[0].n)+'回。いちばん多い外れは'+W.text+'の'+W.n+'回です。'],
+      ['分析',(X.yen?'100円の行き先は、'+X.yen.rows.map(r=>r.name+yv(r.yen)).join('、')+'。':'')+'外れの中身は、'+verdict(X)],
+      ['計画',(X.causes.length?'':'原因と言えるずれが見つかったら、結果がたまるのを待たずに、近い案から調べ直します。')+(G.loop.status||[]).map(t=>t.endsWith('。')?t:t+'。').join('')],
+      ['実行','調べた案は'+num(D)+'通り、新しい結果で確かめ中の案は'+G.loop.trials.length+'件、使い始めた案は'+G.adoptions.length+'件です。']],'stack'))});
+  way('post','変えたことの点検','現状評価 → 改善 → 計画 → 実行。変えたあとを先に点検し、悪ければ前の値に戻します。',wait?'確かめ中 '+wait+'件':posts.length?'済み '+posts.length+'件':'まだ',b=>{if(!posts.length){b.append(el('p',null,'変えたことは、まだありません。'));return}
+    b.append(el('p','note','変えたあとのレースだけを数え、前のやり方と比べます。差が偶然と区別できるときだけ「良い」「悪い」と言います。'));
     // 予想の変更は全部のレースの結果で、買い方の変更は買ったレースだけで比べる
-    for(const x of posts)b.append(item(chip(x.state),x.change,(x.by==='外れ具合'?'変えた後の':'変えた後に買った')+x.n+'レース'+(x.done?'で判定':x.need?'（'+x.need+'レースで判定）':'')+(x.was?.stake&&x.now?.stake?'。前の値なら'+(x.by==='見込み'?'見込みの':'')+'回収率'+pct(x.was.back/x.was.stake,0)+'、今は'+pct(x.now.back/x.now.stake,0):'')))}});
+    for(const x of posts)b.append(item(chip(x.state),x.change,(x.by==='外れ具合'?'変えた後の':'変えた後に買った')+x.n+'レース'+(x.done?'で判定':x.need?'（'+x.need+'レースで判定）':'')+(x.was?.stake&&x.now?.stake?'。前の値なら'+(x.by==='見込み'?'見込みの':'')+'回収率'+pct(x.was.back/x.was.stake,0)+'、今は'+pct(x.now.back/x.now.stake,0):'')))});
+  if(S.autoNow){const A=S.autoNow;way('dcap','まずやって学ぶ（オート）','実行 → 評価 → 改善 → 計画。記録が少ないうちから予想を出し、結果で直します。',num(A.n)+'レース',b=>b.append(facts([['実行','どのレースにも買い目を出します。見送りはありません。'],['評価',num(A.n)+'レースの結果で、予想の組ごとの当たり方を比べました。'],['改善','予想や買い方を少し変えた案を'+num(A.rounds)+'回試し、'+num(A.changes)+'回入れ替えました。'],['計画','入れ替えた組で、次のレースを予想します。']],'stack')))}
+  {const F=S.fetch?.today,M=S.matome,one=(k,x)=>x?.n?k+' '+x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し'):null;
+    way('pdr','毎日の振り返り','準備 → 実行 → 振り返り。1日を、短い3つで回します。',M?'届きました':'朝7時台',b=>b.append(facts([['準備',F?.races?'今日の'+num(F.races)+'レースの締切を調べました。':'朝に、その日の開催と締切を調べます。'],['実行',F?'今日は'+num(F.predicted||0)+'レースを予想しました。':'締切の前に予想します。'],['振り返り',M?'昨日は、'+[one('競輪',M.keirin),one('オート',M.auto)].filter(Boolean).join('、')+'。':'朝7時台に、昨日のまとめを知らせます。']],'stack')))}
+  {const N=S.races.filter(v=>v.result?.k&&v.next).sort((a,b)=>Date.parse(b.close||b.at)-Date.parse(a.close||a.at))[0];
+    way('pds','1レースごとの学び','計画 → 実行 → 見直し。結果が1つ出るたびに、すぐ見直します。',num(G.meta.races)+'レース',b=>b.append(facts([['計画','結果が出る前に、3人の組ごとの来やすさを出します。'],['実行','締切の前に、予想を記録します。あとから書き替えません。'],['見直し',(N?'いちばん新しいのは'+N.label+'。'+N.next+'。':'')+'来た組を高く見ていたエンジンほど、次から重く使います。']],'stack')))}
+  // 決まりを守る（6.34.0、core/kimari.mjs）
+  way('sdca','決まりを守る','決まり → 実行 → 評価 → 改善。決めたことが守れているかを、本物の予想で点検します。',!L.length?'まだ':bad?bad+'件の外れ':'守れています',b=>{if(!L.length){b.append(el('p',null,'予想が入ると、ここで点検します。'));return}
+    for(const of of ['競輪','オート']){const T=L.filter(r=>r.of===of);if(T.length)b.append(el('h4',null,of),table(['決まり','点検','外れ'],T.map(r=>[r.name,num(r.n),r.bad.length?r.bad.length+'件':'なし']),{num:[1,2]}))}
+    for(const r of L)if(r.bad.length)b.append(el('p','note',r.name+'：'+r.bad.slice(-5).map(x=>x.label).join('・')+'。'));
+    b.append(el('p','note','外れが出たら、予想の画面と朝のまとめで知らせます。新しい版は、同じ点検に通ったときだけ切り替えます。'))});
+
+  const p1=panel(section(m,'学習の記録'));
   const B=G.loop.board||{},done=Object.values(B).reduce((a,x)=>a+(x?.done||0),0);if(Object.values(B).some(Boolean))fold(p1,'g-board','調べた案',{note:num(done)+'通り',lazy:b=>board(b,B)});
   fold(p1,'g-loop','学習のループの記録',{note:num(G.loop.rounds)+'周',lazy:b=>loop(b,S)});
   if(G.vars?.length)fold(p1,'g-vars','変数の一覧',{note:G.vars.length+'個',lazy:b=>{b.append(el('p','note','値は、記録から計算するか、学習のループが新しい結果で確かめて決めます。手では変えられません。固定は1点100円だけです。'));

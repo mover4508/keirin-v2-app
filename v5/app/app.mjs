@@ -59,6 +59,8 @@ function notices(m){
   if(big&&tab!=='hozon')m.append(add(el('div','news'),add(el('div'),el('b',null,'前の記録の控えがあります'),el('small',null,'今の記録（'+S.counts.events+'件）より多い'+big.count+'件です。戻すと、両方が足し合わさります')),button('設定で戻す',()=>go('hozon'))));
 }
 function alerts(m){
+  // 決まりの点検（6.34.0）：きのうから今日の予想に、決まりを外れたものがあれば知らせる
+  {const from=new Date(now()+9*3600e3-864e5).toISOString().slice(0,10),B=(S.rules||[]).filter(r=>r.bad.some(x=>x.date>=from));if(B.length)m.append(el('p','msg due','決まりを外れた予想があります（'+B.map(r=>r.of+'：'+r.name).join('、')+'）。「学習」の「決まりを守る」に、レースを出しています。'))}
   // 予想に差しさわることだけを上に出す（抜けを補っている途中などは、設定と自己分析に出す）
   if(!auto())return;const F=S.fetch,H=S.health,sp=S.server?.stops?.[0],t=now(),put=x=>m.append(el('p','msg due',x));
   if(F.pausedUntil&&Date.parse(F.pausedUntil)>t)put(F.rest?F.site+'が保守中です'+(F.rest.to?'（'+(F.rest.from||'')+'〜'+F.rest.to+'）':'')+'。'+hm(F.pausedUntil)+'に、自動で再開します。':'自動取得は'+hm(F.pausedUntil)+'まで休んでいます。');

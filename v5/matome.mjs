@@ -5,7 +5,7 @@ const yen=n=>Math.round(n).toLocaleString('ja-JP')+'円',md=d=>+d.slice(5,7)+'�
 export const dayBefore=day=>new Date(Date.parse(day+'T00:00:00Z')-864e5).toISOString().slice(0,10);
 export function count(list){const x={n:0,hit:0,stake:0,back:0,left:0,miss:{}};for(const v of list){if(!v.picks)continue;if(!v.done){x.left++;continue}x.n++;x.hit+=v.hit?1:0;x.stake+=v.stake;x.back+=v.back;if(v.miss)x.miss[v.miss]=(x.miss[v.miss]||0)+1}return x}
 // keirin：競輪の画面用のレースの並び。auto：オートの画面用のレースの並び。どちらも無ければ null
-export function matome({day,keirin=[],auto=[],stops=[]}){
+export function matome({day,keirin=[],auto=[],stops=[],broken=0}){
   const K=count(keirin.filter(v=>v.date===day&&v.source==='v5').map(v=>({picks:v.tickets?.length,done:['的中','不的中'].includes(v.status),hit:v.status==='的中',stake:v.stake,back:v.back,miss:v.miss}))),
     A=count(auto.filter(v=>v.date===day&&!(v.hit&&!v.back)).map(v=>({picks:v.picks?.length,done:!!v.result?.k,hit:v.hit,stake:v.stake,back:v.back,miss:v.miss}))),
     say=(name,x)=>x.n?name+' '+x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'、'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':''):null,
@@ -14,5 +14,6 @@ export function matome({day,keirin=[],auto=[],stops=[]}){
     lines=[say('競輪',K),say('オート',A)].filter(Boolean);
   if(!lines.length)return null;
   if(off>=30)lines.push('止まっていた時間 '+off+'分');
-  return {day,title:'昨日のまとめ（'+md(day)+'）',text:lines.join('／'),keirin:K,auto:A,off};
+  if(broken)lines.push('決まりを外れたもの '+broken+'件');
+  return {day,title:'昨日のまとめ（'+md(day)+'）',text:lines.join('／'),keirin:K,auto:A,off,...(broken?{broken}:{})};
 }

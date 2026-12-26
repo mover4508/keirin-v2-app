@@ -221,11 +221,15 @@ let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,notify:(t,b)=>{if(
 // 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
 const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
 const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();
-const makeMatome=day=>{let A=[];try{A=auto?.K.dayView?.(day)||[]}catch{}return matome({day,keirin:sys.summary().races,auto:A,stops})};
+const makeMatome=day=>{let A=[];try{A=auto?.K.dayView?.(day)||[]}catch{}return matome({day,keirin:sys.summary().races,auto:A,stops,broken:rules().reduce((a,r)=>a+r.bad.filter(b=>b.date===day).length,0)})};
+// 決まりの点検（6.34.0）：予想の決まりと、サイトへの取りに行き方の決まり（間隔と1日の回数）をまとめる
+const rules=()=>{const L=sys.kimari().map(r=>({...r,of:'競輪'}));try{for(const r of auto?.K.kimari()||[])L.push({...r,of:'オート'})}catch{}
+  const today=jst().slice(0,10),F=fetcher.status(),A=auto?.T.status(),lim=(of,name,n,ok)=>L.push({of,name,n,bad:ok?[]:[{label:'今日',date:today}]});
+  lim('競輪','取りに行くのは、3秒以上あけて1日1500回まで',F.count?.n||0,F.cfg.gapMs>=3000&&F.cfg.dailyMax<=1500&&(F.count?.n||0)<=1500);if(A)lim('オート','取りに行くのは、1日400回まで',A.count||0,A.max<=400&&(A.count||0)<=400);return L};
 function morning(){const t=jst(),day=t.slice(0,10),h=+t.slice(11,13);if(h<7||h>=12||mat.told===day)return;
   try{const M=makeMatome(dayBefore(day));mat.told=day;mat.last=M||mat.last||null;writeAtomic(MATOME,JSON.stringify(mat));if(M){log(M.title+' '+M.text);if(fetcher.status().cfg?.notify!==false)defaultNotify(M.title,M.text)}}catch(e){log('昨日のまとめ：',e.message)}}
 setInterval(morning,+(process.env.KEIRIN_MATOME_MS||5*60e3)).unref();
-const summary=()=>({...sys.screen(),matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
+const summary=()=>({...sys.screen(),matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,rules:rules(),autoNow:auto?{n:auto.K.brain.done.length,rounds:auto.K.brain.rounds,changes:auto.K.brain.changes+auto.K.kai.changes}:null,fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
   // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている
   watch:COMMAND?{on:fs.existsSync(path.join(HOME,'mimawari')),can:fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler'))}:null}});
 

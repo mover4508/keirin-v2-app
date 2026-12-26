@@ -10,5 +10,6 @@ test('昨日のまとめ：競輪とオートを短くまとめる。結果待�
     auto:[A('2026-12-26','1-2-3',false,200,0),A('2026-12-26',null,false,200,0),A('2026-12-26','4-5-6',true,200,0)],stops:[{from:'2026-12-26T01:00:00Z',min:40,how:'スマホに止められた可能性'},{from:'2026-12-26T02:00:00Z',min:300,how:'止めた（keirin stop・更新）'},{from:'2026-12-26T16:00:00Z',min:50,how:'x'}]});
   assert.equal(M.title,'昨日のまとめ（12月26日）');assert.equal(M.text,'競輪 2レースで1回当たり、500円→1,290円（結果待ち1）／オート 1レースで当たり無し、200円→0円（結果待ち1）／止まっていた時間 40分');
   {const M=matome({day:'2026-12-26',keirin:[{...K('2026-12-26','不的中'),miss:'一人違い'},{...K('2026-12-26','不的中'),miss:'一人違い'},K('2026-12-26','的中',300,900)],auto:[{...A('2026-12-26','1-2-3',false,200,0),miss:'荒れなかった'}]});assert.deepEqual(M.keirin.miss,{一人違い:2});assert.deepEqual(M.auto.miss,{荒れなかった:1})}
+  assert.match(matome({day:'2026-12-26',keirin:[K('2026-12-26','不的中')],broken:2}).text,/／決まりを外れたもの 2件$/);
   assert.equal(matome({day:'2026-12-26'}),null,'何も無い日は知らせない');assert.equal(matome({day:'2026-12-26',keirin:[K('2026-12-26','結果待ち')]}),null);
 });

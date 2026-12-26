@@ -8,6 +8,7 @@ import {Brain,Kaikata,SEEDS,TEAM,Gaps,derive,kindOf,features,picks,power} from '
 import {timeRows} from './jikan.mjs';
 import {gradeOf,BUY} from './yosoku.mjs';
 import {shapes,kinds,causesOf,shapeOf,AUTO,autoKinds} from '../core/gaiin.mjs';
+import {autoRules} from '../core/kimari.mjs';
 import {PLACES,runKey} from './yomi.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashOf=e=>sha(JSON.stringify([e.seq,e.at,e.type,e.data,e.prev]));
@@ -90,6 +91,8 @@ export class Kiroku{
       result:r.result?{state:r.result.state,k:r.result.k||W.map(w=>w.k).join('・')||null,pay:r.result.pay??W[0]?.pay??null,rank:ok&&r.result.k?P.findIndex(x=>x.k===r.result.k)+1||null:null,finish:(r.result.finish||[]).slice(0,3).map(f=>f.n)}:null,
       chance:ok?Math.min(1,y.picks.reduce((a,p)=>a+p.p,0)):0,stake:ok?100*y.picks.length:0,back:won.reduce((a,w)=>a+(w.pay||0),0),hit,
       ...(ok&&!hit&&r.result?.k&&y.picks.length?{miss:shapeOf(y.picks.map(p=>p.k),r.result.k,(y.all[r.result.k]||0)>1/(y.buy?.ana||BUY.ana))}:{})}}
+  // 決まりの点検（6.34.0、core/kimari.mjs）：オッズを使わない買い方（6.30.0）になってからの予想を見る
+  kimari(){return autoRules([...this.races.values()].filter(r=>r.yosou?.buy?.ana).map(r=>{const y=r.yosou;return {label:+r.date.slice(5,7)+'/'+ +r.date.slice(8,10)+' '+r.place+' '+r.no+'R',date:r.date,picks:y.picks.map(p=>p.p),line:1/y.buy.ana,cap:Math.max(3,y.buy.cap||3),odds:'odds' in y||'votes' in y,late:Date.parse(y.at)>=Date.parse(r.close)}}))}
   // 外れの中身（6.33.0、core/gaiin.mjs）：締切前に出した予想だけで、見込みと実際を比べる
   gaiin(){
     if(this._why?.n===this.rows.length)return this._why.v;const S=[],M=[];
