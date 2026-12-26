@@ -1,6 +1,6 @@
 // 成績タブ（6.16.0、図は6.22.0で作り直し）：お金の結果だけを、大事な順に。いちばん上は収支と「100円あたりの戻り」、細かい分け方は折りたたみに入れる。
 //  見出しの下の太字は、その図から分かること（結論）。数字の表は「表で見る」にたたむ。
-import {el,add,pct,yen,signed,num,hm,md,jstDay,oneIn,fold,section,panel,table,tally} from './parts.mjs';
+import {el,add,pct,yen,signed,num,hm,md,jstDay,oneIn,fold,section,panel,table,tally,facts} from './parts.mjs';
 import {zu,lap,bars,columns,range,dots,strip,flow,chips,legend} from './charts.mjs';
 import {closeAt} from './race.mjs';
 
@@ -11,6 +11,9 @@ const raceName=id=>{const [d,v,r]=String(id).split('|');return short(d)+' '+v+r+
 const daysAgo=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')-n*864e5).toISOString().slice(0,10);
 
 export function seiseki(m,{S,render}){
+  // 昨日のまとめ（6.32.0）：朝の知らせと同じ中身
+  const M=S.matome;if(M){const row=(k,x)=>x.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
+    panel(section(m,'昨日のまとめ',{note:md(M.day)})).append(add(el('div','pad16'),facts([row('競輪',M.keirin),row('オート',M.auto),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean))))}
   const L=S.stats.live,s=section(m,'これまでの収支');s.classList.add('hero');
   if(!L.n){s.append(el('p','note','まだありません。買ったレースの結果が入ると、ここに出ます。'));return}
   s.append(el('p','bigno '+(L.net>=0?'plus':'minus'),signed(L.net)),

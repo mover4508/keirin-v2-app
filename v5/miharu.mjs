@@ -13,5 +13,14 @@ export async function lookNew(git,from='HEAD',to='origin/main'){
   for(const [name,re] of USES){const files=async rev=>new Set([...setOf(await grep(rev,['-lE',re]))].map(f=>f.slice(rev.length+1).replace(/^v5\//,''))),o=await files(from),n=[...await files(to)].filter(f=>!o.has(f));if(n.length)why.push(name+'：'+n.slice(0,4).join('、'))}
   return why;
 }
+// 合流の手続き（6.32.0）：利用者がギットハブで「合流」を押して入った変更だけか。直に書き込まれた変更がまじっていれば、その理由を返す。
+//  ほかのAIや、盗まれた鍵で直に書き込まれても、自動では入らないようにするため（文面はまねできるので、これだけで安全とは言えない）
+export async function viaMerge(git,from,to){
+  const L=await git(['rev-list','--first-parent','--max-count=51',from+'..'+to]);if(!L.ok)return '変更の道すじを調べられません';
+  const ids=L.out.trim().split('\n').filter(Boolean);if(!ids.length)return null;if(ids.length>50)return '変更の数が多すぎます';
+  for(const id of ids){const c=await git(['cat-file','-p',id]);if(!c.ok)return '変更の道すじを調べられません';
+    const [head,...body]=c.out.split('\n\n'),parents=(head.match(/^parent /gm)||[]).length;if(parents!==2||!/^Merge pull request #\d+ from mover4508\//.test(body.join('\n\n')))return '合流の手続きを通っていない変更があります'}
+  return null;
+}
 // このシステムの置き場所（受け取るのは、ここからだけ）
 export const HOME_REPO=/^https:\/\/github\.com\/mover4508\/keirin-v2-app(\.git)?\/?$/;

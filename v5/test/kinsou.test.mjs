@@ -1,8 +1,8 @@
 // 6.31.0：競輪の近走（日付・場・種目・着・上がり）。データはすべて作りもの（形は実物と同じ）
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parsePast,datedRuns,runForm,speedOf,levelOf,hashiriNew} from '../core/kinsou.mjs';
-import {StatModel,STAT_FEATURES} from '../core/stat.mjs';
+import {parsePast,datedRuns,runForm,levelOf,hashiriNew} from '../core/kinsou.mjs';
+import {StatModel,STAT_FEATURES,statFeatures} from '../core/stat.mjs';
 import {parseResult} from '../core/kdreams.mjs';
 
 test('近走の読み取り：今場所（場の名前なし）・前場所・落車・上がり無しを読む',()=>{
@@ -14,23 +14,19 @@ test('近走：年をまたいでも日付が合う。新しい順。レース�
   const L=datedRuns([[12,30,'取手','予選',3,11.5],[1,4,'','予選',2,11.9],[1,4,'','予選',2,11.9],[1,5,'','準決勝',1,11.8]],'2027-01-05','平塚');
   assert.deepEqual(L.map(x=>x.slice(0,2)),[['2027-01-04','平塚'],['2026-12-30','取手']]);
 });
-test('近走の数：上がりは1周の長さで直す。番組の格で着を直す。1走しか無ければ出さない',()=>{
-  // 400m の 12.0秒と、333m の 10.0秒と、500m の 15.0秒は、どれも秒速およそ16.7m
-  for(const [v,a] of [['平塚',12],['奈良',10],['高知',15]])assert.ok(Math.abs(speedOf(v,a)-16.7)<.1,v);assert.equal(speedOf('知らない場',12),null);assert.equal(speedOf('平塚',30),null);
-  assert.ok(levelOf('S級決勝')>levelOf('S級準決勝')&&levelOf('A級準決勝')>levelOf('A級予選')&&levelOf('A級予選')>levelOf('A級一般'));
-  const f=runForm([['2026-12-01','平塚','A級決勝',4,12],['2026-11-30','平塚','A級一般',4,12.5]]);assert.equal(f.kf,3.65);assert.ok(Math.abs(f.up-16.333)<.01);assert.deepEqual(runForm([['2026-12-01','平塚','予選',4,12]]),{});assert.deepEqual(runForm([]),{});
+test('近走の数：番組の格で着を直す。1走しか無ければ出さない。上がりは予想に使わない（6.32.0）',()=>{
+  assert.ok(levelOf('S級決勝')>levelOf('S級初日特選')&&levelOf('A級初日特選')>levelOf('A級準決勝')&&levelOf('A級準決勝')>levelOf('A級予選')&&levelOf('A級予選')>levelOf('A級特一般')&&levelOf('A級特一般')>levelOf('A級一般'));assert.equal(levelOf('A級特予選'),-.3);
+  assert.deepEqual(runForm([['2026-12-01','平塚','A級決勝',4,12],['2026-11-30','平塚','A級一般',4,12.5],['2026-11-29','平塚','A級予選','落',null]]),{kf:3.65});assert.deepEqual(runForm([['2026-12-01','平塚','予選',4,12]]),{});assert.deepEqual(runForm([]),{});
 });
 test('近走の記録：まだ持っていない走りだけを足す',()=>{
   const R=[{name:'青木',term:100,past:[[12,1,'取手','予選',3,11.5],[12,2,'取手','一般',1,11.7]]},{name:'石井',term:99}],known=new Map();
   const a=hashiriNew(R,'2026-12-10','平塚',known);assert.equal(a['青木|100'].length,2);assert.equal(Object.keys(a).length,1);known.set('青木|100',new Set(['2026-12-01取手']));
   assert.deepEqual(hashiriNew(R,'2026-12-10','平塚',known)['青木|100'].map(x=>x[0]),['2026-12-02']);known.get('青木|100').add('2026-12-02取手');assert.equal(hashiriNew(R,'2026-12-10','平塚',known),null);
 });
-test('統計の模型：上がりの速さは、効くときだけ重くなる。上がりの無いレースでは何も変えない',()=>{
-  let a=7;const r=()=>{a=(a*1103515245+12345)%2147483648;return a/2147483648},g=()=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(6.283*r()),combos=[];for(let i=1;i<=7;i++)for(let j=i+1;j<=7;j++)for(let k=j+1;k<=7;k++)combos.push([i,j,k]);
-  const keys=combos.map(c=>c.join('-')),race=(has,by)=>{const R=[1,2,3,4,5,6,7].map(n=>({n,score:80+g()*3,line:n,lineSize:1,linePos:0,...(has?{up:16.5+g()*.3,kf:4+g()}:{})}));const o=[...R].map(x=>({n:x.n,v:(by?(x.up-16.5)/.3:(x.score-80)/3)*1.2+g()})).sort((x,y)=>y.v-x.v);return {ctx:{race:{venue:'平塚',riders:R},combos,keys,weather:null},fin:o.map((x,i)=>({rank:String(i+1),n:x.n})),k:o.slice(0,3).map(x=>x.n).sort((x,y)=>x-y).join('-')}};
-  const w=(M,name)=>M.mu[STAT_FEATURES.indexOf(name)],A=new StatModel(),B=new StatModel();
-  for(let i=0;i<120;i++){const x=race(true,true);A.update(x.ctx,x.k,x.fin);const y=race(false,false);B.update(y.ctx,y.k,y.fin)}
-  assert.ok(w(A,'上がりの速さ')>.6&&Math.abs(w(A,'得点'))<.35,w(A,'上がりの速さ').toFixed(2));assert.equal(w(B,'上がりの速さ'),0);assert.equal(w(B,'番組の格で直した着'),0);assert.ok(w(B,'得点')+w(B,'ラインの得点')>.6);
+test('統計の模型：近走の平均は、全員に「番組の格で直した着」があるときだけ、それを使う（6.32.0）',()=>{
+  const k=STAT_FEATURES.indexOf('近走の平均'),R=[1,2,3,4,5].map(n=>({n,score:80,line:n,recent:[n,n],kf:6-n,up:16+n})),col=R=>statFeatures({venue:'平塚',riders:R},null).map(x=>x[k]);
+  const a=col(R);assert.ok(a[0]>a[4],'番組の格で直した着で並ぶ');const b=col(R.map(x=>x.n===3?{...x,kf:undefined}:x));assert.ok(b[0]<b[4],'1人でも無ければ、着の数字で並ぶ（混ぜない）');assert.deepEqual(b,col(R.map(({kf,up,...x})=>x)));
+  assert.ok(!STAT_FEATURES.some(x=>/上がり/.test(x)));assert.ok(statFeatures({venue:'平塚',riders:R},null).every(x=>x.length===STAT_FEATURES.length));assert.ok(new StatModel().mu.length===STAT_FEATURES.length);
 });
 test('結果の表：着差・上がり・決まり手も残す（無い欄は足さない）',()=>{
   const row=(c)=>'<tr>'+c.map(x=>'<td>'+x+'</td>').join('')+'</tr>',html=h=>'<html><body><div id="JS_CONTENTS_RESULT"><table><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+[[1,3,'甲','','11.6','捲','B'],[2,5,'乙','1/2車輪','11.7','差',''],[3,1,'丙','1車身','11.9','','S'],['落',2,'丁','','','','']].map(x=>row(x.slice(0,h.length))).join('')+'</table><p>3連複 1=3=5 1,560円 (6)</p></div></body></html>';
