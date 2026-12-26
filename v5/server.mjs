@@ -15,6 +15,7 @@ import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
 import {createFetcher,defaultNotify} from './fetcher.mjs';
+import {lookNew,HOME_REPO} from './miharu.mjs';
 import {packEvents,unpack} from './pack.mjs';
 import {readState,writeState,writeAtomic,addJournal,readStash,writeStash,codeOf,sha} from './store.mjs';
 import {createBackup} from './backup.mjs';
@@ -152,7 +153,7 @@ const REPO=path.dirname(ROOT);
 //  ・締切直前の決め直しが近いとき・取得の途中は待つ。受け取る相手はギットハブ（https）だけ。早送りだけで、書き換えられた履歴は受け取らない
 const UPD=path.join(HOME,'koushin.json'),BEFORE=path.join(HOME,'koushin-mae'),upd={auto:true,bad:null,last:null,...(()=>{try{return JSON.parse(fs.readFileSync(UPD,'utf8'))}catch{return {}}})()};
 const saveUpd=()=>{try{writeAtomic(UPD,JSON.stringify(upd))}catch(e){log('更新の設定を書けません：',e.message)}};
-const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
+const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,hold:null,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
 const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
 const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
 let checking=null,lastTry=0;
@@ -164,7 +165,11 @@ async function checkUpdate(){
   if(!f.ok){update.error='新しい版を確かめられません（通信を確かめてください）';return}
   const s=await git(['show','origin/main:v5/core/system.mjs']);
   const v=/export const VERSION='([\d.]+)'/.exec(s.out)?.[1]||null;
-  Object.assign(update,{latest:v,available:!!v&&verNum(v)>verNum(VERSION),checked:new Date().toISOString(),error:null});
+  const newer=!!v&&verNum(v)>verNum(VERSION);let hold=null;
+  // 自動で切り替える前の見張り（6.31.0）：新しい接続先や危ない命令が増えていれば、自動では入れない
+  if(newer)try{const w=await lookNew(git);if(w.length)hold=w.join('／')}catch(e){hold=e.message}
+  Object.assign(update,{latest:v,available:newer,checked:new Date().toISOString(),error:null,hold});
+  if(hold&&upd.told!==v){upd.told=v;saveUpd();log('新しい版（Ver.'+v+'）は、自動では入れません：'+hold);defaultNotify('新しい版を、自動では入れませんでした','Ver.'+v+'：'+hold)}
 }
 setTimeout(checkSoon,5000);setInterval(checkSoon,30*60e3).unref();
 const trial=()=>new Promise(ok=>{const f=path.join(ROOT,'tameshi.mjs');if(!fs.existsSync(f))return ok({ok:true});execFile(process.execPath,['--optimize-for-size','--max-semi-space-size=2',f,HOME],{timeout:5*60e3,maxBuffer:1e6},(e,out)=>ok({ok:!e,cut:!!(e&&(e.killed||e.signal)),why:String(out||'').trim().split('\n').pop()||'理由不明'}))}); // cut＝答えが出る前に、スマホに止められた（版が悪いとは限らない）
@@ -174,7 +179,7 @@ async function doUpdate(how='手動'){
   update.busy=true;
   try{
     const from=(await git(['remote','get-url','origin'])).out.trim();
-    if(!/^https:\/\/github\.com\//.test(from)&&!process.env.KEIRIN_UPDATE_ANY)throw Error('更新の受け取り先がギットハブではないので、更新しません（'+from+'）');
+    if(!HOME_REPO.test(from)&&!process.env.KEIRIN_UPDATE_ANY)throw Error('更新の受け取り先が、このシステムのギットハブではないので、更新しません（'+from+'）');
     const prev=(await git(['rev-parse','HEAD'])).out.trim();save(true);
     const p=await git(['pull','-q','--ff-only','origin','main'],120000);
     if(!p.ok)throw Error('更新できませんでした（'+p.err.trim().split('\n').pop()+'）');
@@ -199,7 +204,7 @@ async function doUpdate(how='手動'){
 }
 // 自動の更新：1分ごとに、切り替えてよいかを見る
 async function autoUpdate(){
-  if(!upd.auto||!update.available||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest||!fetcher.quiet()||(auto&&!auto.quiet()))return;
+  if(!upd.auto||!update.available||update.hold||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest||!fetcher.quiet()||(auto&&!auto.quiet()))return;
   log('合流した新しい版（Ver.'+update.latest+'）に、自動で切り替えます');
   try{await serial(()=>doUpdate('自動'))}catch(e){update.error=e.message;log('自動の更新：',e.message)}
 }

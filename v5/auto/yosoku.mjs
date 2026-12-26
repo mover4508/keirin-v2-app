@@ -3,12 +3,14 @@
 // ・そこに、同じ走路の平均タイム・スタート・格付け・近ごろの着順などを足し、重みは着順（7着まで）から学ぶ。
 //   学び方は競輪の統計の模型（core/stat.mjs）と同じベイズの逐次更新：初めの重みを持ち、結果の分だけ動かす。少ないレースでも大きく振れない。
 // ・変数のちがう予想を何組も並べ、当たっている組ほど重く使う（メタループ。組は、試して良かったものに入れ替わり続ける）。
+import {TSTART,TRANGE,freshTime,goals,trioTime,learnTime} from './jikan.mjs';
 export const BASE=['ゴール時間（試走）','ゴール時間（同じ走路の平均）','前からのスタート','内側','スタートの早さ','格付け','近ごろの着順','3着までに入る割合','その走路の2連対率','最高タイム','今日の試走の良さ','通算の勝率','年齢','休み','事故の少なさ','調子の上向き'];
 const PRIOR=[1,.15,.05,.04,.1,.15,.1,.1,.05,.05,0,.05,0,0,.03,.04];
 const LAM=[5,10,20,30,12,12,12,12,15,15,15,15,30,30,30,20]; // 初めの重みをどれだけ信じるか（大きいほど動きにくい）
 const B=BASE.length,WET=[0,1,2,4,8,10],D=B+WET.length; // 濡れた走路（湿・斑）だけの、重みのずれ
-// 試走と本番の差（100mあたり秒）と、そのばらつき。12/25の本物の過去走99走で測った初めの値。過去走がたまるほど、実際の値に近づく
-export const GAP0={良:{m:.092,sd:.023},湿:{m:.087,sd:.036},斑:{m:.077,sd:.038}};
+// 試走と本番の差（100mあたり秒）と、そのばらつき。12/26までの本物の過去走884走で測った初めの値。過去走がたまるほど、実際の値に近づく。
+// k＝個人差をどれだけ平均へ寄せるか（本人の走りのばらつき÷人と人の差のばらつき）。良と湿は約5走分。斑は、個人差がほとんど見えなかったので、ほぼ平均のまま
+export const GAP0={良:{m:.0885,sd:.025,k:5.3},湿:{m:.079,sd:.048,k:4.3},斑:{m:.0755,sd:.042,k:40}};
 export const START={scale:1,lam:1,g2:.95,g3:.9,depth:7,deep:.5,keep:4,wet:true,off:[]}; // 初めの重みの強さ・信じる強さ・2着と3着の決まり方・何着まで学ぶか・4着より後ろの重み・その人の差をどれだけ平均へ寄せるか・濡れた走路を分けるか・使わない項目
 export const RANGE={scale:[.3,2.5],lam:[.15,8],g2:[.4,1.3],g3:[.3,1.3],depth:[3,7],deep:[.1,1],keep:[1,20]};
 // 格付け「S-12」「A-166」「B-96」を、全体の順位のおよその数にする
@@ -30,15 +32,17 @@ export function derive(r,runs,kind,gaps,date){
 }
 // 走路ごとの「試走と本番の差」とばらつき・平均タイム。初めの値を30走分として、本物の過去走で直す
 export class Gaps{
-  constructor(){this.s=Object.fromEntries(Object.entries(GAP0).map(([k,v])=>[k,{n:30,sum:v.m*30,sq:30*(v.sd**2+v.m**2),tn:10,tsum:10*({良:3.48,湿:3.74,斑:3.52}[k])}]))}
-  add(x){const e=this.s[x[7]];if(!e||!(x[4]>2.9&&x[5]>2.9&&x[5]<4.6))return;const g=x[5]-x[4];if(Math.abs(g)>.35)return;e.n++;e.sum+=g;e.sq+=g*g;e.tn++;e.tsum+=x[5]}
-  get(){return Object.fromEntries(Object.entries(this.s).map(([k,e])=>{const m=e.sum/e.n;return [k,{m,sd:Math.sqrt(Math.max(1e-6,e.sq/e.n-m*m)),t:e.tsum/e.tn,n:e.n-30}]}))}
+  constructor(){this.s=Object.fromEntries(Object.entries(GAP0).map(([k,v])=>[k,{n:30,sum:v.m*30,sq:30*(v.sd**2+v.m**2),tn:10,tsum:10*({良:3.46,湿:3.745,斑:3.49}[k]),who:new Map()}]))}
+  add(x,code=null){const e=this.s[x[7]];if(!e||!(x[4]>2.9&&x[5]>2.9&&x[5]<4.6))return;const g=x[5]-x[4];if(Math.abs(g)>.35)return;e.n++;e.sum+=g;e.sq+=g*g;e.tn++;e.tsum+=x[5];if(code){const w=e.who.get(code)||[0,0,0];w[0]++;w[1]+=g;w[2]+=g*g;e.who.set(code,w)}}
+  // 個人差の寄せ方：同じ人の中のばらつきと、人と人の間のばらつきを、過去走から分けて出す。初めの値を40人分として混ぜる
+  shrink(k){const W=[...this.s[k].who.values()].filter(w=>w[0]>1);if(W.length<5)return GAP0[k].k;const n=W.reduce((a,w)=>a+w[0],0),m=W.reduce((a,w)=>a+w[1],0)/n,ss=W.reduce((a,w)=>a+w[2]-w[1]**2/w[0],0),sb=W.reduce((a,w)=>a+w[0]*(w[1]/w[0]-m)**2,0),v=ss/(n-W.length),n0=(n-W.reduce((a,w)=>a+w[0]**2,0)/n)/(W.length-1),b=Math.max(0,(sb/(W.length-1)-v)/n0),b0=v/GAP0[k].k,R=W.length;return clamp(v/((b*R+b0*40)/(R+40)),1,60)}
+  get(){return Object.fromEntries(Object.entries(this.s).map(([k,e])=>{const m=e.sum/e.n;return [k,{m,sd:Math.sqrt(Math.max(1e-6,e.sq/e.n-m*m)),t:e.tsum/e.tn,n:e.n-30,k:this.shrink(k)}]}))}
 }
 // レースを数の表に：n（車番）・X（人×項目）。d＝derive の値、gaps＝走路ごとの差（どちらも予想した時点のもの）
 export function features(race,keep=START.keep){
   const R=race.riders.filter(r=>!r.gone),dist=race.distance||3100,kind=kindOf(race.track),G=race.gaps?.[kind]||{...GAP0[kind],t:null};
   const far=h=>(dist+(h||0))/100,beta=Math.max(.012,G.sd*.9)*dist/100*Math.sqrt(6)/Math.PI; // 秒のばらつきを、着順の決まり方の目盛りに直す
-  const gap=r=>{const d=r.d;const p=kind==='良'&&r.dev!=null?.5*r.dev+.5*G.m:G.m;return d&&d.gapN?(d.gapSum+keep*p)/(d.gapN+keep):p};
+  const gap=r=>{const d=r.d;const p=kind==='良'&&r.dev!=null?.5*r.dev+.5*G.m:G.m;const K=(G.k??4)*keep/4;return d&&d.gapN?(d.gapSum+K*p)/(d.gapN+K):p};
   const goal=(t,h)=>ok(t)?t*far(h)/beta:null,wetRate=r=>kind==='良'?r.good2:r.wet2;
   const base=[
     centered(R.map(r=>goal(r.trial!=null?r.trial+gap(r):null,r.hande)),-1,6),centered(R.map(r=>goal(r.d?.race??(kind==='良'?r.aveRace:null),r.hande)),-1,6),
@@ -49,7 +53,7 @@ export function features(race,keep=START.keep){
   const wet=kind!=='良';return {n:R.map(r=>r.n),wet,X:R.map((_,i)=>[...base.map(c=>c[i]),...WET.map(j=>wet?base[j][i]:0)])};
 }
 // 1組の予想：重みの平均 mu と精度 P
-export function fresh(p=START){const q={...START,...p},on=[...Array(D).keys()].map(j=>!q.off.includes(j<B?j:WET[j-B])&&(j<B||q.wet));
+export function fresh(p=START){if(p.type==='時間')return freshTime(p);const q={...START,...p},on=[...Array(D).keys()].map(j=>!q.off.includes(j<B?j:WET[j-B])&&(j<B||q.wet));
   const mu=Float64Array.from({length:D},(_,j)=>on[j]&&j<B?PRIOR[j]*q.scale:0),P=Array.from({length:D},(_,j)=>{const r=new Float64Array(D);r[j]=on[j]?(j<B?LAM[j]:25)*q.lam:1e9;return r});
   return {p:q,mu,P,loss:0,n:0,pen:0}}
 export const strength=(m,F)=>F.X.map(x=>{let v=0;for(let j=0;j<D;j++)v+=m.mu[j]*x[j];return v});
@@ -65,7 +69,7 @@ export function trioProbs(s,ns,p){
   return P;
 }
 // 連立1次方程式（正定値の表）を解く
-function solve(H,g){const n=g.length,L=H.map(r=>Float64Array.from(r)),x=Float64Array.from(g);
+export function solve(H,g){const n=g.length,L=H.map(r=>Float64Array.from(r)),x=Float64Array.from(g);
   for(let i=0;i<n;i++){for(let j=0;j<=i;j++){let s=L[i][j];for(let k=0;k<j;k++)s-=L[i][k]*L[j][k];if(i===j)L[i][i]=Math.sqrt(Math.max(s,1e-12));else L[i][j]=s/L[j][j]}}
   for(let i=0;i<n;i++){let s=x[i];for(let k=0;k<i;k++)s-=L[i][k]*x[k];x[i]=s/L[i][i]}
   for(let i=n-1;i>=0;i--){let s=x[i];for(let k=i+1;k<n;k++)s-=L[k][i]*x[k];x[i]=s/L[i][i]}
@@ -87,16 +91,22 @@ export function learn(m,F,finish,from=0){
 }
 const FLOOR=1e-5,lossOf=p=>-Math.log(Math.max(FLOOR,p||0));
 const see=(m,d)=>d.at?d.at(m.p.keep):d.F||d;
-// 1段：レースの結果（予想してから学ぶ）か、後から届いた4着より後ろ（more）。外れ具合を返す
-function walk(m,s){const F=see(m,s.d);if(s.more){learn(m,F,s.more,3);return null}const l=lossOf(trioProbs(strength(m,F),F.n,m.p).get(s.d.k));m.loss+=l;m.n++;learn(m,F,s.d.finish);return l}
+// 1組の予想：着順から学ぶ組と、時間の模型の組がある
+export function probs(m,d){if(m.p.type==='時間'){const g=goals(m,d.t);return trioTime(g.g,g.s,d.t.n,m.p.tail)}const F=see(m,d);return trioProbs(strength(m,F),F.n,m.p)}
+const study=(m,d,finish,from=0)=>m.p.type==='時間'?learnTime(m,d.t,finish,solve):learn(m,see(m,d),finish,from);
+const fits=(p,d)=>p.type!=='時間'||!!d.t;
+// 1段：レースの結果（予想してから学ぶ）か、後から届いた全員の着順とタイム（more）。外れ具合を返す
+function walk(m,s){if(!fits(m.p,s.d))return s.more?null:lossOf(0);if(s.more){study(m,s.d,s.more,3);return null}const l=lossOf(probs(m,s.d).get(s.d.k));m.loss+=l;m.n++;study(m,s.d,s.d.finish);return l}
 // 記録の順に、「予想してから、結果で直す」をくり返す。未来の結果は使わない
 export function replay(p,steps){const m=fresh(p),losses=[];for(const s of steps){const l=walk(m,s.d?s:{d:s});if(l!=null)losses.push(l)}return {m,losses}}
 
 // 決まった順番で出る乱数（同じ記録なら、いつでも同じ答えになる）
 export const rng=seed=>{let a=seed>>>0;return ()=>{a=a+0x6D2B79F5>>>0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}};
-export const SEEDS=[START,{...START,lam:.4},{...START,lam:2.5},{...START,scale:.7},{...START,scale:1.4},{...START,wet:false}];
-export const TEAM=9,LOOP_FROM=10; // 並べる組の数、入れ替えを始めるレース数（試した回数の分だけ割り引くので、少ないうちから回してよい）
-export function mutate(p,r){const q={...START,...p,off:[...(p.off||[])]},keys=Object.keys(RANGE),k=keys[Math.floor(r()*keys.length)],c=r();
+export const SEEDS=[START,{...START,lam:.4},{...START,lam:2.5},{...START,scale:.7},{...START,scale:1.4},{...START,wet:false},TSTART,{...TSTART,sc:1.3,tail:.2},{...TSTART,lam:3}];
+export const SEATS={着順:9,時間:3},TEAM=12,LOOP_FROM=10; // 並べる組の数、入れ替えを始めるレース数（試した回数の分だけ割り引くので、少ないうちから回してよい）
+export function mutate(p,r){
+  if(p.type==='時間'){const q={...TSTART,...p},ks=Object.keys(TRANGE),k=ks[Math.floor(r()*ks.length)],[lo,hi]=TRANGE[k];q[k]=+clamp(q[k]*Math.exp((r()-.5)*1.4),lo,hi).toPrecision(4);return q}
+  const q={...START,...p,off:[...(p.off||[])]},keys=Object.keys(RANGE),k=keys[Math.floor(r()*keys.length)],c=r();
   if(c<.1)q.wet=!q.wet;else if(c<.35){const j=1+Math.floor(r()*(B-1));q.off=q.off.includes(j)?q.off.filter(x=>x!==j):[...q.off,j].sort((a,b)=>a-b)}
   else{const [lo,hi]=RANGE[k];q[k]=k==='depth'?clamp(q.depth+(r()<.5?-1:1),lo,hi):+clamp(q[k]*Math.exp((r()-.5)*1.2),lo,hi).toPrecision(4)}
   return q}
@@ -109,7 +119,7 @@ export class Brain{
   more(d,finish){this.step({d,more:finish})}
   // pen＝割引：何回も試すと、たまたま良く見える組が混じる。試した回数の分だけ、評価を割り引く（6.28.0）
   weights(){const L=this.team.map(m=>m.loss+m.pen),b=Math.min(...L),w=L.map(l=>Math.exp(-(l-b)*.5)),t=w.reduce((a,x)=>a+x,0);return w.map(x=>x/t)}
-  predict(d){const W=this.weights(),P=new Map();this.team.forEach((m,i)=>{const F=see(m,d);for(const [k,p] of trioProbs(strength(m,F),F.n,m.p))P.set(k,(P.get(k)||0)+W[i]*p)});return [...P].map(([k,p])=>({k,p})).sort((a,b)=>b.p-a.p)}
+  predict(d){const W=this.weights(),P=new Map();let t=0;this.team.forEach((m,i)=>{if(!fits(m.p,d))return;t+=W[i];for(const [k,p] of probs(m,d))P.set(k,(P.get(k)||0)+W[i]*p)});for(const [k,p] of P)P.set(k,p/t);return [...P].map(([k,p])=>({k,p})).sort((a,b)=>b.p-a.p)}
   // メタループ1回：いまの組を少し変えたものを、全部の記録で試す。前の2/3と、使っていない後ろの1/3の両方で、いちばん弱い組より良ければ入れ替える。
   // 記録が増えると1回が長くなるので、少しずつ進められる形（*trial）にしておく。サーバーでは合間にほかの仕事をはさむ（index.mjs）
   *trial(){
@@ -118,14 +128,17 @@ export class Brain{
     const base=this.team[Math.floor(r()*this.team.length)].p,p=mutate(base,r);if(this.team.some(m=>JSON.stringify(m.p)===JSON.stringify(p)))return null;
     const m=fresh(p),losses=[];for(let i=0;i<this.steps.length;i++){const l=walk(m,this.steps[i]);if(l!=null)losses.push(l);if(i%20===19)yield}
     m.losses=losses;m.pen=Math.log(1+this.rounds);const N=losses.length,cut=Math.floor(N*2/3),sum=(a,x,y)=>a.slice(x,y).reduce((s,v)=>s+v,0);
-    const worst=this.team.reduce((a,b)=>b.loss+b.pen>a.loss+a.pen?b:a),good=m.loss+m.pen<worst.loss+worst.pen&&sum(losses,0,cut)<sum(worst.losses,0,cut)&&sum(losses,cut)<sum(worst.losses,cut);
-    if(!good)return null;if(this.team.length<TEAM)this.team.push(m);else this.team[this.team.indexOf(worst)]=m;this.changes++;return m;
+    // 入れ替えは、同じ作り方どうしで。少ない結果で片方の作り方を全部捨てないように、席を分けておく（使う重さは、当たり方で決まる）
+    const kind=q=>q.type||'着順',peers=this.team.filter(q=>kind(q.p)===kind(p)),worst=peers.reduce((a,b)=>b.loss+b.pen>a.loss+a.pen?b:a),good=m.loss+m.pen<worst.loss+worst.pen&&sum(losses,0,cut)<sum(worst.losses,0,cut)&&sum(losses,cut)<sum(worst.losses,cut);
+    if(!good)return null;if(peers.length<SEATS[kind(p)])this.team.push(m);else this.team[this.team.indexOf(worst)]=m;this.changes++;return m;
   }
   loop(){const g=this.trial();for(;;){const x=g.next();if(x.done)return x.value}}
   get params(){return this.team.map(m=>m.p)}
   get pens(){return this.team.map(m=>+m.pen.toFixed(3))}
   // どの項目を重く見ているか（いちばん当たっている組）
-  top(n=6){const m=this.team.reduce((a,b)=>b.loss+b.pen<a.loss+a.pen?b:a);return BASE.map((name,j)=>({name,w:m.mu[j]})).sort((a,b)=>Math.abs(b.w)-Math.abs(a.w)).slice(0,n)}
+  // 時間の模型を、どれだけ重く使っているか
+  get timeShare(){const W=this.weights();return this.team.reduce((a,m,i)=>a+(m.p.type==='時間'?W[i]:0),0)}
+  top(n=6){const L=this.team.filter(m=>m.p.type!=='時間');if(!L.length)return [];const m=L.reduce((a,b)=>b.loss+b.pen<a.loss+a.pen?b:a);return BASE.map((name,j)=>({name,w:m.mu[j]})).sort((a,b)=>Math.abs(b.w)-Math.abs(a.w)).slice(0,n)}
 }
 
 // ── 買い目（6.28.0から、1レース目から出す）：オッズは見ない（6.30.0、利用者の指示）。

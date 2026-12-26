@@ -68,7 +68,7 @@ test('オッズ：人気順と高配当順の表を合わせて全35組・票数
 });
 test('結果：着順と3連複の払戻。払戻がまだなら待ち',()=>{
   const r=parseResult(RES);
-  assert.equal(r.state,'確定');assert.deepEqual(r.trio,[{k:'1-2-4',pay:300}]);assert.deepEqual(r.finish.slice(0,3),[{rank:'1',n:1},{rank:'2',n:2},{rank:'3',n:4}]);
+  assert.equal(r.state,'確定');assert.deepEqual(r.trio,[{k:'1-2-4',pay:300}]);assert.deepEqual(r.finish.slice(0,3).map(f=>f.rank+':'+f.n),['1:1','2:2','3:4']);assert.deepEqual([r.finish[0].ag,r.finish[1].km,r.finish[2].sa],['12.1','マーク','1車身'],'着差・上がり・決まり手（6.31.0）');
   assert.deepEqual(r.weather,{sky:'雨',wind:0.2});
   assert.equal(parseResult(CARD).state,'待ち');
   assert.equal(parseResult(RES.replace(/<table class="refund_table">[\s\S]*<\/table>/,'')).state,'待ち','着順だけで払戻がまだ');

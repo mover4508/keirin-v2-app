@@ -1,6 +1,7 @@
 // 自動取得（6.9.0）：楽天Kドリームスのページを読む。通信はしない（読むだけ。通信はサーバーの fetcher.mjs）。
 // 1レースのページに、出走表・並び予想・3連複オッズ（オッズのページ）・結果と払戻（結果のページ）がまとまっている。
 // 読み取れないときは、理由を付けて止める（推定で埋めない）。読み取った値は、貼り付けと同じ確かめ方（着数と率の一致など）で確かめる。
+import {parsePast} from './kinsou.mjs';
 import {parse,all,find,byClass,kids,rows,cells,hasClass,textOf,clean} from './html.mjs';
 import {venues} from './venues.mjs';
 
@@ -112,7 +113,7 @@ function spRoster(root,why){
       for(let j=hi+1;j<head.length;j++){const cell=cs[ri+(j-hi)];if(!cell)continue;const lab=head[j],v=cellText(cell);
         if(LABELS[lab])x['_'+LABELS[lab]]=v;
         // 今場所・前場所・前々場所の成績：着順（1〜9着）を直近の成績として使う（貼り付けの「3回前までの成績」と同じ役目）
-        else if(/場所成績/.test(lab))(x._recent||(x._recent=[])).push(...[...v.matchAll(/(?:^|\s)([1-9])着/g)].map(m=>+m[1]))}
+        else if(/場所成績/.test(lab)){(x._recent||(x._recent=[])).push(...[...v.matchAll(/(?:^|\s)([1-9])着/g)].map(m=>+m[1]));(x._past||(x._past=[])).push(...parsePast(v))}}
     }
   }
   if(by.size<5)return null;
@@ -120,7 +121,7 @@ function spRoster(root,why){
   for(const x of [...by.values()].sort((a,b)=>a.n-b.n)){
     const st=statsFrom([x.cls||'',x._style||'',x._gear,x._score,x._S,x._B,x._nige,x._makuri,x._sashi,x._marker,x._c1,x._c2,x._c3,x._c4,x._win,x._top2,x._top3]);
     if(!st&&!x._gone)why(x.n+'番車の成績の列（級班・脚質・ギヤ・競走得点・着数・率）を読み取れません。');
-    list.push({n:x.n,name:x.name,mark:x.mark||'',pref:x.pref,age:x.age,term:x.term,scratched:x._gone,recent:x._recent||[],...(st||{})});
+    list.push({n:x.n,name:x.name,mark:x.mark||'',pref:x.pref,age:x.age,term:x.term,scratched:x._gone,recent:x._recent||[],...(x._past?.length?{past:x._past}:{}),...(st||{})});
   }
   return list;
 }
@@ -312,9 +313,9 @@ export function parseResult(html){
   if(table){
     const rs=rows(table),hi=rs.findIndex(r=>cells(r).some(c=>c.tag==='th'));
     if(hi>=0){
-      const head=cells(rs[hi]).map(c=>textOf(c).replace(/\s/g,'')),col=l=>head.findIndex(h=>h===l||h.startsWith(l)),iR=Math.max(col('着順'),col('着')),iN=col('車番');
+      const head=cells(rs[hi]).map(c=>textOf(c).replace(/\s/g,'')),col=l=>head.findIndex(h=>h===l||h.startsWith(l)),iR=Math.max(col('着順'),col('着')),iN=col('車番'),more=[['sa',col('着差')],['ag',col('上り')],['km',col('決まり手')]].filter(([,i])=>i>=0); // 着差・上がり・決まり手（6.31.0、記録だけ。学びに使えるかは、たまってから調べる）
       for(const r of rs.slice(hi+1)){const c=cells(r).map(textOf);const n=+(c[iN]||'').match(/^[1-9]$/)?.[0];if(!n)continue;
-        const rank=(c[iR]||'').replace(/\s/g,'');finish.push({rank:/^\d+$/.test(rank)?rank:rank.slice(0,1)||'?',n})}
+        const rank=(c[iR]||'').replace(/\s/g,'');finish.push({rank:/^\d+$/.test(rank)?rank:rank.slice(0,1)||'?',n,...Object.fromEntries(more.map(([k,i])=>[k,(c[i]||'').replace(/\s/g,'').slice(0,12)]).filter(([,v])=>v))})}
     }
   }
   // 払戻の表：「3連複」の見出しの次の欄（dl の dt＝組、dd＝金額。無ければ欄の文字から）

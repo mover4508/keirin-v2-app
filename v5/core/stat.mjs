@@ -11,7 +11,8 @@ export const PREF={函館:'北海',青森:'青森',いわき平:'福島',弥彦:
   奈良:'奈良',向日町:'京都',和歌山:'和歌',岸和田:'大阪',玉野:'岡山',広島:'広島',防府:'山口',高松:'香川',小松島:'徳島',高知:'高知',松山:'愛媛',小倉:'福岡',久留米:'福岡',
   武雄:'佐賀',佐世保:'長崎',別府:'大分',熊本:'熊本'};
 export const STAT_FEATURES=['得点','勝率','2連対率','3連対率','級班','予想の印','ギア','年齢','直近の着','近走の平均','S率','B率','自力の割合','期',
-  '逃','追','ライン先頭','番手','ラインの人数','単騎','ラインの得点','地元','逃×333バンク','逃×強風','大きいラインの番手'];
+  '逃','追','ライン先頭','番手','ラインの人数','単騎','ラインの得点','地元','逃×333バンク','逃×強風','大きいラインの番手',
+  '上がりの速さ','番組の格で直した着']; // 6.31.0：出走表のページの近走から（kinsou.mjs）。貼り付けと前の版の記録には無いので、そこでは0（平均あつかい）
 // 組の形の項目（2段目）。6.21.0で3つめから後ろを足した。前は「同じラインの人が何人いるか」しか見ていなかった。
 //  記録450R（各レースより前の結果だけで予想）：外れ具合 2.817→2.783（後ろ半分 2.823→2.783）。どれも並びから分かることだけで、市場は使わない
 export const TRIO_FEATURES=['同じラインの組','ライン全員','先頭と番手','番手と3番手','先頭が2人以上','単騎の人数','3番手から後ろの人数','先頭と3番手だけ','先頭から3番手まで','2人ラインの2人','先頭と番手×自力'];
@@ -24,7 +25,7 @@ export function statFeatures(race,weather){
   const raw=R.map(x=>{const t=(x.nige??0)+(x.makuri??0),a=t+(x.sashi??0)+(x.marker??0),rec=(x.recent||[]).filter(n=>n>0),ls=lineScore.get(x.line)||[];
     return [x.score,x.win,x.top2,x.top3,x.clsRank,x.mark,x.gear,x.age,x.form,rec.length?rec.reduce((p,q)=>p+q,0)/rec.length:null,(x.S??0)/((x.starts??0)+1),(x.B??0)/((x.starts??0)+1),(t+.5)/(a+1),x.term,
       x.style==='逃'?1:0,x.style==='追'?1:0,x.linePos===1&&(x.lineSize??1)>1?1:0,x.linePos===2?1:0,x.lineSize??1,(x.lineSize??1)===1?1:0,ls.length?ls.reduce((p,q)=>p+q,0)/ls.length:null,
-      home&&x.pref&&String(x.pref).slice(0,2)===home?1:0,x.style==='逃'&&v.bank!=null&&v.bank<=335?1:0,x.style==='逃'&&wind!=null&&wind>=4?1:0,x.linePos===2&&(x.lineSize??1)>=3?1:0]});
+      home&&x.pref&&String(x.pref).slice(0,2)===home?1:0,x.style==='逃'&&v.bank!=null&&v.bank<=335?1:0,x.style==='逃'&&wind!=null&&wind>=4?1:0,x.linePos===2&&(x.lineSize??1)>=3?1:0,x.up,x.kf]});
   const X=R.map(()=>new Float64Array(D));
   for(let k=0;k<D;k++){const vals=raw.map(x=>x[k]).filter(x=>x!=null&&Number.isFinite(x));if(!vals.length)continue;
     const m=vals.reduce((p,q)=>p+q,0)/vals.length,sd=Math.sqrt(vals.reduce((p,q)=>p+(q-m)**2,0)/vals.length);

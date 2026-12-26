@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as M from '../auto/yomi.mjs';
+import * as J from '../auto/jikan.mjs';
 import * as Y from '../auto/yosoku.mjs';
 import {Kiroku,check} from '../auto/kiroku.mjs';
 import {createToru,CFG,closeISO} from '../auto/toru.mjs';
@@ -77,6 +78,23 @@ test('予想：確率の合計は1。オッズは予想に入らない。初め�
   assert.equal(B.top(1)[0].name,'スタートの早さ','効いている項目を見つける');assert.ok(B.changes>0&&B.team.length<=Y.TEAM);
   // 3着までを先に、4着より後ろを後から学んでも、まとめて学んだのとほぼ同じ
   const one=Y.fresh(),two=Y.fresh(),F1=D[0].at(4);Y.learn(one,F1,D[0].all);Y.learn(two,F1,D[0].all.slice(0,3));Y.learn(two,F1,D[0].all,3);one.mu.forEach((v,i)=>assert.ok(Math.abs(v-two.mu[i])<.08,i+'：'+v+'／'+two.mu[i]));
+});
+
+test('時間の模型：早くゴールする3人の組を高く見る。確率は足して1。タイムから、試走の信じ方とハンデの効き方を学ぶ（6.31.0）',()=>{
+  const n=[1,2,3,4,5,6,7,8],P=J.trioTime([0,.4,.8,1.2,1.6,2,2.4,2.8],.7,n,.1),L=[...P].sort((a,b)=>b[1]-a[1]);assert.equal(P.size,56);assert.equal(L[0][0],'1-2-3');assert.ok(Math.abs([...P.values()].reduce((a,b)=>a+b,0)-1)<1e-9);
+  // でたらめに走らせて数えた割合と合う
+  const r=Y.rng(4),g=()=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(6.283*r()),m=[0,.3,.5,.9,1.4],Q=J.trioTime(m,.6,[1,2,3,4,5],0),C={};for(let i=0;i<20000;i++){const k=m.map((v,j)=>[v+.6*g(),j+1]).sort((a,b)=>a[0]-b[0]).slice(0,3).map(x=>x[1]).sort((a,b)=>a-b).join('-');C[k]=(C[k]||0)+1}for(const [k,p] of Q)assert.ok(Math.abs(p-(C[k]||0)/20000)<.012,k);
+  // 本当は「試走の差は3割しか出ない・ハンデ10mで.02秒速い」世界
+  const M0=J.freshTime(),G={m:.09,sd:.025,k:5},mk=()=>{const R=n.map(i=>({n:i,hande:10*Math.floor((i-1)/2),trial:+(3.4+g()*.03).toFixed(2)})),mt=R.reduce((a,x)=>a+x.trial,0)/8,fin=R.map(x=>({n:x.n,time:+(3.49+.3*(x.trial-mt)-.02*(x.hande/10-1.5)+g()*.015).toFixed(3)}));return {T:J.timeRows({riders:R,distance:3100},'良',G,Y.gradeOf),fin}};
+  for(let i=0;i<60;i++){const x=mk();assert.ok(J.learnTime(M0,x.T,x.fin,Y.solve))}assert.ok(M0.mu[0]<.42,'試走 '+M0.mu[0].toFixed(2));assert.ok(M0.mu[5]<-.012,'ハンデ '+M0.mu[5].toFixed(3));assert.ok(Math.abs(J.sdOf(M0,'良')-.015)<.004);
+  // タイムの無い結果（3着まで）では動かない。大きく遅れた1人に引っぱられない
+  const a=[...M0.mu];assert.equal(J.learnTime(M0,mk().T,[{n:1},{n:2},{n:3}],Y.solve),false);assert.deepEqual([...M0.mu],a);
+  const B=new Y.Brain();assert.ok(B.team.some(q=>q.p.type==='時間')&&B.timeShare>.2&&B.timeShare<.5);for(let i=0;i<14;i++){const x=mk(),f=[...x.fin].sort((p,q)=>p.time-q.time).map(q=>({n:q.n,time:q.time})),race={riders:n.map(i=>({n:i,hande:0,trial:3.4+.01*i})),distance:3100,track:'良'},d={finish:f.slice(0,3).map(q=>({n:q.n})),k:f.slice(0,3).map(q=>q.n).sort((p,q)=>p-q).join('-'),t:x.T,at:k=>Y.features(race,k)};B.add(d);B.more(d,f)}
+  for(let i=0;i<200;i++)B.loop();assert.ok(B.team.filter(q=>q.p.type==='時間').length>=3,'片方の作り方を、全部は捨てない');assert.ok(B.team.length<=Y.TEAM);
+});
+test('個人差の寄せ方：人によって差がある走路では本人の値を信じ、差の無い走路では平均へ寄せる（6.31.0）',()=>{
+  const r=Y.rng(8),g=()=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(6.283*r()),G=new Y.Gaps();for(let c=0;c<120;c++){const b=g()*.03;for(let i=0;i<8;i++){const a=(k,v)=>['2026-12-01',3,i,4,3.4,3.4+v,.1,k,0];G.add(a('良',.09+b+g()*.02),'c'+c);G.add(a('斑',.08+g()*.03),'c'+c)}}
+  const q=G.get();assert.ok(q.良.k<2,'良 '+q.良.k);assert.ok(q.斑.k>15,'斑 '+q.斑.k);assert.equal(new Y.Gaps().get().湿.k,Y.GAP0.湿.k);
 });
 
 test('買い方のメタループ：回収率が上がる決め方へ変わる。偶然では変わらない。穴でない組へは広げない（6.29.0）',()=>{

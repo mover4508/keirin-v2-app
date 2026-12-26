@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 const ROOT=path.dirname(fileURLToPath(import.meta.url)),HOME=process.argv[2];
 try{
   // 文の形（読み込む前に分かる間違い）
-  for(const f of ['server.mjs','fetcher.mjs','backup.mjs','drive.mjs','pack.mjs','store.mjs'])execFileSync(process.execPath,['--check',path.join(ROOT,f)],{stdio:'pipe'});
+  for(const f of ['server.mjs','miharu.mjs','fetcher.mjs','backup.mjs','drive.mjs','pack.mjs','store.mjs'])execFileSync(process.execPath,['--check',path.join(ROOT,f)],{stdio:'pipe'});
   await import('./fetcher.mjs');await import('./backup.mjs');await import('./drive.mjs');
   const {System,emptyState,VERSION}=await import('./core/system.mjs'),{readState,addJournal}=await import('./store.mjs'),F=path.join(HOME||'','state.json');
   let n=0,st=null;if(HOME&&fs.existsSync(F)){st=readState(F);addJournal(st,path.join(HOME,'events.add.jsonl'));n=st.events.length}

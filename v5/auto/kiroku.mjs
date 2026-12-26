@@ -5,10 +5,12 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {lines,writeAtomic} from '../store.mjs';
 import {Brain,Kaikata,SEEDS,TEAM,Gaps,derive,kindOf,features,picks,power} from './yosoku.mjs';
+import {timeRows} from './jikan.mjs';
+import {gradeOf} from './yosoku.mjs';
 import {PLACES,runKey} from './yomi.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashOf=e=>sha(JSON.stringify([e.seq,e.at,e.type,e.data,e.prev]));
-export const FORMAT='keirin-auto-1',GEN=4;
+export const FORMAT='keirin-auto-1',GEN=5;
 // 指紋がつながる所までを返す
 export function check(events){const ok=[];let prev='';for(const e of events||[]){if(!e||e.seq!==ok.length+1||e.prev!==prev||e.hash!==hashOf(e))break;ok.push(e);prev=e.hash}return ok}
 
@@ -34,7 +36,7 @@ export class Kiroku{
   append(type,data){const last=this.events.at(-1),e={seq:this.events.length+1,at:this.now(),type,data,prev:last?.hash||''};e.hash=hashOf(e);fs.appendFileSync(this.file,JSON.stringify(e)+'\n',{mode:0o600});this.apply(e);return e}
   apply(e){
     this.events.push(e);const d=e.data;
-    if(e.type==='hashiri'){for(const [code,L] of Object.entries(d.runs)){let m=this.runs.get(code);if(!m)this.runs.set(code,m=new Map());for(const x of L){const k=runKey(x);if(!m.has(k)){m.set(k,x);this.gaps.add(x)}}}}
+    if(e.type==='hashiri'){for(const [code,L] of Object.entries(d.runs)){let m=this.runs.get(code);if(!m)this.runs.set(code,m=new Map());for(const x of L){const k=runKey(x);if(!m.has(k)){m.set(k,x);this.gaps.add(x,code)}}}}
     else if(e.type==='card'){
       const track=d.v>=2?d.track:this.oldTrack(d),gaps=this.gaps.get(),kind=kindOf(track);
       this.races.set(d.id,{...(this.races.get(d.id)||{}),...d,track,gaps,cardAt:e.at,
@@ -45,7 +47,7 @@ export class Kiroku{
       const y=r.yosou,ok=y&&Date.parse(y.at)<Date.parse(r.close);
       if(d.state!=='確定'||!d.k)return;
       const F=features(r);if(d.finish.slice(0,3).some(f=>!F.n.includes(f.n)))return;
-      const memo=new Map();r.lesson={finish:d.finish,k:d.k,at:keep=>{let f=memo.get(keep);if(!f){if(memo.size>12)memo.clear();memo.set(keep,f=features(r,keep))}return f}};
+      const memo=new Map();r.lesson={finish:d.finish,k:d.k,t:this.timeOf(r),at:keep=>{let f=memo.get(keep);if(!f){if(memo.size>12)memo.clear();memo.set(keep,f=features(r,keep))}return f}};
       // 買い方は、このレースの結果を学ぶ前の予想と、実際の払戻で確かめる
       if(d.pay)this.kau.push({id:r.id,k:d.k,pay:d.pay,P:this.brain.predict(r.lesson)});
       this.brain.add(r.lesson);
@@ -54,6 +56,7 @@ export class Kiroku{
     else if(e.type==='chaku'){const r=this.races.get(d.id);if(!r||r.full)return;r.full=d.finish;
       if(r.lesson&&r.lesson.finish.length<4&&r.lesson.finish.slice(0,3).every((f,i)=>f.n===d.finish[i]?.n))this.brain.more(r.lesson,d.finish)}
   }
+  timeOf(r){const kind=kindOf(r.track);return timeRows(r,kind,r.gaps[kind],gradeOf)}
   // 6.28までの出走表の走路：過去走に出ていればその値、無ければ試走タイムの高さから
   oldTrack(d){const c=PLACES.find(p=>p.name===d.place)?.code,k=this.known.get(d.date+'|'+c+'|'+d.no);if(k)return k;const T=d.riders.map(r=>r.trial).filter(x=>x>0),m=T.length?T.reduce((a,x)=>a+x,0)/T.length:null;return m==null?d.track:m>=3.55?'湿':m>=3.43?'斑':'良'}
   team(){return {gen:GEN,params:this.brain.params,pens:this.brain.pens,rounds:this.brain.rounds,changes:this.brain.changes,buy:this.buyState()}}
@@ -73,7 +76,7 @@ export class Kiroku{
   }
   // 予想して記録する。オッズは受け取らない（6.30.0）
   yosou(id){
-    const r=this.races.get(id);if(!r||r.result)return null;const P=this.brain.predict({at:keep=>features(r,keep)}),all=Object.fromEntries(P.map(x=>[x.k,+x.p.toFixed(5)]));
+    const r=this.races.get(id);if(!r||r.result)return null;const P=this.brain.predict({at:keep=>features(r,keep),t:this.timeOf(r)}),all=Object.fromEntries(P.map(x=>[x.k,+x.p.toFixed(5)]));
     return this.append('yosou',{id,trial:r.riders.some(x=>!x.gone&&x.trial!=null),learned:this.brain.done.length,all,picks:picks(P,this.kai.b),buy:this.kai.b});
   }
   result(id,d){return this.append('result',{id,...d})}
@@ -89,7 +92,7 @@ export class Kiroku{
     const V=[...this.races.values()].map(r=>this.view(r)),done=V.filter(v=>v.result?.state==='確定'&&v.at),buys=done.filter(v=>v.picks.length&&!(v.hit&&!v.back)),sum=k=>buys.reduce((a,v)=>a+v[k],0);
     return {today:V.filter(v=>v.date===day).sort((a,b)=>a.close.localeCompare(b.close)),days:[...new Set(done.map(v=>v.date))].sort().reverse().slice(0,14).map(d=>{const L=buys.filter(v=>v.date===d);return {day:d,n:done.filter(v=>v.date===d).length,hit:L.filter(v=>v.hit).length,stake:L.reduce((a,v)=>a+v.stake,0),back:L.reduce((a,v)=>a+v.back,0)}}),
       total:{n:done.length,buys:buys.length,hit:buys.filter(v=>v.hit).length,stake:sum('stake'),back:sum('back'),top1:done.filter(v=>v.result.rank===1).length,top3:done.filter(v=>v.result.rank&&v.result.rank<=3).length,noPay:done.length-buys.length},
-      curve:buys.sort((a,b)=>a.close.localeCompare(b.close)).map(v=>({id:v.id,d:v.back-v.stake,hit:v.hit})),power:power(this.rows),learned:this.brain.done.length,events:this.events.length,loop:{rounds:this.brain.rounds,changes:this.brain.changes,team:this.brain.team.length,top:this.brain.done.length?this.brain.top():[],buyRounds:this.kai.rounds,buyChanges:this.kai.changes},buy:this.kai.b,hashiri:[...this.runs.values()].reduce((a,m)=>a+m.size,0),riders:this.runs.size,gaps:this.gaps.get()};
+      curve:buys.sort((a,b)=>a.close.localeCompare(b.close)).map(v=>({id:v.id,d:v.back-v.stake,hit:v.hit})),power:power(this.rows),learned:this.brain.done.length,events:this.events.length,loop:{rounds:this.brain.rounds,changes:this.brain.changes,team:this.brain.team.length,time:this.brain.timeShare,top:this.brain.done.length?this.brain.top():[],buyRounds:this.kai.rounds,buyChanges:this.kai.changes},buy:this.kai.b,hashiri:[...this.runs.values()].reduce((a,m)=>a+m.size,0),riders:this.runs.size,gaps:this.gaps.get()};
   }
   export(extra={}){return {format:FORMAT,at:this.now(),events:this.events,...extra}}
   // 控えから戻す：指紋を確かめ、今の記録より長く、今の記録の続きになっているものだけ（空なら、どれでもよい）
