@@ -1,4 +1,4 @@
-// オートレースの予想（6.29.0で、本物のデータの形に合わせて作り直した）。オッズ（市場）は予想に使わない。買い目を選ぶときと、点数をつけるときだけ使う。
+// オートレースの予想（6.29.0で、本物のデータの形に合わせて作り直した）。オッズ（市場）は、予想にも、買い目を選ぶところにも使わない（6.30.0、利用者の指示）。
 // ・土台：試走タイム＋その人の「試走と本番の差」（走路ごと。過去走から出す）で、ハンデの分だけ長く走ったときのゴールまでの時間を出す。
 // ・そこに、同じ走路の平均タイム・スタート・格付け・近ごろの着順などを足し、重みは着順（7着まで）から学ぶ。
 //   学び方は競輪の統計の模型（core/stat.mjs）と同じベイズの逐次更新：初めの重みを持ち、結果の分だけ動かす。少ないレースでも大きく振れない。
@@ -128,22 +128,19 @@ export class Brain{
   top(n=6){const m=this.team.reduce((a,b)=>b.loss+b.pen<a.loss+a.pen?b:a);return BASE.map((name,j)=>({name,w:m.mu[j]})).sort((a,b)=>Math.abs(b.w)-Math.abs(a.w)).slice(0,n)}
 }
 
-// ── 買い目（6.28.0から、1レース目から出す。競輪の6.25.0と同じ決め方）：穴（およそ10倍以上）の中で、来やすい順に1〜3点。2点目からは、来る見込み5％以上だけ。
-//  大穴（およそ45倍以上）で、100円あたりの見込みが60円以上の組があれば、いちばん来やすい1つを必ず入れる。
-//  6.29.0：これらの数は変数。結果がたまると、回収率が上がる値へ自動で変わる（下の Kaikata）。固定は1点100円だけ
-export const BUY={anaMin:10,addMin:.05,cap:3,bigFrom:45,bigMin:.6};
-const BUYR={anaMin:[10,30],addMin:[.01,.15],cap:[1,3],bigFrom:[30,120],bigMin:[.3,1.5]}; // 穴専用なので、10倍より下へは広げない
-export function picks(P,odds,b=BUY){
-  if(!(odds?.length||odds?.size))return [];const O=odds instanceof Map?odds:new Map(odds.map(o=>[o.k,o.o])),L=P.filter(x=>O.get(x.k)>=b.anaMin),pool=L.length?L:P.filter(x=>O.has(x.k)).slice(-1);
-  const L2=pool.slice(0,b.cap).filter((x,i)=>i===0||x.p>=b.addMin),big=L.find(x=>O.get(x.k)>=b.bigFrom&&x.p*O.get(x.k)>=b.bigMin);
-  if(big&&!L2.includes(big)){if(L2.length>=b.cap)L2.pop();L2.push(big)}
-  return L2.map(x=>({k:x.k,p:+x.p.toFixed(5),o:O.get(x.k)}));
+// ── 買い目（6.28.0から、1レース目から出す）：オッズは見ない（6.30.0、利用者の指示）。
+//  穴＝自分の予想で「約14回に1回」より来にくい組（予想どおりなら、およそ10倍以上になる来にくさ）。その中で、来やすい順に1〜3点。2点目からは、来る見込み5％以上だけ。
+//  これらの数は変数。結果と払戻がたまると、回収率が上がる値へ自動で変わる（下の Kaikata）。固定は1点100円だけ
+export const BUY={ana:14,addMin:.05,cap:3};
+const BUYR={ana:[14,60],addMin:[.01,.07],cap:[1,3]}; // 穴専用なので、14回に1回より来やすい組へは広げない
+export function picks(P,b=BUY){ // P：[{k,p}]、来やすい順
+  const L=P.filter(x=>x.p<=1/b.ana);return (L.length?L:P.slice(-1)).slice(0,b.cap).filter((x,i)=>i===0||x.p>=b.addMin).map(x=>({k:x.k,p:+x.p.toFixed(5)}));
 }
 // 買い方のメタループ：今の決め方を少し変えて、終わった全部のレースで買い直してみる。回収率が、偶然では説明しにくいほど良いときだけ入れ替える。
 // 何回も試すと、たまたま良く見えるものが混じる。だから、試した回数が増えるほど、入れ替えの基準を上げる（√(2×log 回数)）
 export class Kaikata{
   constructor(b,o={}){this.b={...BUY,...(b||{})};this.rounds=o.rounds||0;this.changes=o.changes||0}
-  static run(b,rows){return rows.map(r=>{const L=picks(r.P,r.odds,b);return {L,s:100*L.length,g:L.some(x=>x.k===r.k)?r.pay:0}})}
+  static run(b,rows){return rows.map(r=>{const L=picks(r.P,b);return {L,s:100*L.length,g:L.some(x=>x.k===r.k)?r.pay:0}})}
   loop(rows){
     const N=rows.length;if(N<LOOP_FROM)return null;const r=rng(N*6151+this.rounds*92821+7),keys=Object.keys(BUYR),c={...this.b};this.rounds++;
     for(let i=0,n=1+Math.floor(r()*2);i<n;i++){const k=keys[Math.floor(r()*keys.length)],[lo,hi]=BUYR[k];c[k]=k==='cap'?1+Math.floor(r()*3):+(r()<.35?lo*(hi/lo)**r():clamp(c[k]*Math.exp((r()-.5)*.8),lo,hi)).toPrecision(3)} // ときどき、遠くの値も試す
@@ -155,7 +152,5 @@ export class Kaikata{
     this.b=c;this.changes++;return {b:c,from:ra,to:rc};
   }
 }
-// オッズから見た来やすさ（予想の点数をつけるときだけ使う）
-export const market=odds=>{const t=odds.reduce((a,o)=>a+1/o.o,0);return new Map(odds.map(o=>[o.k,1/o.o/t]))};
-// 予想の点数：でたらめを0点、オッズを100点とする
-export function score(rows){const U=rows.filter(r=>r.p>0&&r.q>0&&r.m>1);if(!U.length)return null;const a=U.reduce((s,r)=>s+Math.log(r.m)+Math.log(Math.max(FLOOR,r.p)),0),b=U.reduce((s,r)=>s+Math.log(r.m)+Math.log(r.q),0);return b>0?{n:U.length,points:Math.round(100*a/b)}:null}
+// 予想の力：来た組につけていた見込みが、でたらめ（どの組も同じ）の何倍だったか（平均）。1倍なら、でたらめと同じ
+export function power(rows){const U=rows.filter(r=>r.p>0&&r.m>1);return U.length?{n:U.length,times:Math.exp(mean(U.map(r=>Math.log(Math.max(FLOOR,r.p)*r.m))))}:null}
