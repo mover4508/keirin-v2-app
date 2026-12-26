@@ -10,7 +10,7 @@ import {gradeOf} from './yosoku.mjs';
 import {PLACES,runKey} from './yomi.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashOf=e=>sha(JSON.stringify([e.seq,e.at,e.type,e.data,e.prev]));
-export const FORMAT='keirin-auto-1',GEN=5;
+export const FORMAT='keirin-auto-1',GEN=6;
 // 指紋がつながる所までを返す
 export function check(events){const ok=[];let prev='';for(const e of events||[]){if(!e||e.seq!==ok.length+1||e.prev!==prev||e.hash!==hashOf(e))break;ok.push(e);prev=e.hash}return ok}
 
@@ -88,6 +88,7 @@ export class Kiroku{
       riders:r.riders.map(x=>({n:x.n,name:x.name||null,hande:x.hande??null,trial:x.trial??null,gone:!!x.gone,rank:x.rank||null})),
       result:r.result?{state:r.result.state,k:r.result.k||W.map(w=>w.k).join('・')||null,pay:r.result.pay??W[0]?.pay??null,rank:ok&&r.result.k?P.findIndex(x=>x.k===r.result.k)+1||null:null,finish:(r.result.finish||[]).slice(0,3).map(f=>f.n)}:null,
       chance:ok?Math.min(1,y.picks.reduce((a,p)=>a+p.p,0)):0,stake:ok?100*y.picks.length:0,back:won.reduce((a,w)=>a+(w.pay||0),0),hit}}
+  dayView(day){return [...this.races.values()].filter(r=>r.date===day).map(r=>this.view(r))}
   summary(day){
     const V=[...this.races.values()].map(r=>this.view(r)),done=V.filter(v=>v.result?.state==='確定'&&v.at),buys=done.filter(v=>v.picks.length&&!(v.hit&&!v.back)),sum=k=>buys.reduce((a,v)=>a+v[k],0);
     return {today:V.filter(v=>v.date===day).sort((a,b)=>a.close.localeCompare(b.close)),days:[...new Set(done.map(v=>v.date))].sort().reverse().slice(0,14).map(d=>{const L=buys.filter(v=>v.date===d);return {day:d,n:done.filter(v=>v.date===d).length,hit:L.filter(v=>v.hit).length,stake:L.reduce((a,v)=>a+v.stake,0),back:L.reduce((a,v)=>a+v.back,0)}}),

@@ -101,6 +101,18 @@ test('新しい版の見張り：新しい接続先や危ない命令が増え�
   await new Promise(r=>setTimeout(r,1500));assert.equal(git(P.app,'rev-parse','HEAD'),P.prev,'自動では入らない');assert.doesNotMatch(S.out(),/自動で切り替えます/);assert.match(S.out(),/自動では入れません/);
   const r=await S.post('/api/update');assert.equal(r.status,200);assert.equal(await S.exited,0,'自分で押せば入る');
 });
+test('合流の手続き：合流を押して入った変更だけを通す。直に書き込まれた変更がまじれば止める（6.32.0）',async t=>{
+  const {viaMerge}=await import('../miharu.mjs'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-go-'));t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  const g=(...a)=>execFileSync('git',['-C',tmp,'-c','user.name=t','-c','user.email=t@t','-c','init.defaultBranch=main',...a],{stdio:'pipe'}).toString().trim(),run=async a=>{try{return {ok:true,out:execFileSync('git',['-C',tmp,...a],{stdio:'pipe'}).toString(),err:''}}catch(e){return {ok:false,out:'',err:String(e.message)}}};
+  g('init','-q');fs.writeFileSync(path.join(tmp,'a'),'1');g('add','-A');g('commit','-q','-m','初め');const base=g('rev-parse','HEAD');
+  const pr=(n,who='mover4508')=>{g('checkout','-q','-b','e'+n);fs.writeFileSync(path.join(tmp,'a'),'v'+n);g('commit','-q','-am','変更'+n);g('checkout','-q','main');g('merge','-q','--no-ff','-m','Merge pull request #'+n+' from '+who+'/e'+n,'e'+n);return g('rev-parse','HEAD')};
+  const a=pr(1),b=pr(2);assert.equal(await viaMerge(run,base,b),null);assert.equal(await viaMerge(run,b,b),null);
+  fs.writeFileSync(path.join(tmp,'a'),'直');g('commit','-q','-am','Merge pull request #3 from mover4508/x');const c=g('rev-parse','HEAD');assert.match(await viaMerge(run,b,c),/合流の手続きを通っていない/,'文面をまねても、合流の形でなければ止める');
+  const d=pr(4);assert.match(await viaMerge(run,b,d),/合流の手続き/,'あいだに直の変更がまじっていても気づく');assert.equal(await viaMerge(run,c,d),null);assert.match(await viaMerge(run,d,pr(5,'dareka')),/合流の手続き/,'ほかの人の所からの合流');assert.match(await viaMerge(run,'0'.repeat(40),d),/調べられません/);
+});
+test('自動の更新：調べた変更だけを入れる。調べたあとに増えた変更は、調べずに入れない（6.32.0）',()=>{
+  const s=fs.readFileSync(path.join(v5,'server.mjs'),'utf8');assert.match(s,/how==='自動'\?await git\(\['merge','-q','--ff-only',update\.sha\]/);assert.match(s,/lookNew\(git,'HEAD',sha\)/);assert.match(s,/viaMerge\(git,'HEAD',sha\)/);
+});
 test('受け取り先：このシステムの置き場所と、1文字でもちがえば受け取らない（6.31.0）',async()=>{
   const {HOME_REPO}=await import('../miharu.mjs');for(const u of ['https://github.com/mover4508/keirin-v2-app','https://github.com/mover4508/keirin-v2-app.git'])assert.ok(HOME_REPO.test(u));
   for(const u of ['https://github.com/mover4509/keirin-v2-app','https://github.com.example.com/mover4508/keirin-v2-app','http://github.com/mover4508/keirin-v2-app','https://github.com/mover4508/keirin-v2-app-2'])assert.ok(!HOME_REPO.test(u),u);

@@ -20,9 +20,11 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
   const persist=()=>{try{writeAtomic(FILE,JSON.stringify(st))}catch(e){log('オート：',e.message)}};
   const note=(text,key=null)=>{st.errors=[{at:now(),text,key},...st.errors.filter(e=>!key||e.key!==key)].slice(0,12);log('オート：'+text)};
   const clear=key=>{st.errors=st.errors.filter(e=>e.key!==key)};
-  // 見本：届いた実物を、種類ごとに「初めの1つ」と「読めなかった、いちばん新しい1つ」だけ残す（ドライブの控えに入れて、次の版で直すため）
-  function sample(kind,json,bad){const name=(bad?'ng-':'ok-')+kind+'.json';if(!bad&&st.seen[kind])return;try{fs.mkdirSync(SAMPLES,{recursive:true,mode:0o700});fs.writeFileSync(path.join(SAMPLES,name),JSON.stringify({at:now(),bad:bad||null,json}).slice(0,150e3),{mode:0o600});if(!bad)st.seen[kind]=now()}catch{}}
-  const samples=()=>{try{const lim=Date.parse(now())-3*864e5;return fs.readdirSync(SAMPLES).filter(f=>/^(ok|ng)-[a-z]+\.json$/.test(f)&&fs.statSync(path.join(SAMPLES,f)).mtimeMs>lim).map(f=>({name:f,text:fs.readFileSync(path.join(SAMPLES,f),'utf8')}))}catch{return []}};
+  // 見本：読めなかった物だけ、種類ごとにいちばん新しい1つを残す（ドライブの控えに入れて、次の版で直すため）。
+  // 6.32.0：実物の形はもう分かったので、読めた物の見本はやめて消す（サイトの中身を、要る分より多く持たない。控えも軽くなる）
+  try{for(const f of fs.readdirSync(SAMPLES))if(f.startsWith('ok-'))fs.unlinkSync(path.join(SAMPLES,f))}catch{}
+  function sample(kind,json,bad){if(!bad)return;const name='ng-'+kind+'.json';try{fs.mkdirSync(SAMPLES,{recursive:true,mode:0o700});fs.writeFileSync(path.join(SAMPLES,name),JSON.stringify({at:now(),bad:bad||null,json}).slice(0,150e3),{mode:0o600})}catch{}}
+  const samples=()=>{try{const lim=Date.parse(now())-3*864e5;return fs.readdirSync(SAMPLES).filter(f=>/^ng-[a-z]+\.json$/.test(f)&&fs.statSync(path.join(SAMPLES,f)).mtimeMs>lim).map(f=>({name:f,text:fs.readFileSync(path.join(SAMPLES,f),'utf8')}))}catch{return []}};
   async function raw(url,opt={}){
     const day=dayOf(now());if(st.count.day!==day)st.count={day,n:0};
     if(st.count.n>=CFG.dailyMax)throw Object.assign(Error('今日の上限（'+CFG.dailyMax+'回）に達したので、あすまで休みます'),{stop:true});

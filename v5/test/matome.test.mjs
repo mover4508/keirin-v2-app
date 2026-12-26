@@ -1,0 +1,13 @@
+// 6.32.0：昨日のまとめ
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {matome,dayBefore} from '../matome.mjs';
+
+const K=(date,status,stake=300,back=0,n=3)=>({date,source:'v5',status,stake,back,tickets:Array(n).fill({k:'1-2-3'})}),A=(date,k,hit,stake,back,n=2)=>({date,picks:Array(n).fill({k:'1-2-3'}),result:k?{k}:null,hit,stake,back});
+test('昨日のまとめ：競輪とオートを短くまとめる。結果待ち・止まっていた時間も添える',()=>{
+  assert.equal(dayBefore('2027-01-01'),'2026-12-31');
+  const M=matome({day:'2026-12-26',keirin:[K('2026-12-26','的中',300,1290),K('2026-12-26','不的中',200),K('2026-12-26','結果待ち'),K('2026-12-25','的中',300,9999),{...K('2026-12-26','不的中'),tickets:[]},{...K('2026-12-26','的中',100,5000),source:'v4'}],
+    auto:[A('2026-12-26','1-2-3',false,200,0),A('2026-12-26',null,false,200,0),A('2026-12-26','4-5-6',true,200,0)],stops:[{from:'2026-12-26T01:00:00Z',min:40,how:'スマホに止められた可能性'},{from:'2026-12-26T02:00:00Z',min:300,how:'止めた（keirin stop・更新）'},{from:'2026-12-26T16:00:00Z',min:50,how:'x'}]});
+  assert.equal(M.title,'昨日のまとめ（12月26日）');assert.equal(M.text,'競輪 2レースで1回当たり、500円→1,290円（結果待ち1）／オート 1レースで当たり無し、200円→0円（結果待ち1）／止まっていた時間 40分');
+  assert.equal(matome({day:'2026-12-26'}),null,'何も無い日は知らせない');assert.equal(matome({day:'2026-12-26',keirin:[K('2026-12-26','結果待ち')]}),null);
+});

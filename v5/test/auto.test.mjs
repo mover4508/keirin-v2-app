@@ -183,9 +183,9 @@ test('まとめ役と画面：1レース目から買い目を出して知らせ�
   assert.match(told[0][0],/^オート：(飯塚|川口)1R$/);assert.match(told[0][1],/^締切\d\d:\d\d・[1-3]点 \d-\d-\d/);
   for(let i=0;i<310;i++){await A.T.tick();S.step(30)}const end=show();assert.match(end,/全部1点100円で買ったときの計算/);assert.match(end,/学んだ選手の過去走8人・40走/);assert.match(end,/今の買い方（結果で自動で変わります）/);assert.match(end,/100円あたり/);assert.equal(told.filter(x=>x[0].startsWith('オート：')).length,6,'1レース1回');assert.match(end,/今日の予想は終わりました/);
   await A.backup();await A.backup();assert.equal(sent.length,1,'6時間に1回まで');assert.equal(sent[0][0],DRIVE_NAME);assert.match(DRIVE_NAME,/^keirin-v5_[0-9A-Za-z_.\-]+\.json$/);assert.equal(after,1);
-  const back=unpackAuto(JSON.parse(sent[0][1]));assert.equal(back.events.length,A.K.events.length);assert.ok(back.見本.length>=4,'届いた実物の見本を入れる');
+  const back=unpackAuto(JSON.parse(sent[0][1]));assert.equal(back.events.length,A.K.events.length);assert.deepEqual(back.見本,[],'読めた物の見本は残さない（6.32.0）');
   // 新しい種類の実物が届いたら、6時間を待たずに送る（20分はあける）
-  fs.writeFileSync(path.join(home,'auto','mihon','ng-result.json'),'{}');await A.backup();assert.equal(sent.length,1,'20分たつまでは送らない');S.step(21*60);await A.backup();assert.equal(sent.length,2);await A.backup();assert.equal(sent.length,2);
+  fs.mkdirSync(path.join(home,'auto','mihon'),{recursive:true});fs.writeFileSync(path.join(home,'auto','mihon','ng-result.json'),'{}');await A.backup();assert.equal(sent.length,1,'20分たつまでは送らない');S.step(21*60);await A.backup();assert.equal(sent.length,2);await A.backup();assert.equal(sent.length,2);
   await A.backup(true);assert.equal(sent.length,3);
 });
 

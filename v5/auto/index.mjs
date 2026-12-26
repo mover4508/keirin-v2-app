@@ -21,7 +21,7 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
     // 保存中の印は、終わってから必ず消す（すぐ終わる場合にも残らないように、外側で消す）
     saving=(async()=>{try{
       const n=K.events.length,S=T.samples();if(!n&&!S.length)return;
-      // 新しい種類の実物が届いたときは、6時間を待たずに送る（20分あける）。読み方の間違いに早く気づくため
+      // 読めない物が新しく出たときは、6時間を待たずに送る（20分あける）。読み方の間違いに早く気づくため
       const kinds=S.map(x=>x.name).sort().join(),ago=st.drive?Date.parse(now())-Date.parse(st.drive):Infinity,fresh=kinds!==st.kinds;
       if(!force&&(ago<(fresh?20*60e3:every)||(st.sentN===n&&!fresh)))return;
       const text=pack(K.export({見本:S,様子:T.status(),組:K.team()}));

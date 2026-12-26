@@ -24,7 +24,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.31.0';
+export const VERSION='6.32.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -258,7 +258,7 @@ export class System{
       const list=all.filter(r=>!!r.fetched===(src==='自動取得')).slice(0,n),done=list.filter(paid);if(list.length<5)continue;
       const row=(set,rows)=>set.map(([name,f])=>{const have=rows.filter(f).length;return {name,have,n:rows.length,rate:rows.length?have/rows.length:null,ng:rows.length>=5&&have/rows.length<.6}});
       const upOn=list.filter(r=>r.fetched&&verGE(r.frozen.version,'6.31.0')),tanOn=list.filter(r=>r.fetched&&verGE(r.frozen.version,'6.17.0')&&(r.versions?.length||0)>0);
-      const rows=[...row(card,list),...row(res,done),...(tanOn.length>=5?row([['3連単のオッズ',r=>!!r.tan]],tanOn):[]),...(upOn.length>=5?row([['近走の上がり',has(x=>x.up!=null)]],upOn):[])];
+      const rows=[...row(card,list),...row(res,done),...(tanOn.length>=5?row([['3連単のオッズ',r=>!!r.tan]],tanOn):[]),...(upOn.length>=5?row([['近走（番組の格）',has(x=>x.kf!=null)]],upOn):[])];
       out.push({src,n:list.length,rows,ng:rows.filter(x=>x.ng).map(x=>x.name)});
     }
     const lack=all.filter(r=>r.fetched&&r.result&&lacksOf(r).length);

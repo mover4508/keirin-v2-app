@@ -15,7 +15,8 @@ import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
 import {createFetcher,defaultNotify} from './fetcher.mjs';
-import {lookNew,HOME_REPO} from './miharu.mjs';
+import {lookNew,viaMerge,HOME_REPO} from './miharu.mjs';
+import {matome,dayBefore} from './matome.mjs';
 import {packEvents,unpack} from './pack.mjs';
 import {readState,writeState,writeAtomic,addJournal,readStash,writeStash,codeOf,sha} from './store.mjs';
 import {createBackup} from './backup.mjs';
@@ -153,7 +154,7 @@ const REPO=path.dirname(ROOT);
 //  ・締切直前の決め直しが近いとき・取得の途中は待つ。受け取る相手はギットハブ（https）だけ。早送りだけで、書き換えられた履歴は受け取らない
 const UPD=path.join(HOME,'koushin.json'),BEFORE=path.join(HOME,'koushin-mae'),upd={auto:true,bad:null,last:null,...(()=>{try{return JSON.parse(fs.readFileSync(UPD,'utf8'))}catch{return {}}})()};
 const saveUpd=()=>{try{writeAtomic(UPD,JSON.stringify(upd))}catch(e){log('更新の設定を書けません：',e.message)}};
-const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,hold:null,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
+const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,hold:null,sha:null,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
 const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
 const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
 let checking=null,lastTry=0;
@@ -163,12 +164,13 @@ async function checkUpdate(){
   if(process.env.KEIRIN_NO_UPDATE||!fs.existsSync(path.join(REPO,'.git')))return;
   const f=await git(['fetch','-q','origin','main']);
   if(!f.ok){update.error='新しい版を確かめられません（通信を確かめてください）';return}
-  const s=await git(['show','origin/main:v5/core/system.mjs']);
+  // 調べた物と入れる物を、必ず同じにする（6.32.0）：ここで決めた1つの変更（sha）を調べ、自動ではその変更だけを入れる。前は、調べたあとに増えた変更が、調べずに入ることがあった
+  const sha=(await git(['rev-parse','origin/main'])).out.trim(),s=await git(['show',sha+':v5/core/system.mjs']);
   const v=/export const VERSION='([\d.]+)'/.exec(s.out)?.[1]||null;
   const newer=!!v&&verNum(v)>verNum(VERSION);let hold=null;
   // 自動で切り替える前の見張り（6.31.0）：新しい接続先や危ない命令が増えていれば、自動では入れない
-  if(newer)try{const w=await lookNew(git);if(w.length)hold=w.join('／')}catch(e){hold=e.message}
-  Object.assign(update,{latest:v,available:newer,checked:new Date().toISOString(),error:null,hold});
+  if(newer)try{const w=await lookNew(git,'HEAD',sha),m=process.env.KEIRIN_UPDATE_ANY==='1'?null:await viaMerge(git,'HEAD',sha);if(m)w.unshift(m);if(w.length)hold=w.join('／')}catch(e){hold=e.message}
+  Object.assign(update,{latest:v,available:newer,checked:new Date().toISOString(),error:null,hold,sha});
   if(hold&&upd.told!==v){upd.told=v;saveUpd();log('新しい版（Ver.'+v+'）は、自動では入れません：'+hold);defaultNotify('新しい版を、自動では入れませんでした','Ver.'+v+'：'+hold)}
 }
 setTimeout(checkSoon,5000);setInterval(checkSoon,30*60e3).unref();
@@ -181,7 +183,7 @@ async function doUpdate(how='手動'){
     const from=(await git(['remote','get-url','origin'])).out.trim();
     if(!HOME_REPO.test(from)&&!process.env.KEIRIN_UPDATE_ANY)throw Error('更新の受け取り先が、このシステムのギットハブではないので、更新しません（'+from+'）');
     const prev=(await git(['rev-parse','HEAD'])).out.trim();save(true);
-    const p=await git(['pull','-q','--ff-only','origin','main'],120000);
+    const p=how==='自動'?await git(['merge','-q','--ff-only',update.sha],120000):await git(['pull','-q','--ff-only','origin','main'],120000);
     if(!p.ok)throw Error('更新できませんでした（'+p.err.trim().split('\n').pop()+'）');
     const t=await trial();
     if(!t.ok){
@@ -216,7 +218,14 @@ const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
 // オートレース版（6.27.0）：記録は auto フォルダに分ける。受け口は、受け取るたびに「いちばん新しい控え」を上書きするので、オートの控えを送ったら、競輪の控えを送り直す
 let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,notify:(t,b)=>{if(fetcher.status().cfg?.notify!==false)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start()}catch(e){log('オート：起動できません：',e.message)}
-const summary=()=>({...sys.screen(),auto:!!auto,fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
+// 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
+const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
+const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();
+const makeMatome=day=>{let A=[];try{A=auto?.K.dayView?.(day)||[]}catch{}return matome({day,keirin:sys.summary().races,auto:A,stops})};
+function morning(){const t=jst(),day=t.slice(0,10),h=+t.slice(11,13);if(h<7||h>=12||mat.told===day)return;
+  try{const M=makeMatome(dayBefore(day));mat.told=day;mat.last=M||mat.last||null;writeAtomic(MATOME,JSON.stringify(mat));if(M){log(M.title+' '+M.text);if(fetcher.status().cfg?.notify!==false)defaultNotify(M.title,M.text)}}catch(e){log('昨日のまとめ：',e.message)}}
+setInterval(morning,+(process.env.KEIRIN_MATOME_MS||5*60e3)).unref();
+const summary=()=>({...sys.screen(),matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
   // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている
   watch:COMMAND?{on:fs.existsSync(path.join(HOME,'mimawari')),can:fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler'))}:null}});
 
