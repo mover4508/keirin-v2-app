@@ -1,13 +1,10 @@
 // オートレースの画面（6.27.0）：1枚で全部見える。6.28.0から、1レース目から買い目を出す。
 import {el,add,pct,yen,num,signed,hm,md,fold,section,panel,facts,button,toggle,table,caps,oneIn} from './parts.mjs';
 import {lap,flow,strip,legend} from './charts.mjs';
-const times=o=>o==null?'—':Number(o).toFixed(1)+'倍';
 const nameOf=v=>v.place+' '+v.no+'R';
-function lines(box,v,list,mark){for(const [i,p] of list.entries()){const r=el('div','au-top');r.append(caps(p.k,mark&&v.result?.k===p.k?'hit':''),el('span',null,oneIn(p.p)),add(el('span'),el('b',null,times(p.o))));if(!i)r.classList.add('first');box.append(r)}}
+function lines(box,v,list,mark){for(const [i,p] of list.entries()){const r=el('div','au-top');r.append(caps(p.k,mark&&v.result?.k===p.k?'hit':''),el('span',null,'当たりは'+oneIn(p.p)));if(!i)r.classList.add('first');box.append(r)}}
 function detail(box,v){
-  if(v.picks.length){box.append(el('h4',null,'買い目（1点100円）'));lines(box,v,v.picks,true)}
-  // 穴・大穴専用なので、堅い組（買わない組）は出さない
-  else if(v.at)box.append(el('p','note','オッズを読み取れなかったので、買い目を決められませんでした。'));
+  if(v.picks.length){box.append(el('h4',null,'買い目（1点100円）'));lines(box,v,v.picks,true);}
   if(v.result?.state==='確定'&&v.result.k)box.append(facts([['結果',caps(v.result.k,'small')],['3連複の払戻',v.result.pay?yen(v.result.pay):'読み取れませんでした'],['予想の中での順位',v.result.rank?v.result.rank+'番目':null]]));
   else if(v.result)box.append(el('p','note',v.result.state==='中止'?'中止・不成立です。成績には数えません。':'結果を読み取れませんでした。'));
   box.append(el('h4',null,'選手'),table(['車','選手','ハンデ','試走'],v.riders.map(r=>[caps([r.n],'small'),r.name||'—',r.gone?'欠車':r.hande==null?'—':r.hande+'m',r.trial?r.trial.toFixed(2):'—']),{num:[2,3]}));
@@ -28,7 +25,7 @@ export function autoScreen(m,A,{api,work,render,toast,setA}){
       p.append(el('h3',null,nameOf(up)),el('p',null,'締切 '+hm(up.close)+'（あと'+mins+'分）'));
       if(up.picks.length>1)p.append(el('p',null,'このレースの当たる見込み：'+oneIn(up.chance)));
       detail(p,up);
-      p.append(el('p','note',A.learned<50?'まだ'+A.learned+'レースしか学んでいないので、見込みは大きくずれることがあります。':mins>5?'締切5分前に、最新のオッズで決め直します。':'最新のオッズで決めました。もう変わりません。'));
+      p.append(el('p','note',A.learned<50?'まだ'+A.learned+'レースしか学んでいないので、見込みは大きくずれることがあります。':mins>5?'締切5分前に、欠車などがないか確かめます。':'決定です。もう変わりません。'));
       if(ups.length>1){const q=panel(section(m,'このあとのレース',{aside:ups.length-1+'レース'}));for(const v of ups.slice(1))raceLine(q,v,now)}}
     else if(!F.on)p.append(el('p',null,'自動取得が切れています。下の「自動で取る」を入れると始まります。'));
     else if(F.rest)p.append(el('h3',null,hm(F.rest)+'まで休んでいます'),el('p','note','サイトから読み取れなかったので、間をあけています。'));
@@ -50,12 +47,12 @@ export function autoScreen(m,A,{api,work,render,toast,setA}){
       s.append(el('p','note','出した買い目を、全部1点100円で買ったときの計算です。'+(T.n<50?'まだ'+T.n+'レースなので、運で大きく動きます。':'')));
       const p=panel(s);
       fold(p,'auto-days','日ごとの成績',{lazy:b=>b.append(table(['日','レース','当たり','収支'],A.days.map(d=>[md(d.day),d.n,d.hit,signed(d.back-d.stake)]),{num:[1,2,3]}))});
-      fold(p,'auto-manabi','学んでいること',{lazy:b=>{b.append(facts([['予想の点数',A.score?A.score.points+'点（でたらめ0点・オッズ100点）':null],['結果から学んだレース',num(A.learned)],['学んだ選手の過去走',A.hashiri?num(A.riders)+'人・'+num(A.hashiri)+'走':null],['いちばん来やすいとみた組が来た',T.top1+'回（'+pct(T.top1/T.n)+'）'],['予想の作り方の試し',num(A.loop.rounds)+'回・入れ替え'+num(A.loop.changes)+'回'],['買い方の試し',num(A.loop.buyRounds)+'回・入れ替え'+num(A.loop.buyChanges)+'回']]));
-        b.append(el('h4',null,'今の買い方（結果で自動で変わります）'),facts([['買う組','およそ'+num(A.buy.anaMin)+'倍以上'],['点数','1〜'+A.buy.cap+'点'],['2点目からの条件','来る見込み'+pct(A.buy.addMin,0)+'以上'],['必ず入れる大穴','およそ'+num(A.buy.bigFrom)+'倍以上で、100円あたりの見込みが'+num(A.buy.bigMin*100)+'円以上']]));
+      fold(p,'auto-manabi','学んでいること',{lazy:b=>{b.append(facts([['予想の力',A.power?'でたらめの'+A.power.times.toFixed(1)+'倍、来る組を言い当てる':null],['結果から学んだレース',num(A.learned)],['学んだ選手の過去走',A.hashiri?num(A.riders)+'人・'+num(A.hashiri)+'走':null],['いちばん来やすいとみた組が来た',T.top1+'回（'+pct(T.top1/T.n)+'）'],['予想の作り方の試し',num(A.loop.rounds)+'回・入れ替え'+num(A.loop.changes)+'回'],['買い方の試し',num(A.loop.buyRounds)+'回・入れ替え'+num(A.loop.buyChanges)+'回']]));
+        b.append(el('h4',null,'今の買い方（結果で自動で変わります）'),facts([['買う組（穴）','予想で約'+num(A.buy.ana)+'回に1回より来にくい組'],['点数',A.buy.cap>1?'1〜'+A.buy.cap+'点':'1点'],['2点目からの条件','来る見込み'+pct(A.buy.addMin,0)+'以上'],['オッズ','使いません']]));
         if(A.loop.top.length)b.append(el('h4',null,'重く見ているもの'),table(['項目','重さ'],A.loop.top.map(x=>[x.name,x.w.toFixed(2)]),{num:[1]}))}})}}
   // 設定
   {const p=panel(section(m,'設定'));
-    p.append(toggle('自動で取る','公式サイトから、出走表・オッズ・結果を取ります。今日は'+F.count+'回（上限'+F.max+'回）',F.on,b=>work(b,'',async()=>{setA(await api.auto.set(!F.on));render();toast(F.on?'自動取得を切りました':'自動取得を入れました')})));
+    p.append(toggle('自動で取る','公式サイトから、出走表と結果を取ります。今日は'+F.count+'回（上限'+F.max+'回）',F.on,b=>work(b,'',async()=>{setA(await api.auto.set(!F.on));render();toast(F.on?'自動取得を切りました':'自動取得を入れました')})));
     const l=el('div','line');p.append(l);l.append(facts([['ドライブに保存',A.backup.error?'できていません（'+A.backup.error+'）':A.backup.drive?md(new Date(Date.parse(A.backup.drive)+9*3600e3).toISOString().slice(0,10))+' '+hm(A.backup.drive):'まだです'],['記録',num(A.events)+'件']]),button('今すぐ保存する',b=>work(b,'保存中…',async()=>{setA(await api.auto.backup());render();toast('保存しました')})));
     fold(p,'auto-modosu','控えから戻す',{note:'スマホを替えたとき',lazy:b=>{const f=el('input');f.type='file';f.accept='.json,application/json';f.setAttribute('aria-label','オートレースの控えのファイル');
       f.onchange=async()=>{const x=f.files?.[0];if(!x)return;try{setA(await api.auto.importJSON(JSON.parse(await x.text())));render();toast('控えから戻しました')}catch(e){toast(e.message)}};b.append(el('p','note','ドライブの「keirin-v5_auto.json」を選んでください。'),f)}})}

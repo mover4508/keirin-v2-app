@@ -27,7 +27,6 @@ const cardR=(x,trial=true,no=1)=>{const by=f=>Object.fromEntries(x.R.map(p=>[Str
   playerList:x.R.map(p=>({carNo:p.n,playerCode:String(1000+p.n),playerName:p.name,retireFlag:0,placeCode:5,placeName:'飯塚',age:20+p.n*3,bikeClass:1,rank:(p.n>6?'S-':'B-')+(p.n*7),handicap:p.h,trialRunTime:trial?p.trial.toFixed(2):null,trialRetryCode:null,absent:null,raceDev:'0'+(80+p.n),rate2:'20.0',rate3:String(p.r3)})),
   latest3List:by(p=>[RUN(p,0,5)]),latest10List:by(p=>[RUN(p,0,5),RUN(p,1,0),RUN(p,2,0),RUN(p,3,1)]),latest5GoodTrackList:by(p=>({aveOrder:3,rate2:null,raceList:[RUN(p,1,0),RUN(p,2,0),RUN(p,4,0)]})),latest5WetTrackList:by(p=>({raceList:[RUN(p,3,1)]})),latest5SpotsTrackList:by(()=>({raceList:[]})),
   latest90List:by(p=>({runCount:20,winCount:3,stAve:String(p.st),goodTrackTraialAve:p.at.toFixed(2),goodTrackRaceAve:p.ar.toFixed(3),goodTrackRaceBest:(p.ar-.03).toFixed(3)})),latest180List:by(p=>({goodTrackOdds:{rate2:'3'+p.n+'.0'},wetTrackOdds:{rate2:'1'+p.n+'.0'}})),winList:by(p=>({countOf1th:100,rate1:'1'+p.n+'.5',rate2:'24.3',rate3:'38.3'}))}}};
-const oddsA=x=>{const rf3={},rt3={};for(const [k,o] of x.O){const [a,b,c]=k.split('-');((rf3[a]??={})[b]??={})[c]=String(o);for(const p of [[a,b,c],[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a]])((rt3[p[0]]??={})[p[1]]??={})[p[2]]=String((o*5).toFixed(1))}return {result:'Success',body:{tns:{1:'2.3',2:'5.0'},rt3OddsList:rt3,rf3OddsList:rf3}}};
 const resA=x=>{const pay=Math.round(x.O.get(x.k)*10)*10,[a,b,c]=x.k.split('-').map(Number),f=x.fin.map(p=>p.n);return {result:'Success',body:{raceResult:x.fin.map((p,i)=>({carNo:p.n,playerName:p.name,order:i+1,handicap:p.h,traialTime:String(p.trial),raceTime:(p.t/(3100+p.h)*100).toFixed(3),st:p.st})),refundInfo:{rt3:{list:[{'1thCarNo':f[0],'2thCarNo':f[1],'3thCarNo':f[2],refund:pay*5,pop:9}]},rf3:{list:[{'1thCarNo':a,'2thCarNo':b,'3thCarNo':c,refund:pay,pop:3}]}}}}};
 
 const top3A=x=>{const j=structuredClone(resA(x));j.body.raceResult=j.body.raceResult.slice(0,3).map(p=>({...p,traialTime:null,raceTime:null,st:null}));return j};
@@ -52,18 +51,15 @@ test('読み取り：項目の名前がちがっても、形で見分ける（�
   assert.equal(c.riders.length,8);assert.deepEqual([c.distance,c.track,c.time.close,c.trials],[3100,'良','10:43',8]);
   assert.deepEqual([c.riders[2].name,c.riders[2].hande,c.riders[2].trial,c.riders[2].aveRace,c.riders[2].st],['上田 三',10,x.R[2].trial,x.R[2].ar,x.R[2].st]);
   assert.equal(M.parseCard(cardA(x,false)).trials,0,'試走タイムがまだ');
-  const o=M.parseOdds(oddsA(x),8);assert.equal(o.length,56);assert.equal(o.find(y=>y.k===x.k).o,x.O.get(x.k),'3連単（順番あり）と取りちがえない');
-  const r=M.parseResult(resA(x),{odds:o});assert.deepEqual([r.state,r.k,r.pay],['確定',x.k,Math.round(x.O.get(x.k)*10)*10]);assert.ok(r.finish[0].time>3);
+  const r=M.parseResult(resA(x));assert.deepEqual([r.state,r.k,r.pay],['確定',x.k,Math.round(x.O.get(x.k)*10)*10]);assert.ok(r.finish[0].time>3);
   // 形その2：1行に車番が3つ・別の名前・走らない人
   const B={riders:x.R.map(p=>({sha_no:String(p.n),name:p.name,handi:p.h+'m',shisoTime:p.trial.toFixed(2),avgRaceTime:p.ar,status:p.n===8?'欠車':''}))},cb=M.parseCard(B);
   assert.deepEqual([cb.cars,cb.riders[7].gone,cb.riders[4].hande,cb.riders[4].trial],[7,true,20,x.R[4].trial]);
-  const y=make(2,7),ob={sanrenfuku:[...y.O].map(([k,v])=>{const [a,b,c]=k.split('-');return {car1:a,car2:b,car3:c,odds:v,popularity:1}}).map(z=>({first:z.car1,second:z.car2,third:z.car3,odds:z.odds}))};
-  assert.equal(M.parseOdds(ob,7).length,35);assert.equal(M.parseOdds({trio:Object.fromEntries([...y.O].map(([k,v])=>[k,v]))},7).length,35);
   // 読めないものを、読めたことにしない
   assert.throws(()=>M.parseCard({body:{playerList:[]}}),/見つかりません/);assert.throws(()=>M.parseCard({body:{list:x.R.map(p=>({carNo:p.n,playerName:p.name}))}}),/ハンデ/);
-  assert.equal(M.parseOdds({body:{rt3:oddsA(x).body.rt3OddsList}},8),null);assert.equal(M.parseResult({body:{raceResult:[]}}).state,'待ち');assert.equal(M.parseResult({body:{message:'レース中止'}}).state,'中止');
+  assert.equal(M.parseResult({body:{raceResult:[]}}).state,'待ち');assert.equal(M.parseResult({body:{message:'レース中止'}}).state,'中止');
   // 落車などで、同じ大きな着順が何人もつく。払戻の車番の書き方が分からなくても、1つだけなら使う
-  const acc=structuredClone(resA(x));for(const i of [6,7])acc.body.raceResult[i].order=9;acc.body.refundInfo.rf3.list=[{pattern:'？',refund:String(resA(x).body.refundInfo.rf3.list[0].refund),pop:3}];delete acc.body.refundInfo.rt3;const ra=M.parseResult(acc,{odds:o});assert.deepEqual([ra.state,ra.k,ra.pay],['確定',x.k,r.pay]);
+  const acc=structuredClone(resA(x));for(const i of [6,7])acc.body.raceResult[i].order=9;acc.body.refundInfo.rf3.list=[{pattern:'？',refund:String(resA(x).body.refundInfo.rf3.list[0].refund),pop:3}];delete acc.body.refundInfo.rt3;const ra=M.parseResult(acc);assert.deepEqual([ra.state,ra.k,ra.pay],['確定',x.k,r.pay]);
   // 実物と同じ形のレース情報：締切は telvoteTime、走路は raceSituationCode（そのレースの方）
   assert.deepEqual(M.parseInfo({body:{distance:3100,situationCode:0,raceSituationCode:1,finalRaceNo:12,raceStartTime:'10:56',telvoteTime:'10:54'}}),{races:12,track:'湿',distance:3100,time:{close:'10:54',basis:'締切'},air:null});
   assert.equal(M.empty({result:'Failure',errors:[{code:'4101',message:'レスポンス件数0件'}],body:[]}),true);
@@ -83,19 +79,19 @@ test('予想：確率の合計は1。オッズは予想に入らない。初め�
   const one=Y.fresh(),two=Y.fresh(),F1=D[0].at(4);Y.learn(one,F1,D[0].all);Y.learn(two,F1,D[0].all.slice(0,3));Y.learn(two,F1,D[0].all,3);one.mu.forEach((v,i)=>assert.ok(Math.abs(v-two.mu[i])<.08,i+'：'+v+'／'+two.mu[i]));
 });
 
-test('買い方のメタループ：回収率が上がる決め方へ変わる。偶然では変わらない。穴（10倍）より下へは広げない（6.29.0）',()=>{
-  const r=Y.rng(5),T=trios(8).map(c=>c.join('-')),rows=win=>[...Array(240)].map(()=>{const P=T.map(k=>({k,p:.002+.1*r()**6})).sort((a,b)=>b.p-a.p),odds=new Map(P.map((x,i)=>[x.k,+(8+i*2.2+r()*4).toFixed(1)]));const k=win(P,odds);return {P,odds,k,pay:Math.round(odds.get(k)*10)*10}});
-  // 20倍台より上だけが、よく来る世界
-  const good=rows((P,O)=>{const L=P.filter(x=>O.get(x.k)>=20);return r()<.35?L[0].k:P[20+Math.floor(r()*30)].k}),K=new Y.Kaikata();for(let i=0;i<300;i++)K.loop(good);assert.ok(K.changes>0&&K.b.anaMin>13,JSON.stringify(K.b));
-  // どの組も、来やすさはオッズどおりの世界（買い方では変わらない）
-  let ch=0;for(let w=0;w<4;w++){const even=rows((P,O)=>{const L=[...O].map(([k,o])=>[k,1/o]),t=L.reduce((a,x)=>a+x[1],0);let u=r()*t;for(const [k,q] of L){u-=q;if(u<=0)return k}return L[0][0]}),E=new Y.Kaikata();for(let i=0;i<300;i++)E.loop(even);ch+=E.changes;assert.ok(E.b.anaMin>=10&&E.b.cap>=1&&E.b.cap<=3)}assert.ok(ch<=1,'偶然で変わった回数 '+ch);
+test('買い方のメタループ：回収率が上がる決め方へ変わる。偶然では変わらない。穴でない組へは広げない（6.29.0）',()=>{
+  const r=Y.rng(5),T=trios(8).map(c=>c.join('-')),rows=win=>[...Array(300)].map(()=>{const v=T.map((_,i)=>.25*.88**i*(.8+.4*r())),t=v.reduce((a,x)=>a+x,0),P=T.map((k,i)=>({k,p:v[i]/t})).sort((a,b)=>b.p-a.p),w=win(P);return {P,k:w.k,pay:Math.round(70/w.p)*10}});
+  // 「約30回に1回」とみた組が、本当はもっと来る世界
+  const good=rows(P=>r()<.2?P.find(x=>x.p<=1/30):P[Math.floor(r()*3)]),K=new Y.Kaikata();for(let i=0;i<400;i++)K.loop(good);assert.ok(K.changes>0&&K.b.ana>20,JSON.stringify(K.b));
+  // 予想どおりに来て、払戻もそれに見合う世界（買い方では変わらない）
+  let ch=0;for(let w=0;w<4;w++){const even=rows(P=>{let u=r();for(const x of P){u-=x.p;if(u<=0)return x}return P[0]}),E=new Y.Kaikata();for(let i=0;i<400;i++)E.loop(even);ch+=E.changes;assert.ok(E.b.ana>=14&&E.b.cap>=1&&E.b.cap<=3)}assert.ok(ch<=2,'偶然で変わった回数 '+ch);
   assert.equal(new Y.Kaikata().loop(good.slice(0,5)),null);
 });
 
-test('買い目：穴（10倍以上）だけから、来やすい順に1〜3点。点数はレースで変わる。見込みのある大穴を必ず1つ入れる',()=>{
-  const n=new Set();for(let i=0;i<60;i++){const x=make(500+i),P=new Y.Brain().predict(Y.features(M.parseCard(cardA(x)))),o=[...x.O].map(([k,v])=>({k,o:v})),p=Y.picks(P,o);n.add(p.length);assert.ok(p.length>=1&&p.length<=3);assert.ok(p.every(q=>q.o>=10));assert.ok(p.slice(1).every(q=>q.p>=.05||(q.o>=45&&q.p*q.o>=.6)))}
-  const P3=[{k:'1-2-3',p:.3},{k:'1-2-4',p:.2},{k:'1-2-5',p:.1},{k:'1-2-6',p:.06},{k:'6-7-8',p:.02}],o3=[['1-2-3',4],['1-2-4',12],['1-2-5',15],['1-2-6',20],['6-7-8',50]].map(([k,o])=>({k,o}));assert.deepEqual(Y.picks(P3,o3).map(x=>x.k),['1-2-4','1-2-5','6-7-8']);assert.deepEqual(Y.picks(P3,o3.map(x=>x.k==='6-7-8'?{...x,o:46}:x).filter(x=>x.k!=='1-2-6')).map(x=>x.k),['1-2-4','1-2-5','6-7-8']);assert.deepEqual(Y.picks(P3.map(x=>x.k==='6-7-8'?{...x,p:.005}:x),o3).map(x=>x.k),['1-2-4','1-2-5','1-2-6'],'見込みの低い大穴は入れない');
-  assert.ok(n.size>=2,[...n].join());assert.deepEqual(Y.picks([{k:'1-2-3',p:.5}],null),[]);
+test('買い目：オッズを見ずに、自分の予想で14回に1回より来にくい組（穴）から、来やすい順に1〜3点。点数はレースで変わる（6.30.0）',()=>{
+  const n=new Set();for(let i=0;i<60;i++){const P=new Y.Brain().predict(Y.features(M.parseCard(cardR(make(500+i))))),p=Y.picks(P);n.add(p.length);assert.ok(p.length>=1&&p.length<=3);assert.ok(p.every(q=>q.p<=1/14+1e-5));assert.ok(p.slice(1).every(q=>q.p>=.05));assert.equal(p[0].k,P.find(x=>x.p<=1/14).k)}
+  assert.ok(n.size>=2,[...n].join());
+  const P=[['1-2-3',.4],['1-2-4',.2],['1-2-5',.07],['1-2-6',.06],['6-7-8',.02]].map(([k,p])=>({k,p}));assert.deepEqual(Y.picks(P).map(x=>x.k),['1-2-5','1-2-6']);assert.deepEqual(Y.picks([P[0],P[1]]).map(x=>x.k),['1-2-4'],'見送らない。いちばん穴に近い組');assert.deepEqual(Y.picks([]),[]);
 });
 
 // 作りもののサイト：1日2場。印（csrf）が無いと断る
@@ -109,7 +105,6 @@ function site({races=3,kinds={},real=true}={}){
     const b=JSON.parse(o.body),x=race(b.placeCode,b.raceNo),close=Date.parse(closeISO(b.raceDate,hm(b.placeCode,b.raceNo))),t=Date.parse(clock);
     if(p==='/race_info/OtherRaceInfo')return res(![2,5].includes(b.placeCode)||b.raceNo>races?{result:'Failure',errors:[{code:'4101',message:'レスポンス件数0件'}],body:[]}:{result:'Success',errors:[],body:{placeCode:b.placeCode,raceNo:b.raceNo,distance:3100,situationCode:0,raceSituationCode:1,finalRaceNo:races,raceStartTime:'23:59',telvoteTime:hm(b.placeCode,b.raceNo)}});
     if(p==='/race_info/Program')return kinds.card?res(kinds.card):res((real?cardR:cardA)(x,t>close-13*6e4));
-    if(p==='/race_info/Odds')return res(oddsA(x));
     if(p==='/race_info/RaceResult'&&kinds.full&&t>close+30*6e4)return res('だめ',500);
     if(p==='/race_info/RaceResult')return res(t>close+30*6e4?resA(x):t>close+7*6e4?top3A(x):{result:'Success',body:{raceResult:[]}});
     return res('無い',404)};
@@ -120,12 +115,12 @@ test('自動取得：朝に開催を調べ、試走タイムが出てから予�
   for(let i=0;i<8*60;i++){await T.tick();S.step(30)}
   const R=[...K.races.values()];assert.equal(R.length,6);assert.deepEqual(T.status().places.map(p=>p.name),['飯塚','川口'],'今日の開催だけ（次回・明日・昨日・中止の場は数えない）');assert.deepEqual(T.status().errors,[]);assert.ok(R.every(r=>r.result?.state==='確定'&&r.yosou.trial),'全部、試走タイムを見て予想し、結果が入る');
   assert.ok(R.every(r=>r.times===2),'予想と決め直しの2回');assert.ok(R.every(r=>Date.parse(r.yosou.at)<Date.parse(r.close)&&Date.parse(r.close)-Date.parse(r.yosou.at)<=5*6e4),'最後の予想は締切の5分以内');
-  assert.ok(R.every(r=>r.yosou.odds.length===56&&r.result.pay>0));
-  assert.ok(waits.length>S.seen.length*.8&&Math.max(...waits)<=CFG.gap,'1回ごとに間をあける');assert.ok(S.seen.length<=6*11+8,'1レースおよそ11回まで（'+S.seen.length+'回）');
+  assert.ok(R.every(r=>r.result.pay>0));assert.ok(S.seen.every(x=>!/odds/i.test(x.url)),'オッズを取りに行かない');assert.doesNotMatch(JSON.stringify(K.events),/odds|votes|オッズ/i,'オッズを記録しない');
+  assert.ok(waits.length>S.seen.length*.8&&Math.max(...waits)<=CFG.gap,'1回ごとに間をあける');assert.ok(S.seen.length<=6*9+8,'1レースおよそ9回まで（'+S.seen.length+'回）');
   assert.ok(R.every(r=>r.full?.length===8&&r.full[0].time>3&&r.track==='湿'),'後から全員の着順とタイムも取る。走路は、レース情報から');assert.equal(K.lacking('2026-12-20').length,0);assert.equal(K.runs.size,8,'選手の過去走をためる');assert.ok(R[0].riders.every(q=>q.d.runs===5));
   assert.equal(K.events.filter(e=>e.type==='hashiri').length,1+0*R.length,'持っている過去走は、書き足さない');
   assert.ok(S.seen.every(x=>x.url.startsWith('https://autorace.jp/')));
-  const s=K.summary('2026-12-25');assert.equal(s.total.n,6);assert.equal(s.learned,6);assert.equal(s.total.stake,s.today.reduce((a,v)=>a+100*v.picks.length,0));assert.ok(s.score.points!=null);
+  const s=K.summary('2026-12-25');assert.equal(s.total.n,6);assert.equal(s.learned,6);assert.equal(s.total.stake,s.today.reduce((a,v)=>a+100*v.picks.length,0));assert.ok(s.power.times>0);assert.equal(K.kau.length,6);
   // 起動し直しても同じ
   const K2=new Kiroku(d,{now:S.now});assert.deepEqual(K2.summary('2026-12-25').total,s.total);assert.deepEqual(K2.brain.weights(),K.brain.weights());
 });
@@ -143,7 +138,7 @@ test('自動取得：全員の着順だけが取れなくても、予想は止�
   const n=S.seen.filter(x=>x.url.endsWith('/RaceResult')).length;assert.ok(n<=12*2+12,'結果のページへ '+n+'回');
 });
 test('記録：書き換え・抜けが分かる。切れた行は直す。控えから戻せる。締切後の予想は成績に数えない',async t=>{
-  const d=tmp(t);let clock='2026-12-25T00:00:00Z';const K=new Kiroku(d,{now:()=>clock}),x=make(7),c=M.parseCard(cardA(x)),o=M.parseOdds(oddsA(x),8),add=(id,at)=>{clock='2026-12-25T00:00:00Z';K.card({id,place:'飯塚',no:1,date:'2026-12-25',close:'2026-12-25T01:00:00Z',riders:c.riders,distance:3100,track:'良'});clock=at;K.yosou(id,o);clock='2026-12-25T01:10:00Z';K.result(id,M.parseResult(resA(x),{odds:o}))};
+  const d=tmp(t);let clock='2026-12-25T00:00:00Z';const K=new Kiroku(d,{now:()=>clock}),x=make(7),c=M.parseCard(cardA(x)),add=(id,at)=>{clock='2026-12-25T00:00:00Z';K.card({id,place:'飯塚',no:1,date:'2026-12-25',close:'2026-12-25T01:00:00Z',riders:c.riders,distance:3100,track:'良'});clock=at;K.yosou(id);clock='2026-12-25T01:10:00Z';K.result(id,M.parseResult(resA(x)))};
   add('a','2026-12-25T00:55:00Z');add('b','2026-12-25T01:05:00Z');assert.equal(K.summary('2026-12-25').total.n,1,'締切後に予想したレースは数えない');
   const bad=structuredClone(K.events);bad[1].data.picks=[];assert.equal(check(bad).length,1);
   const json=unpackAuto(JSON.parse(pack(K.export())));fs.appendFileSync(K.file,'{"seq":7,"at"');
@@ -153,7 +148,7 @@ test('記録：書き換え・抜けが分かる。切れた行は直す。控�
 });
 test('6.28までの記録：走路の読み違いを、後で届いた過去走で直して学び直す。元の記録は書き換えない（6.29.0）',t=>{
   const d=tmp(t);let clock='2026-12-19T00:00:00Z';const K=new Kiroku(d,{now:()=>clock}),x=make(8),c=M.parseCard(cardA(x)),riders=c.riders.map(({runs,code,...r})=>r);
-  K.append('card',{id:'2026-12-20|飯塚|1',place:'飯塚',no:1,date:'2026-12-20',close:'2026-12-20T01:00:00Z',riders,distance:3100,track:'湿'});K.yosou('2026-12-20|飯塚|1',M.parseOdds(oddsA(x),8));K.result('2026-12-20|飯塚|1',M.parseResult(resA(x)));
+  K.append('card',{id:'2026-12-20|飯塚|1',place:'飯塚',no:1,date:'2026-12-20',close:'2026-12-20T01:00:00Z',riders,distance:3100,track:'湿'});K.yosou('2026-12-20|飯塚|1');K.result('2026-12-20|飯塚|1',M.parseResult(resA(x)));
   assert.equal(K.races.get('2026-12-20|飯塚|1').track,'良','試走タイムの高さから');const head=K.events[0].hash;
   // 過去走には「斑」と書いてある
   clock='2026-12-25T00:00:00Z';K.card({id:'2026-12-25|飯塚|1',place:'飯塚',no:1,date:'2026-12-25',close:'2026-12-25T01:00:00Z',riders:M.parseCard(cardR(x)).riders,distance:3100,track:'良'});
