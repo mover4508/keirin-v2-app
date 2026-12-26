@@ -53,7 +53,7 @@ function lastMessage(m){
 // ── お知らせ（あるときだけ、いちばん上に）
 function notices(m){
   const U=S.update;
-  if(U?.available)m.append(add(el('div','news'),add(el('div'),el('b',null,'新しい版（Ver.'+U.latest+'）があります'),el('small',null,U.latest===U.bad?'試したら動かなかったので、今の版のまま動いています。次の版を待っています':U.auto?'まもなく自動で切り替わります（締切が近いレースがある間は待ちます）':'記録はそのまま、新しい版で起動し直します')),
+  if(U?.available)m.append(add(el('div','news'),add(el('div'),el('b',null,'新しい版（Ver.'+U.latest+'）があります'),el('small',null,U.latest===U.bad?'試したら動かなかったので、今の版のまま動いています。次の版を待っています':U.hold?'安全のため、自動では入れていません（'+U.hold+'）。自分で合流した覚えがあれば、押してください':U.auto?'まもなく自動で切り替わります（締切が近いレースがある間は待ちます）':'記録はそのまま、新しい版で起動し直します')),
     button('更新する',b=>work(b,'更新しています…',async()=>{const old=S.version;await api.update();for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,1500));try{const x=await api.summary();if(x.version!==old){location.reload();return}}catch{}}toast('更新に時間がかかっています。少ししてから開き直してください')}),'main')));
   const big=(S.backup?.files||[]).filter(f=>f.count!=null&&f.count>S.counts.events).sort((a,b)=>b.count-a.count)[0];
   if(big&&tab!=='hozon')m.append(add(el('div','news'),add(el('div'),el('b',null,'前の記録の控えがあります'),el('small',null,'今の記録（'+S.counts.events+'件）より多い'+big.count+'件です。戻すと、両方が足し合わさります')),button('設定で戻す',()=>go('hozon'))));

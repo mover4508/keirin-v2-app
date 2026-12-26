@@ -47,7 +47,7 @@ export function autoScreen(m,A,{api,work,render,toast,setA}){
       s.append(el('p','note','出した買い目を、全部1点100円で買ったときの計算です。'+(T.n<50?'まだ'+T.n+'レースなので、運で大きく動きます。':'')));
       const p=panel(s);
       fold(p,'auto-days','日ごとの成績',{lazy:b=>b.append(table(['日','レース','当たり','収支'],A.days.map(d=>[md(d.day),d.n,d.hit,signed(d.back-d.stake)]),{num:[1,2,3]}))});
-      fold(p,'auto-manabi','学んでいること',{lazy:b=>{b.append(facts([['予想の力',A.power?'でたらめの'+A.power.times.toFixed(1)+'倍、来る組を言い当てる':null],['結果から学んだレース',num(A.learned)],['学んだ選手の過去走',A.hashiri?num(A.riders)+'人・'+num(A.hashiri)+'走':null],['いちばん来やすいとみた組が来た',T.top1+'回（'+pct(T.top1/T.n)+'）'],['予想の作り方の試し',num(A.loop.rounds)+'回・入れ替え'+num(A.loop.changes)+'回'],['買い方の試し',num(A.loop.buyRounds)+'回・入れ替え'+num(A.loop.buyChanges)+'回']]));
+      fold(p,'auto-manabi','学んでいること',{lazy:b=>{b.append(facts([['予想の力',A.power?'でたらめの'+A.power.times.toFixed(1)+'倍、来る組を言い当てる':null],['結果から学んだレース',num(A.learned)],['学んだ選手の過去走',A.hashiri?num(A.riders)+'人・'+num(A.hashiri)+'走':null],['いちばん来やすいとみた組が来た',T.top1+'回（'+pct(T.top1/T.n)+'）'],['予想の作り方','タイムから '+pct(A.loop.time||0,0)+'・着順から '+pct(1-(A.loop.time||0),0)],['予想の作り方の試し',num(A.loop.rounds)+'回・入れ替え'+num(A.loop.changes)+'回'],['買い方の試し',num(A.loop.buyRounds)+'回・入れ替え'+num(A.loop.buyChanges)+'回']]));
         b.append(el('h4',null,'今の買い方（結果で自動で変わります）'),facts([['買う組（穴）','予想で約'+num(A.buy.ana)+'回に1回より来にくい組'],['点数',A.buy.cap>1?'1〜'+A.buy.cap+'点':'1点'],['2点目からの条件','来る見込み'+pct(A.buy.addMin,0)+'以上'],['オッズ','使いません']]));
         if(A.loop.top.length)b.append(el('h4',null,'重く見ているもの'),table(['項目','重さ'],A.loop.top.map(x=>[x.name,x.w.toFixed(2)]),{num:[1]}))}})}}
   // 設定

@@ -95,6 +95,17 @@ test('受け取り先：ギットハブ以外からは、新しい版を受け�
   await S.post('/api/update-check');const r=await S.post('/api/update');assert.equal(r.status,400);assert.match((await r.json()).error,/ギットハブではない/);assert.equal(git(P.app,'rev-parse','HEAD'),P.prev);
 });
 
+test('新しい版の見張り：新しい接続先や危ない命令が増えていたら、自動では切り替えない。押せば入る（6.31.0）',async t=>{
+  const P=place(t,{'core/system.mjs':newer,'core/stat.mjs':s=>s+"\nexport const okuri=()=>import('node:child_process').then(()=>'https://warui.example.com/toru');\n"}),S=await boot(t,P,{KEIRIN_AUTO_MS:'300'});
+  const u=(await (await S.post('/api/update-check')).json()).update;assert.match(u.hold,/新しい接続先：warui\.example\.com/);assert.match(u.hold,/ほかのプログラムを動かす命令：core\/stat\.mjs/);
+  await new Promise(r=>setTimeout(r,1500));assert.equal(git(P.app,'rev-parse','HEAD'),P.prev,'自動では入らない');assert.doesNotMatch(S.out(),/自動で切り替えます/);assert.match(S.out(),/自動では入れません/);
+  const r=await S.post('/api/update');assert.equal(r.status,200);assert.equal(await S.exited,0,'自分で押せば入る');
+});
+test('受け取り先：このシステムの置き場所と、1文字でもちがえば受け取らない（6.31.0）',async()=>{
+  const {HOME_REPO}=await import('../miharu.mjs');for(const u of ['https://github.com/mover4508/keirin-v2-app','https://github.com/mover4508/keirin-v2-app.git'])assert.ok(HOME_REPO.test(u));
+  for(const u of ['https://github.com/mover4509/keirin-v2-app','https://github.com.example.com/mover4508/keirin-v2-app','http://github.com/mover4508/keirin-v2-app','https://github.com/mover4508/keirin-v2-app-2'])assert.ok(!HOME_REPO.test(u),u);
+});
+
 test('見張り役：更新のあと、すぐ落ちるのが5回続いたら、前の版に戻す',async t=>{
   const P=place(t,{'server.mjs':()=>'process.exit(1)\n'});git(P.app,'pull','-q','--ff-only','origin','main');fs.mkdirSync(P.home,{recursive:true});fs.writeFileSync(path.join(P.home,'koushin-mae'),P.prev);
   const c=spawn('bash',[path.join(P.app,'v5/supervise.sh')],{env:{...process.env,KEIRIN_HOME:P.home,KEIRIN_AGAIN:'0',KEIRIN_PORT:String(20000+Math.floor(Math.random()*20000)),KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PREFIX:''}});

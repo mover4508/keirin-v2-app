@@ -9,6 +9,7 @@ import {sourceText,SITE} from './kdreams.mjs';
 import {fromV4} from './import.mjs';
 import {replay,predict,settled,timeOf,relTable,newBrain,copyBrain,learnOne,sortRaces,lossSteps} from './brain.mjs';
 import {foldBrain,unfoldBrain} from './utsushi.mjs';
+import {hashiriNew,datedRuns,runForm} from './kinsou.mjs';
 import {VT_SETTINGS,YARDSTICK,CAL_BINS,poolFor,cutsOf,labelOf,vtSettle,LABELS,aucOf} from './anaband.mjs';
 import {defaults,engines,withDefaults,engineName} from './engines.mjs';
 import {grid} from './meta.mjs';
@@ -23,7 +24,7 @@ import {raceLedger,pdca} from './pdca.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.30.0';
+export const VERSION='6.31.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -256,8 +257,8 @@ export class System{
     for(const src of ['自動取得','貼り付け']){
       const list=all.filter(r=>!!r.fetched===(src==='自動取得')).slice(0,n),done=list.filter(paid);if(list.length<5)continue;
       const row=(set,rows)=>set.map(([name,f])=>{const have=rows.filter(f).length;return {name,have,n:rows.length,rate:rows.length?have/rows.length:null,ng:rows.length>=5&&have/rows.length<.6}});
-      const tanOn=list.filter(r=>r.fetched&&verGE(r.frozen.version,'6.17.0')&&(r.versions?.length||0)>0);
-      const rows=[...row(card,list),...row(res,done),...(tanOn.length>=5?row([['3連単のオッズ',r=>!!r.tan]],tanOn):[])];
+      const upOn=list.filter(r=>r.fetched&&verGE(r.frozen.version,'6.31.0')),tanOn=list.filter(r=>r.fetched&&verGE(r.frozen.version,'6.17.0')&&(r.versions?.length||0)>0);
+      const rows=[...row(card,list),...row(res,done),...(tanOn.length>=5?row([['3連単のオッズ',r=>!!r.tan]],tanOn):[]),...(upOn.length>=5?row([['近走の上がり',has(x=>x.up!=null)]],upOn):[])];
       out.push({src,n:list.length,rows,ng:rows.filter(x=>x.ng).map(x=>x.name)});
     }
     const lack=all.filter(r=>r.fetched&&r.result&&lacksOf(r).length);
@@ -381,7 +382,7 @@ export class System{
     return {ok:true,count:this.state.events.length,head:prev.slice(0,12)};
   }
   materialize(){
-    this.races=new Map();this.cfg=withDefaults(defaults);this.pol=withPolicyDefaults(policyDefaults);this.adoptions=[];this.resultSeq=new Map();this.closingSeq=new Map();this.learnSeq=0;
+    this.races=new Map();this.hashiri=new Map();this.cfg=withDefaults(defaults);this.pol=withPolicyDefaults(policyDefaults);this.adoptions=[];this.resultSeq=new Map();this.closingSeq=new Map();this.learnSeq=0;
     for(const ev of this.state.events)this.apply(ev);
   }
   // 出来事からレースを組み立てる。中身は写さず、出来事と同じものを指す（6.20.0。前は写しを作り、同じものを2つずつ持っていた）。
@@ -391,6 +392,7 @@ export class System{
     const d=ev.data;if(System.guard)freeze(d);
     if(['import','result','result-fix','fill','adopt'].includes(ev.type)){this.learnSeq=ev.seq;if(d.result?.closing||d.closing)this.closingSeq.set(d.id,ev.seq)}
     if(ev.type==='import')for(const r of d.races){if(!this.races.has(r.id))this.races.set(r.id,{...r,...(r.result?{result:{...r.result}}:{})})}
+    if(d.race?.runs)for(const [k,L] of Object.entries(d.race.runs)){let m=this.hashiri.get(k);if(!m)this.hashiri.set(k,m=new Set());for(const x of L)m.add(x[0]+x[1])}
     if(ev.type==='predict'&&!this.races.has(d.race.id))this.races.set(d.race.id,{...d.race});
     // 貼り直し：締切前に新しいオッズで予想し直す。前の予想は versions に残す（消さない）。
     if(ev.type==='update'){const r=this.races.get(d.race.id);if(r&&!r.result){const {versions=[],...cur}=r;this.races.set(r.id,{...d.race,versions:[...versions,cur]})}}
@@ -508,7 +510,7 @@ export class System{
     return {kind:'予想',items};
   }
   // 予想の記録（貼り付けと自動取得で共通）：読み取った出走表とオッズから予想し、予想（初めて）か予想し直し（締切前の新しいオッズ）として記録する
-  async fromBase(base,old,now,extra={}){
+  async fromBase(base,old,now,extra={},forms=null){
     const id=base.id;
     const card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
     // 照らし合わせ（6.9.1）：貼り付け（チャリロト）と自動取得（Kドリームス）の両方があるレースは、出走表の値を比べる（自動取得の読み取りの確かめ）
@@ -516,7 +518,7 @@ export class System{
     // オッズが同じでも、前に無かった並び（6.15.0）・3連単のオッズ（6.17.0）が読めたときは予想し直す
     if(old&&canonical(base.odds)===canonical(old.odds)&&!(card.groups?.length&&!hasLines(old))&&!(extra.tan&&!old.tan))return {id,state:'記録済み',race:this.view(old),cross};
     const race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
-      riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team})),odds:base.odds,at:now,close:base.close,
+      riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team,...(forms?.get(r.n)||{})})),odds:base.odds,at:now,close:base.close,
       // 欠車の選手は並び（ライン）からも外す
       groups:(card.groups||[]).map(g=>Array.isArray(g)?g.filter(n=>base.riders.some(r=>r.n===+n)):g).filter(g=>!Array.isArray(g)||g.length),
       scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages,...extra,...(cross?{crossCheck:cross}:{})};
@@ -542,7 +544,9 @@ export class System{
     if(odds.missing?.length)throw Error(label({date:card.date,venue:card.venue,round:card.round})+'：3連複のオッズがそろっていません（'+(odds.need-odds.missing.length)+'/'+odds.need+'組）。');
     const active=card.riders.filter(r=>!r.scratched);
     if(active.length<5)return {id,state:'対象外',reason:'欠車で'+active.length+'車'};
-    return this.fromBase(fetchedBase(card,odds,ref,now),old,now,{fetched:{site:SITE,code:ref.code||null,oddsAt:odds.at||null},...(odds.tan?.p?{tan:{p:odds.tan.p,votes:odds.tan.votes??null,at:now}}:{})});
+    // 近走（6.31.0）：1走ずつの記録は初めての予想のときだけ、まだ持っていない分を足す。予想に使う2つの数は、毎回付ける
+    const forms=new Map(active.filter(r=>r.past).map(r=>[r.n,runForm(datedRuns(r.past,card.date,card.venue))])),runs=old?null:hashiriNew(active,card.date,card.venue,this.hashiri);
+    return this.fromBase(fetchedBase(card,odds,ref,now),old,now,{...(runs?{runs}:{}),fetched:{site:SITE,code:ref.code||null,oddsAt:odds.at||null},...(odds.tan?.p?{tan:{p:odds.tan.p,votes:odds.tan.votes??null,at:now}}:{})},forms);
   }
   // 自動取得の結果（6.9.0）：着順と3連複の払戻で照合する（KEIRIN.JPの結果表と同じ決め方。同着・返還も同じ）
   autoResult(id,res){
@@ -568,7 +572,7 @@ export class System{
         if(top.includes(undefined)||new Set(top).size!==3||[...top].sort((a,b)=>a-b).join('-')!==pays[0].k)throw Error(label(race)+'：着順の上位3車と3連複 '+pays[0].k+' が合わないため保留しました。')}
     }
     const first=race.versions?.length?race.versions[0].at:race.at,late=Date.parse(first)>=Date.parse(close);
-    const result={at,officialClose:close,finish:placed.map(f=>({rank:f.rank,n:f.n})),observedWeather:res.weather||null,source:SITE,
+    const result={at,officialClose:close,finish:placed.map(f=>({rank:f.rank,n:f.n,...(f.sa?{sa:f.sa}:{}),...(f.ag?{ag:f.ag}:{}),...(f.km?{km:f.km}:{})})),observedWeather:res.weather||null,source:SITE,
       raw:(SITE+'：着順 '+placed.map(f=>f.rank+'着'+f.n).join(' ')+'／3連複 '+(pays.map(p=>p.k+' '+p.pay+'円').join(' ')||res.trioState)).slice(0,4000),
       kind:late||special?'excluded':deadheat?'deadheat':'normal',reason:late?'締切後の取込':special?(refund?'返還・中止等':'同着・返還等'):deadheat?'同着':null};
     if(result.kind==='normal'){result.k=pays[0].k;result.pay=pays[0].pay}
@@ -592,7 +596,7 @@ export class System{
         const top=new Set(ranks.filter(f=>+f.rank<=3).map(f=>+f.n)),pays=(trio||[]).map(t=>({k:comboKey(t.k),pay:+t.pay}));
         if(pays.length&&!(pays.length===w.length&&pays.every(p=>w.some(x=>x.k===p.k&&+x.pay===p.pay))))why='払戻が記録と違う';
         else if(!w.every(x=>x.k.split('-').every(n=>top.has(+n))))why='着順の上位3車と払戻の組が合わない';
-        else{d.finish=fin.map(f=>({rank:String(f.rank),n:+f.n}));added.push('着順');if(!r.result.observedWeather&&weather?.sky)d.weather={sky:weather.sky,wind:weather.wind??null}}
+        else{d.finish=fin.map(f=>({rank:String(f.rank),n:+f.n,...(f.sa?{sa:f.sa}:{}),...(f.ag?{ag:f.ag}:{}),...(f.km?{km:f.km}:{})}));added.push('着順');if(!r.result.observedWeather&&weather?.sky)d.weather={sky:weather.sky,wind:weather.wind??null}}
       }
       if(w.length&&!r.result.closing&&closingOK(closing,w)){d.closing=closing;added.push('締切後のオッズ')}
       if(added.length)this.append('fill',d);
