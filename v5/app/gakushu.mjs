@@ -1,6 +1,7 @@
 // 学習タブ（6.16.0）：システムが自分で何を学び、何を試し、何を直しているか。上は短くまとめ、根拠の数字は折りたたみに入れる。
 import {el,add,pct,yen,signed,num,hm,fold,section,panel,stats,facts,table,OLD} from './parts.mjs';
 import {zu,lap,bars,columns,sides,katachi} from './charts.mjs';
+import {verdict,mostMiss} from './gaiin.mjs';
 
 const CATS=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];
 const plusMinus=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2),P=v=>Math.round(v)+'％',quote=a=>a.map(x=>'「'+x+'」').join('');
@@ -40,6 +41,12 @@ export function gakushu(m,{S}){
   const p1=panel(section(m,'進め方'));
   if(S.ooda)fold(p1,'g-ooda','観察 → 状況判断 → 意思決定 → 実行',{lazy:b=>b.append(facts(Object.entries(S.ooda),'stack'))});
   fold(p1,'g-pdca','計画 → 実行 → 評価 → 改善',{lazy:b=>pdca(b,S)});
+  // 観察 → 分析 → 計画 → 実行（6.33.0）：外れの本当の原因を出し、次に試す案の順番へつなげる
+  if(S.gaiin?.shape.n)fold(p1,'g-stpd','観察 → 分析 → 計画 → 実行',{lazy:b=>{const X=S.gaiin,R=X.shape.rows,W=mostMiss(X),e=v=>(v>=0?'+':'−')+Math.abs(Math.round(v))+'円',B=G.loop.board||{},done=Object.values(B).reduce((a,x)=>a+(x?.done||0),0);
+    b.append(facts([['観察','荒れの'+num(X.shape.n)+'レースで、当たり'+R[0].n+'回・外れ'+num(X.shape.n-R[0].n)+'回。いちばん多い外れは'+W.text+'の'+W.n+'回です。'],
+      ['分析',(X.yen?'100円の行き先は、'+X.yen.rows.map(r=>r.name+e(r.yen)).join('、')+'。':'')+'外れの中身は、'+verdict(X)],
+      ['計画',(X.causes.length?'':'原因と言えるずれが見つかったら、結果がたまるのを待たずに、近い案から調べ直します。')+(G.loop.status||[]).map(t=>t.endsWith('。')?t:t+'。').join('')],
+      ['実行','調べた案は'+num(done)+'通り、新しい結果で確かめ中の案は'+G.loop.trials.length+'件、使い始めた案は'+G.adoptions.length+'件です。']],'stack'))}});
   // 途中で別の変更をして比べられなくなったものは出さない。説明は、何をどう変えたかだけにする
   const posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change}));
   if(posts.length)fold(p1,'g-post','変えたことの確かめ',{note:posts.filter(a=>!a.done).length?'確かめ中 '+posts.filter(a=>!a.done).length+'件':'',lazy:b=>{b.append(el('p','note','変えたあとのレースだけを数え、前のやり方と比べます。差が偶然と区別できるときだけ「良い」「悪い」と言います。悪いと分かったら、前の値に戻します。'));

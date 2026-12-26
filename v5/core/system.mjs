@@ -21,10 +21,11 @@ import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies
 import {brief,RANK_NAME} from './moves.mjs';
 import {Yard,checkYard} from './yard.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
+import {shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from './gaiin.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.32.0';
+export const VERSION='6.33.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -198,6 +199,19 @@ export class System{
     for(const [id,x] of o){if(!x.stake)continue;races++;const d=D.get(id),L=d.lite;if(Y.has(id)){hope.n++;hope.p+=Y.value(id,x.tk.split(' ')).p}
       for(const k of x.tk.split(' ')){const i=L.keys.indexOf(k),t=T[anaOf(100*(L.oc?L.oc[i]:L.odds[i]*(L.dmed||1)),d.vt,d.big)];t.pts++;t.stake+=100;if(k===L.result.k){t.hit++;t.back+=+L.result.pay}if(Y.has(id)){t.exp.pts++;t.exp.ev+=Y.value(id,[k]).ev}}}
     const v={races,rows:[T.穴,T.大穴],hope:hope.n?{n:hope.n,p:hope.p/hope.n}:null};this._ana={key,v};return v;
+  }
+  // 外れとお金の「本当の原因」（6.33.0、gaiin.mjs）：今の買い方を、これまでの荒れのレースに当てはめて、見込みと実際のずれから原因を出す。
+  //  shape：外れの形。kinds：選手の種類ごとの見すぎ・見落とし（近い記録だけ。学び始めのころのずれは、もう直っているため）。yen：100円の行き先
+  gaiin(){
+    const key=this.gen+'|'+this.closed.length;if(this._why?.key===key)return this._why.v;
+    const C=loopParams(this.state.loop.params).cause,D=this.brain.derived,Y=this.yard,S=[],M=[],all=[];
+    for(const [id,x] of this.outcome(this.pol)){const d=D.get(id),L=d?.lite,y=L?L.keys.indexOf(L.result.k):-1;if(y<0)continue;all.push([this.resultSeq.get(id)||0,id,L,y]);if(!x.stake)continue;
+      const oc=i=>100*(L.oc?L.oc[i]:L.odds[i]*(L.dmed||1)),T=x.tk.split(' ');S.push({keys:L.keys,p:L.q,y,T,low:i=>oc(i)<L.ana});
+      if(Y.has(id)){const at=new Map(L.keys.map((k,i)=>[k,i])),big=k=>anaOf(oc(at.get(k)),d.vt,d.big),mean={};
+        const zone=z=>mean[z]??=Y.zoneEV(id,k=>at.has(k)&&oc(at.get(k))>=L.ana&&big(k)===z);
+        M.push({stake:x.stake,back:x.profit+x.stake,rate:Y.by.get(id).rate,tickets:T.map(k=>{const ev=Y.value(id,[k]).ev;return {ev,zone:zone(big(k))??ev}})})}}
+    const late=all.sort((a,b)=>a[0]-b[0]).slice(-Math.max(C.min,Math.ceil(all.length*C.share))),shape=shapes(S),kind=kinds(late.map(([,id,L,y])=>({keys:L.keys,p:L.q,y,of:keirinKinds(this.races.get(id))})),KEIRIN);
+    const v={shape,kinds:kind,from:late.length,causes:causesOf(shape,kind,C.level),yen:M.length>=10?yen100(M):null};this._why={key,v};return v;
   }
   // 買い方の見比べ（6.24.0。帯の中の選び方の見比べ（6.17.0）と入れ替えた）：今の買い方と、6.23.0までの買い方（約14倍以上を、割安な順に2点）を、荒れのレース全部に当てはめて比べる。
   //  hit・back：実際の結果。exp・p：締切後のオッズから出した、運を除いた戻りと当たり（yard.mjs。ny レース）
@@ -692,6 +706,7 @@ export class System{
     const y=(f?.vt||d?.vt)?.yard,cu=f?.cuts||d?.cuts,an=f?f.ana??cu?.[1]:d?.ana??cu?.[1];const bg=f?f.big:d?.big;if(cu)v.anaFrom=[Math.round(an),(bg??y?.o)!=null?Math.round(bg??y.o):null];
     if(cu&&tickets.length)v.tickets=tickets.map(t=>{const pay=100*(t.oc??t.odds*(f?.dmed??d?.dmed??1));return pay>=an?{...t,kind:anaOf(pay,{yard:y},bg)}:t});
     if(res?.kind==='normal'&&d?.cuts)v.resultAna=+res.pay>=d.cuts[1]?anaOf(+res.pay,d.vt,bg??d.big):cu&&+res.pay>=an?'荒れる手前の穴':'荒れず';
+    if(v.status==='不的中'&&res?.kind==='normal')v.miss=shapeOf(tickets.map(t=>t.k),res.k,v.resultAna==='荒れず');
     if(res?.kind==='normal'&&d?.review){const x=d.review[0];v.next='来た組は、人気'+x.actualRank+'位・予想'+x.actualQRank+'位。次の予想の材料にします'}
     if(r.source==='v4'&&d?.decision)v.recalc={type:d.type,tickets:d.decision.tickets.map(t=>({k:t.k,odds:t.odds})),hit:d.hit};
     return v;
@@ -762,6 +777,7 @@ export class System{
       {name:'区分の境目・払戻の境目・オッズの下がり・γの値そのもの',value:'その時点の記録から計算',how:R},
       {name:engines.length+'エンジンの確信の強さ（変えたもの）',value:Object.entries(C.sharpen||{}).map(([k,v])=>k+'番'+v).join('・')||'初めの値（1）のまま',how:L},
       {name:'学習者の分け方',value:(M.scope||[]).filter(s=>s!=='区分'&&s!=='票数').join('・'),how:L},
+      {name:'外れの原因の判定',value:'新しい方から'+Math.round(100*Lp.cause.share)+'％（少なくとも'+Lp.cause.min+'レース）で、偶然の確率が'+Math.round(100*Lp.cause.level)+'％÷見た数より小さいずれだけを原因と呼ぶ',how:S},
       {name:'変数ごとの動かす幅',value:(Object.keys(Lp.width).length?'直したもの '+Object.keys(Lp.width).length+'個。':'初めの幅のまま。')+'増やしても減らしても悪ければ狭く、片方がはっきり良ければ広く（'+Lp.widthMin+'〜'+Lp.widthMax+'倍）',how:S},
       {name:'エンジンの中の数',value:Object.entries(C.k).map(([k,v])=>k+'='+v).join('・'),how:L},
       {name:'採用の基準',value:'判定1回ごとに'+f(Lp.alpha)+'（判定の回数では小さくしない。これまで'+(this.state.loop.tests||0)+'回）。使い始めた後の確かめで外れが'+Math.round(100*Lp.fdr)+'%を超えたら厳しく、半分未満なら緩める（上は'+Lp.alphaMax+'、後検証'+Lp.postMin+'件から）',how:S+'（後検証）'},
@@ -885,7 +901,7 @@ export class System{
         (strong.length?'根拠のある所見：'+strong.map(h=>h.text+'【'+h.v+'】').join('／'):'根拠のある所見はまだありません'),
       意思決定:P.actions.filter(a=>a.who==='システム').map(a=>a.text).join('／')||'いまの方式を続ける',
       実行:'学習のループ'+this.state.loop.rounds.toLocaleString('ja-JP')+'周・確かめ中'+this.state.loop.trials.length+'件・使い始めた案'+this.adoptions.length+'件'};
-    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,anaCompare:this.anaCompare(),buyCompare:this.buyCompare(),tanCheck:this.tanCheck(),yardCheck:this.yardCheck(),flowCheck:this.flowCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
+    return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,anaCompare:this.anaCompare(),gaiin:this.gaiin(),buyCompare:this.buyCompare(),tanCheck:this.tanCheck(),yardCheck:this.yardCheck(),flowCheck:this.flowCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,

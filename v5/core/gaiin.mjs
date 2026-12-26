@@ -1,0 +1,64 @@
+// 外れとお金の「本当の原因」（6.33.0）：観察 → 分析 → 計画 → 実行 の、分析の所。
+//  結果だけを見て原因を決めない。必ず「見込みどおりなら、いくつだったか」と比べて、偶然の範囲と、本当のずれを分ける。
+//  ・外れの形：荒れなかった／一人違い／二人以上違い。実際の数と、予想どおりだったときの数を並べる
+//  ・選手の種類：種類ごとに、3着までに入った人数と、予想の見込みを比べる。たくさんの種類を見ると、どれかは偶然ずれるので、見た数で割って判定する
+//  ・100円の行き先：手数料・穴の割高さ・選び方・運
+import {poissonBinomLower} from './stats.mjs';
+export const SHAPES=['当たり','荒れなかった','一人違い','二人以上違い'];
+const same=(a,b)=>{let n=0;for(const x of a)if(b.includes(x))n++;return n};
+const parts=new Map(),split=k=>{let v=parts.get(k);if(!v){if(parts.size>5000)parts.clear();parts.set(k,v=k.split('-'))}return v};
+// 1つの組が来たときの、外れの形。T：買った組の並び。low：その組が、買う範囲（穴）より堅いか
+export function shapeOf(T,k,low){if(T.includes(k))return '当たり';if(low)return '荒れなかった';const c=split(k);return T.some(t=>same(split(t),c)===2)?'一人違い':'二人以上違い'}
+const tail=z=>{const x=Math.abs(z)/Math.SQRT2,t=1/(1+.3275911*x);return Math.min(1,(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-x*x))}; // 両側
+// list：[{keys,p,y,T,low}]（p：予想の確率、y：来た組の番号、low(i)：その組が穴より堅いか）
+export function shapes(list){
+  const R=SHAPES.map(name=>({name,n:0,exp:0,ps:[]}));
+  for(const x of list){const e=[0,0,0,0];for(let i=0;i<x.p.length;i++)e[SHAPES.indexOf(shapeOf(x.T,x.keys[i],x.low(i)))]+=x.p[i];
+    const s=e[0]+e[1]+e[2]+e[3]||1;R[SHAPES.indexOf(shapeOf(x.T,x.keys[x.y],x.low(x.y)))].n++;R.forEach((r,j)=>{r.exp+=e[j]/s;r.ps.push(e[j]/s)})}
+  for(const r of R){const lo=poissonBinomLower(r.ps,r.n),hi=r.n?1-poissonBinomLower(r.ps,r.n-1):1;r.p=Math.min(1,2*Math.min(lo,hi));delete r.ps}
+  return {n:list.length,rows:R};
+}
+// list：[{keys,p,y,of}]（of：種類の名前 → その種類の車番の並び）。3着までに入る人数の、見込みと実際
+export function kinds(list,names){
+  return names.map(name=>{let cars=0,n=0,exp=0,v=0;
+    for(const x of list){const S=x.of[name];if(!S?.length)continue;cars+=S.length;const s=S.map(String);let m=0,m2=0,z=0;
+      for(let i=0;i<x.p.length;i++){const c=same(split(x.keys[i]),s);m+=x.p[i]*c;m2+=x.p[i]*c*c;z+=x.p[i];if(i===x.y)n+=c}
+      m/=z||1;exp+=m;v+=m2/(z||1)-m*m}
+    // 見込みの散らばりが小さい（数が少ない）種類は、判定しない
+    return {name,cars,n,exp,few:v<5,p:v<5?1:tail((n-exp)/Math.sqrt(v))}});
+}
+// 原因と呼ぶのは、見た数で割り引いても偶然とは言いにくいものだけ
+export function causesOf(S,K,level=.05){const all=[...S.rows.map(r=>({...r,kind:'形'})),...K.map(r=>({...r,kind:'種類'}))].filter(r=>!r.few&&r.exp>0),m=all.length;return all.filter(r=>r.p<level/m).sort((a,b)=>a.p-b.p).map(({name,kind,n,exp,p})=>({name,kind,n,exp,p,over:n<exp}))}
+export function say(c){return c.kind==='種類'?'「'+c.name+'」の選手を'+(c.over?'高く':'低く')+'見すぎている（3着までに 実際'+c.n+'人・見込み'+Math.round(c.exp)+'人）':'「'+c.name+'」が見込みより'+(c.over?'少ない':'多い')+'（実際'+c.n+'回・見込み'+Math.round(c.exp)+'回）'}
+
+// ── 競輪の選手の種類（予想に使う出走表の値だけ。オッズや人気は使わない）
+export const KEIRIN=['得点1・2位','得点の低い人','ラインの先頭','番手','三番手','単騎','いちばん強いライン','印のない人','近走が良い','近走が悪い','25歳以下','1番車'];
+export function keirinKinds(race){
+  const gone=new Set(race.scratched||[]),R=race.riders.filter(x=>!gone.has(x.n)),sc=[...R].sort((a,b)=>(b.score||0)-(a.score||0)),at=new Map(sc.map((x,i)=>[x.n,i+1])),L=new Map(),lined=R.some(x=>x.lineSize>1);
+  for(const x of R)L.set(x.line,[...(L.get(x.line)||[]),x.score||0]);
+  const top=[...L].map(([l,a])=>[l,Math.max(...a)+a.length]).sort((a,b)=>b[1]-a[1])[0]?.[0],pick=f=>R.filter(f).map(x=>x.n);
+  return {'得点1・2位':pick(x=>at.get(x.n)<=2),得点の低い人:pick(x=>at.get(x.n)>=6),ラインの先頭:pick(x=>lined&&x.linePos===1&&x.lineSize>1),番手:pick(x=>x.linePos===2),三番手:pick(x=>x.linePos>=3),単騎:pick(x=>lined&&x.lineSize===1),
+    いちばん強いライン:pick(x=>lined&&x.line===top),印のない人:pick(x=>!x.mark),近走が良い:pick(x=>x.form!=null&&x.form<=3),近走が悪い:pick(x=>x.form!=null&&x.form>=5),'25歳以下':pick(x=>x.age>0&&x.age<=25),'1番車':pick(x=>x.n===1)};
+}
+// 計画：原因が見つかった種類と関係の深い変数。学習のループは、ここに当たる案から先に試す
+const LINE=/^(line|k\.(lineSize13|notNige14|jiriki16|prior16|prior17)|stat\.lam2)/,SHARP=/^(meta\.(sharp|stack|eta)|stat\.lamT|k\.capTop3)/,LOW=/^(smooth|k\.(floor|top3Floor10)|meta\.floor|stat\.lams)/,FORM=/^(stat\.(lams|depth)|smooth|meta\.eta)/;
+export const RELATED={'得点1・2位':SHARP,得点の低い人:LOW,ラインの先頭:LINE,番手:LINE,三番手:LINE,単騎:/^(k\.solo14|line|stat\.lam2)/,いちばん強いライン:LINE,印のない人:LOW,近走が良い:FORM,近走が悪い:FORM,'25歳以下':LOW,'1番車':SHARP,一人違い:SHARP,二人以上違い:SHARP,荒れなかった:SHARP,当たり:SHARP};
+// 案を、原因に近い順に並べ替える（同じ順位の中は、もとの順のまま）
+export function byCause(moves,causes){if(!causes.length)return moves;const at=id=>{const i=causes.findIndex(c=>RELATED[c.name]?.test(id));return i<0?causes.length:i};return moves.map((m,i)=>[at(m.id),i,m]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2])}
+export const causeKey=causes=>causes.map(c=>c.name+(c.over?'−':'＋')).sort().join('／');
+
+// ── オートレースの選手の種類
+export const AUTO=['ハンデ0m','いちばん重いハンデ','試走がいちばん速い','試走が遅い半分','S級','B級','内の車番（1〜3）','外の車番（7・8）','近ごろ良い','近ごろ悪い'];
+export function autoKinds(race){
+  const R=race.riders.filter(x=>!x.gone),H=Math.max(...R.map(x=>x.hande||0)),T=R.filter(x=>x.trial>0).map(x=>x.trial).sort((a,b)=>a-b),mid=T[Math.floor(T.length/2)],pick=f=>R.filter(f).map(x=>x.n);
+  return {ハンデ0m:pick(x=>!x.hande),いちばん重いハンデ:pick(x=>H>0&&x.hande===H),試走がいちばん速い:pick(x=>x.trial>0&&x.trial===T[0]),試走が遅い半分:pick(x=>x.trial>0&&x.trial>mid),S級:pick(x=>/^S/.test(x.rank||'')),B級:pick(x=>/^B/.test(x.rank||'')),
+    '内の車番（1〜3）':pick(x=>x.n<=3),'外の車番（7・8）':pick(x=>x.n>=7),近ごろ良い:pick(x=>x.d?.form!=null&&x.d.form<=3),近ごろ悪い:pick(x=>x.d?.form!=null&&x.d.form>=5)};
+}
+
+// ── 100円の行き先（競輪）：締切後のオッズから、減った分と増えた分を原因ごとに分ける
+//  list：[{stake,back,tickets:[{ev,zone}],rate}]。ev：その組の見込みの払戻（100円あたり）、zone：同じ穴（または大穴）の組を売れ方どおりに買ったときの見込み、rate：手数料を引いた後に戻る割合
+export function yen100(list){
+  let stake=0,rate=0,zone=0,ev=0,back=0;for(const x of list){stake+=x.stake;back+=x.back;rate+=x.stake*x.rate/100;for(const t of x.tickets){zone+=t.zone;ev+=t.ev}}
+  if(!stake)return null;const per=v=>100*v/stake;
+  return {races:list.length,back:per(back),hope:per(ev),rows:[{name:'車券の手数料',yen:per(rate)-100},{name:'穴の割高さ',yen:per(zone)-per(rate)},{name:'組の選び方',yen:per(ev)-per(zone)},{name:'運',yen:per(back)-per(ev)}]};
+}

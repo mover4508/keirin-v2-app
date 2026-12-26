@@ -17,10 +17,12 @@ export class Yard{
     const c=r?.result?.closing;if(r?.result?.kind!=='normal'||!c?.odds||!c.p)return null;
     const cars=[...new Set(Object.keys(c.odds).flatMap(k=>k.split('-').map(Number)))].sort((a,b)=>a-b),keys=comboSet(cars).keys,odds=keys.map(k=>c.odds[k]||0);
     const f=odds.map(o=>o>0&&o<9999?1/o:1e-6),F=f.reduce((a,b)=>a+b,0),g=keys.map(k=>c.p[k]||1e-6),G=g.reduce((a,b)=>a+b,0),pf=f.map(x=>x/F),pt=g.map(x=>x/G),flat=keys.map(()=>1/keys.length);
-    const p=this.comb.probs(flat,pf,pt),y=at(keys,r.result.k),e={keys,p:Float32Array.from(p),ev:Float32Array.from(p,(x,i)=>odds[i]>0&&odds[i]<9999?100*x*odds[i]:0)};
+    const p=this.comb.probs(flat,pf,pt),y=at(keys,r.result.k),e={keys,rate:F>0?100/F:75,share:Float32Array.from(pf),p:Float32Array.from(p),ev:Float32Array.from(p,(x,i)=>odds[i]>0&&odds[i]<9999?100*x*odds[i]:0)};
     this.by.set(r.id,e);if(y!=null)this.comb.update(flat,pf,y,pt);
     return e;
   }
+  // 同じ仲間の組（zone(k) が真の組）を、売れ方どおりに買ったときの見込み（100円あたり）
+  zoneEV(id,zone){const e=this.by.get(id);let w=0,v=0;for(let i=0;i<e.keys.length;i++)if(zone(e.keys[i])){w+=e.share[i];v+=e.share[i]*e.ev[i]}return w?v/w:null}
   has(id){return this.by.has(id)}
   // 買った組（['1-2-3',…]）の、見込みの払戻の合計（円。1点100円）と、どれかが当たる確率
   value(id,tickets){const e=this.by.get(id);let ev=0,p=0;for(const k of tickets){const i=at(e.keys,k);if(i!=null){ev+=e.ev[i];p+=e.p[i]}}return {ev,p}}
