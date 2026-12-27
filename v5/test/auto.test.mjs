@@ -200,8 +200,8 @@ test('買ってよいかの知らせ：締切前の確かめが済んだレー�
 
 // ── 6.45.0：競輪の仕組みを、そのままオートで動かす
 test('買うレースと組：荒れそうなレースだけを、穴の組から来やすい順に1〜3点。オッズを混ぜても答えは変わらない',()=>{
-  const S=born(world(60)),o=[...S.outcome(S.pol)],buy=o.filter(([,x])=>x.stake);assert.ok(buy.length>8&&buy.length<40,buy.length+'レース');const D=S.brain.derived;let sizes=new Set();
-  for(const [id,x] of buy){const L=D.get(id).lite,T=x.tk.split(' ').map(k=>L.q[L.keys.indexOf(k)]);sizes.add(T.length);assert.ok(T.every(p=>p<=1/S.pol.ownAna+1e-12),'穴だけ');assert.ok(T.every((p,i)=>!i||p<=T[i-1]&&p>=S.pol.ownAdd-1e-12));assert.equal(x.stake,100*T.length)}assert.ok(sizes.size>1,'点数はレースで変わる');
+  const S=born(world(60)),o=[...S.outcome(S.pol)],buy=o.filter(([,x])=>x.stake);assert.ok(buy.length>8&&buy.length<40,buy.length+'レース');const D=S.brain.derived;
+  for(const [id,x] of buy){const L=D.get(id).lite,T=x.tk.split(' ').map(k=>L.q[L.keys.indexOf(k)]);assert.ok(T.every(p=>p<=1/S.pol.ownAna+1e-12),'穴だけ');assert.ok(T.every((p,i)=>!i||p<=T[i-1]&&p>=S.pol.ownAdd-1e-12));if(D.get(id).decision.cut)assert.ok(x.tk.split(' ').every(k=>L.yen[L.keys.indexOf(k)]>=S.pol.ownPay),'安くなりそうな組は外す');assert.equal(x.stake,100*T.length)}assert.ok(new Set([...S.outcome({...S.pol,ownPay:0}).values()].filter(x=>x.stake).map(x=>x.stake)).size>1,'点数はレースで変わる');assert.equal(S.brain.harai.n,60);assert.ok(S.state.loop.post.some(p=>p.byVersion==='6.47.0'),'変えたことの点検は、オートにも載る');
   assert.equal(broken(S.kimari(true)),0);
   // もしオッズが入り込んでも、予想も買い目も同じ
   const r=toRace(world(61).at(-1)),keys=trios(8).map(k=>k.join('-')),f=q=>JSON.stringify(S.fix({...q,at:S.now()},null,S.now()).race.tickets.map(t=>t.k));delete r.result;const S2=born(world(60)),g=q=>JSON.stringify(S2.fix({...q,at:S2.now()},null,S2.now()).race.tickets.map(t=>t.k));assert.equal(f(r),g({...r,odds:keys.map((k,i)=>({k,odds:1.5+i}))}));
@@ -218,7 +218,7 @@ test('学習のループ：オートでも案を作り、たまたま外れた�
   // 原因が見つかったら、近い案から試す
   assert.match(byCause(M1,[{name:'S級',over:true}])[0].id,/^(use|beta|sharpen)\.(11|23|25)|^stat\.off\.(5|18)/);
   // どのレースでも当たらなかった組を1点ずつ外す案：前は、差がそろっているので「はっきり良い」に見えた
-  const Y1=S.yard,all=[...S.outcome({...S.pol,buyTypes:['堅め','標準','荒れ'],buyBand:{堅め:'荒れ',標準:'荒れ',荒れ:'荒れ'}})],A=new Map(all),B=new Map(all.map(([id,x])=>{const w=S.races.get(id).result.k,t=x.tk.split(' ').filter(Boolean),i=t.findLastIndex(k=>k!==w);if(t.length<2||i<0)return [id,x];const u=t.filter((_,j)=>j!==i);return [id,{...x,tk:u.join(' '),stake:100*u.length}]})),c=compareEV(Y1,A,B,all.map(x=>x[0]));
+  const Y1=S.yard,all=[...S.outcome({...S.pol,ownPay:0,buyTypes:['堅め','標準','荒れ'],buyBand:{堅め:'荒れ',標準:'荒れ',荒れ:'荒れ'}})],A=new Map(all),B=new Map(all.map(([id,x])=>{const w=S.races.get(id).result.k,t=x.tk.split(' ').filter(Boolean),i=t.findLastIndex(k=>k!==w);if(t.length<2||i<0)return [id,x];const u=t.filter((_,j)=>j!==i);return [id,{...x,tk:u.join(' '),stake:100*u.length}]})),c=compareEV(Y1,A,B,all.map(x=>x[0]));
   assert.equal(Y1.real,false);assert.ok(c.cand>c.base);assert.ok(c.z<2,'z='+c.z.toFixed(2));assert.ok(c.p>.02);assert.equal(c.real,true);
   for(let i=0;i<4;i++)S.exploreOnce();assert.ok(S.state.loop.rounds>0);const s=S.screen(),text=JSON.stringify([s.learning.loop,s.learning.vars,s.learning.diag]);assert.doesNotMatch(text,/undefined|NaN|締切後のオッズがそろった|見込みの回収率/);
 });

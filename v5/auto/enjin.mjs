@@ -117,5 +117,7 @@ SPORTS.set('auto',{name:'オート',rate:.7,engines:autoEngines,defaults:autoDef
     tm('sc','タイムのばらつき',v=>v>.4&&v<2.5);tm('tail','大きく遅れる人の割合',v=>v>0&&v<.5);tm('lam','タイムの差の信じ方')},
   // 変数の一覧に出す、この競技だけの行
   vars(c){const S=c.stat,T=c.time,how='学習のループ';return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／初めの重みの強さ'+S.scale+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／'+S.depth+'着まで学ぶ（4着より後ろの強さ'+S.deep+'）／個人差の寄せ方'+S.keep+'／濡れた走路は'+(S.wet?'分けて学ぶ':'分けない')+'／使わない項目 '+(S.off.map(j=>BASE[j]).join('・')||'なし'),how},{name:'時間の模型',value:'タイムのばらつき'+T.sc+'／大きく遅れる人の割合'+T.tail+'／タイムの差の信じ方'+T.lam,how}]},
+  // 払戻の見込み（core/harai.mjs）に使う、選手ごとの項目
+  riderX:c=>c.F.X.map(v=>v.slice(0,BASE.length)),
   prepare(c){c.byN=new Map(c.riders.map(r=>[r.n,r]));prepare(c)},shapes:shapesOf,
   remember(c,top,add){for(const r of c.riders){const hit=top.has(r.n)?1:0;for(const f of Object.values(K))add(f(c,r),hit)}}});

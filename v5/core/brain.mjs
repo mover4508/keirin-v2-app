@@ -13,6 +13,7 @@ import {Ranked,Hist,median} from './ranked.mjs';
 import {Kau,closingShares} from './closing.mjs';
 import {Mio,mioFeatures,tilted} from './miotoshi.mjs';
 import {Naoshi} from './naoshi.mjs';
+import {Harai} from './harai.mjs';
 import {voteClass} from './extras.mjs';
 const newRel=()=>({堅め:{n:0,c:[0,0,0],pays:new Ranked()},標準:{n:0,c:[0,0,0],pays:new Ranked()},荒れ:{n:0,c:[0,0,0],pays:new Ranked()}});
 export function relOf(rel,type){const e=rel?.[type];if(!e?.n)return null;return {n:e.n,share:e.c.map(x=>x/e.n),payMed:Math.round(median(e.pays))}}
@@ -46,7 +47,7 @@ function step(r,B){
   const trace=B.meta.predict(logs,r,ctx.tagsBase),q=trace.q;
   // 買う側の見込み（6.21.0、closing.mjs の Kau）：今の3連単（p3）・締切のオッズの見込み（oc）・来やすさ（qc）。区分・帯・見込み・選び方は、この値で決める。
   //  3連単が無いレースでは、予想と3連複を合わせた来やすさ（5.17.0）。どちらで買うかは変数 buyProb
-  const free=freeOf(B.pol);if(free)ownOdds(ctx,q,B.pol);
+  const free=freeOf(B.pol);if(free){ownOdds(ctx,q,B.pol);ctx.yen=B.harai.yen(ctx,q)}
   const K=free?{qc:q,qc0:q,p3:null,oc:null,honest:1}:B.kau.look(r,ctx.keys,ctx.odds,q,ctx.pm),{qc0,p3}=K,
     // オッズが見落とした所の学び（6.39.0、miotoshi.mjs）で、来やすさを直す。使う強さは、結果で当てた分だけ
     MF=r.sport?null:mioFeatures(r,ctx.combos,weatherOf(r)),qc=free?q:B.mio.mix(K.qc,MF),tilt=Float64Array.from(qc,(x,i)=>x/K.qc[i]),qb=B.pol.buyProb==='予想'?q:qc;ctx.p3=p3;ctx.oc=K.oc;ctx.honest=K.honest;ctx.tv=free?null:r.tan?.votes??null;
@@ -86,13 +87,13 @@ export const sortRaces=races=>[...races].map(r=>({r,t:timeOf(r)})).sort((a,b)=>a
 // 学習の状態の初め（何も学んでいない）
 export function newBrain({cfg=defaults,pol=policyDefaults,seed=SEED}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
-  return {mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),nao:new Naoshi(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
+  return {mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),nao:new Naoshi(),harai:new Harai(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
 }
 // 学習の状態の写し（6.18.0）：途中の状態を取っておき、後ろのレースだけを作り直すため。1レース分の答え（derived）は、できた後は変わらないので同じものを指す
 export function copyBrain(B){
   const pools=new Map();for(const [k,v] of B.pools)pools.set(k,v.copy());
   const rel={};for(const [k,v] of Object.entries(B.rel))rel[k]={n:v.n,c:[...v.c],pays:v.pays.copy()};
-  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),mio:B.mio.copy(),nao:B.nao.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
+  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),mio:B.mio.copy(),nao:B.nao.copy(),harai:B.harai.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
     vt:{hist:B.vt.hist.copy(),keys:new Map(B.vt.keys),cal:{pts:B.vt.cal.pts.slice()}}};
 }
 // 1レース分：その時点までの学習で予想し、結果があれば学ぶ
@@ -116,6 +117,7 @@ export function learnOne(B,r,keep=true){
       if(end&&s.MF)B.mio.learn(end,s.MF,y);
       d.rev=ctx.free?null:B.kau.back(r,ctx.keys,q);if(d.rev&&s.pick)B.nao.add(s.pick.x,s.pick.said,s.pick.ix.reduce((a,i)=>a+d.rev[i],0)/s.pick.ix.length);
       B.meta.update(trace,logs,y,pmY>0?pmY:1/ctx.keys.length);
+      if(ctx.free)B.harai.learn(ctx,y,+r.result.pay);
       if(!ctx.free)B.kau.learn(r,ctx.keys,q,ctx.pm,ctx.p3,y);
       remember(B.mem,ctx,r.result.k,r.result.finish);
       // 区分の荒れ具合の学習：払戻の3等分の材料と、人気薄の過大評価の補正（γ ごとの当てはまり）
@@ -134,7 +136,7 @@ export function learnOne(B,r,keep=true){
   learnHaba(B.haba,d,ctx.dmed);
   if(keep)d.top=topOf(ctx,q);
   // 買い方の検証用に、全組の予想と市場の値を残す（学習のループが同じ予想で買い方だけを比べる）
-  if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,qc:s.qc,tilt:s.tilt,rev:d.rev||null,tv:ctx.tv,p3:ctx.p3?true:null,...(ctx.free?{free:true,cumM:d.cumM,h:ctx.h,rate:ctx.rate??.75}:{}),oc:ctx.oc,honest:ctx.honest,qc0:ctx.p3?s.qc0:undefined,result:r.result,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,dmed:ctx.dmed,gamma:ctx.gamma};
+  if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,qc:s.qc,tilt:s.tilt,rev:d.rev||null,tv:ctx.tv,p3:ctx.p3?true:null,...(ctx.free?{free:true,yen:ctx.yen,cumM:d.cumM,h:ctx.h,rate:ctx.rate??.75}:{}),oc:ctx.oc,honest:ctx.honest,qc0:ctx.p3?s.qc0:undefined,result:r.result,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,dmed:ctx.dmed,gamma:ctx.gamma};
   // 並行記録：設定ごとの予想目と、結果の物差しの区分（そのときの物差しで決め、あとで分け直さない）
   d.vt=s.vt;
   if(r.result?.kind==='normal'&&r.result.pay){const st=vtSettle(s.vt,r.result);if(st){d.vtRes=st;calAdd(B.vt.cal,s.vt.raw,st.are)}
@@ -189,6 +191,6 @@ export function predict(B,race){
   for(const t of decision.tickets){const i=ctx.keys.indexOf(t.k),oc=ctx.oc?ctx.oc[i]:ctx.odds[i]*dm;t.pc=pc[i];if(ctx.free)continue;t.ev=pc[i]*oc*(ctx.honest||1)*(ctx.p3?ctx.nao:1);if(ctx.p3){t.cheap=ctx.p3[i]/ctx.pm[i]-1;t.oc=Math.round(10*oc)/10}}
   const evRace=ctx.free?null:decision.tickets.reduce((a,t)=>a+t.ev,0)/Math.max(1,decision.tickets.length);
   return {...(ctx.free?{noOdds:true}:{}),ev:evRace,nao:ctx.p3?ctx.nao:1,pAny:decision.tickets.reduce((a,t)=>a+t.pc,0),gamma:ctx.gamma,dmed:dm,type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,fav:ctx.fav,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,rel:relOf(B.rel,cls.type),by:cls.by,value:cls.value,are:oP?oP[2]:null,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
-    tickets:decision.tickets,band:decision.band??null,mode:decision.mode||null,rank:decision.rank,add:decision.add||null,tan:!!ctx.p3,outOfScope:!!decision.outOfScope,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
+    tickets:decision.tickets,band:decision.band??null,mode:decision.mode||null,rank:decision.rank,add:decision.add||null,...(ctx.free?{cut:decision.cut||0}:{}),tan:!!ctx.p3,outOfScope:!!decision.outOfScope,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
     outlook:oP,vt,candidates:decision.candidates,drift:decision.drift,pts:[B.pol.ptsMin?.[star-1]??1,Math.max(B.pol.ptsMin?.[star-1]??1,B.pol.ptsMax?.[star-1]??3)],top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }

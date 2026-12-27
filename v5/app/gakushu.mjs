@@ -155,7 +155,7 @@ function kubunBox(b,S){
   if(!n){b.append(el('p','note','「荒れ」と見たレースの結果が、まだありません。'));return}
   b.append(zu('「荒れ」と見たレースは、10回に'+(10*M[2]/n).toFixed(1)+'回、本当に荒れました',bars([{name:'「荒れ」と見たレース',sub:num(M[2])+'／'+num(n),value:100*M[2]/n,now:true},{name:'全部のレース',sub:num(Math.round(all*K.n))+'／'+num(K.n),value:100*all,now:false}],{max:60,format:P}),{how:'どちらも、結果が荒れた割合です。差が、荒れを見分ける力です。'}),
     el('p','note',''+(S.learning.pol?.noOdds?'荒れたかどうかは、3連複の払戻が'+yen(K.line||900)+'以上かで決めます。':'荒れたかどうかは、3連複の払戻が、それまでの記録の上位3分の1に入ったかで決めます。')+''+(rel?.payMed?'「荒れ」と見たレースの払戻のまん中は'+yen(rel.payMed)+'です。':'')+(K.live.n?'実際に予想した分では、'+K.live.n+'レースのうち'+K.live.ok+'レースが荒れました。':'')));
-  if(S.learning.pol?.noOdds&&K.came!=null)b.append(el('p','note','予想で来にくい組（穴）が来たのは'+num(K.came)+'回で、見込みは'+num(K.exp)+'回でした。'+(K.cheap?'このうち'+num(K.cheap)+'回は、払戻が'+yen(K.line||900)+'より安い組でした。みんなも買っていた組です。オッズを見ないので、買う前には分かりません。':'')));
+  if(S.learning.pol?.noOdds&&K.came!=null)b.append(el('p','note','予想で来にくい組（穴）が来たのは'+num(K.came)+'回で、見込みは'+num(K.exp)+'回でした。'+(K.cheap?'このうち'+num(K.cheap)+'回は、払戻が'+yen(K.line||900)+'より安い組でした。みんなも買っていた組です。オッズを見ないので、買う前に全部は見分けられません。':'')));
   if(K.scale?.rows?.length){const pr=K.scale.by==='荒れの見込み',rt=x=>x==null?'—':pr?Math.round(100*x)+'％':yen(x);
     b.append(el('h4',null,'「荒れ」とみなす境目'),table(['車立て',(pr?'荒れの見込み':'1番人気の配当'),'結果の払戻'],K.scale.rows.map(x=>[x.field+'車',x.typeCuts?rt(x.typeCuts[1])+'以上':'—',x.payCuts?yn(x.payCuts[1])+'以上':'—']),{num:[1,2]}))}
 }
