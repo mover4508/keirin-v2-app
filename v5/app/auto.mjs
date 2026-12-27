@@ -3,7 +3,9 @@ import {el,add,pct,yen,num,signed,hm,md,fold,section,panel,stats,facts,button,to
 import {bank} from './bank.mjs';
 import {phaseLine} from './race.mjs';
 import {lap,flow,strip,legend} from './charts.mjs';
-import {missBox,mostMiss} from './gaiin.mjs';
+import {missBox,mostMiss,verdict} from './gaiin.mjs';
+import {chip,item} from './gakushu.mjs';
+import {ways,redoFacts,rulesNote,rulesBox,rulesAlert,lookback} from './susumekata.mjs';
 const nameOf=v=>v.place+' '+v.no+'R';
 function lines(box,v,list,mark){for(const [i,p] of list.entries()){const r=el('div','au-top');r.append(caps(p.k,mark&&v.result?.k===p.k?'hit':''),el('span',null,'当たりは'+oneIn(p.p)));if(!i)r.classList.add('first');box.append(r)}}
 function detail(box,v){
@@ -36,6 +38,7 @@ const color=T=>T.n?(T.net>=0?'plus':'minus'):'';
 // ── 予想。返り値は、締切までの残りを1秒ごとに動かすための図（無ければ null）
 function yoso(m,A,x){
   const {now,only}=x,F=A.fetch,ups=A.today.filter(v=>Date.parse(v.close)>now&&v.at&&!v.result),v=ups[0];let dial=null;
+  rulesAlert(m,x.S?.rules,'オート',now);
   for(const e of F.errors)m.append(el('p','msg due',e.text+'。'));
   const p=v?autoPhase(v,A,now,only):null,s=section(m,v&&!only?'次に買うレース':'次のレース');s.classList.add('hero');
   if(v){
@@ -94,18 +97,32 @@ function seiseki(m,A){
   if(A.gaiin?.shape.n>=5)fold(p,'auto-miss','外れの中身',{note:'最多は'+mostMiss(A.gaiin).text,lazy:b=>missBox(b,A.gaiin,'auto')});
 }
 
-// ── 学習
+// ── 学習。進め方は競輪と同じ8つ（6.43.0、susumekata.mjs）。中身は、オートの記録から出した数字
 function gakushu(m,A,x){
-  const T=A.total,G=A.loop,s=section(m,'自分で学び直しています');s.classList.add('hero');
-  s.append(stats([['学んだレース',num(A.learned)],['試した案',num(G.rounds+G.buyRounds)],['入れ替え',num(G.changes+G.buyChanges)]]));
+  const T=A.total,G=A.loop,B=A.buy,tried=G.rounds+G.buyRounds,s=section(m,'自分で学び直しています');s.classList.add('hero');
+  s.append(stats([['学んだレース',num(A.learned)],['試した案',num(tried)],['入れ替え',num(G.changes+G.buyChanges)]]));
   s.append(el('p','note',A.power?'来た組には、くじ引きで選ぶ場合の'+A.power.times.toFixed(1)+'倍の来やすさを付けていました。':'結果が入ると、予想の力を計算します。'));
   if(A.learned<50)s.append(el('p','note','まだ'+A.learned+'レースしか学んでいないので、見込みは大きくずれることがあります。'));
+  const X=A.gaiin?.shape.n?A.gaiin:null,R=X?.shape.rows,F=A.fetch,P=(A.posts||[]).filter(p=>p.state!=='入れ替わり済み'),wait=P.filter(p=>!p.done).length,back=(A.posts||[]).filter(p=>p.state==='悪い').length,L=(x.S?.rules||[]).filter(r=>r.of==='オート'),M=x.S?.matome?.auto;
+  const last=[...A.today,...(A.races||[])].filter(v=>v.result?.k&&v.result.rank).sort((a,b)=>b.close.localeCompare(a.close))[0];
+  ways(m,'ag-',{
+    pdca:[T.buys?'100円あたり'+yen(100*T.back/T.stake):'まだ',b=>{
+      b.append(table(['目標','計画','実績'],[['当たりの回数',R?'約'+R[0].exp.toFixed(1)+'回':'—',num(T.hit)+'回'],['100円あたり','100円より上',T.stake?yen(100*T.back/T.stake):'—'],['予想の力','くじ引きより上',A.power?A.power.times.toFixed(1)+'倍':'—']],{num:[1,2]}));
+      b.append(el('p','note',!T.buys?'結果が入ると、計画と実績を比べます。':(R&&Math.abs(R[0].n-R[0].exp)>2*Math.sqrt(R[0].exp)?'当たりの回数は、計画と大きくちがいます。':'当たりの回数は、計画とのちがいが運の範囲です。')+'100円あたりは、高い払戻が1つ出るだけで大きく動きます。改善は、買い方と予想を少しずつ変えて試します（'+num(tried)+'回）。'))}],
+    ooda:[num(A.redo?.n||0)+'レース',redoFacts(A.redo,'締切の5分前に、出走表をもう1度取ります。','欠車・試走タイム・走路が変わっていないかを見ます。')],
+    stpd:[X?(X.causes.length?'原因 '+X.causes.length+'つ':'かたよりなし'):'まだ',!X?[['観察','結果が入ると、ここに出ます。']]:
+      [['観察',num(X.shape.n)+'レースで、当たり'+R[0].n+'回・外れ'+num(X.shape.n-R[0].n)+'回。いちばん多い外れは'+mostMiss(X).text+'の'+mostMiss(X).n+'回です。'],['分析','外れの中身は、'+verdict(X)],
+      ['計画',X.causes.length?'試す案の半分を、この原因に近いものから選びます。':'原因と言えるずれが見つかったら、待たずに、近い案から試します。'],['実行','予想を'+num(G.rounds)+'回、買い方を'+num(G.buyRounds)+'回試しました。']]],
+    capd:[wait?'確かめ中 '+wait+'件':P.length?'済み '+P.length+'件':'まだ',b=>{b.append(el('p','note','変えたあとも、前のやり方に同じレースを予想させて、新しい結果だけで比べます。前の方がはっきり良ければ、レース数を待たずに戻します。'));
+      if(!P.length)b.append(el('p',null,'次に入れ替えがあると、ここに出ます。'));for(const p of P.slice(0,8))b.append(item(chip(p.state),p.kind+'：'+p.text,'変えたあと '+p.n+'レース'))}],
+    dcap:['入れ替え '+num(G.changes+G.buyChanges)+'回',[['実行','少し変えた案を、これまでの記録で'+num(tried)+'回試しました。'],['評価','記録の前半と後半の、両方で良い案だけを残します。'],['改善','予想を'+num(G.changes)+'回、買い方を'+num(G.buyChanges)+'回入れ替えました。'],['計画',back?back+'件は、新しい結果が悪かったので戻しました。':'新しい結果で悪ければ、自動で前に戻します。']]],
+    pdr:[M?.n?'届きました':'朝7時台',[['準備',F.timed?'今日の'+num(F.timed)+'レースの締切を調べました。':'朝8時から、その日の開催と締切を調べます。'],['実行','今日は'+num(A.today.filter(v=>v.at).length)+'レースを予想しました。'],['振り返り',lookback(M)||'朝7時台に、昨日のまとめを知らせます。']]],
+    pds:[num(A.learned)+'レース',[['計画','結果が出る前に、3人の組ごとの来やすさを出します。'],['実行','締切の前に、予想を記録します。あとから書き替えません。'],['見直し',(last?'いちばん新しいのは'+nameOf(last)+'。来た組は、予想で'+num(last.result.rank)+'番目に来やすいとみた組でした。':'')+'来た組を高く見ていた予想ほど、次から重く使います。']]],
+    sdca:[rulesNote(L),b=>rulesBox(b,L)]});
   const p=panel(section(m,'くわしく'));
-  fold(p,'auto-kai','今の買い方',{note:'1〜'+A.buy.cap+'点',lazy:b=>b.append(facts([['買う組（穴）','予想で約'+num(A.buy.ana)+'回に1回より来にくい組'],['点数',A.buy.cap>1?'1〜'+A.buy.cap+'点':'1点'],['2点目からの条件','来る見込み'+pct(A.buy.addMin,1)+'以上'],['オッズ','使いません']]),el('p','note','結果で自動で変わります（'+num(G.buyRounds)+'回試して、入れ替えは'+num(G.buyChanges)+'回）。'))});
+  fold(p,'auto-kai','今の買い方',{note:B.cap>1?'1〜'+B.cap+'点':'1点',lazy:b=>b.append(facts([['買う組（穴）','予想で約'+num(B.ana)+'回に1回より来にくい組'],['点数',B.cap>1?'1〜'+B.cap+'点':'1点'],['2点目からの条件','来る見込み'+pct(B.addMin,1)+'以上'],['オッズ','使いません']]),el('p','note','結果で自動で変わります（'+num(G.buyRounds)+'回試して、入れ替えは'+num(G.buyChanges)+'回）。'))});
   fold(p,'auto-tsukuri','予想の作り方',{note:'入れ替え'+num(G.changes)+'回',lazy:b=>{b.append(facts([['作り方','タイムから '+pct(G.time||0,0)+'・着順から '+pct(1-(G.time||0),0)],['学んだ選手の過去走',A.hashiri?num(A.riders)+'人・'+num(A.hashiri)+'走':null],['記者の予想印が入った',A.marks!=null?num(A.marks)+'レース':null],['いちばん来やすいとみた組が来た',T.n?T.top1+'回（'+pct(T.top1/T.n)+'）':null]]));
     if(G.top.length)b.append(el('h4',null,'重く見ているもの'),table(['項目','重さ'],G.top.map(x=>[x.name,x.w.toFixed(2)]),{num:[1]}))}});
-  const R=(x.S?.rules||[]).filter(r=>r.of==='オート');if(R.length){const bad=R.reduce((a,r)=>a+r.bad.length,0);
-    fold(p,'auto-kimari','決まりを守る',{note:bad?bad+'件の外れ':'守れています',lazy:b=>{b.append(table(['決まり','点検','外れ'],R.map(r=>[r.name,num(r.n),r.bad.length?r.bad.length+'件':'なし']),{num:[1,2]}));for(const r of R)if(r.bad.length)b.append(el('p','note',r.name+'：'+r.bad.slice(-5).map(q=>q.label).join('・')+'。'))}})}
 }
 
 // ── 設定

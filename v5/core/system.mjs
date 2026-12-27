@@ -26,7 +26,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.42.0';
+export const VERSION='6.43.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -263,6 +263,13 @@ export class System{
     this._fc={key,v};return v;
   }
   // 物差しの点検（6.18.0）：実際に買った組の、見込みの当たり・払戻と、実際の当たり・払戻
+  // 締切前の決め直しは役に立っているか（6.43.0）：同じレースを、はじめの買い目のまま買った場合と比べる。100円あたりの見込みは、締切後のオッズから出す（core/yard.mjs）
+  redo(){
+    const key=this.gen+'|'+this.closed.length;if(this._redo?.key===key)return this._redo.v;const Y=this.yard,o={n:0,changed:0,hit:[0,0],stake:[0,0],back:[0,0]},sum=[0,0];
+    for(const id of this.closed){const r=this.races.get(id),v0=r?.versions?.find(v=>v.frozen);if(!v0||!r.frozen||!Y.has(id)||r.result?.kind!=='normal')continue;const T=[v0.frozen,r.frozen].map(f=>f.tickets.map(t=>t.k));if(!T[0].length&&!T[1].length)continue;
+      o.n++;if(T[0].join()!==T[1].join())o.changed++;T.forEach((L,i)=>{if(!L.length)return;o.stake[i]+=100*L.length;sum[i]+=Y.value(id,L).ev;if(L.includes(r.result.k)){o.hit[i]++;o.back[i]+=r.result.pay||0}})}
+    const v=o.stake[0]&&o.stake[1]?{...o,ev:sum.map((x,i)=>100*x/o.stake[i])}:{...o,n:0};this._redo={key,v};return v;
+  }
   yardCheck(){
     const key=this.gen+'|'+this.closed.length;if(this._yc?.key===key)return this._yc.v;
     const Y=this.yard,v=checkYard(Y,[...this.races.values()].filter(r=>r.frozen?.tickets?.length&&settled(r)).map(r=>({id:r.id,tickets:r.frozen.tickets.map(t=>t.k),back:payOf(r.result,r.frozen.tickets).back}))),c=Y.comb.summary();
@@ -930,20 +937,12 @@ export class System{
     for(const d of diag){const h=d.key&&P.hyp.find(x=>x.key===d.key);if(h)d.text='【'+h.v+'】'+d.text}
     // 貼り直しどき：締切まで1レース分の間隔を切ったのに、早い時刻のオッズのままの予想
     for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap&&!v.outOfScope&&!v.fetched}
-    // システム全体のOODA（いまの1周）
-    const T=P.check.totals,worstCause=[...P.check.causes].sort((a,b)=>a.yen-b.yen)[0];
-    const strong=P.hyp.filter(h=>h.v==='採用'||h.v==='条件付き採用');
-    const ooda={観察:'確定'+T.n+'R（的中'+T.hits+'・理論'+T.planHits.toFixed(1)+'）・結果待ち'+pending.length+'R・予想し直し'+P.do.repaste+'R',
-      状況判断:(worstCause&&worstCause.yen<0?'理論との差が最も大きいもの：'+worstCause.name+'（−'+Math.abs(Math.round(worstCause.yen)).toLocaleString('ja-JP')+'円'+(worstCause.judge?'・'+worstCause.judge.v:'')+'）。':'理論どおり以上。')+
-        (strong.length?'根拠のある所見：'+strong.map(h=>h.text+'【'+h.v+'】').join('／'):'根拠のある所見はまだありません'),
-      意思決定:P.actions.filter(a=>a.who==='システム').map(a=>a.text).join('／')||'いまの方式を続ける',
-      実行:'学習のループ'+this.state.loop.rounds.toLocaleString('ja-JP')+'周・確かめ中'+this.state.loop.trials.length+'件・使い始めた案'+this.adoptions.length+'件'};
     return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,anaCompare:this.anaCompare(),gaiin:this.gaiin(),kimari:this.kimari(),buyCompare:this.buyCompare(),tanCheck:this.tanCheck(),yardCheck:this.yardCheck(),flowCheck:this.flowCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,mio:{...this.brain.mio.summary(),with:[...this.races.values()].filter(r=>settled(r)&&r.riders?.some(x=>x.sz)).length},kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
         loop:this.loopView()},
-      pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},ooda,
+      pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},redo:this.redo(),
       kubun:{M:kub.M,n:kub.n,ok:kub.ok,exp:kub.exp,live:kub.live,scale:this.kubunScale(),rel:relTable(this.brain.rel).map(x=>({...x,buy:this.pol.buyBand?.[x.type]||x.type}))},
       money:(({longPs,...x})=>x)(M),
       drafts:Object.entries(this.state.drafts).map(([id,d])=>({id,has:Object.keys(d).filter(k=>!k.startsWith('_')),error:d._error||null}))};

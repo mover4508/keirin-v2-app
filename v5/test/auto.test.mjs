@@ -242,3 +242,31 @@ test('買い方のループ：同じような決め方を何度試しても、�
   // 点数は、来やすい穴の数で1〜3点に分かれる
   assert.deepEqual([[.07,.05,.046],[.07,.05,.044],[.07,.04,.03]].map(a=>Y.picks(a.map((p,i)=>({k:'1-2-'+(3+i),p}))).length),[3,2,1]);
 });
+
+// ── 6.43.0：オートにも、変えたことの点検（悪ければ戻す）・原因につなぐ試し・決め直しの効き目
+const asLesson=i=>{const x=make(900+i),C=M.parseCard(cardR(x)),r={track:'良',distance:3100,riders:C.riders};const F=Y.features(r),f=x.fin.map(p=>({n:p.n}));return {F,at:null,k:x.fin.slice(0,3).map(p=>p.n).sort((a,b)=>a-b).join('-'),finish:f}};
+test('変えたことの点検：入れ替えた組が新しい結果で悪ければ、レース数を待たずに前の組へ戻す。良ければ「良い」。再起動しても同じ答え',()=>{
+  const good={...Y.START},bad={...Y.START,scale:-2.5,lam:400},L=Array.from({length:40},(_,i)=>asLesson(i));
+  const run=(now,old)=>{const B=new Y.Brain([now,{...Y.START,lam:.4},{...Y.START,lam:2.5}],[]);for(const d of L.slice(0,10))B.add(d);const R=Y.replay(old,L.slice(0,10));B.watch({...R.m,pen:0,losses:R.losses},now,'試験の変更');let at=null;L.slice(10).forEach((d,i)=>{B.add(d);if(at==null&&B.posts[0].done)at=i+1});return {B,at,x:B.checks[0]}};
+  const a=run(bad,good);assert.equal(a.x.state,'悪い');assert.ok(a.at<=15,'すぐ戻す '+a.at);assert.ok(a.B.params.some(p=>JSON.stringify(p)===JSON.stringify(good)));assert.ok(!a.B.params.some(p=>p.scale===-2.5));assert.equal(a.B.team[0].losses.length,40,'戻した組も、全部のレースを学び終えている');assert.equal(a.B.changes,1);
+  const b=run(good,bad);assert.equal(b.x.state,'良い');assert.ok(b.B.params.some(p=>JSON.stringify(p)===JSON.stringify(good)));
+  // 再起動：点検中のものを、記録から数え直して同じ値になる
+  const c=run(good,{...Y.START,keep:4.2});if(!c.x.done){const R=new Y.Brain(c.B.params,c.B.pens,JSON.parse(JSON.stringify(c.B.checks)));for(const d of L)R.add(d);assert.equal(R.checks[0].n,c.x.n);assert.ok(Math.abs(R.checks[0].q-c.x.q)<1e-9)}
+  // 点検中に、また入れ替わったら、比べるのをやめる
+  const g=new Y.Brain([good,{...Y.START,lam:.4}],[]);g.add(L[0]);const o=Y.replay(bad,[L[0]]);g.watch({...o.m,pen:0,losses:o.losses},{...Y.START,keep:9},'x');g.add(L[1]);assert.equal(g.checks[0].state,'入れ替わり済み');
+});
+test('買い方の点検：変えたあとの新しいレースだけで比べ、はっきり悪ければ前の決め方へ戻す。何を変えたかを短く言う',()=>{
+  const P=(k,p)=>({k,p}),rows=Array.from({length:60},(_,i)=>({id:i,k:i%3?'1-2-4':'6-7-8',pay:1500,P:[P('1-2-3',.3),P('1-2-4',.06),P('1-2-5',.05),P('2-3-4',.02)]})),from={...Y.BUY,ana:14},to={...Y.BUY,ana:45};
+  const K=new Y.Kaikata(to,{posts:[{since:20,text:'試験',from,to,n:0,done:false}]});K.check(rows.slice(0,21));assert.equal(K.posts[0].done,false,'1レースでは決めない');const x=K.check(rows);assert.equal(x.state,'悪い');assert.equal(x.n,40,'変えたあとの分だけ');assert.deepEqual(K.b,from);
+  const G=new Y.Kaikata(from,{posts:[{since:20,text:'試験',from:to,to:from,n:0,done:false}]});assert.equal(G.check(rows).state,'良い');assert.deepEqual(G.b,from);
+  assert.equal(Y.whatChanged(Y.START,{...Y.START,keep:6.2}),'選手ごとの差の信じ方 4→6.2');assert.equal(Y.whatChanged(Y.START,{...Y.START,off:[3],wet:false}),'濡れた走路を分けずに学ぶ、「内側」を使わない');assert.match(Y.whatChanged({type:'時間',sc:1},{type:'時間',sc:1.3}),/^タイムのばらつき 1→1\.3$/);
+});
+test('原因につなぐ試し：かたよりが見つかったら、試しの半分は、その原因の変数から。原因が無ければ前と同じ',()=>{
+  const j=Y.BASE.indexOf('内側'),c=[{name:'内の車番（1〜3）',kind:'種類',n:1,exp:9,p:0,over:true}];let near=0,plain=0;for(let i=0;i<400;i++){const a=Y.mutate(Y.START,Y.rng(i),c),b=Y.mutate(Y.START,Y.rng(i));if(a.off.includes(j))near++;if(b.off.includes(j))plain++;assert.deepEqual(b,Y.mutate(Y.START,Y.rng(i),[]))}
+  assert.ok(near>60&&plain<20,near+' '+plain);for(let i=0;i<200;i++){const q=Y.mutate({...Y.START},Y.rng(i),[{name:'荒れなかった',kind:'形'}]);for(const [k,[lo,hi]] of Object.entries(Y.RANGE))assert.ok(q[k]>=lo&&q[k]<=hi,k)}
+});
+test('決め直しの効き目：はじめの買い目と、締切前に決め直した買い目を、同じレースで比べる。点検中の入れ替えは、再起動しても残る',async t=>{
+  const home=tmp(t),S=site(),A=createAuto({home,now:S.now,fetchImpl:S.f,sleep:async()=>{}});for(let i=0;i<500;i++){await A.T.tick();S.step(30)}
+  const r=A.K.redo();assert.equal(r.n,6);assert.ok(r.changed>=0&&r.changed<=6);const V=A.K.summary('2026-12-25').today;assert.equal(r.hit[1],V.filter(v=>v.hit).length);assert.equal(r.stake[1],V.reduce((a,v)=>a+v.stake,0));
+  const K=A.K,o=K.brain.team[0];K.brain.team[0]={...Y.fresh({...o.p,lam:3.3}),pen:0,losses:[...o.losses]};K.brain.watch(o,{...o.p,lam:3.3},'試験');K.saveTeam();const N=new Kiroku(path.join(home,'auto'),{now:S.now});assert.equal(N.brain.checks.length,1);assert.equal(N.brain.checks[0].n,0);assert.equal(N.summary('2026-12-25').posts[0].state,'確かめ中');
+});

@@ -229,7 +229,7 @@ const rules=()=>{const L=sys.kimari().map(r=>({...r,of:'競輪'}));try{for(const
 function morning(){const t=jst(),day=t.slice(0,10),h=+t.slice(11,13);if(h<7||h>=12||mat.told===day)return;
   try{const M=makeMatome(dayBefore(day));mat.told=day;mat.last=M||mat.last||null;writeAtomic(MATOME,JSON.stringify(mat));if(M){log(M.title+' '+M.text);if(fetcher.status().cfg?.notify!==false)defaultNotify(M.title,M.text)}}catch(e){log('昨日のまとめ：',e.message)}}
 setInterval(morning,+(process.env.KEIRIN_MATOME_MS||5*60e3)).unref();
-const summary=()=>({...sys.screen(),matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,rules:rules(),autoNow:auto?{n:auto.K.brain.done.length,rounds:auto.K.brain.rounds,changes:auto.K.brain.changes+auto.K.kai.changes}:null,fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
+const summary=()=>({...sys.screen(),matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,rules:rules(),fetch:fetcher.status(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
   // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている
   watch:COMMAND?{on:fs.existsSync(path.join(HOME,'mimawari')),can:fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler'))}:null}});
 

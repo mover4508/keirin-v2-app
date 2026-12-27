@@ -106,17 +106,43 @@ export function replay(p,steps){const m=fresh(p),losses=[];for(const s of steps)
 export const rng=seed=>{let a=seed>>>0;return ()=>{a=a+0x6D2B79F5>>>0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}};
 export const SEEDS=[START,{...START,lam:.4},{...START,lam:2.5},{...START,scale:.7},{...START,scale:1.4},{...START,wet:false},TSTART,{...TSTART,sc:1.3,tail:.2},{...TSTART,lam:3}];
 export const SEATS={着順:9,時間:3},TEAM=12,LOOP_FROM=10; // 並べる組の数、入れ替えを始めるレース数（試した回数の分だけ割り引くので、少ないうちから回してよい）
-export function mutate(p,r){
+// 外れの原因（core/gaiin.mjs）に近い案（6.43.0）：偶然とは言えないかたよりが見つかったら、試しの半分を、その原因に関わる変数から始める。原因が無ければ、前と同じ
+const NEAR={ハンデ0m:['前からのスタート'],いちばん重いハンデ:['前からのスタート'],試走がいちばん速い:['今日の試走の良さ'],試走が遅い半分:['今日の試走の良さ'],S級:['格付け','車の級'],B級:['格付け','車の級'],'内の車番（1〜3）':['内側'],'外の車番（7・8）':['内側'],近ごろ良い:['近ごろの着順','調子の上向き'],近ごろ悪い:['近ごろの着順','調子の上向き']};
+function near(p,r,causes){
+  const c=causes[Math.floor(r()*causes.length)],q={...START,...p,off:[...(p.off||[])]},L=(NEAR[c.name]||[]).map(n=>BASE.indexOf(n)).filter(j=>j>0);
+  if(c.kind==='種類'&&L.length&&r()<.6){const j=L[Math.floor(r()*L.length)];q.off=q.off.includes(j)?q.off.filter(x=>x!==j):[...q.off,j].sort((a,b)=>a-b);return q}
+  const k=(c.kind==='種類'?['scale','lam']:['scale','g2','g3'])[Math.floor(r()*(c.kind==='種類'?2:3))],[lo,hi]=RANGE[k];q[k]=+clamp(q[k]*Math.exp((r()-.5)*1.2),lo,hi).toPrecision(4);return q}
+export function mutate(p,r,causes=[]){
+  if(causes.length&&p.type!=='時間'&&r()<.5)return near(p,r,causes);
   if(p.type==='時間'){const q={...TSTART,...p},ks=Object.keys(TRANGE),k=ks[Math.floor(r()*ks.length)],[lo,hi]=TRANGE[k];q[k]=+clamp(q[k]*Math.exp((r()-.5)*1.4),lo,hi).toPrecision(4);return q}
   const q={...START,...p,off:[...(p.off||[])]},keys=Object.keys(RANGE),k=keys[Math.floor(r()*keys.length)],c=r();
   if(c<.1)q.wet=!q.wet;else if(c<.35){const j=1+Math.floor(r()*(B-1));q.off=q.off.includes(j)?q.off.filter(x=>x!==j):[...q.off,j].sort((a,b)=>a-b)}
   else{const [lo,hi]=RANGE[k];q[k]=k==='depth'?clamp(q.depth+(r()<.5?-1:1),lo,hi):+clamp(q[k]*Math.exp((r()-.5)*1.2),lo,hi).toPrecision(4)}
   return q}
+// 何を変えたかを、短い言葉で
+const SAY={scale:'初めの重みの強さ',lam:'初めの重みの信じ方',g2:'2着の決まり方',g3:'3着の決まり方',depth:'学ぶ着順の数',deep:'4着より後ろから学ぶ強さ',keep:'選手ごとの差の信じ方'},TSAY={sc:'タイムのばらつき',tail:'大きく遅れる人の割合',lam:'タイムの差の信じ方'};
+export function whatChanged(a,b){
+  const T=b.type==='時間',A={...(T?TSTART:START),...a},Z={...(T?TSTART:START),...b},n=v=>String(+(+v).toPrecision(3)),out=[];
+  for(const [k,name] of Object.entries(T?TSAY:SAY))if(A[k]!==Z[k])out.push(name+' '+n(A[k])+'→'+n(Z[k]));
+  if(!T){if(A.wet!==Z.wet)out.push('濡れた走路を'+(Z.wet?'分けて学ぶ':'分けずに学ぶ'));const x=A.off||[],y=Z.off||[];for(const j of y)if(!x.includes(j))out.push('「'+BASE[j]+'」を使わない');for(const j of x)if(!y.includes(j))out.push('「'+BASE[j]+'」を使う')}
+  return out.join('、')||'初めの値に戻す'}
+// 変えたことの点検（6.43.0。現状評価 → 改善 → 計画 → 実行）：入れ替えたあと、外した前の組にも同じレースを予想させ続け、新しい結果だけで比べる。
+//  外れ具合の差の合計が log20（20対1の確かさ）を超えたら、レース数を待たずに決める。前の方が良ければ、前の組に戻す。1レースごとに見ても、まちがって戻す見込みは20回に1回まで
+export const SURE=Math.log(20),POSTS=6;
+const idOf=p=>JSON.stringify(p);
 // 組を合わせた予想。よく当たっている組ほど重く使う（外れ具合の合計で決める）
 export class Brain{
-  constructor(params=SEEDS,pens=[]){this.team=params.map((p,i)=>({...fresh(p),pen:pens[i]||0,losses:[]}));this.done=[];this.steps=[];this.rounds=0;this.changes=0}
+  constructor(params=SEEDS,pens=[],posts=[]){this.team=params.map((p,i)=>({...fresh(p),pen:pens[i]||0,losses:[]}));
+    // 点検中のものは、前の組を初めから走らせ直して、入れ替えたあとの分だけを数え直す
+    this.posts=posts.map(x=>x.done?{...x}:{...x,q:0,n:0,old:{...fresh(x.from),pen:x.pen||0,losses:[]}});this.done=[];this.steps=[];this.rounds=0;this.changes=0}
   // 終わったレースを、記録の順に足す。d.at(keep)＝その寄せ方での数の表
-  step(s){for(const m of this.team){const l=walk(m,s);if(l!=null)m.losses.push(l)}this.steps.push(s)}
+  step(s){const got=new Map();for(const m of this.team){const l=walk(m,s);if(l!=null){m.losses.push(l);got.set(m,l)}}this.steps.push(s);this.check(s,got)}
+  check(s,got){for(const x of this.posts){if(x.done)continue;const l=walk(x.old,s);if(l==null)continue;x.old.losses.push(l);if(x.old.losses.length<=x.since)continue;
+    const now=this.team.find(m=>idOf(m.p)===idOf(x.to)),end=state=>{x.done=true;x.state=state;delete x.old};if(!now){end('入れ替わり済み');continue}
+    x.n++;x.q+=got.get(now)-l;if(x.q>SURE){this.team[this.team.indexOf(now)]=x.old;this.changes++;end('悪い')}else if(x.q<-SURE)end('良い')}}
+  // 新しい入れ替えを点検に加える。点検中は新しい方から POSTS 件まで（計算が重くならないように）
+  watch(old,p,text){this.posts.push({since:this.done.length,text,from:old.p,to:p,pen:old.pen,q:0,n:0,done:false,old});const W=this.posts.filter(x=>!x.done);if(W.length>POSTS)this.posts.splice(this.posts.indexOf(W[0]),1);const D=this.posts.filter(x=>x.done);if(D.length>2*POSTS)this.posts.splice(this.posts.indexOf(D[0]),1)}
+  get checks(){return this.posts.map(({old,...x})=>x)}
   add(d){this.step({d});this.done.push(d)}
   more(d,finish){this.step({d,more:finish})}
   // pen＝割引：何回も試すと、たまたま良く見える組が混じる。試した回数の分だけ、評価を割り引く（6.28.0）
@@ -124,17 +150,17 @@ export class Brain{
   predict(d){const W=this.weights(),P=new Map();let t=0;this.team.forEach((m,i)=>{if(!fits(m.p,d))return;t+=W[i];for(const [k,p] of probs(m,d))P.set(k,(P.get(k)||0)+W[i]*p)});for(const [k,p] of P)P.set(k,p/t);return [...P].map(([k,p])=>({k,p})).sort((a,b)=>b.p-a.p)}
   // メタループ1回：いまの組を少し変えたものを、全部の記録で試す。前の2/3と、使っていない後ろの1/3の両方で、いちばん弱い組より良ければ入れ替える。
   // 記録が増えると1回が長くなるので、少しずつ進められる形（*trial）にしておく。サーバーでは合間にほかの仕事をはさむ（index.mjs）
-  *trial(){
+  *trial(causes=[]){
     if(this.done.length<LOOP_FROM)return null;
     const r=rng(this.done.length*7919+this.rounds*104729+13);this.rounds++;
-    const base=this.team[Math.floor(r()*this.team.length)].p,p=mutate(base,r);if(this.team.some(m=>JSON.stringify(m.p)===JSON.stringify(p)))return null;
+    const base=this.team[Math.floor(r()*this.team.length)].p,p=mutate(base,r,causes);if(this.team.some(m=>JSON.stringify(m.p)===JSON.stringify(p)))return null;
     const m=fresh(p),losses=[];for(let i=0;i<this.steps.length;i++){const l=walk(m,this.steps[i]);if(l!=null)losses.push(l);if(i%20===19)yield}
     m.losses=losses;m.pen=Math.log(1+this.rounds);const N=losses.length,cut=Math.floor(N*2/3),sum=(a,x,y)=>a.slice(x,y).reduce((s,v)=>s+v,0);
     // 入れ替えは、同じ作り方どうしで。少ない結果で片方の作り方を全部捨てないように、席を分けておく（使う重さは、当たり方で決まる）
     const kind=q=>q.type||'着順',peers=this.team.filter(q=>kind(q.p)===kind(p)),worst=peers.reduce((a,b)=>b.loss+b.pen>a.loss+a.pen?b:a),good=m.loss+m.pen<worst.loss+worst.pen&&sum(losses,0,cut)<sum(worst.losses,0,cut)&&sum(losses,cut)<sum(worst.losses,cut);
-    if(!good)return null;if(peers.length<SEATS[kind(p)])this.team.push(m);else this.team[this.team.indexOf(worst)]=m;this.changes++;return m;
+    if(!good)return null;if(peers.length<SEATS[kind(p)])this.team.push(m);else{this.team[this.team.indexOf(worst)]=m;this.watch(worst,p,whatChanged(base,p))}this.changes++;return m;
   }
-  loop(){const g=this.trial();for(;;){const x=g.next();if(x.done)return x.value}}
+  loop(causes){const g=this.trial(causes);for(;;){const x=g.next();if(x.done)return x.value}}
   get params(){return this.team.map(m=>m.p)}
   get pens(){return this.team.map(m=>+m.pen.toFixed(3))}
   // どの項目を重く見ているか（いちばん当たっている組）
@@ -163,20 +189,28 @@ export function chigai(rows,n=60){
   // 少なく見積もって基準を甘くしないように、出てきた通り数の3倍で数え止める
   return 3*Z.length/(1+(Z.length-1)*q/c);
 }
+const buyChanged=(a,b)=>[a.ana!==b.ana&&'穴とみなす境目 約'+Math.round(a.ana)+'→'+Math.round(b.ana)+'回に1回',a.addMin!==b.addMin&&'2点目からの条件 '+(100*a.addMin).toFixed(1)+'→'+(100*b.addMin).toFixed(1)+'％',a.cap!==b.cap&&'点数の上限 '+a.cap+'→'+b.cap+'点'].filter(Boolean).join('、');
 export class Kaikata{
-  constructor(b,o={}){this.b={...BUY,...(b||{})};this.rounds=o.rounds||0;this.changes=o.changes||0}
+  constructor(b,o={}){this.b={...BUY,...(b||{})};this.rounds=o.rounds||0;this.changes=o.changes||0;this.posts=(o.posts||[]).map(x=>({...x}))}
   // 入れ替えに要る、差のはっきり度
   need(rows){if(this._k?.n!==rows.length)this._k={n:rows.length,v:chigai(rows)};return Math.sqrt(2*Math.log(1+Math.min(this.rounds,this._k.v)))}
   static run(b,rows){return rows.map(r=>{const L=picks(r.P,b);return {L,s:100*L.length,g:L.some(x=>x.k===r.k)?r.pay:0}})}
+  // 2つの決め方を同じレースで比べる：回収率・差のはっきり度（z＞0なら C が良い）・入れ替えで変わる買い目が、もともと当たる見込みは何回分か
+  static compare(A,C){const N=A.length,roi=L=>{const s=L.reduce((a,x)=>a+x.s,0);return s?L.reduce((a,x)=>a+x.g,0)/s:0},ra=roi(A),rc=roi(C);let hope=0;A.forEach((x,i)=>{const a=new Set(x.L.map(t=>t.k)),b=new Set(C[i].L.map(t=>t.k));for(const t of x.L)if(!b.has(t.k))hope+=t.p;for(const t of C[i].L)if(!a.has(t.k))hope+=t.p});
+    const sa=mean(A.map(x=>x.s)),sc=mean(C.map(x=>x.s)),R=(ra+rc)/2,z=A.map((x,i)=>(C[i].g-R*C[i].s)/sc-(x.g-R*x.s)/sa),m=mean(z),se=Math.sqrt(mean(z.map(x=>(x-m)**2))/N);return {ra,rc,hope,z:se>0?m/se:0}}
+  // 変えたことの点検（6.43.0）：入れ替えたあとの新しいレースだけで、前の決め方と比べる。はっきり悪ければ、前の決め方に戻す
+  check(rows){const x=this.posts.at(-1);if(!x||x.done)return null;if(JSON.stringify(x.to)!==JSON.stringify(this.b)){x.done=true;x.state='入れ替わり済み';return null}
+    const R=rows.slice(x.since);x.n=R.length;if(x.n<2)return null;const v=Kaikata.compare(Kaikata.run(x.from,R),Kaikata.run(x.to,R));if(v.hope<3||Math.abs(v.z)<2)return null;
+    x.done=true;x.state=v.z>0?'良い':'悪い';if(v.z<0){this.b=x.from;this.changes++}return x}
   loop(rows){
-    const N=rows.length;if(N<LOOP_FROM)return null;const r=rng(N*6151+this.rounds*92821+7),keys=Object.keys(BUYR),c={...this.b};this.rounds++;
+    this.check(rows);const N=rows.length;if(N<LOOP_FROM)return null;const r=rng(N*6151+this.rounds*92821+7),keys=Object.keys(BUYR),c={...this.b};this.rounds++;
     for(let i=0,n=1+Math.floor(r()*2);i<n;i++){const k=keys[Math.floor(r()*keys.length)],[lo,hi]=BUYR[k];c[k]=k==='cap'?1+Math.floor(r()*3):+(r()<.35?lo*(hi/lo)**r():clamp(c[k]*Math.exp((r()-.5)*.8),lo,hi)).toPrecision(3)} // ときどき、遠くの値も試す
     const A=Kaikata.run(this.b,rows),C=Kaikata.run(c,rows),roi=L=>{const s=L.reduce((a,x)=>a+x.s,0);return s?L.reduce((a,x)=>a+x.g,0)/s:0},ra=roi(A),rc=roi(C);if(!(rc>ra))return null;
     // 入れ替えで変わる買い目が、もともと当たる見込みは何回分か。3回分に足りなければ、当たりが無くても「だめ」とは言えない
     let hope=0;A.forEach((x,i)=>{const a=new Set(x.L.map(t=>t.k)),b=new Set(C[i].L.map(t=>t.k));for(const t of x.L)if(!b.has(t.k))hope+=t.p;for(const t of C[i].L)if(!a.has(t.k))hope+=t.p});if(hope<3)return null;
     const sa=mean(A.map(x=>x.s)),sc=mean(C.map(x=>x.s)),z=A.map((x,i)=>(C[i].g-rc*C[i].s)/sc-(x.g-ra*x.s)/sa),se=Math.sqrt(mean(z.map(x=>x*x))/N),cut=Math.floor(N/2);
     if(!(se>0)||(rc-ra)/se<Math.max(1.6,this.need(rows))||roi(C.slice(0,cut))<roi(A.slice(0,cut))||roi(C.slice(cut))<roi(A.slice(cut)))return null;
-    this.b=c;this.changes++;return {b:c,from:ra,to:rc};
+    this.posts=[...this.posts,{since:N,text:buyChanged(this.b,c),from:this.b,to:c,n:0,done:false}].slice(-POSTS);this.b=c;this.changes++;return {b:c,from:ra,to:rc};
   }
 }
 // 予想の力：来た組につけていた見込みが、でたらめ（どの組も同じ）の何倍だったか（平均）。1倍なら、でたらめと同じ
