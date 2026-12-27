@@ -19,6 +19,7 @@ export const policyDefaults=Object.freeze({
   ownAna:12,       // 穴とみなす境目：予想で、約何回に1回より来にくい組か（12＝払戻の目安が約9倍）。穴専用なので10回に1回より来やすい組へは広げない
   ownBig:60,       // 大穴とみなす境目：約何回に1回より来にくい組か（払戻の目安が約45倍）
   ownAdd:.055,     // 2点目からの条件：来る見込みがこの割合以上の穴だけを足す
+  ownPay:700,      // 買う組から外す、払戻の見込みの下の限り（円。過去の結果の払戻から学ぶ。harai.mjs、6.47.0）。0＝外さない
   bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
   tau:1,           // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
   bandBasis:'市場', // 3等分に使う確率：「市場」（オッズ）か「予想」（実際の結果で補正された確率）。並び順はどちらも人気順
@@ -239,8 +240,10 @@ export const ownAre=(q,pol)=>{const line=1/(pol.ownAna??policyDefaults.ownAna);l
 export const ownCuts=(pol,rate=.75)=>{const ana=100*rate*(pol.ownAna??policyDefaults.ownAna);return {ana,big:100*rate*(pol.ownBig??policyDefaults.ownBig),cuts:[ana/2,ana]}};
 export const ownType=(are,hist,field,pol,min)=>hist.length>=min?classify(are,hist,field,null,pol.typeQ,min,pol.typeWin||0):null;
 function decideOwn(ctx,q,pol){
-  const line=1/pol.ownAna,all=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),list=all.filter(i=>q[i]<=line),L=list.length?list:all.slice(-1),pick=L.slice(0,Math.max(1,toPts(pol.ptsCap,3))).filter((i,j)=>j===0||q[i]>=pol.ownAdd),P=pick.reduce((s,i)=>s+q[i],0);
-  return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:q[i]})),P,edge:1,skip:false,expected:Math.round(pick.reduce((s,i)=>s+100*q[i]*ctx.odds[i],0)),stake:100*pick.length,candidates:L.length,drift:null,band:'荒れ',mode:'予想だけ',rank:'来やすい',add:pol.ownAdd};
+  const line=1/pol.ownAna,all=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),own=all.filter(i=>q[i]<=line),
+    // 予想では穴でも、来たら安くなりそうな組は外す（6.47.0）。全部が外れるときは、外さない（見送らないため）
+    dear=ctx.yen&&pol.ownPay>0?own.filter(i=>ctx.yen[i]>=pol.ownPay):own,list=dear.length?dear:own,L=list.length?list:all.slice(-1),pick=L.slice(0,Math.max(1,toPts(pol.ptsCap,3))).filter((i,j)=>j===0||q[i]>=pol.ownAdd),P=pick.reduce((s,i)=>s+q[i],0);
+  return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:q[i],...(ctx.yen?{yen:Math.round(ctx.yen[i])}:{})})),P,cut:own.length-list.length,edge:1,skip:false,expected:Math.round(pick.reduce((s,i)=>s+100*q[i]*ctx.odds[i],0)),stake:100*pick.length,candidates:L.length,drift:null,band:'荒れ',mode:'予想だけ',rank:'来やすい',add:pol.ownAdd};
 }
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   if(freeOf(pol))return decideOwn(ctx,q,pol);

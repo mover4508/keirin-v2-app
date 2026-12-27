@@ -8,6 +8,9 @@ import {System,emptyState,hasCombo} from '../core/system.mjs';
 import {predict,replay} from '../core/brain.mjs';
 import {decide,withPolicyDefaults,ownAre,ownCuts,MODE,OWN_ANA_MIN,policyDefaults} from '../core/policy.mjs';
 import {policyMoves} from '../core/moves.mjs';
+import {Harai} from '../core/harai.mjs';
+import {comboSet} from '../core/combos.mjs';
+import {rng} from '../core/explore.mjs';
 import {roundSteps,evalIds,scanKey} from '../core/loop.mjs';
 import {makeSite} from './site.mjs';
 import {createFetcher} from '../fetcher.mjs';
@@ -88,4 +91,25 @@ test('計画と実績のはっきりした差は、次の案えらびに使う�
     x.outcome=p=>{const c=['ownAdd','ownAna','ptsCap'].filter(k=>JSON.stringify(p[k])!==JSON.stringify(x.pol[k])).length,d=['typeQ','typeWin','minN'].filter(k=>JSON.stringify(p[k])!==JSON.stringify(x.pol[k])).length;if(c+d){all+=c+d;near+=c}return o(p)};
     const W=x.state.loop;W.trials=[];for(let i=0;i<120;i++){W.wander={n:i+1,by:{}};if((i+2)%40===0)continue;x.exploreOnce()}return near/all};
   s.state.loop.scan.policy.cause=undefined;const a=share(s),b=share(t);assert.ok(a>b+.1,'近い変数を選んだ割合 '+a.toFixed(2)+'／差が無いとき '+b.toFixed(2));
+});
+
+// ── 6.47.0：来ても安くなりそうな組を、過去の結果の払戻だけから見分けて外す
+test('払戻の見込み：結果の払戻だけから学ぶ。みんなも買う組が安いことに気づく。オッズを変えても値は同じ。写しからの続きも同じ',()=>{
+  const {combos,keys}=comboSet([1,2,3,4,5,6,7]),q=Float64Array.from(keys,()=>1/35),H=new Harai(),r=rng(5);let last=null;
+  // 来る見込みは同じでも、印のある人が1人いるごとに払戻が4割ずつ安くなる世界
+  const race=()=>({race:{riders:[1,2,3,4,5,6,7].map(n=>({n,score:80+5*r(),mark:r()<.45?1:0,line:n,lineSize:1}))},combos});
+  const cheap=(c,x)=>x.filter(n=>c.race.riders[n-1].mark===1).length,fresh=race();assert.ok(H.yen({...fresh},q).every(v=>Math.abs(v-75*35)<1),'学ぶ前は、予想どおりに売れたときの目安');
+  for(let i=0;i<400;i++){const c=race();H.yen(c,q);const y=Math.floor(35*r());H.learn(c,y,Math.max(100,2600*.6**cheap(c,combos[y])*Math.exp(.3*(r()-.5))))}
+  let a=[],b=[];for(let i=0;i<40;i++){const c=race(),v=H.yen(c,q);combos.forEach((x,k)=>{const z=cheap(c,x);if(z===3)a.push(v[k]);if(z===0)b.push(v[k])});last=c}const m=x=>x.reduce((p,q)=>p+q,0)/x.length;assert.ok(m(a)<.6*m(b),Math.round(m(a))+'円と'+Math.round(m(b))+'円');
+  const C=H.copy(),v0=[...H.yen({...last},q)];C.learn((C.yen(last,q),last),3,9000);assert.deepEqual([...H.yen({...last},q)],v0,'写しで学んでも、元は変わらない');assert.notDeepEqual([...C.yen({...last},q)],v0);
+  const n=H.n;H.yen(last,q);H.learn(last,3,50);H.learn({},3,900);assert.equal(H.n,n,'読めない払戻では学ばない');
+});
+test('買う組：安くなりそうな組を外し、次に来やすい穴に替える。全部が外れるときは外さない（見送らない）。学習のループが、外さない形も試す',()=>{
+  const keys=['1-2-3','1-2-4','1-2-5','1-3-4','2-3-4','3-4-5'],q=[.5,.2,.08,.07,.06,.004],pol=withPolicyDefaults({}),d=(yen,ch={})=>decide({keys,odds:q.map(p=>.75/p),yen},q,'荒れ',{...pol,...ch});
+  assert.equal(pol.ownPay,700);const a=d([200,500,600,1500,900,9000]);assert.deepEqual([a.tickets.map(t=>t.k),a.cut],[['1-3-4','2-3-4'],1]);assert.equal(a.tickets[0].yen,1500);assert.deepEqual(d([200,500,600,1500,900,9000],{ownPay:0}).tickets.map(t=>t.k),['1-2-5','1-3-4','2-3-4']);
+  const none=d([200,300,300,300,300,300]);assert.equal(none.cut,0);assert.equal(none.tickets.length,3);
+  const M=policyMoves(pol).filter(m=>m.id.startsWith('ownPay'));assert.deepEqual(M.map(m=>m.value.ownPay).sort((a,b)=>a-b),[0,560,875]);assert.deepEqual(policyMoves({...pol,ownPay:0}).filter(m=>m.id.startsWith('ownPay')).map(m=>m.value.ownPay),[700]);
+  // 通し：本番と試算が同じ答え。変えたことの点検に載る（競輪もオートも）
+  const s=made(220,{seed:33}),o=s.outcome(s.pol),D=s.brain.derived;let cut=0;for(const [id,x] of o){const c=D.get(id).decision;assert.equal(x.tk,c.tickets.map(t=>t.k).join(' '));cut+=c.cut||0;for(const t of c.tickets)assert.ok(t.yen>=700||!c.cut,'外した後に残るのは、700円以上')}
+  assert.ok(cut>0,'外した組がある');assert.ok(s.brain.harai.n>=200);const again=new System({...s.state,loop:undefined},{now:()=>T0});assert.ok(again.state.loop.post.some(p=>p.byVersion==='6.47.0'&&p.prev.ownPay===0&&!p.done));assert.match(again.postChecks()[0].short,/安くなりそうな組/);
 });

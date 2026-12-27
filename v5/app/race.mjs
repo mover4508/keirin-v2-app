@@ -84,6 +84,7 @@ function moreOf(box,v){
   if(v.noOdds&&v.type==='荒れ'){
     if(v.are!=null&&v.bounds)more.push('穴の組のどれかが来る見込みは'+p(v.are)+'。これまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。');
     if(v.tickets.length)more.push('オッズは見ずに、予想だけで選んでいます。どれか当たる見込み '+pct(v.pAny)+'。'+(v.stars?'自信度 ★'+v.stars+'（5がいちばん当たりやすい）。':''));
+    if(v.cut)more.push('来ても安くなりそうな'+v.cut+'組は、外しました（過去の結果の払戻から見た見込み）。');
     more.push('「当たると」の金額は、予想どおりに売れた場合の目安です。本当の払戻は、結果が出るまで分かりません。')}
   else if(v.source==='v5'&&v.type==='荒れ'){
     if(v.by==='穴の狙いやすさ'&&v.byValue!=null&&v.bounds)more.push('穴の「狙いやすさ」（買う組の見込みと来やすさを合わせた点数）は'+v.byValue.toFixed(2)+'。これまでのレースを並べた上位（'+v.bounds[1].toFixed(2)+'以上）に入るので、買うレースに選びました。');

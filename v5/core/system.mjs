@@ -26,7 +26,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.46.0';
+export const VERSION='6.47.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -100,7 +100,9 @@ export const stepsFor=n=>{const out=new Set();for(let s=20;s<=n;s*=5){const k=Ma
 const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data:ev.data}));
 
 // 版の更新で変えた既定（後検証に登録する）
-const DEFAULT_CHANGES=[{id:'6.40.0',key:'aimNao',prev:false,short:'買うレースの選び方：見込みの甘さを、結果から学んで直す',
+const DEFAULT_CHANGES=[{id:'6.47.0',both:true,key:'ownPay',prev:0,short:'買う組：来ても安くなりそうな組（約700円より安い）を外す',
+  change:'買う組の選び方の既定の変更（Ver.6.47.0）：予想では穴でも、過去の結果の払戻から見て約700円より安くなりそうな組を外す（利用者の指示「すべて採用」）。競輪の95レースの再現で、900円より安い当たり10→6・当たり24→20・運を除いた見込み77.1→76.9円'},
+  {id:'6.40.0',key:'aimNao',prev:false,short:'買うレースの選び方：見込みの甘さを、結果から学んで直す',
   change:'見込みの直しの既定の変更（Ver.6.40.0）：買う時の見込みの甘さ（票が少ないレースほど甘い）を、締切後のオッズから学んで直してから、買うレースを選ぶ'},
   {id:'6.36.0',key:'typeBasis',prev:'荒れの見込み',short:'買うレースの選び方：荒れそうか → 荒れそうで、穴の見込みも良いか',
   change:'区分の決め方の既定の変更（Ver.6.36.0）：荒れの見込みだけ→穴の狙いやすさ（買う組の見込み×来る見込み。荒れそうにない下2割のレースは外す）'},
@@ -262,7 +264,7 @@ export class System{
   // 買い方の見比べ（6.24.0。帯の中の選び方の見比べ（6.17.0）と入れ替えた）：今の買い方と、6.23.0までの買い方（約14倍以上を、割安な順に2点）を、荒れのレース全部に当てはめて比べる。
   //  hit・back：実際の結果。exp・p：締切後のオッズから出した、運を除いた戻りと当たり（yard.mjs。ny レース）
   buyCompare(){
-    const D0=withPolicyDefaults(sportOf(this)?.pol),first=Object.fromEntries(['ownAna','ownAdd','ptsCap','typeQ','typeWin'].map(k=>[k,D0[k]]));if(this.pol.noOdds&&canonical({...this.pol,...first})===canonical(this.pol))return null;
+    const D0=withPolicyDefaults(sportOf(this)?.pol),first=Object.fromEntries(['ownAna','ownAdd','ownPay','ptsCap','typeQ','typeWin'].map(k=>[k,D0[k]]));if(this.pol.noOdds&&canonical({...this.pol,...first})===canonical(this.pol))return null;
     const key=this.gen+'|'+this.closed.length;if(this._buys?.key===key)return this._buys.v;
     const Y=this.yard,rows=[['今の買い方',{}],this.pol.noOdds?['初めの買い方',first]:['前の買い方',{valueMix:0,addMin:.05}]].map(([name,ch])=>{const t={name,n:0,hit:0,stake:0,back:0,miss:0,ny:0,p:0,exp:0,ys:0};let run=0;
       for(const [id,x] of this.outcome({...this.pol,...ch})){if(!x.stake)continue;t.n++;t.stake+=x.stake;t.back+=x.profit+x.stake;if(x.hit){t.hit++;run=0}else t.miss=Math.max(t.miss,++run);if(Y.real&&Y.has(id)){const y=Y.value(id,x.tk.split(' '));t.ny++;t.p+=y.p;t.exp+=y.ev;t.ys+=x.stake}}return t});
@@ -459,7 +461,12 @@ export class System{
       if(this.state.events.length&&canonical(this.cfg)===canonical(withDefaults(defaults))){const first=this.state.events.find(e=>(e.type==='predict'||e.type==='update')&&verGE(e.data?.race?.frozen?.version,MODEL_CHANGE.id));
         L.post=(L.post||[]).concat({kind:'model',prev:withDefaults(MODEL_CHANGE.prev),value:structuredClone(this.cfg),change:MODEL_CHANGE.change,since:first?first.seq-1:this.state.events.length,done:false,byVersion:MODEL_CHANGE.id}).slice(-50);
         L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,text:MODEL_CHANGE.change+'。変えた後の新しい結果で前の混ぜ方と比べます（後検証）'}).slice(-50)}}
-    for(const c of [...DEFAULT_CHANGES].reverse()){
+    this.watchChanges();
+  }
+  // 変えた既定を「変えたことの点検」に載せる：変えた後の新しい結果で、前の値と比べる
+  watchChanges(only=()=>true){
+    const L=this.state.loop,done=L.applied;
+    for(const c of [...DEFAULT_CHANGES].filter(only).reverse()){
       if(done.includes(c.id))continue;done.push(c.id);
       // 同じ変数を後の版でまた変えたときは、古い方は後検証に登録しない（6.10.0。新しい方の後検証の比べる相手を消さないため）
       if(DEFAULT_CHANGES.some(x=>x.key===c.key&&x.id!==c.id&&verGE(x.id,c.id)))continue;
@@ -756,7 +763,7 @@ export class System{
     return {
       観察:race.riders.length+'車の出走表'+(f.noOdds?'（オッズは見ない）':'・全'+race.odds.length+'組のオッズ')+(f.votes!=null?'（票数'+f.votes.toLocaleString('ja-JP')+'票）':'')+(before!=null?'・締切'+before+'分前'+(c.basis==='推定'?'（推定）':c.basis==='前日'?'（前日の時刻から推定）':''):'')+(this.sport?'・走路 '+(race.track||'不明'):'・天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+w.source+'）':'不明'))+'・学習済み'+f.learned+'R',
       状況判断:(f.noOdds?(f.by==='混戦度'?'まだ記録が少ないので、予想の散らばりで見る':'穴の組のどれかが来る見込み'+Math.round(100*f.are)+'%（境目 '+Math.round(100*f.bounds[1])+'%以上、'+f.basis+'）')+' → '+(f.type==='荒れ'?'「荒れ」と見て買う':'買わない'):f.by==='穴の狙いやすさ'?'穴の狙いやすさ（買う組の見込みと来やすさ）'+f.value.toFixed(2)+(f.are!=null?'・荒れる見込み'+Math.round(100*f.are)+'%':'')+' → '+(f.type==='荒れ'?'「荒れ」と見て買う':'買わない')+'（境目 '+f.bounds[1].toFixed(2)+'以上、'+f.basis+'）':f.by==='荒れの見込み'?'荒れの見込み（結果が荒れ寄りになる確率）'+Math.round(100*f.value)+'% → '+(f.type==='荒れ'?'「荒れ」と見る':'荒れないと見る')+'（境目 '+Math.round(100*f.bounds[1])+'%以上、'+f.basis+'）':f.by==='1番人気の配当'?'1番人気の配当'+yenOf(f.value)+' → 区分「'+f.type+'」（境目 '+f.bounds.map(yenOf).join('・')+'、'+f.basis+'）':(f.by==='荒れ具合'?'結果の荒れ具合の見込み'+f.value.toFixed(3):'混戦度'+f.h.toFixed(3))+' → 区分「'+f.type+'」（境目 '+f.bounds.map(x=>x.toFixed(3)).join('〜')+'、'+f.basis+'）')+(f.drift!=null&&f.drift<1?'。締切までにオッズが'+f.drift.toFixed(2)+'倍まで下がる見込み（これまでの結果から）':''),
-      意思決定:f.outOfScope?'荒れそうなレースではないので、買わない（予想は記録して学習に使う）':f.noOdds?'穴の組'+f.candidates+'組から、来やすい順に'+f.tickets.length+'点（2点目からは、来る見込み'+Math.round(1000*f.add)/10+'％以上だけ）。どれか当たる見込み'+Math.round(100*f.pAny)+'%':'穴・大穴の組'+f.candidates+'組から → '+((f.rank==='割安'?'締切のオッズの見込みで、100円あたりの見込みが高い順に':f.mode==='帯'?'予想が市場の'+f.tau+'倍以上の組を':(f.rank==='両方'?'来やすくて払戻も割安な順に':'来やすい順に')+(f.add?'、2点目からは来る見込み'+Math.round(1000*f.add)/10+'％以上だけ。見込みの良い大穴があれば1点。計':''))+f.tickets.length+'点'+(f.ev!=null?'（100円あたりの見込み'+Math.round(100*f.ev)+'円・自信度★'+f.stars+'）':''))+(f.drift!=null&&f.drift<1?'。取りガミ防止：オッズが'+f.drift.toFixed(2)+'倍まで下がっても、払戻が投資を上回る組だけ':''),
+      意思決定:f.outOfScope?'荒れそうなレースではないので、買わない（予想は記録して学習に使う）':f.noOdds?'穴の組'+(f.candidates+(f.cut||0))+'組'+(f.cut?'のうち、来ても安くなりそうな'+f.cut+'組を外して':'から')+'、来やすい順に'+f.tickets.length+'点（2点目からは、来る見込み'+Math.round(1000*f.add)/10+'％以上だけ）。どれか当たる見込み'+Math.round(100*f.pAny)+'%':'穴・大穴の組'+f.candidates+'組から → '+((f.rank==='割安'?'締切のオッズの見込みで、100円あたりの見込みが高い順に':f.mode==='帯'?'予想が市場の'+f.tau+'倍以上の組を':(f.rank==='両方'?'来やすくて払戻も割安な順に':'来やすい順に')+(f.add?'、2点目からは来る見込み'+Math.round(1000*f.add)/10+'％以上だけ。見込みの良い大穴があれば1点。計':''))+f.tickets.length+'点'+(f.ev!=null?'（100円あたりの見込み'+Math.round(100*f.ev)+'円・自信度★'+f.stars+'）':''))+(f.drift!=null&&f.drift<1?'。取りガミ防止：オッズが'+f.drift.toFixed(2)+'倍まで下がっても、払戻が投資を上回る組だけ':''),
       実行:hm(this.now())+'に記録・投資'+f.stake+'円。'+(f.noOdds?'締切の前に欠車などを確かめて決め直し':'締切の直前に貼り直すと最新のオッズで予想し直し')+'、結果が出たら勝因・敗因を学習'
     };
   }
@@ -772,7 +779,7 @@ export class System{
     const {hit,back}=payOf(res,tickets);
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade,div:r.div,field:r.riders.length,source:r.source,
       close:this.closeOf(r)?.at||null,closeBasis:this.closeOf(r)?.basis||null,at:r.at,weather:r.weather,votes:d?.votes??null,
-      type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,band:f?.band??null,mode:f?.mode||null,add:f?.add??null,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
+      type:f?.type||r.v4?.type||d?.type,stars:f?.stars??null,starBasis:f?.stars?(f.starBasis||'有利さ'):null,starValue:f?.starValue??f?.edge??null,P:f?.P??null,band:f?.band??null,mode:f?.mode||null,add:f?.add??null,cut:f?.cut||0,buyProb:f?.buyProb||null,edge:f?.edge??null,tickets,ooda:f?.ooda||null,
       top:f?.top?.slice(0,5)||d?.top?.slice(0,5)||[],lead:f?.lead?.map(x=>({name:engineName(x.id,f.version,this.sport),w:x.w}))||[],
       version:f?.version||null,outOfScope:!!f?.outOfScope,
       status:!res?'結果待ち':paid(r)?(!tickets.length?(f?.outOfScope?'購入なし':'見送り'):hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
@@ -891,7 +898,7 @@ export class System{
     // 予想だけで決めるとき（6.44.0）：オッズに関わる変数は使っていないので出さない
     const use=/^(1点の金額|1レースの点数の上限|予想に使う|学習の控えめさ|統計の模型|メタループ|エンジン|\d+エンジン|学習者の分け方|外れの原因|休まずに探す|まず使ってみる|変数ごとの動かす幅|採用の|判定|確かめ|調べ|待てる|まとめ案|物差し|ループ)/;
     return [list[0],{name:'買うレース',value:'穴の組のどれかが来る見込みが、同じ車立てのこれまでのレースの上位'+Math.round(100*(1-P.typeQ[1]))+'％に入るレース'+(P.typeWin?'（直近'+P.typeWin+'レースと比べる）':''),how:L},
-      {name:'穴とみなす境目',value:'予想で、約'+f(P.ownAna)+'回に1回より来にくい組（'+OWN_ANA_MIN+'回に1回より来やすい組へは広げない＝穴専用）',how:L},{name:'2点目からの条件',value:'来る見込みが'+Math.round(1000*P.ownAdd)/10+'％以上の穴だけを足す',how:L},{name:'オッズ',value:'予想にも、買うレースと組にも使わない。結果が出たあとの採点にだけ使う',how:'利用者が決める（学習のループは動かさない）'},
+      {name:'穴とみなす境目',value:'予想で、約'+f(P.ownAna)+'回に1回より来にくい組（'+OWN_ANA_MIN+'回に1回より来やすい組へは広げない＝穴専用）',how:L},{name:'安くなりそうな組を外す境目',value:P.ownPay>0?'払戻の見込みが約'+Math.round(P.ownPay)+'円より安い組は買わない（見込みは、過去の結果の払戻から学ぶ。オッズは使わない）':'外さない',how:L},{name:'2点目からの条件',value:'来る見込みが'+Math.round(1000*P.ownAdd)/10+'％以上の穴だけを足す',how:L},{name:'オッズ',value:'予想にも、買うレースと組にも使わない。結果が出たあとの採点にだけ使う',how:'利用者が決める（学習のループは動かさない）'},
       ...list.slice(1).filter(x=>use.test(x.name)).map(x=>x.name.startsWith('1レースの点数')?{...x,value:P.ptsCap+'点（1〜'+P.ptsCap+'点。来やすい穴の数で変わる）'}:x)];
   }
   // PDCAの評価に使う、確定したVer.5の予想ごとの計画と実績

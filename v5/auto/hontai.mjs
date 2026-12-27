@@ -37,8 +37,8 @@ export class AutoSystem extends System{
   yardCheck(){return null}
   // 検証用の並行記録は使わないので、記録に残さない（控えを軽くする）
   trim({vt,...f}){return f}
-  // 版の更新で変えた競輪の既定は、オートには関係が無い
-  defaultChanges(){this.state.loop.applied??=[]}
+  // 版の更新で変えた既定のうち、オートにも入るもの（both）だけを、変えたことの点検に載せる
+  defaultChanges(){this.state.loop.applied??=[];if(this.state.events.length)this.watchChanges(c=>c.both)}
   // 100円あたりの見込みは出せないので、当たりの数だけで比べる
   redo(){const {ev,...o}=super.redo();return o}
   async paste(){throw Error('オートは、貼り付けでは予想できません。自動取得を入れてください。')}
@@ -74,7 +74,7 @@ export class AutoSystem extends System{
     let n=past.length;
     for(const r of K.races.values()){const x=this.races.get(r.id);if(!x)continue;if(!x.result&&r.result&&r.result.state!=='待ち'){this.append('result',{id:r.id,result:resultOf(x,r.result,r.result.at)});n++}
       const f=finishOf(r.full);if(x.result&&f.length>(x.result.finish?.length||0)){this.append('fill',{id:r.id,source:SITE,finish:f});n++}}
-    if(n)this.rebuild();return n;
+    if(n)this.rebuild();this.defaultChanges();return n;
   }
   marketFree(){
     const L=[...this.races.values()].filter(r=>r.frozen),bad=L.filter(r=>r.odds?.length||r.tan||r.votes!=null);

@@ -44,7 +44,7 @@ export function keirinKinds(race){
 const LINE=/^(line|k\.(lineSize13|notNige14|jiriki16|prior16|prior17)|stat\.lam2)/,SHARP=/^(meta\.(sharp|stack|eta)|stat\.lamT|k\.capTop3)/,LOW=/^(smooth|k\.(floor|top3Floor10)|meta\.floor|stat\.lams)/,FORM=/^(stat\.(lams|depth)|smooth|meta\.eta)/;
 const HANDE=/^((use|beta|sharpen)\.(4|5|15|20|24)(?!\d)|stat\.off\.2$)/,SHISO=/^((use|beta|sharpen)\.(6|7|13|19|21)(?!\d)|stat\.(off\.10$|scale)|time\.)/,KAKU=/^((use|beta|sharpen)\.(11|23|25)(?!\d)|stat\.off\.(5|18)$)/,KURUMA=/^((use|sharpen)\.26(?!\d)|stat\.off\.3$)/,CHIKA=/^((use|beta|sharpen)\.(18|27|32)(?!\d)|stat\.off\.(6|15)$)/;
 // 計画と実績の差（system.mjs の aims）に近い、買い方の変数
-const DORE=/^(ownAdd|ownAna|ptsCap)/,DONO=/^(typeQ|typeWin|minN)/;
+const DORE=/^(ownAdd|ownAna|ownPay|ptsCap)/,DONO=/^(typeQ|typeWin|minN)/;
 export const RELATED={当たりが計画より少ない:DORE,穴の組が見込みより来ない:DONO,荒れるレースを見分けられていない:DONO,'得点1・2位':SHARP,得点の低い人:LOW,ラインの先頭:LINE,番手:LINE,三番手:LINE,単騎:/^(k\.solo14|line|stat\.lam2)/,いちばん強いライン:LINE,印のない人:LOW,近走が良い:FORM,近走が悪い:FORM,'25歳以下':LOW,'1番車':SHARP,一人違い:SHARP,二人以上違い:SHARP,荒れなかった:SHARP,当たり:SHARP,
   // オート（6.45.0）：番号は auto/enjin.mjs のエンジンと、統計の模型の項目
   ハンデ0m:HANDE,いちばん重いハンデ:HANDE,試走がいちばん速い:SHISO,試走が遅い半分:SHISO,S級:KAKU,B級:KAKU,'内の車番（1〜3）':KURUMA,'外の車番（7・8）':KURUMA,近ごろ良い:CHIKA,近ごろ悪い:CHIKA};
