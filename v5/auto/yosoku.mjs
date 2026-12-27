@@ -4,9 +4,9 @@
 //   学び方は競輪の統計の模型（core/stat.mjs）と同じベイズの逐次更新：初めの重みを持ち、結果の分だけ動かす。少ないレースでも大きく振れない。
 // ・変数のちがう予想を何組も並べ、当たっている組ほど重く使う（メタループ。組は、試して良かったものに入れ替わり続ける）。
 import {TSTART,TRANGE,freshTime,goals,trioTime,learnTime} from './jikan.mjs';
-export const BASE=['ゴール時間（試走）','ゴール時間（同じ走路の平均）','前からのスタート','内側','スタートの早さ','格付け','近ごろの着順','3着までに入る割合','その走路の2連対率','最高タイム','今日の試走の良さ','通算の勝率','年齢','休み','事故の少なさ','調子の上向き'];
-const PRIOR=[1,.15,.05,.04,.1,.15,.1,.1,.05,.05,0,.05,0,0,.03,.04];
-const LAM=[5,10,20,30,12,12,12,12,15,15,15,15,30,30,30,20]; // 初めの重みをどれだけ信じるか（大きいほど動きにくい）
+export const BASE=['ゴール時間（試走）','ゴール時間（同じ走路の平均）','前からのスタート','内側','スタートの早さ','格付け','近ごろの着順','3着までに入る割合','その走路の2連対率','最高タイム','今日の試走の良さ','通算の勝率','年齢','休み','事故の少なさ','調子の上向き','記者の予想印','調子の印','車の級','通算の3連対率','優勝戦に進んだ回数']; // 後ろの5つは6.41.0
+const PRIOR=[1,.15,.05,.04,.1,.15,.1,.1,.05,.05,0,.05,0,0,.03,.04,.1,0,0,0,0];
+const LAM=[5,10,20,30,12,12,12,12,15,15,15,15,30,30,30,20,12,20,25,15,20]; // 初めの重みをどれだけ信じるか（大きいほど動きにくい）
 const B=BASE.length,WET=[0,1,2,4,8,10],D=B+WET.length; // 濡れた走路（湿・斑）だけの、重みのずれ
 // 試走と本番の差（100mあたり秒）と、そのばらつき。12/26までの本物の過去走884走で測った初めの値。過去走がたまるほど、実際の値に近づく。
 // k＝個人差をどれだけ平均へ寄せるか（本人の走りのばらつき÷人と人の差のばらつき）。良と湿は約5走分。斑は、個人差がほとんど見えなかったので、ほぼ平均のまま
@@ -49,7 +49,9 @@ export function features(race,keep=START.keep){
     centered(R.map(r=>(r.hande||0)/10),-1,5),R.map(r=>-R.filter(x=>(x.hande||0)===(r.hande||0)&&x.n<r.n).length),
     zs(R.map(r=>r.d?.st??r.st),-1),zs(R.map(r=>{const g=gradeOf(r.rank);return g!=null?Math.log(8+g):null}),-1),zs(R.map(r=>r.d?.form),-1),zs(R.map(r=>r.top3)),zs(R.map(wetRate)),
     centered(R.map(r=>goal(r.best,r.hande)),-1,6),centered(R.map(r=>r.trial!=null&&r.d?.trialAve!=null?(r.trial-r.d.trialAve)/G.sd:null),-1,3),zs(R.map(r=>r.win1)),zs(R.map(r=>r.age),-1),
-    zs(R.map(r=>r.d?.rest!=null?Math.log(1+r.d.rest):null),-1),zs(R.map(r=>r.d?.acc),-1),zs(R.map(r=>r.d?.trend))];
+    zs(R.map(r=>r.d?.rest!=null?Math.log(1+r.d.rest):null),-1),zs(R.map(r=>r.d?.acc),-1),zs(R.map(r=>r.d?.trend)),
+    // 記者の予想印：良走路なら良の印、湿なら湿の印、斑なら両方の平均。無い方は、ある方で代える
+    zs(R.map(r=>{const [g,w]=r.mk||[];return kind==='良'?g??w:kind==='湿'?w??g:g!=null&&w!=null?(g+w)/2:g??w})),zs(R.map(r=>r.sc?.[kind]),-1),zs(R.map(r=>r.cl),-1),zs(R.map(r=>r.w3)),zs(R.map(r=>r.fi))];
   const wet=kind!=='良';return {n:R.map(r=>r.n),wet,X:R.map((_,i)=>[...base.map(c=>c[i]),...WET.map(j=>wet?base[j][i]:0)])};
 }
 // 1組の予想：重みの平均 mu と精度 P
@@ -144,15 +146,27 @@ export class Brain{
 // ── 買い目（6.28.0から、1レース目から出す）：オッズは見ない（6.30.0、利用者の指示）。
 //  穴＝自分の予想で「約14回に1回」より来にくい組（予想どおりなら、およそ10倍以上になる来にくさ）。その中で、来やすい順に1〜3点。2点目からは、来る見込み5％以上だけ。
 //  これらの数は変数。結果と払戻がたまると、回収率が上がる値へ自動で変わる（下の Kaikata）。固定は1点100円だけ
-export const BUY={ana:14,addMin:.05,cap:3};
+// 6.41.0：2点目からの条件を5％→4.5％に。46レースの締切前の予想で、1・2・3点が19・10・17レースに分かれ、当たる見込みは4.0→4.8回（実際は4→7回）
+export const BUY={ana:14,addMin:.045,cap:3};
 const BUYR={ana:[14,60],addMin:[.01,.07],cap:[1,3]}; // 穴専用なので、14回に1回より来やすい組へは広げない
 export function picks(P,b=BUY){ // P：[{k,p}]、来やすい順
   const L=P.filter(x=>x.p<=1/b.ana);return (L.length?L:P.slice(-1)).slice(0,b.cap).filter((x,i)=>i===0||x.p>=b.addMin).map(x=>({k:x.k,p:+x.p.toFixed(5)}));
 }
 // 買い方のメタループ：今の決め方を少し変えて、終わった全部のレースで買い直してみる。回収率が、偶然では説明しにくいほど良いときだけ入れ替える。
 // 何回も試すと、たまたま良く見えるものが混じる。だから、試した回数が増えるほど、入れ替えの基準を上げる（√(2×log 回数)）
+//  6.41.0：ただし、同じような決め方を何度試しても、新しい試しではない。決め方どうしの似かたから「中身のちがう試しは何通り分か」を出し、回数はそこまでで数え止める。
+//  前は2,196回をそのまま数えて基準が3.9になり、どんなに良い決め方でも入れ替えられなかった（中身のちがう試しは約10通り分）
+export function chigai(rows,n=60){
+  const N=rows.length;if(N<2)return 1;const r=rng(N*31+7),Z=[];
+  for(let i=0;i<n;i++){const b=Object.fromEntries(Object.entries(BUYR).map(([k,[lo,hi]])=>[k,k==='cap'?1+Math.floor(r()*3):lo*(hi/lo)**r()])),g=Kaikata.run(b,rows).map(x=>x.g-x.s),m=mean(g),s=Math.sqrt(mean(g.map(v=>(v-m)**2)));if(s>0)Z.push(g.map(v=>(v-m)/s))}
+  if(Z.length<2)return 1;let q=0,c=0;for(let i=0;i<Z.length;i++)for(let j=i+1;j<Z.length;j++){let t=0;for(let k=0;k<N;k++)t+=Z[i][k]*Z[j][k];q+=(t/N)**2;c++}
+  // 少なく見積もって基準を甘くしないように、出てきた通り数の3倍で数え止める
+  return 3*Z.length/(1+(Z.length-1)*q/c);
+}
 export class Kaikata{
   constructor(b,o={}){this.b={...BUY,...(b||{})};this.rounds=o.rounds||0;this.changes=o.changes||0}
+  // 入れ替えに要る、差のはっきり度
+  need(rows){if(this._k?.n!==rows.length)this._k={n:rows.length,v:chigai(rows)};return Math.sqrt(2*Math.log(1+Math.min(this.rounds,this._k.v)))}
   static run(b,rows){return rows.map(r=>{const L=picks(r.P,b);return {L,s:100*L.length,g:L.some(x=>x.k===r.k)?r.pay:0}})}
   loop(rows){
     const N=rows.length;if(N<LOOP_FROM)return null;const r=rng(N*6151+this.rounds*92821+7),keys=Object.keys(BUYR),c={...this.b};this.rounds++;
@@ -161,7 +175,7 @@ export class Kaikata{
     // 入れ替えで変わる買い目が、もともと当たる見込みは何回分か。3回分に足りなければ、当たりが無くても「だめ」とは言えない
     let hope=0;A.forEach((x,i)=>{const a=new Set(x.L.map(t=>t.k)),b=new Set(C[i].L.map(t=>t.k));for(const t of x.L)if(!b.has(t.k))hope+=t.p;for(const t of C[i].L)if(!a.has(t.k))hope+=t.p});if(hope<3)return null;
     const sa=mean(A.map(x=>x.s)),sc=mean(C.map(x=>x.s)),z=A.map((x,i)=>(C[i].g-rc*C[i].s)/sc-(x.g-ra*x.s)/sa),se=Math.sqrt(mean(z.map(x=>x*x))/N),cut=Math.floor(N/2);
-    if(!(se>0)||(rc-ra)/se<Math.max(1.6,Math.sqrt(2*Math.log(1+this.rounds)))||roi(C.slice(0,cut))<roi(A.slice(0,cut))||roi(C.slice(cut))<roi(A.slice(cut)))return null;
+    if(!(se>0)||(rc-ra)/se<Math.max(1.6,this.need(rows))||roi(C.slice(0,cut))<roi(A.slice(0,cut))||roi(C.slice(cut))<roi(A.slice(cut)))return null;
     this.b=c;this.changes++;return {b:c,from:ra,to:rc};
   }
 }
