@@ -2,15 +2,18 @@
 import {el,add,pct,yen,signed,num,hm,fold,section,panel,stats,facts,table,OLD} from './parts.mjs';
 import {zu,lap,bars,columns,sides,katachi} from './charts.mjs';
 import {verdict,mostMiss} from './gaiin.mjs';
+import {ways,redoFacts,rulesNote,rulesBox,lookback} from './susumekata.mjs';
 
 const CATS=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];
 const plusMinus=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2),P=v=>Math.round(v)+'％',quote=a=>a.map(x=>'「'+x+'」').join('');
 // 3人の組の形の絵（●＝選んだ人、○＝同じラインのほかの人。左が先頭）
 const KATACHI={'ライン全員':'●●●','先頭と番手':'●●○','番手と3番手':'○●●','先頭が2人以上':'●○ ●○','単騎の人数':'●','3番手から後ろの人数':'○○●','先頭と3番手だけ':'●○●','先頭から3番手まで':'●●●○','2人ラインの2人':'●●','先頭と番手×自力':'●●○'};
 const now=a=>a.filter(x=>!OLD.test(x.text??x.change??''));
-const chip=t=>el('span','chip v-'+t,t);
-const item=(tag,text,small)=>{const p=el('div','item');p.append(tag instanceof Node?tag:el('span','tag',tag),el('p',null,text));if(small)p.append(el('small',null,small));return p};
+export const chip=t=>el('span','chip v-'+t,t);
+export const item=(tag,text,small)=>{const p=el('div','item');p.append(tag instanceof Node?tag:el('span','tag',tag),el('p',null,text));if(small)p.append(el('small',null,small));return p};
 
+// いくつもの数をまとめて変えた案は、中身を折りたたむ
+const manyOf=t=>/^まとめ案（(\d+)個）：([\s\S]*)$/.exec(t),manyBox=(p,key,title,many)=>fold(p,key,title,{note:many[1]+'個',lazy:b=>{const u=el('ul','plain');for(const x of many[2].split('／'))u.append(el('li',null,x));b.append(u)}});
 const sure=z=>z>=2?'高い':z>=1?'中':z>=0?'低い':'なし';
 // 案の良さを、短い言葉で（予想＝外れ具合、買い方と見込み＝見込みの回収率）
 const gain=(kind,x)=>!x?'':kind!=='model'?'見込みの回収率 '+pct(x.base)+'→'+pct(x.cand):'オッズに足したときの外れ具合が '+Math.abs(x.gain).toFixed(4)+(x.gain>=0?' 小さい':' 大きい');
@@ -29,45 +32,36 @@ export function gakushu(m,{S}){
   s.append(stats([['学んだレース',num(G.meta.races)],['確かめ中の案',num(G.loop.trials.length)],['使い始めた案',num(G.adoptions.length)]]));
   for(const t of G.loop.status||[])s.append(el('p','note',t.endsWith('。')?t:t+'。'));
   // 大事なものだけを上に残し、残りは「くわしく」の1か所にまとめる（6.34.1。利用者の指示：見やすく、わかりやすく、シンプルに）
-  const p0=panel(section(m,'進め方',{note:'場面に合わせて、8つを使い分けています。'})),more=panel(section(m,'くわしく')),group=(key,title,note)=>fold(more,'k-'+key,title,{note,cls:'nest'});
+  // 進め方（6.34.0）。名前と順番は susumekata.mjs（6.43.0で、オートと共通にした）
+  // 途中で別の変更をして比べられなくなったものは出さない。説明は、何をどう変えたかだけにする
+  const X=S.gaiin,L=(S.rules||[]).filter(r=>r.of==='競輪'),posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change})),wait=posts.filter(a=>!a.done).length,yv=v=>(v>=0?'+':'−')+Math.abs(Math.round(v))+'円',tried=Object.values(G.loop.board||{}).reduce((a,x)=>a+(x?.done||0),0),back=(S.postChecks||[]).filter(x=>x.first&&x.state==='悪い').length;
+  const F=S.fetch?.today,M=S.matome?.keirin,N=S.races.filter(v=>v.result?.k&&v.next).sort((a,b)=>Date.parse(b.close||b.at)-Date.parse(a.close||a.at))[0];
+  ways(m,'g-',{
+    pdca:['確かめ中 '+G.loop.trials.length+'件',b=>pdca(b,S)],
+    ooda:[num(S.redo?.n||0)+'レース',redoFacts(S.redo,'締切の'+(S.fetch?.cfg?.leadLast||3)+'分前に、最新のオッズを取り直します。','オッズの動きと欠車を見て、荒れそうかと、買う組を見直します。')],
+    // 外れの原因さがし（6.33.0）：本当の原因を出し、次に試す案の順番へつなげる
+    stpd:[X?.shape.n?(X.causes.length?'原因 '+X.causes.length+'つ':'かたよりなし'):'まだ',!X?.shape.n?[['観察','結果が入ると、ここに出ます。']]:
+      [['観察','荒れの'+num(X.shape.n)+'レースで、当たり'+X.shape.rows[0].n+'回・外れ'+num(X.shape.n-X.shape.rows[0].n)+'回。いちばん多い外れは'+mostMiss(X).text+'の'+mostMiss(X).n+'回です。'],
+      ['分析',(X.yen?'100円の行き先は、'+X.yen.rows.map(r=>r.name+yv(r.yen)).join('、')+'。':'')+'外れの中身は、'+verdict(X)],
+      ['計画',(X.causes.length?'':'原因と言えるずれが見つかったら、結果がたまるのを待たずに、近い案から調べ直します。')+(G.loop.status||[]).map(t=>t.endsWith('。')?t:t+'。').join('')],
+      ['実行','調べた案は'+num(tried)+'通り、新しい結果で確かめ中の案は'+G.loop.trials.length+'件、使い始めた案は'+G.adoptions.length+'件です。']]],
+    capd:[wait?'確かめ中 '+wait+'件':posts.length?'済み '+posts.length+'件':'まだ',b=>{if(!posts.length){b.append(el('p',null,'変えたことは、まだありません。'));return}
+      b.append(el('p','note','変えたあとのレースだけを数え、前のやり方と比べます。差が偶然と区別できるときだけ「良い」「悪い」と言います。'));
+      // 予想の変更は全部のレースの結果で、買い方の変更は買ったレースだけで比べる
+      for(const [i,x] of posts.entries()){const many=manyOf(x.change);b.append(item(chip(x.state),many?many[1]+'個の数を、まとめて変えた':x.change,(x.by==='外れ具合'?'変えた後の':'変えた後に買った')+x.n+'レース'+(x.done?'で判定':x.need?'（'+x.need+'レースで判定）':'')+(x.was?.stake&&x.now?.stake?'。前の値なら'+(x.by==='見込み'?'見込みの':'')+'回収率'+pct(x.was.back/x.was.stake,0)+'、今は'+pct(x.now.back/x.now.stake,0):'')));if(many)manyBox(b,'post|'+i,'変えた数を見る',many)}}],
+    dcap:['使い始め '+num(G.adoptions.length)+'件',[['実行',num(tried)+'通りの案を、これまでの記録で試しました。'],['評価','たまたま良く見えただけの案は、ここで落とします。'],['改善',G.adoptions.length?'はっきり良い案を'+num(G.adoptions.length)+'件、使い始めました。':'はっきり良い案が見つかったら、待たずに使い始めます。'],['計画',back?back+'件は、新しい結果が悪かったので戻しました。':'新しい結果で悪ければ、自動で前の値に戻します。']]],
+    pdr:[M?.n?'届きました':'朝7時台',[['準備',F?.races?'今日の'+num(F.races)+'レースの締切を調べました。':'朝に、その日の開催と締切を調べます。'],['実行',F?'今日は'+num(F.predicted||0)+'レースを予想しました。':'締切の前に予想します。'],['振り返り',lookback(M)||'朝7時台に、昨日のまとめを知らせます。']]],
+    pds:[num(G.meta.races)+'レース',[['計画','結果が出る前に、3人の組ごとの来やすさを出します。'],['実行','締切の前に、予想を記録します。あとから書き替えません。'],['見直し',(N?'いちばん新しいのは'+N.label+'。'+N.next+'。':'')+'来た組を高く見ていたエンジンほど、次から重く使います。']]],
+    sdca:[rulesNote(L),b=>rulesBox(b,L)]});
+  const more=panel(section(m,'くわしく')),group=(key,title,note)=>fold(more,'k-'+key,title,{note,cls:'nest'});
   if(G.loop.trials.length){const p=group('an','確かめ中の案',G.loop.trials.length+'件');p.append(el('p','note in','はっきり良い案は、待たずに使い始めます。ここにあるのは、もう少し確かめたい案です。'));
-    for(const [i,t] of G.loop.trials.entries()){const many=/^まとめ案（(\d+)個）：([\s\S]*)$/.exec(t.change);
+    for(const [i,t] of G.loop.trials.entries()){const many=manyOf(t.change);
       p.append(item({policy:'買い方',buy:'見込み',model:'予想'}[t.kind],many?many[1]+'個の数を、まとめて変える案':t.change,'新しい結果 '+(t.progress||0)+'／'+(t.need||'—')+'レース'+(t.wait?'（判定の順番待ち）':'')+(t.screen?'。これまでの記録では、'+gain(t.kind,t.screen):'')));
-      if(many)fold(p,'trial|'+i,'変える数を見る',{note:many[1]+'個',lazy:b=>{const u=el('ul','plain');for(const x of many[2].split('／'))u.append(el('li',null,x));b.append(u)}})}}
+      if(many)manyBox(p,'trial|'+i,'変える数を見る',many)}}
   // 自己分析は①〜⑥ごとに1行。押すと中身が開く
   const a=group('jiko','自己分析',G.diag.length+'件');
   for(const c of CATS){const list=G.diag.filter(d=>d.cat===c);if(!list.length){a.append(add(el('div','none'),el('span','ft',c),el('span','fn','なし')));continue}
     fold(a,'diag|'+c,c,{note:list.length+'件',lazy:b=>{for(const d of list)b.append(el('p','item',d.text))}})}
-
-  // 進め方（6.34.0）：場面ごとに、8つの進め方を使い分ける。見出しは「何のためか」、右に今の様子、開くと順番と中身
-  const way=(key,title,steps,note,fill)=>fold(p0,'g-'+key,title,{note,lazy:b=>{b.append(el('p','note',steps));fill(b)}});
-  // 途中で別の変更をして比べられなくなったものは出さない。説明は、何をどう変えたかだけにする
-  const X=S.gaiin,L=S.rules||[],bad=L.reduce((a,r)=>a+r.bad.length,0),posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change})),wait=posts.filter(a=>!a.done).length,yv=v=>(v>=0?'+':'−')+Math.abs(Math.round(v))+'円';
-  way('pdca','長い目の見直し','計画 → 実行 → 評価 → 改善。目標と実際の差を見て、買い方を少しずつ直します。','確かめ中 '+G.loop.trials.length+'件',b=>pdca(b,S));
-  way('ooda','締切前の決め直し','観察 → 状況判断 → 意思決定 → 実行。締切が近いと時間が無いので、見てすぐ決めます。',num(S.pdca.do.repaste)+'レース',b=>{if(S.ooda)b.append(facts(Object.entries(S.ooda),'stack'))});
-  // 外れの原因さがし（6.33.0）：本当の原因を出し、次に試す案の順番へつなげる
-  way('stpd','外れの原因さがし','観察 → 分析 → 計画 → 実行。先に事実を集めて、原因を見きわめてから直します。',X?.shape.n?(X.causes.length?'原因 '+X.causes.length+'つ':'かたよりなし'):'まだ',b=>{if(!X?.shape.n){b.append(el('p',null,'結果が入ると、ここに出ます。'));return}
-    const R=X.shape.rows,W=mostMiss(X),D=Object.values(G.loop.board||{}).reduce((a,x)=>a+(x?.done||0),0);
-    b.append(facts([['観察','荒れの'+num(X.shape.n)+'レースで、当たり'+R[0].n+'回・外れ'+num(X.shape.n-R[0].n)+'回。いちばん多い外れは'+W.text+'の'+W.n+'回です。'],
-      ['分析',(X.yen?'100円の行き先は、'+X.yen.rows.map(r=>r.name+yv(r.yen)).join('、')+'。':'')+'外れの中身は、'+verdict(X)],
-      ['計画',(X.causes.length?'':'原因と言えるずれが見つかったら、結果がたまるのを待たずに、近い案から調べ直します。')+(G.loop.status||[]).map(t=>t.endsWith('。')?t:t+'。').join('')],
-      ['実行','調べた案は'+num(D)+'通り、新しい結果で確かめ中の案は'+G.loop.trials.length+'件、使い始めた案は'+G.adoptions.length+'件です。']],'stack'))});
-  way('post','変えたことの点検','現状評価 → 改善 → 計画 → 実行。変えたあとを先に点検し、悪ければ前の値に戻します。',wait?'確かめ中 '+wait+'件':posts.length?'済み '+posts.length+'件':'まだ',b=>{if(!posts.length){b.append(el('p',null,'変えたことは、まだありません。'));return}
-    b.append(el('p','note','変えたあとのレースだけを数え、前のやり方と比べます。差が偶然と区別できるときだけ「良い」「悪い」と言います。'));
-    // 予想の変更は全部のレースの結果で、買い方の変更は買ったレースだけで比べる
-    for(const x of posts)b.append(item(chip(x.state),x.change,(x.by==='外れ具合'?'変えた後の':'変えた後に買った')+x.n+'レース'+(x.done?'で判定':x.need?'（'+x.need+'レースで判定）':'')+(x.was?.stake&&x.now?.stake?'。前の値なら'+(x.by==='見込み'?'見込みの':'')+'回収率'+pct(x.was.back/x.was.stake,0)+'、今は'+pct(x.now.back/x.now.stake,0):'')))});
-  {const A=S.autoNow,F=(S.postChecks||[]).filter(x=>x.first),back=F.filter(x=>x.state==='悪い').length;way('dcap','まずやって学ぶ','実行 → 評価 → 改善 → 計画。はっきり良い案は、待たずに使って確かめます。','使い始め '+num(G.adoptions.length)+'件',b=>b.append(facts([
-    ['競輪',G.adoptions.length?'はっきり良い案を'+num(G.adoptions.length)+'件、使い始めました。'+(back?back+'件は、新しい結果が悪かったので戻しました。':'新しい結果で悪ければ、自動で前の値に戻します。'):'はっきり良い案が見つかったら、待たずに使い始めます。悪ければ、自動で前の値に戻します。'],
-    ...(A?[['オート',num(A.n)+'レースの結果で学びました。少し変えた案を'+num(A.rounds)+'回試し、'+num(A.changes)+'回入れ替えました。']]:[])],'stack')))}
-  {const F=S.fetch?.today,M=S.matome,one=(k,x)=>x?.n?k+' '+x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し'):null;
-    way('pdr','毎日の振り返り','準備 → 実行 → 振り返り。1日を、短い3つで回します。',M?'届きました':'朝7時台',b=>b.append(facts([['準備',F?.races?'今日の'+num(F.races)+'レースの締切を調べました。':'朝に、その日の開催と締切を調べます。'],['実行',F?'今日は'+num(F.predicted||0)+'レースを予想しました。':'締切の前に予想します。'],['振り返り',M?'昨日は、'+[one('競輪',M.keirin),one('オート',M.auto)].filter(Boolean).join('、')+'。':'朝7時台に、昨日のまとめを知らせます。']],'stack')))}
-  {const N=S.races.filter(v=>v.result?.k&&v.next).sort((a,b)=>Date.parse(b.close||b.at)-Date.parse(a.close||a.at))[0];
-    way('pds','1レースごとの学び','計画 → 実行 → 見直し。結果が1つ出るたびに、すぐ見直します。',num(G.meta.races)+'レース',b=>b.append(facts([['計画','結果が出る前に、3人の組ごとの来やすさを出します。'],['実行','締切の前に、予想を記録します。あとから書き替えません。'],['見直し',(N?'いちばん新しいのは'+N.label+'。'+N.next+'。':'')+'来た組を高く見ていたエンジンほど、次から重く使います。']],'stack')))}
-  // 決まりを守る（6.34.0、core/kimari.mjs）
-  way('sdca','決まりを守る','決まり → 実行 → 評価 → 改善。決めたことが守れているかを、本物の予想で点検します。',!L.length?'まだ':bad?bad+'件の外れ':'守れています',b=>{if(!L.length){b.append(el('p',null,'予想が入ると、ここで点検します。'));return}
-    for(const of of ['競輪','オート']){const T=L.filter(r=>r.of===of);if(T.length)b.append(el('h4',null,of),table(['決まり','点検','外れ'],T.map(r=>[r.name,num(r.n),r.bad.length?r.bad.length+'件':'なし']),{num:[1,2]}))}
-    for(const r of L)if(r.bad.length)b.append(el('p','note',r.name+'：'+r.bad.slice(-5).map(x=>x.label).join('・')+'。'));
-    b.append(el('p','note','外れが出たら、予想の画面と朝のまとめで知らせます。新しい版は、同じ点検に通ったときだけ切り替えます。'))});
 
   const p1=group('kiroku','学習の記録','');
   const B=G.loop.board||{},done=Object.values(B).reduce((a,x)=>a+(x?.done||0),0);if(Object.values(B).some(Boolean))fold(p1,'g-board','調べた案',{note:num(done)+'通り',lazy:b=>board(b,B)});

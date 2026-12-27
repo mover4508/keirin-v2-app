@@ -126,14 +126,14 @@ export function createToru({dir,K,now=()=>new Date().toISOString(),fetchImpl=glo
         catch(e){if(e.stop)throw e;if(e.none&&j.kind==='time'){x.done=true;continue}
           // 全員の着順は、学びの足しにするだけのもの。取れなくても予想は止めない。3回続けてだめなら、これだけを3時間休む
           if(j.kind==='full'){const f=st.full[x.id];if(f)f.next=new Date(Date.parse(now())+90*min).toISOString();log('オート：'+x.place+x.no+'R の全員の着順：'+e.message);st.fullRow=(st.fullRow||0)+1;if(st.fullRow>=3){st.fullRow=0;st.fullRest=new Date(Date.parse(now())+180*min).toISOString();break}continue}
-          x.fails=(x.fails||0)+1;x.next=new Date(Date.parse(now())+Math.min(15,2*x.fails)*min).toISOString();if(j.kind==='last'){x.last=now()}note(x.place+x.no+'R の'+NAME[j.kind]+'：'+e.message,j.kind);
+          x.fails=(x.fails||0)+1;x.next=new Date(Date.parse(now())+Math.min(15,2*x.fails)*min).toISOString();if(j.kind==='last'){x.last=now();x.lastNg=true}note(x.place+x.no+'R の'+NAME[j.kind]+'：'+e.message,j.kind);
           // 続けて6回だめなら、こちらの読み方が合っていないおそれがある。サイトに何度も行かないように3時間休む
           if(++st.row>=6){st.row=0;st.rest=new Date(Date.parse(now())+180*min).toISOString();note('続けて読み取れないので、3時間休みます（見本を残しました）','stop');break}}}
     }catch(e){if(e.refused){st.rest=new Date(Date.parse(now())+180*min).toISOString();note(e.message+'。3時間休みます','stop')}else note(e.message,'stop')}
     finally{busy=false;persist()}
   }
   function status(){const day=dayOf(now()),L=list().filter(x=>x.date===day),t=Date.parse(now()),up=L.filter(x=>x.close&&Date.parse(x.close)>t&&!x.first&&!x.done).sort((a,b)=>a.close.localeCompare(b.close))[0];
-    return {on:st.on,site:HOST,places:st.places,known:!!st.todayAt,races:L.length,timed:L.filter(x=>x.close).length,predicted:L.filter(x=>x.first).length,left:L.filter(x=>x.close&&Date.parse(x.close)>t&&!x.done).length,next:up?{at:new Date(Math.max(t,Date.parse(up.close)-CFG.lead*min)).toISOString(),race:up.place+up.no+'R'}:null,count:st.count.day===day?st.count.n:0,max:CFG.dailyMax,errors:st.errors.filter(e=>t-Date.parse(e.at)<864e5).slice(0,3),rest:st.rest&&Date.parse(st.rest)>t?st.rest:null}}
+    return {on:st.on,site:HOST,unsure:L.filter(x=>x.lastNg&&!x.done&&Date.parse(x.close)>t).map(x=>x.id),sure:L.filter(x=>x.last&&!x.lastNg&&!x.done&&Date.parse(x.close)>t).map(x=>x.id),places:st.places,known:!!st.todayAt,races:L.length,timed:L.filter(x=>x.close).length,predicted:L.filter(x=>x.first).length,left:L.filter(x=>x.close&&Date.parse(x.close)>t&&!x.done).length,next:up?{at:new Date(Math.max(t,Date.parse(up.close)-CFG.lead*min)).toISOString(),race:up.place+up.no+'R'}:null,count:st.count.day===day?st.count.n:0,max:CFG.dailyMax,errors:st.errors.filter(e=>t-Date.parse(e.at)<864e5).slice(0,3),rest:st.rest&&Date.parse(st.rest)>t?st.rest:null}}
   // いま手を止めてよいか（自動の更新の前に見る）
   const quiet=(sec=120)=>{if(!st.on)return true;if(busy)return false;const t=Date.parse(now());return !list().some(x=>x.close&&!x.done&&!x.last&&Date.parse(x.close)-min>t&&Date.parse(x.close)-CFG.last*min-t<sec*1e3)};
   return {tick,status,quiet,samples,set(on){st.on=!!on;st.rest=null;persist();return status()},start(every=30e3){timer=setInterval(()=>tick().catch(e=>log('オート：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),15e3).unref?.()},stop(){clearInterval(timer)},_st:()=>st,_jobs:jobs};
