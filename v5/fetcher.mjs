@@ -191,15 +191,15 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     if(out.cross){st.cross={n:(st.cross?.n||0)+1,same:(st.cross?.same||0)+(out.cross.same?1:0)};note(out.cross.same?'照合':'失敗','照らし合わせ：'+r.venue+r.round+'R の出走表は'+(out.cross.same?'貼り付けと一致':'貼り付けと違う（'+out.cross.diffs.slice(0,3).join('、')+'）'),r.id,!out.cross.same);if(!out.cross.same)sample('card',r.id+'-cross',cardHtml.get(r.id)||'','照らし合わせで違い')}
     if(out.state==='予想'||out.state==='更新'){x[phase==='first'?'predAt':'updAt']=now();
       note(out.state,K.SITE+'：'+r.venue+r.round+'R を'+(out.state==='予想'?'予想':'予想し直し')+'（3連複'+o.odds.length+'組'+(o.votes!=null?'・票数'+o.votes:'')+(o.tan?.p?'、3連単'+o.tan.n+'通り'+(o.tan.votes!=null?'・票数'+o.tan.votes:''):'')+'）',r.id);
-      // おすすめの通知（6.9.1）：荒れの購入候補になったとき。予想し直しで初めて候補になったとき・買い目が変わったときも知らせる
-      const v=out.race,keys=v?.tickets?.map(t=>t.k).join(' ')||'';
-      if(st.cfg.notify&&v&&!v.outOfScope&&keys&&x.notified!==keys){notify((x.notified?'買い目が変わりました：':'おすすめ：')+r.venue+r.round+'R',(v.type||'')+'・締切'+(c.close||'').slice(11,16)+'・'+v.tickets.length+'点 '+keys);x.notified=keys}
       backup?.('自動取得');
     }else if(out.state==='記録済み'){x[phase==='first'?'predAt':'updAt']=now()}
     else if(out.state==='発売前'){x.oddsWait=(x.oddsWait||0)+1;x.nextOdds=new Date(Date.parse(now())+3*min).toISOString();
       // 締切の前なのに3連複のオッズが読めない（6.10.2：前は黙って3分ごとに取り直していた）。知らせて見本を残す
       if(x.oddsWait===2){note('失敗',r.venue+r.round+'R：3連複のオッズを読み取れません（'+(K.saysCancel(lastOddsHtml||cardHtml.get(r.id)||'')?'ページに「中止」の文字があります。中止かもしれません':'発売前か、ページの作りの違い')+'。見本を保存しました）',r.id,true);sample('odds',r.id,lastOddsHtml||cardHtml.get(r.id)||'','3連複のオッズが無い')}}
     else if(out.state==='締切後'||out.state==='対象外'){x.predAt=x.predAt||now();x.updAt=x.updAt||now();x.skip=out.state+(out.reason?'（'+out.reason+'）':'')}
+    // 通知（6.38.0で1レース1回に）：買い目が決まって、買ってよくなったときだけ知らせる。前は1時間前にも「おすすめ」と知らせていたが、そのほとんどが後で変わっていた
+    const v=out.race,keys=v?.tickets?.map(t=>t.k).join(' ')||'';
+    if(st.cfg.notify&&phase==='last'&&['予想','更新','記録済み'].includes(out.state)&&v&&!v.result&&!v.outOfScope&&keys&&!x.told){notify('いま買えます：'+r.venue+r.round+'R','締切'+hm(c.close)+'・'+v.tickets.length+'点'+100*v.tickets.length+'円　'+v.tickets.map(t=>t.k).join('　'));x.told=keys}
     return out;
   }
   async function resultOf(r){
@@ -360,7 +360,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       off:off(day,today),
       fill:{left:fills().length,failed:Object.values(st.fill||{}).filter(f=>f.n>=FILL.tries).length},
       // 決め直しが済んで、もう買い目が変わらないレース（6.37.0。前は「締切の何分前の予想か」だけで決まったとみなしていて、決める時刻を変えた直後にずれた）
-      done:list.filter(x=>x.updAt&&sys.races.has(x.id)&&!sys.races.get(x.id).result).map(x=>x.id),
+      done:list.filter(x=>x.updAt&&!x.skip&&sys.races.has(x.id)&&!sys.races.get(x.id).result).map(x=>x.id),
+      // 欠車や読み取りの失敗で、決め直せなかったレース（6.38.0）。前のオッズの買い目を「いま買えます」と出さない
+      undone:list.filter(x=>x.updAt&&x.skip&&sys.races.has(x.id)&&!sys.races.get(x.id).result).map(x=>x.id),
       events:st.events.slice(0,12),errors:st.errors.filter(e=>Date.parse(now())-Date.parse(e.at)<2*864e5).slice(0,5),cross:st.cross||null,busy,trouble:st.cfg.enabled?trouble():[]};
   }
   // ドライブの控えに入れる見本（読み取れなかったページ。次の版で直すため）

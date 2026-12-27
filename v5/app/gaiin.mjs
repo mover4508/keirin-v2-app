@@ -14,6 +14,12 @@ export function yenBox(Y){
       {how:'100円買うと、残りは'+Math.round(Y.back)+'円（運を除くと'+Math.round(Y.hope)+'円）。荒れの'+num(Y.races)+'レースで計算。'}),
     el('p','note','元を取るには、組の選び方で+'+need+'円が要ります。いまは'+round(pick.yen)+'です。')];
 }
+// どこまで伸ばせるか（6.38.0）：締切のオッズを先に全部知っていたとしたら。直し続ければ必ず黒字になる、と誤解させないために出す
+export const farText=T=>(T.best<100?'いちばんうまく選べても、約':'いちばんうまく選べれば、約')+Math.round(T.best)+'円';
+export function farBox(b,G){
+  b.append(zu(farText(G.top),bars([{name:'いまの選び方',value:G.top.now,now:true},{name:'いちばんうまく選べたら',value:G.top.best,now:false}],{goal:100}),{how:'100円あたりの、運を除いた戻りです。下は、締切のオッズを先に全部知っていたとしたら、の計算です（'+num(G.top.races)+'レース。買う数は今と同じ）。',keys:[['goal','100円（元どおり）']]}),
+    el('p','note',G.top.best<100?'買い方を直すだけでは、100円は超えられません。超えるには、みんなの予想（オッズ）より正確な予想が要ります。いまのところ、そこまでの力は確かめられていません。':'締切のオッズは先に分からないので、実際にはここまで届きません。'));
+}
 // 外れの形と、選手の種類ごとのずれ
 export function missBox(b,G,key){
   const S=G.shape,W=mostMiss(G),miss=S.n-S.rows[0].n;

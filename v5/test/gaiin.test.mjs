@@ -1,7 +1,7 @@
 // 6.33.0：外れとお金の本当の原因（観察→分析→計画→実行）。どれも作り物のレース
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {shapeOf,shapes,kinds,causesOf,causeKey,byCause,say,yen100,keirinKinds,KEIRIN,autoKinds,AUTO,RELATED} from '../core/gaiin.mjs';
+import {shapeOf,shapes,kinds,causesOf,causeKey,byCause,say,yen100,ceiling,keirinKinds,KEIRIN,autoKinds,AUTO,RELATED} from '../core/gaiin.mjs';
 import {modelMoves} from '../core/moves.mjs';
 import {scanKey} from '../core/loop.mjs';
 import {System,emptyState} from '../core/system.mjs';
@@ -42,6 +42,14 @@ test('ループ：外れの原因が新しく見つかったら、結果が2割�
 test('100円の行き先：手数料・割高さ・選び方・運を足すと、実際の戻りになる',()=>{
   const Y=yen100([{stake:200,back:0,rate:75,tickets:[{ev:80,zone:70},{ev:90,zone:72}]},{stake:100,back:1200,rate:74,tickets:[{ev:60,zone:71}]}]);
   assert.ok(Math.abs(100+Y.rows.reduce((a,r)=>a+r.yen,0)-Y.back)<1e-9);assert.equal(Y.back,400);assert.ok(Math.abs(Y.hope-230/3)<1e-9);assert.ok(Math.abs(Y.rows[0].yen-(-76/3))<1e-9);assert.equal(Y.rows[2].name,'組の選び方');assert.ok(Math.abs(Y.rows[2].yen-17/3)<1e-9);assert.equal(yen100([]),null);
+});
+// 6.38.0
+test('どこまで伸ばせるか：買うレースの割合と点数は今と同じにそろえ、いちばん良い組とレースを選んだときの見込みを出す',()=>{
+  const R=[{n:1,evs:[80,100,60],buy:true,now:80},{n:2,evs:[90,70,110],buy:false,now:160},{n:1,evs:[50,55],buy:false,now:50},{n:3,evs:[85,95],buy:true,now:170}],C=ceiling(R);
+  assert.equal(C.races,4);assert.equal(C.buys,2);assert.ok(Math.abs(C.best-100)<1e-9,'1点100円のレースと、2点で平均100円のレース');assert.ok(Math.abs(C.now-250/4)<1e-9);
+  assert.equal(ceiling([]),null);assert.equal(ceiling([{n:1,evs:[80],buy:false,now:80}]),null,'買うレースが無ければ出さない');
+  const at='2026-12-06T00:00:00Z',s=new System(emptyState(at),{now:()=>at});assert.equal(s.gaiin().top,null);s.append('import',{from:'試験',races:world(120,{seed:3})});s.rebuild();const T=s.gaiin().top;
+  assert.ok(T,'作り物のレースでも出る');assert.ok(T.best>=T.now,'いちばんうまく選べたときは、今より低くならない');assert.equal(T.buys,[...s.outcome(s.pol)].filter(([id,x])=>x.stake&&s.yard.has(id)&&s.brain.derived.get(id).lite.p3).length);
 });
 test('選手の種類：出走表の値だけで決まる（オッズや人気は使わない）',()=>{
   const r={riders:[{n:1,score:100,line:1,lineSize:3,linePos:1,mark:5,form:2,age:24},{n:2,score:95,line:1,lineSize:3,linePos:2,mark:4,form:4,age:40},{n:3,score:90,line:1,lineSize:3,linePos:3,form:6,age:50},{n:4,score:98,line:2,lineSize:1,linePos:0,mark:3,form:5,age:30},{n:5,score:80,line:3,lineSize:2,linePos:1,form:3,age:22},{n:6,score:70,line:3,lineSize:2,linePos:2,form:7,age:33}],scratched:[]},K=keirinKinds(r);
