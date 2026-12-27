@@ -137,3 +137,17 @@ test('画面：色と書体は決まったものだけを使い、部品のフ�
   const names=[...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(m=>m[1]))],defined=new Set([...css.matchAll(/(--[\w-]+):/g)].map(m=>m[1]));
   assert.deepEqual(names.filter(n=>!defined.has(n)),[],'決めていない色の名前を使っていない');
 });
+// 6.39.0：記録だけのときは、買う言葉を出さない
+test('画面：「記録だけ」のときは、いま買えますと出さない。切ると出る。設定で切り替えられる',async()=>{
+  const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;
+  try{const {phase}=await import('../app/race.mjs'),now=Date.parse('2026-12-14T03:00:00Z'),v={id:'x',close:'2026-12-14T03:02:30Z',before:3,fetched:true},S=(kiroku,done)=>({fetch:{cfg:{enabled:true,leadLast:3,kiroku},done}});
+    assert.equal(phase(v,S(true,['x']),now).title,'決まりました');assert.doesNotMatch(JSON.stringify(phase(v,S(true,['x']),now)),/いま買えます/);assert.equal(phase(v,S(false,['x']),now).title,'いま買えます');assert.equal(phase(v,S(true,[]),now).title,'まだ決まっていません');assert.equal(phase(v,S(false,[]),now).title,'まだ買わない')}
+  finally{globalThis.document=keep}
+  const sys=new System(emptyState('2026-12-14T00:00:00Z'),{now:()=>'2026-12-14T00:00:00Z'}),sum=(kiroku,over)=>{const s=structuredClone(sys.summary());s.gaiin.top={races:200,buys:60,now:over?108:85.2,best:120,over};return {...s,server:{mode:'ターマックス',loopMs:20000,stops:[]},backup:{driveReady:true,folder:'試験',shared:true,files:[]},update:{},
+    fetch:{cfg:{enabled:true,notify:true,kiroku,leadFirst:60,leadLast:3,gapMs:3000,dailyMax:1500},site:'試験',today:{races:0,withClose:0,predicted:0,results:0},next:null,nextFirst:null,fill:{left:0,failed:0},count:{n:0},errors:[],trouble:[],events:[]}}};
+  const a=await open({mode:'server',summary:sum(true,false)});
+  try{assert.match(a.go('hozon'),/記録だけにする（買わない）100円あたりの見込みが、100円を超えるまでのおすすめです（いま約85円）/);assert.doesNotMatch(a.go('yoso'),/100円を超えました/);a.go('hozon');
+    const sent=[];globalThis.fetch=async(u,o)=>{sent.push(JSON.parse(o.body));const s=sum(false,false);return {ok:true,json:async()=>({fetch:s.fetch,summary:s})}};await a.find('記録だけにする').onclick();assert.deepEqual(sent,[{kiroku:false}])}
+  finally{a.close()}
+  const b=await open({mode:'server',summary:sum(true,true)});try{assert.match(b.go('yoso'),/100円あたりの見込みが、100円を超えました。/)}finally{b.close()}
+});

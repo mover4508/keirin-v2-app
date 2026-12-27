@@ -27,7 +27,7 @@ export function bank({from=60,mark=null,cars=[],label='',plain=false}={}){
   const y0=cy+R-BAND/2,line=(x,cls)=>svg('line',{x1:x,x2:x,y1:y0,y2:y0+BAND,class:cls},root);
   const text=(x,t,cls)=>{svg('text',{x,y:cy+R+BAND/2+17,'text-anchor':'middle',class:cls},root).textContent=t};
   line(GOAL,'goal');if(cars.length)text(GOAL,'締切','flag');
-  if(mark!=null){const x=at(LAP*(1-mark/from))[0];line(x,'mark');text(x-4,'買い目が決まる','flag soft')}
+  if(mark!=null){const x=at(LAP*(1-mark/from))[0];line(x,'mark');text(Math.min(x-4,GOAL-68),'買い目が決まる','flag soft')}
   const g=svg('g',{},root),riders=cars.map(n=>{const c=svg('g',{class:'rider '+(plain?'kari':'c'+n)},g);svg('circle',{r:15},c);svg('text',{'text-anchor':'middle',y:5.6},c).textContent=plain?'':n;return c});
   const mid=document.createElement('div');mid.className='infield';
   const top=document.createElement('p'),big=document.createElement('p'),sub=document.createElement('p');

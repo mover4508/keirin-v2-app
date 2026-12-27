@@ -26,7 +26,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.38.0';
+export const VERSION='6.39.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -387,6 +387,9 @@ export class System{
     // 6.24.0 一度だけ：買い方を、当たりを増やす形に変えた（利用者の指示）。前の買い方を元にした買い方の案は、比べる相手が変わったので外して、調べ直す
     if(!done.includes('6.24.0-当てる')){done.push('6.24.0-当てる');const n=(L.trials||[]).filter(t=>t.kind==='policy').length;L.trials=(L.trials||[]).filter(t=>t.kind!=='policy');if(L.scan)delete L.scan.policy;
       if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'買い方を、当たりを増やす形に変えた（Ver.6.24.0・利用者の指示）。穴とみなす境目・並べ方・点数を、これまでの結果から決め直した。学習のループも、当たりの見込みが減る案は使わない。前の買い方を元にした買い方の案'+n+'件は、調べ直す'}).slice(-50)}
+    // 6.39.0 一度だけ：予想の案の比べ方を「オッズが見落とした所を当てる」に変えた（利用者の指示）。前の比べ方で選んだ、確かめ中の予想の案は外して、調べ直す
+    if(!done.includes('6.39.0-見落とし')){done.push('6.39.0-見落とし');const n=(L.trials||[]).filter(t=>t.kind==='model').length;L.trials=(L.trials||[]).filter(t=>t.kind!=='model');if(L.scan)delete L.scan.model;if(L.wander?.by)delete L.wander.by.model;
+      if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'予想の案の比べ方を変えた（Ver.6.39.0）。前は「結果を当てる」力で比べていた。今は「オッズが見落とした所を当てる」力で比べる。前の比べ方で確かめていた予想の案'+n+'件は、調べ直す'}).slice(-50)}
     // 6.21.0 一度だけ：予想の案の比べ方を変えたので、前の物差しで調べた分は捨てて、調べ直す
     if(!done.includes('6.21.0-比べ方')){done.push('6.21.0-比べ方');const old=Object.keys(L.scan?.model?.rows||{}).length;if(L.scan)delete L.scan.model;
       // 6.17.0の変更の説明に入れた見込み（76%→84%）は、代わりの値で出したもので高すぎたので、本物の値で計算し直した説明に替える
@@ -587,7 +590,7 @@ export class System{
     const active=card.riders.filter(r=>!r.scratched);
     if(active.length<5)return {id,state:'対象外',reason:'欠車で'+active.length+'車'};
     // 近走（6.31.0）：1走ずつの記録は初めての予想のときだけ、まだ持っていない分を足す。予想に使う2つの数は、毎回付ける
-    const forms=new Map(active.filter(r=>r.past).map(r=>[r.n,runForm(datedRuns(r.past,card.date,card.venue))])),runs=old?null:hashiriNew(active,card.date,card.venue,this.hashiri);
+    const forms=new Map(active.filter(r=>r.past||r.sz).map(r=>[r.n,{...(r.past?runForm(datedRuns(r.past,card.date,card.venue)):{}),...(r.sz?{sz:r.sz}:{})}])),runs=old?null:hashiriNew(active,card.date,card.venue,this.hashiri);
     return this.fromBase(fetchedBase(card,odds,ref,now),old,now,{...(runs?{runs}:{}),fetched:{site:SITE,code:ref.code||null,oddsAt:odds.at||null},...(odds.tan?.p?{tan:{p:odds.tan.p,votes:odds.tan.votes??null,at:now}}:{})},forms);
   }
   // 自動取得の結果（6.9.0）：着順と3連複の払戻で照合する（KEIRIN.JPの結果表と同じ決め方。同着・返還も同じ）
@@ -936,7 +939,7 @@ export class System{
     return {version:VERSION,now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,anaCompare:this.anaCompare(),gaiin:this.gaiin(),kimari:this.kimari(),buyCompare:this.buyCompare(),tanCheck:this.tanCheck(),yardCheck:this.yardCheck(),flowCheck:this.flowCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
-      learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
+      learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,mio:{...this.brain.mio.summary(),with:[...this.races.values()].filter(r=>settled(r)&&r.riders?.some(x=>x.sz)).length},kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
         loop:this.loopView()},
       pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},ooda,
       kubun:{M:kub.M,n:kub.n,ok:kub.ok,exp:kub.exp,live:kub.live,scale:this.kubunScale(),rel:relTable(this.brain.rel).map(x=>({...x,buy:this.pol.buyBand?.[x.type]||x.type}))},

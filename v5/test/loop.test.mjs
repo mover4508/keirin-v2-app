@@ -6,7 +6,7 @@ import {modelMoves,buyMoves,policyMoves,widthOf} from '../core/moves.mjs';
 import {scanKey,measureModel,measureBuy,comparePolicies,evalIds,horizon,loopStatus,fewerHits,sure,alike,rebase} from '../core/loop.mjs';
 import {Yard,compareEV,checkYard} from '../core/yard.mjs';
 import {Ranked,Hist,quant,median} from '../core/ranked.mjs';
-import {replay,lossOf} from '../core/brain.mjs';
+import {replay,lossOf,beatOf} from '../core/brain.mjs';
 import {withDefaults,engines} from '../core/engines.mjs';
 import {policyDefaults,withPolicyDefaults,decide,classify,payCuts,stars} from '../core/policy.mjs';
 import {policyOutcome,rng,judgeCost,refillWealth,rewardWealth,wealthMax} from '../core/explore.mjs';
@@ -86,7 +86,11 @@ test('外れ具合だけの計算は、全部の計算と同じ値になる',()=
   const m=measureModel(s.brain.loss,lossOf([...s.races.values()],s.cfg));assert.equal(m.same,true);assert.equal(m.mean,0);
   // 予想の案は、予想だけの外れ具合で比べる（6.21.0）：買う側の変数を変えても、差は0。予想の変数を変えれば、差が出る
   const d=ch=>measureModel(s.brain.loss,lossOf([...s.races.values()],{...s.cfg,...ch}));assert.equal(d({comb:{tanK:10,own:1}}).same,true);
-  const x=d({smooth:40});assert.equal(x.same,false);const by=new Map(lossOf([...s.races.values()],{...s.cfg,smooth:40}).map(l=>[l.id,l.model]));assert.ok(Math.abs(x.mean-s.brain.loss.reduce((a,l)=>a+l.model-by.get(l.id),0)/s.brain.loss.length)<1e-12);
+  const x=d({smooth:40});assert.equal(x.same,false);// 6.39.0：締切後のオッズがあるレースだけで、「オッズが見落とした所をどれだけ当てたか」を比べる。30レース未満なら、これまでどおり予想だけの外れ具合
+  const by=new Map(lossOf([...s.races.values()],{...s.cfg,smooth:40}).map(l=>[l.id,l])),with_=s.brain.loss.filter(l=>l.beat!=null),k=with_.length>=30?'beat':'model',L=k==='beat'?with_:s.brain.loss;assert.equal(k,'beat');assert.equal(x.n,L.length);assert.ok(Math.abs(x.mean-L.reduce((a,l)=>a+l[k]-by.get(l.id)[k],0)/L.length)<1e-12);
+  const few=measureModel(s.brain.loss.slice(0,20),lossOf([...s.races.values()],{...s.cfg,smooth:40}));assert.ok(Math.abs(few.mean-s.brain.loss.slice(0,20).reduce((a,l)=>a+l.model-by.get(l.id).model,0)/20)<1e-12);
+  // オッズをそのまま出す予想は、見落としの点数では得にも損にもならない。オッズに無い力がある予想は良くなり、でたらめを足した予想は悪くなる
+  const p=[.5,.3,.2],z=-Math.log(.3);assert.ok(Math.abs(beatOf(p,p,1)-z)<1e-9);assert.ok(beatOf([.2,.6,.2],p,1)<z);assert.ok(beatOf([.7,.1,.2],p,1)>z);assert.equal(beatOf(p,null,1),undefined);
 });
 
 // ── 見込みの物差し

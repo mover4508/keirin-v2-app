@@ -9,7 +9,8 @@ import {classify,aimOf,aimClass,decide,stars,starValues,policyDefaults,withPolic
 // 予想のときは、そのレースより前の記録だけを使う（区分の割合・オッズ（1番人気の配当）・配当を1つの表でつなぐ）
 import {vtFor,vtSettle,groupKey,newCal,calAdd} from './anaband.mjs';
 import {Ranked,Hist,median} from './ranked.mjs';
-import {Kau} from './closing.mjs';
+import {Kau,closingShares} from './closing.mjs';
+import {Mio,mioFeatures,tilted} from './miotoshi.mjs';
 import {voteClass} from './extras.mjs';
 const newRel=()=>({堅め:{n:0,c:[0,0,0],pays:new Ranked()},標準:{n:0,c:[0,0,0],pays:new Ranked()},荒れ:{n:0,c:[0,0,0],pays:new Ranked()}});
 export function relOf(rel,type){const e=rel?.[type];if(!e?.n)return null;return {n:e.n,share:e.c.map(x=>x/e.n),payMed:Math.round(median(e.pays))}}
@@ -34,7 +35,9 @@ function step(r,B){
   const trace=B.meta.predict(logs,r,ctx.tagsBase),q=trace.q;
   // 買う側の見込み（6.21.0、closing.mjs の Kau）：今の3連単（p3）・締切のオッズの見込み（oc）・来やすさ（qc）。区分・帯・見込み・選び方は、この値で決める。
   //  3連単が無いレースでは、予想と3連複を合わせた来やすさ（5.17.0）。どちらで買うかは変数 buyProb
-  const K=B.kau.look(r,ctx.keys,ctx.odds,q,ctx.pm),{qc,qc0,p3}=K,qb=B.pol.buyProb==='予想'?q:qc;ctx.p3=p3;ctx.oc=K.oc;ctx.honest=K.honest;
+  const K=B.kau.look(r,ctx.keys,ctx.odds,q,ctx.pm),{qc0,p3}=K,
+    // オッズが見落とした所の学び（6.39.0、miotoshi.mjs）で、来やすさを直す。使う強さは、結果で当てた分だけ
+    MF=mioFeatures(r,ctx.combos,weatherOf(r)),qc=B.mio.mix(K.qc,MF),tilt=Float64Array.from(qc,(x,i)=>x/K.qc[i]),qb=B.pol.buyProb==='予想'?q:qc;ctx.p3=p3;ctx.oc=K.oc;ctx.honest=K.honest;
   const oP=outlookOf({pm:ctx.pm,odds:ctx.odds,gamma,dmed:med,p3,qc,oc:K.oc},cuts,B.pol,B.haba,ctx.votes),o=oP?oP[1]+2*oP[2]:null;
   // 荒れの見込み（6.10.0）：結果が荒れ寄り（払戻がそれまでの上位3分の1）になる確率。同じ車立ての過去レースで並べて区分する
   const are=oP?oP[2]:null,{o:histO,fav:histF,are:histA}=B.hist;
@@ -52,7 +55,7 @@ function step(r,B){
   const decision=applyScope(decide(ctx,qb,cls.type,B.pol,drift,star),cls.type,B.pol);
   // 区分→人気帯の並行記録（検証用・6.8.0）：購入候補とは別に、区分ごとの人気帯から選んだ予想目と荒れ見込みを記録する（そのレースより前の結果だけ）
   let vt=null;try{vt=vtFor({keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,gamma,dmed:med},qb,cls.type,groupKey(r.div,ctx.field),ctx.field,B.vt.hist,B.vt.cal)}catch(e){vt={state:'未判定',why:e.message}}
-  return {ctx,logs,trace,q,qc,qc0,cls,aim,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts,gamma,vt};
+  return {ctx,logs,trace,q,qc,qc0,MF,tilt,cls,aim,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts,gamma,vt};
 }
 const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=>({k:ctx.keys[i],q:q[i],pm:ctx.pm[i],odds:ctx.odds[i]}));
 
@@ -68,13 +71,13 @@ export const sortRaces=races=>[...races].map(r=>({r,t:timeOf(r)})).sort((a,b)=>a
 // 学習の状態の初め（何も学んでいない）
 export function newBrain({cfg=defaults,pol=policyDefaults,seed=SEED}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
-  return {mem:new Memory(),kau:new Kau(cfg.comb),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
+  return {mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
 }
 // 学習の状態の写し（6.18.0）：途中の状態を取っておき、後ろのレースだけを作り直すため。1レース分の答え（derived）は、できた後は変わらないので同じものを指す
 export function copyBrain(B){
   const pools=new Map();for(const [k,v] of B.pools)pools.set(k,v.copy());
   const rel={};for(const [k,v] of Object.entries(B.rel))rel[k]={n:v.n,c:[...v.c],pays:v.pays.copy()};
-  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
+  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),mio:B.mio.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
     vt:{hist:B.vt.hist.copy(),keys:new Map(B.vt.keys),cal:{pts:B.vt.cal.pts.slice()}}};
 }
 // 1レース分：その時点までの学習で予想し、結果があれば学ぶ
@@ -92,7 +95,9 @@ export function learnOne(B,r,keep=true){
       d.hit=decision.tickets.some(t=>t.k===r.result.k);
       d.back=d.hit?r.result.pay*1:0;d.stake=decision.stake;
       d.qY=q[y];d.pmY=ctx.pm[y];d.rankY=ctx.rank[y];
-      B.loss.push({id:r.id,model:-Math.log(q[y]),market:-Math.log(ctx.pm[y])});
+      const end=closingShares(r.result.closing,ctx.keys)?.tan||null;
+      B.loss.push({id:r.id,model:-Math.log(q[y]),market:-Math.log(ctx.pm[y]),beat:beatOf(q,end,y)});
+      if(end)B.mio.learn(end,s.MF,y);
       B.meta.update(trace,logs,y,ctx.pm[y]);
       B.kau.learn(r,ctx.keys,q,ctx.pm,ctx.p3,y);
       remember(B.mem,ctx,r.result.k,r.result.finish);
@@ -112,7 +117,7 @@ export function learnOne(B,r,keep=true){
   learnHaba(B.haba,d,ctx.dmed);
   if(keep)d.top=topOf(ctx,q);
   // 買い方の検証用に、全組の予想と市場の値を残す（学習のループが同じ予想で買い方だけを比べる）
-  if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,qc:s.qc,p3:ctx.p3?true:null,oc:ctx.oc,honest:ctx.honest,qc0:ctx.p3?s.qc0:undefined,result:r.result,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,dmed:ctx.dmed,gamma:ctx.gamma};
+  if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,qc:s.qc,tilt:s.tilt,p3:ctx.p3?true:null,oc:ctx.oc,honest:ctx.honest,qc0:ctx.p3?s.qc0:undefined,result:r.result,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,dmed:ctx.dmed,gamma:ctx.gamma};
   // 並行記録：設定ごとの予想目と、結果の物差しの区分（そのときの物差しで決め、あとで分け直さない）
   d.vt=s.vt;
   if(r.result?.kind==='normal'&&r.result.pay){const st=vtSettle(s.vt,r.result);if(st){d.vtRes=st;calAdd(B.vt.cal,s.vt.raw,st.are)}
@@ -125,6 +130,12 @@ export function learnOne(B,r,keep=true){
 export function replay(races,{keep=true,...o}={}){const B=newBrain(o);for(const r of sortRaces(races))learnOne(B,r,keep);return B}
 // 締切までの動く幅を学ぶ。d：1レース分の答え（votes・samples・gaps）、dmed：その時に見込んだ下がり
 export function learnHaba(haba,d,dmed){haba.add(voteClass(d.votes),d.samples?.map(x=>x/(dmed||1)));haba.add('3連単',d.gaps)}
+// 見落としの点数（6.39.0）：締切後のオッズの来やすさ p に、予想 q を少し（BEAT）混ぜたとき、来た組をどれだけ当てられたか（小さいほど良い）。
+//  結果を当てるだけなら、オッズをまねるのがいちばん良い。知りたいのは、オッズに無い力なので、予想の案はこの点数で比べる。オッズは採点だけに使い、予想の材料にはしない
+const BEAT=.1;
+export function beatOf(q,p,y){
+  if(!p)return undefined;let m=-Infinity,z=0;const u=Array.from(p,(x,i)=>{const v=(1-BEAT)*Math.log(Math.max(x,1e-7))+BEAT*Math.log(Math.max(q[i],1e-7));if(v>m)m=v;return v});for(const v of u)z+=Math.exp(v-m);return -(u[y]-m-Math.log(z));
+}
 // 予想の案の確かめ用（6.18.0）：結果のあるレースを順にたどり、予想の外れ具合だけを計算する（区分・買い目・買う側の見込みは、予想の学習に使わないので省く）。
 //  途中で何度も手を止められる形（ジェネレーター）にし、計算の間も、画面や自動取得が待たされないようにする
 export function* lossSteps(races,cfg,every=4){
@@ -133,7 +144,7 @@ export function* lossSteps(races,cfg,every=4){
     if(!settled(r))continue;
     let ctx,logs;try{ctx=context(r,weatherOf(r));logs=runEngines(ctx,mem,cfg)}catch{continue}
     const y=ctx.keys.indexOf(r.result.k);if(y<0)continue;
-    const t=meta.predict(logs,r,ctx.tagsBase);loss.push({id:r.id,model:-Math.log(t.q[y]),market:-Math.log(ctx.pm[y])});
+    const t=meta.predict(logs,r,ctx.tagsBase);loss.push({id:r.id,model:-Math.log(t.q[y]),market:-Math.log(ctx.pm[y]),beat:beatOf(t.q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
     meta.update(t,logs,y,ctx.pm[y]);remember(mem,ctx,r.result.k,r.result.finish);
     if(++n%every===0)yield n;
   }
@@ -145,7 +156,7 @@ export const lossOf=(races,cfg)=>{const g=lossSteps(races,cfg,Infinity);let x;wh
 export function* kauSteps(derived,races,comb,every=25){
   const K=new Kau(comb),out=new Map();let n=0;
   for(const [id,d] of derived){const L=d?.lite,r=L&&races.get(id);if(!r){out.set(id,d);continue}
-    const a=K.look(r,L.keys,L.odds,L.q,L.pm);out.set(id,{...d,lite:{...L,qc:a.qc,qc0:a.p3?a.qc0:undefined,oc:a.oc,honest:a.honest,p3:a.p3?true:null}});
+    const a=K.look(r,L.keys,L.odds,L.q,L.pm);out.set(id,{...d,lite:{...L,qc:tilted(a.qc,L.tilt),qc0:a.p3?a.qc0:undefined,oc:a.oc,honest:a.honest,p3:a.p3?true:null}});
     const y=L.keys.indexOf(r.result.k);if(y>=0)K.learn(r,L.keys,L.q,L.pm,a.p3,y);
     if(++n%every===0)yield n}
   return out;

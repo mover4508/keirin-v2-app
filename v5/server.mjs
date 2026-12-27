@@ -217,7 +217,7 @@ setTimeout(()=>{try{fs.unlinkSync(BEFORE)}catch{}},60e3).unref();
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
 // オートレース版（6.27.0）：記録は auto フォルダに分ける。受け口は、受け取るたびに「いちばん新しい控え」を上書きするので、オートの控えを送ったら、競輪の控えを送り直す
-let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,notify:(t,b)=>{if(fetcher.status().cfg?.notify!==false)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start()}catch(e){log('オート：起動できません：',e.message)}
+let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,notify:(t,b)=>{const c=fetcher.status().cfg;if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start()}catch(e){log('オート：起動できません：',e.message)}
 // 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
 const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
 const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();

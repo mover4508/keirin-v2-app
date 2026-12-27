@@ -665,7 +665,7 @@ test('既定の変更：後検証に登録し、同じ変数の案は外し、�
     {kind:'policy',value:{...policyDefaults,ptsCap:4},change:'点数の上限 3点→4点',since:1,need:50},{kind:'policy',value:{...policyDefaults,buyBand:OLD,ptsCap:3,tau:1.3},change:'基準 1→1.3',since:1,need:50},{kind:'model',value:{},change:'予想の案',since:1,need:50}];
   const s2=new System(st,{now:()=>'2026-12-01T00:00:00Z'}),L=s2.state.loop;
   assert.ok(L.applied.includes('6.13.0-点数')&&L.applied.includes('6.15.0-区分通り'));
-  assert.deepEqual(L.trials.map(t=>t.change),['予想の案'],'前の買い方を元にした買い方の案は外す（6.24.0）');
+  assert.deepEqual(L.trials.map(t=>t.change),[],'前の買い方を元にした買い方の案（6.24.0）と、前の比べ方で選んだ予想の案（6.39.0）は外す');
   const post=L.post.find(a=>a.byVersion==='6.24.0-点数');assert.ok(post&&!post.done);assert.equal(post.prev.ptsCap,2);assert.equal(post.value.ptsCap,3);assert.ok(!L.post.some(a=>a.byVersion==='6.13.0-点数'),'同じ変数の古い変更は登録しない');
   const an=L.post.find(a=>a.byVersion==='6.24.0');assert.equal(an.prev.anaQ,2/3);assert.equal(an.value.anaQ,.55);assert.equal(an.prev.ptsCap,3,'変えた変数の分だけを見る');
   assert.ok(!L.post.some(a=>/6\.6\.0|6\.13\.0（?）?：荒れのレースは中穴/.test(a.change)),'利用者の運用で前の値に戻しても同じになる変更は、後検証に登録しない');

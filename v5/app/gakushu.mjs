@@ -13,7 +13,7 @@ const item=(tag,text,small)=>{const p=el('div','item');p.append(tag instanceof N
 
 const sure=z=>z>=2?'高い':z>=1?'中':z>=0?'低い':'なし';
 // 案の良さを、短い言葉で（予想＝外れ具合、買い方と見込み＝見込みの回収率）
-const gain=(kind,x)=>!x?'':kind!=='model'?'見込みの回収率 '+pct(x.base)+'→'+pct(x.cand):'1レースあたりの外れ具合が '+Math.abs(x.gain).toFixed(4)+(x.gain>=0?' 小さい':' 大きい');
+const gain=(kind,x)=>!x?'':kind!=='model'?'見込みの回収率 '+pct(x.base)+'→'+pct(x.cand):'オッズに足したときの外れ具合が '+Math.abs(x.gain).toFixed(4)+(x.gain>=0?' 小さい':' 大きい');
 
 export function gakushu(m,{S}){
   const G=S.learning;
@@ -77,6 +77,10 @@ export function gakushu(m,{S}){
     const ml=G.metaLog||[];if(ml.length){b.append(el('h4',null,'ループが自分の変数を直した記録'));for(const e of now([...ml].reverse()).slice(0,8))b.append(el('p','note',e.text))}}});
 
   const p2=group('tashika','予想の確かさ','');
+  // オッズが見落とした所の学び（6.39.0）：100円を超えるのに要る力が、出てきたか
+  if(G.mio?.n)fold(p2,'g-mio','オッズの見落とし',{note:'使う強さ '+Math.round(100*G.mio.use)+'％',lazy:b=>b.append(el('p',null,G.mio.use>=.5?'オッズより正確に当てられる所が、見つかってきました。':'オッズより正確に当てられる所は、まだ見つかっていません。'),
+    el('p','note','使う強さは10％から始めて、オッズより良く当てれば上がり、外せば下がります（'+num(G.mio.n)+'レースで学習）。100円を超えるには、ここが上がる必要があります。'),
+    facts([['新しい材料','選手コメント・総評・走り評・好気合・今場所の上がり・同じ周長の成績・この競輪場の成績・大きいレースの成績・ふだんのレースの成績・レース評'],['材料が入った',num(G.mio.with)+'レース']],'stack'))});
   fold(p2,'g-loss','市場との比べ',{lazy:b=>{b.append(el('p',null,G.loss.n?'確定した'+G.loss.n+'レースで、予想の外れ具合は市場より1レースあたり'+Math.abs(G.loss.mean).toFixed(3)+(G.loss.mean<0?'小さい（良い）です。':'大きい（悪い）です。'):'確定したレースがまだありません。'));
     const why=S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check;if(why)b.append(el('p','note',why));
     if(G.kau){const K=G.kau.tan,T=[['3連単のオッズ',Math.max(0,K.c)],['3連複のオッズ',Math.max(0,K.b-K.c)],['自分の予想',Math.max(0,K.a)]],all=T.reduce((a,x)=>a+x[1],0)||1,top=T.reduce((a,x)=>x[1]>a[1]?x:a);

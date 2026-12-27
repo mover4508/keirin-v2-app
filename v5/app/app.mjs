@@ -68,6 +68,8 @@ function alerts(m){
   if(F.off&&!F.off.all){const V=F.off.venues,w=V.filter(x=>x.whole),p=V.filter(x=>!x.whole);
     put([w.length?w.map(x=>x.name).join('・')+'は、今日は中止です':'',...p.map(x=>x.name+'は、'+x.n+'レースが中止です')].filter(Boolean).join('。')+'。')}
   if(gone(S).some(v=>v.tickets.length))put('中止になったレースの買い目は無効です。買った車券は返還されます。');
+  // 100円あたりの見込みが、誤差を引いても100円を超えたら知らせる（6.39.0）
+  if(F.cfg?.kiroku&&S.gaiin?.top?.over)put('100円あたりの見込みが、100円を超えました。「設定」の「記録だけにする」を切ると、買う時を知らせます。');
   // 決め直して、買わないことになったレース（6.38.0）。締切まで知らせる
   {const D=S.pending.filter(v=>dropped(v)&&stillOpen(v,t));if(D.length)put(D.map(nameOf).join('・')+'は、最新のオッズで決め直した結果、買わないことになりました。')}
   for(const x of F.trouble||[])put(x);
@@ -80,13 +82,13 @@ function alerts(m){
 const gone=S=>{const I=S.fetch?.off?.races||[];return I.length?S.pending.filter(v=>I.includes(v.id)):[]};
 const byClose=(a,b)=>(closeAt(a)??Infinity)-(closeAt(b)??Infinity)||a.round-b.round;
 function hero(m,v){
-  const p=v?phase(v,S,now()):null,s=section(m,v?(p.wait?'次の候補':'次に買うレース'):'次の予想'),F=S.fetch;s.classList.add('hero');dial=null;
+  const p=v?phase(v,S,now()):null,s=section(m,v?(p.wait?'次の候補':p.only?'次のレース':'次に買うレース'):'次の予想'),F=S.fetch;s.classList.add('hero');dial=null;
   const from=F?.cfg?.leadFirst||60,mark=auto()?F.cfg.leadLast:null;
   if(v){
     const d=bank({from,mark,cars:v.tickets[0].k.split('-').map(Number),plain:!!p.wait,label:nameOf(v)});s.append(d.node);
     if(v.close){d.sub(hm(v.close)+' 締切'+(v.closeBasis&&v.closeBasis!=='公式'?'（推定）':''));dial={d,close:closeAt(v)};tick()}
     else{d.move(from);d.big([el('b','long','締切 不明')]);d.sub('レースのページで確かめてください')}
-    s.append(phaseLine(p));if(p.wait)maybe(s,v);else s.append(kumi(v),el('p','note','3連複で、上の組を100円ずつ買います。3人が3着までに入れば当たりです（順番は関係ありません）。'));
+    s.append(phaseLine(p));if(p.wait)maybe(s,v);else s.append(kumi(v),el('p','note',(p.only?'上の組を100円ずつ買ったことにして、成績に記録します。':'3連複で、上の組を100円ずつ買います。')+'3人が3着までに入れば当たりです（順番は関係ありません）。'));
     fold(s,'hero|'+v.id,'このレースをくわしく見る',{cls:'plain',lazy:box=>box.append(detail(v,S,now(),{withKumi:false}))});
     return}
   const d=bank({from,mark:null});s.append(d.node);d.move(60);
@@ -162,7 +164,7 @@ function render(){
   const kd=$('#kind');if(kd){kd.hidden=!S.auto||!api.auto;for(const b of kd.children)b.setAttribute('aria-pressed',String((b.dataset.kind==='auto')===isAuto()))}
   $('#tabs').hidden=isAuto();{const h=$('#title');if(h)h.textContent=isAuto()?'オート予想':'競輪予想'}
   const m=el('div');dial=null;
-  if(isAuto()){if(A){st.className='status'+(A.fetch.on?' on':'');st.textContent=A.fetch.on?'自動で動いています':'自動取得は切れています';autoScreen(m,A,{api,work,render,toast,setA:x=>{A=x}})}else m.append(el('p','note center','読み込んでいます…'));$('#main').replaceChildren(...m.childNodes);return}
+  if(isAuto()){if(A){st.className='status'+(A.fetch.on?' on':'');st.textContent=A.fetch.on?'自動で動いています':'自動取得は切れています';autoScreen(m,A,{only:!!S.fetch?.cfg?.kiroku,api,work,render,toast,setA:x=>{A=x}})}else m.append(el('p','note center','読み込んでいます…'));$('#main').replaceChildren(...m.childNodes);return}
   notices(m);({yoso,kekka,seiseki:m=>seiseki(m,ctx()),gakushu:m=>gakushu(m,ctx()),hozon:m=>settei(m,ctx())})[tab](m);
   $('#main').replaceChildren(...m.childNodes);
 }

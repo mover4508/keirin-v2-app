@@ -17,11 +17,12 @@ export function raceLine(parent,v,now){
   s.append(add(el('time','rt'+(t<=now?' past':'')),el('b',null,hm(v.close)),el('small',null,'締切')),mid,el('span','rr'+(v.hit?' strong plus':''),r?r.state==='確定'?(v.hit?'当たり':'外れ'):r.state:t>now?'あと'+Math.max(1,Math.round((t-now)/6e4))+'分':'結果待ち'));
   fold(parent,'auto|'+v.id,s,{cls:'race',lazy:box=>detail(box,v)});
 }
-export function autoScreen(m,A,{api,work,render,toast,setA}){
+export function autoScreen(m,A,{api,work,render,toast,setA,only=false}){
   const now=Date.parse(A.now),F=A.fetch,T=A.total,put=(t,c='due')=>m.append(el('p','msg '+c,t));
   for(const e of F.errors)put(e.text+'。');
+  if(only)m.append(el('p','note','いまは「記録だけ」です。買わずに、結果を確かめます（競輪の「設定」で変えられます）。'));
   // 次に買うレース。買い目がいちばん上に来るように出す
-  {const ups=A.today.filter(v=>Date.parse(v.close)>now&&v.at&&!v.result),up=ups[0],s=section(m,up?'次に買うレース':'次のレース'),p=panel(s,'pad');
+  {const ups=A.today.filter(v=>Date.parse(v.close)>now&&v.at&&!v.result),up=ups[0],s=section(m,up&&!only?'次に買うレース':'次のレース'),p=panel(s,'pad');
     if(up){const mins=Math.max(1,Math.round((Date.parse(up.close)-now)/6e4));
       p.append(el('h3',null,nameOf(up)),el('p',null,'締切 '+hm(up.close)+'（あと'+mins+'分）'));
       if(up.picks.length>1)p.append(el('p',null,'このレースの当たる見込み：'+oneIn(up.chance)));

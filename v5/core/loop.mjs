@@ -52,17 +52,19 @@ const CAT={need:'①必要なもの',more:'②増やすべきもの',fix:'③直
 // その種類の案の数（はっきり良いと言う基準を、調べた数で割るのに使う）
 const movesOf=(sys,kind)=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](valueOf(sys,kind),sys.state.loop.params.width).length;
 // 調べた結果の目印：今の値が変わったら、その種類を調べ直す（予想の目印には、買う側の変数を入れない）
-export const scanKey=(sys,kind)=>sha256(canonical(kind==='model'?{...sys.cfg,comb:null}:valueOf(sys,kind))).slice(0,16);
+export const scanKey=(sys,kind)=>sha256(canonical(kind==='model'?{...sys.cfg,comb:null,by:'見落とし'}:valueOf(sys,kind))).slice(0,16);
 const r1=x=>Math.round(1000*x)/10,same=(kind,a,b)=>canonical(fullOf(kind,a))===canonical(fullOf(kind,b));
-export const gainText=(kind,s)=>kind==='model'?'1レースあたりの外れ具合が'+Math.abs(s.gain).toFixed(4)+(s.gain>=0?'小さい':'大きい'):'見込みの回収率 '+r1(s.base)+'％→'+r1(s.cand)+'％';
+export const gainText=(kind,s)=>kind==='model'?'オッズに足したときの外れ具合が、1レースあたり'+Math.abs(s.gain).toFixed(4)+(s.gain>=0?'小さい':'大きい'):'見込みの回収率 '+r1(s.base)+'％→'+r1(s.cand)+'％';
 
 function log(sys,cat,kind,text,extra={}){const L=sys.state.loop,e={round:L.rounds,at:sys.now(),kind:kind?KIND[kind]:'ループ',category:CAT[cat],text,...extra};L.log.push(e);if(L.log.length>300)L.log.splice(0,L.log.length-300);L.counts[e.category]=(L.counts[e.category]||0)+1;return e}
 export function metaNote(sys,text){const L=sys.state.loop;L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,at:sys.now(),text}).slice(-50)}
 
 // ── 案の良さを測る。どちらも「正なら案の方が良い」向きにそろえる
 //  予想の案：予想の外れ具合（来た組に付けていた確率の対数）を、同じレースどうしで比べる
+//  6.39.0：締切後のオッズがあるレースが30以上あれば、「オッズが見落とした所をどれだけ当てたか」（beat）で比べる。100円を超えるのに要るのは、この力だけのため
 export function measureModel(baseLoss,candLoss,ids=null){
-  const c=new Map(candLoss.map(x=>[x.id,x.model])),want=ids&&new Set(ids),d=baseLoss.filter(x=>c.has(x.id)&&(!want||want.has(x.id))).map(x=>x.model-c.get(x.id)),n=d.length,avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0,mean=avg(d);
+  const want=ids&&new Set(ids),pick=k=>{const c=new Map(candLoss.filter(x=>Number.isFinite(x[k])).map(x=>[x.id,x[k]]));return baseLoss.filter(x=>Number.isFinite(x[k])&&c.has(x.id)&&(!want||want.has(x.id))).map(x=>x[k]-c.get(x.id))};let d=pick('beat');if(d.length<30)d=pick('model');
+  const n=d.length,avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0,mean=avg(d);
   const sd=n>1?Math.sqrt(d.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)):0,h=n>>1;
   return {n,mean,sd,gain:mean,z:sd>0?mean/(sd/Math.sqrt(n)):0,p:pairedLess(d.map(x=>-x)),pWorse:pairedLess(d),half:[avg(d.slice(0,h)),avg(d.slice(h))],same:d.every(x=>Math.abs(x)<1e-12)};
 }

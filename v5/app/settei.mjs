@@ -9,7 +9,7 @@ const size=b=>b>=1e6?(b/1e6).toFixed(1)+'MB':Math.max(1,Math.round(b/1e3))+'KB';
 export function guide(box,done,seen=true){
   const ol=el('ol','steps');
   for(const [t,s] of [['「まだ買わない」の間は、待つ','「荒れ」そうで、穴を狙いやすいレースだけを選んで出します。買い目は最新のオッズで決めるので、決まる時刻まで待ちます。'],
-    ['「いま買えます」と出たら、買う','締切の少し前に出ます（初めは5分前。設定で変えられます）。1点100円で、来やすい穴が多いレースほど点数が増えます（1〜3点）。このアプリは車券を買わないので、チャリロトなどで自分で買います。'],
+    ['「いま買えます」と出たら、買う','初めは「記録だけ」なので、買う知らせは出ません。買うときは、設定の「記録だけにする」を切ります。締切の3分前に出ます（設定で変えられます）。1点100円で、来やすい穴が多いレースほど点数が増えます（1〜3点）。このアプリは車券を買わないので、チャリロトなどで自分で買います。投票した額の1％がポイントで戻るサイトを使うと、そのぶん得です。'],
     ['結果を待つ','締切の10分ほどあとに、結果と収支が自動で入ります。']])ol.append(add(el('li'),el('b',null,t),el('span',null,s)));
   const dl=el('dl','words');
   for(const [k,t] of [['3連複','3着までに入る3人を当てる買い方です。順番は関係ありません。'],
@@ -30,6 +30,8 @@ export function settei(m,x){
   if(F){const s=section(m,'自動取得'),p=panel(s),C=F.cfg,T=F.today;
     p.append(toggle('自動取得','出走表・並び・オッズ（3連複と3連単）・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
       toggle('買い目の通知','追加アプリ「Termux:API」を入れているときだけ届きます',C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
+    // 記録だけ（6.39.0）：100円を超えるまで、買わずに確かめる
+    p.append(toggle('記録だけにする（買わない）','100円あたりの見込みが、100円を超えるまでのおすすめです'+(S.gaiin?.top?'（いま約'+Math.round(S.gaiin.top.now)+'円）':'')+'。成績と学習は、同じように進みます',C.kiroku,q=>work(q,'',async()=>{const r=await api.fetchSet({kiroku:!C.kiroku});take(r.summary);render();toast(r.fetch.cfg.kiroku?'記録だけにしました':'買う時を知らせるようにしました')})));
     // 買い目を決める時刻（6.37.0）：締切に近いほど払戻を読みやすい。買う時間が短くなるので、選ぶのは使う人
     if(C.enabled){const at=[5,4,3],pick=async n=>{try{const r=await api.fetchSet({leadLast:n});take(r.summary);render();toast('締切の'+r.fetch.cfg.leadLast+'分前に決めます')}catch(e){toast(e.message)}};
       p.append(add(el('div','line jikoku'),el('b',null,'買い目を決める時刻'),el('small',null,'締切に近いほど、払戻を読みやすくなります。そのかわり、買う時間は短くなります。'),chips((at.includes(C.leadLast)?at:[C.leadLast,...at]).map(n=>[n,n+'分前']),C.leadLast,pick)));
