@@ -1,3 +1,4 @@
+import {naoX} from './naoshi.mjs';
 import {voteClass} from './extras.mjs';
 import {calProbs} from './money.mjs';
 import {Ranked,Hist,sorted,quant,lower,upper} from './ranked.mjs';
@@ -50,6 +51,7 @@ export const policyDefaults=Object.freeze({
   //  3連単のオッズが無いレースでは、買う組の見込みを正しく出せないので「荒れの見込み」で決める
   typeBasis:'穴の狙いやすさ',
   aimPow:.1,
+  aimNao:true,     // 6.40.0：見込みの甘さを直してから、レースを選ぶ（naoshi.mjs）
   aimFav:0,        // 6.38.0：1番人気の組に票が集まっているレースを、どれだけ避けるか（0＝見ない）
   aimVote:0,       // 6.38.0：票が多く入っているレースを、どれだけ選びやすくするか（0＝見ない）。どちらもループが動かす
   aimGate:.2,
@@ -198,11 +200,16 @@ export function spreadOf(L,pol){
   return Math.max(1-top,.05)**f*(L.votes>0?(L.votes/1e4)**g:1);
 }
 // 穴の狙いやすさ（6.36.0）：荒れの帯で実際に選ぶ組から出す。3連単が無ければ null
-export function aimOf(L,q,pol,drift=1){
-  if(!L.p3)return null;const T=decide(L,q,'荒れ',pol,drift).tickets;if(!T.length)return null;let ev=0,p=0;
-  for(const t of T){const i=L.keys.indexOf(t.k);ev+=q[i]*(L.oc?L.oc[i]*(L.honest||1):L.odds[i]*(L.dmed||1));p+=q[i]}
-  return ev/T.length*Math.max(p,1e-6)**(pol.aimPow??policyDefaults.aimPow)*spreadOf(L,pol);
+//  aimPick：選ぶ組と、その見込み（said、円）・来る見込みの合計（p）・買う時の様子（x）　aimScore：点数。nao（naoshi.mjs）があれば、見込みの甘さを直してから使う（6.40.0）
+export const aimOf=(L,q,pol,drift=1,nao=null)=>{const a=aimPick(L,q,pol,drift);return a?aimScore(a,L,pol,nao):null};
+export function aimPick(L,q,pol,drift=1){
+  if(!L.p3)return null;const T=decide(L,q,'荒れ',pol,drift).tickets;if(!T.length)return null;let ev=0,p=0,top=0;const ix=[];
+  for(const x of L.pm)if(x>top)top=x;
+  for(const t of T){const i=L.keys.indexOf(t.k);ix.push(i);ev+=q[i]*(L.oc?L.oc[i]*(L.honest||1):L.odds[i]*(L.dmed||1));p+=q[i]}
+  const said=100*ev/T.length;return {ix,said,p,x:naoX(said,L.tv,top)};
 }
+export const naoed=(a,pol,nao)=>nao&&(pol.aimNao??policyDefaults.aimNao)?nao.say(a.x,a.said):a.said;
+export const aimScore=(a,L,pol,nao)=>naoed(a,pol,nao)/100*Math.max(a.p,1e-6)**(pol.aimPow??policyDefaults.aimPow)*spreadOf(L,pol);
 // 狙いやすさでの区分：荒れの見込み are が、それまでのレースの下から aimGate に入るときは、荒れと見ない
 export function aimClass(aim,are,histAim,histAre,field,pol,min){
   const c=classify(aim,histAim,field,null,pol.typeQ,min,pol.typeWin||0),g=pol.aimGate??policyDefaults.aimGate;
