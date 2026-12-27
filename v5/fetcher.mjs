@@ -13,7 +13,7 @@ import {lacksOf} from './core/system.mjs';
 export const FETCH_DEFAULTS={enabled:false,notify:true,
   tan:true,       // 3連単のオッズも取る（6.17.0。買う組を選ぶ材料。1回の予想につき1ページ増える）
   leadFirst:60,   // 締切の何分前に初めて予想するか（6.10.2：30→60。おすすめを早めに出す。締切5分前に予想し直す）
-  leadLast:5,     // 締切の何分前に予想し直すか（最新のオッズ）
+  leadLast:5,     // 締切の何分前に予想し直すか（最新のオッズ）。画面の設定で、5・4・3分前から選べる（6.37.0。近いほど払戻を読みやすいが、買う時間は短くなる）
   resultAfter:10, // 締切の何分後から結果を見に行くか
   resultEvery:8,  // 結果がまだのとき、何分ごとに見直すか
   resultTries:12, // 結果を、続けて見に行く回数（この後は1時間おき。6.23.0。前は、ここで二度と見に行かなくなっていた）
@@ -311,7 +311,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
           // 失敗したら、そのレースは間をあけて取り直す（2・4・8…分、上限30分）。前は30秒ごとに取り直し、1日の上限を使い切ることがあった（6.9.2）
           // 締切直前の決め直しで通信に失敗したときは、1分後に取り直す（6.20.0。前は2・4分あけていて、締切に間に合わないことがあった。締切1分前まで）
           // 予想・出走表がつながらなかったときは、1・2・4・5分おきに取り直す（6.21.1。前は2・4・8・16分で、間があきすぎていた）
-          r.fails=(r.fails||0)+1;r.nextTry=new Date(Date.parse(now())+(j.kind==='last'&&e.net?1:j.kind!=='result'&&e.net&&!e.http?GAPS[r.fails-1]??GAPS.at(-1):Math.min(30,2**r.fails))*min).toISOString();
+          //  決める時刻を3分前などに近づけたときは、残りが少ないので30秒後に取り直す（6.37.0）
+          r.fails=(r.fails||0)+1;r.nextTry=new Date(Date.parse(now())+(j.kind==='last'&&e.net?(st.cfg.leadLast<5?.5:1):j.kind!=='result'&&e.net&&!e.http?GAPS[r.fails-1]??GAPS.at(-1):Math.min(30,2**r.fails))*min).toISOString();
           r.fail={at:now(),kind:j.kind,text:e.message,net:!!e.net};
           // 読み取りの失敗（通信ではない）は3回で諦める。通信の失敗は締切まで取り直す
           if(!e.net&&(j.kind==='first'||j.kind==='last')){r.predFails=(r.predFails||0)+1;if(r.predFails>=3){r.predAt=r.predAt||now();r.updAt=r.updAt||now();r.skip='読み取れない'}}
@@ -358,6 +359,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       // 中止（6.26.1）：today＝今日の中止の数、all＝今日の開催が全部中止、races＝予想した後に中止になったレース
       off:off(day,today),
       fill:{left:fills().length,failed:Object.values(st.fill||{}).filter(f=>f.n>=FILL.tries).length},
+      // 決め直しが済んで、もう買い目が変わらないレース（6.37.0。前は「締切の何分前の予想か」だけで決まったとみなしていて、決める時刻を変えた直後にずれた）
+      done:list.filter(x=>x.updAt&&sys.races.has(x.id)&&!sys.races.get(x.id).result).map(x=>x.id),
       events:st.events.slice(0,12),errors:st.errors.filter(e=>Date.parse(now())-Date.parse(e.at)<2*864e5).slice(0,5),cross:st.cross||null,busy,trouble:st.cfg.enabled?trouble():[]};
   }
   // ドライブの控えに入れる見本（読み取れなかったページ。次の版で直すため）

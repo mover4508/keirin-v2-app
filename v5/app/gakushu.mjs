@@ -90,10 +90,10 @@ export function gakushu(m,{S}){
   if(S.tanCheck?.n)fold(p2,'g-tan','3連単と3連複、どちらが正確か',{note:S.tanCheck.n+'レース',lazy:b=>{const T=S.tanCheck,z=T.se?T.mean/T.se:0;
     b.append(el('p',null,'締切後のオッズがある'+T.n+'レースで、来た組をより高く見ていたのは'+(T.mean>=0?'3連単':'3連複')+'です（1レースあたりの差 '+Math.abs(T.mean).toFixed(3)+'±'+T.se.toFixed(3)+'）。'+(Math.abs(z)>1.64?'偶然とは考えにくい差です。':'まだ偶然と区別できません。')),
       table(['穴の組を2点ずつ','当たり','回収率'],[['見込みの高い順（3連単から）',T.pick.割安],['3連複で来やすい順',T.pick.来やすい]].map(([k,x])=>[k,x.hit+'／'+x.n,x.stake?pct(x.back/x.stake):'—']),{num:[1,2]}),
-      el('p','note','買わないレースも含めた全部のレースに、締切後のオッズで当てはめた試算です。実際に買うときは締切5分前のオッズなので、これより下がります。回収率は、当たりが少ないうちは運で大きく動きます。'))}});
+      el('p','note','買わないレースも含めた全部のレースに、締切後のオッズで当てはめた試算です。実際に買うときは締切前のオッズなので、これより下がります。回収率は、当たりが少ないうちは運で大きく動きます。'))}});
   if(S.flowCheck?.n)fold(p2,'g-flow','締切のオッズの見込み',{note:S.flowCheck.n+'レース',lazy:b=>{const F=S.flowCheck,q=x=>'±'+Math.round(100*x)+'％';
     b.append(zu('締切のオッズとのずれは、'+q(F.now)+'から'+q(F.model)+'に',bars([{name:'いまのオッズのまま',value:100*F.now,now:false},{name:'締切までの動きを見込むと',value:100*F.model,now:true}],{format:v=>'±'+P(v)}),
-        {how:'買うのは締切の5分前なので、払戻は締切までに入る票で動きます。その動きを見込んで、買う組を選びます。棒が短いほど、締切のオッズに近い見方です。'}),
+        {how:'買うのは締切の前なので、払戻は締切までに入る票で動きます。その動きを見込んで、買う組を選びます。棒が短いほど、締切のオッズに近い見方です。'}),
       el('p','note','いまの割安さのうち、締切まで残るのは約'+Math.round(100*F.keep)+'％とみています（'+F.learned+'レースから計算。記録がたまるほど直します）。'));
     if(F.pick)b.append(zu('買った組の見込みは、買う時'+yen(F.pick.said)+'、締切後に計算し直すと'+yen(F.pick.real),bars([{name:'買う時の見込み',value:F.pick.said,now:false},{name:'締切後に計算し直すと',value:F.pick.real,now:true}],{goal:100}),{how:'100円あたりの、戻りの見込みです。',keys:[['goal','100円（元どおり）']]}))}});
   if(S.yardCheck?.n)fold(p2,'g-yard','見込みの物差しの点検',{note:S.yardCheck.n+'レース',lazy:b=>{const Y=S.yardCheck;

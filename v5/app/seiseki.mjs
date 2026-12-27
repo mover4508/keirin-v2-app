@@ -57,7 +57,7 @@ export function seiseki(m,{S,render}){
   fold(more,'s-ahead','これからの見通し',{lazy:b=>ahead(b,S)});
   fold(more,'s-split','自信度で分ける',{lazy:b=>split(b,S)});
   if(S.bySource?.length)fold(more,'s-src','取り込み方で分ける',{lazy:b=>{
-    b.append(table(['取り込み','当たり','回収率','収支'],S.bySource.map(x=>[x.src,x.hit+'／'+x.n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),el('p','note','自動取得は締切5分前のオッズ、貼り付けは貼った時刻のオッズで選びます。'));
+    b.append(table(['取り込み','当たり','回収率','収支'],S.bySource.map(x=>[x.src,x.hit+'／'+x.n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),el('p','note','自動取得は締切前の最後のオッズ、貼り付けは貼った時刻のオッズで選びます。'));
     const c=S.crossChecks;if(c?.n)b.append(el('p','note','同じレースを両方で取り込んだ'+c.n+'件のうち、出走表の値が一致したのは'+c.same+'件です。'))}});
   // 買い方の見比べ（6.24.0。6.33.0でここへ移した）：今の買い方と前の買い方を、同じ荒れのレースに当てはめる
   if(S.buyCompare?.races)fold(more,'s-buys','今と前の買い方',{lazy:b=>{const [N,O]=S.buyCompare.rows;

@@ -96,6 +96,17 @@ test('自動取得：締切直前の決め直しで通信に失敗したら、1�
   assert.equal(S.seen.length-n0,3,'5分前から、1分ごとに1回ずつ');down=false;S.at('2026-12-10T11:50:00Z');await S.f.tick();
   const x=S.f._state().races['2026-12-10|豊橋|1'];assert.equal(x.updAt,'2026-12-10T11:50:00Z','締切2分前に、最新のオッズで決め直した');assert.equal(x.fails,0);
 });
+// 6.37.0：買い目を決める時刻は、画面の設定で5・4・3分前から選べる
+test('自動取得：決める時刻を3分前にすると、5分前には決め直さず、3分前に決める。つながらなければ30秒後に取り直す',async()=>{
+  let down=false;const S=setup(url=>{if(down&&url.includes('/racedetail/'))return 500;return url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?CARD:404}),id='2026-12-10|豊橋|1';
+  assert.equal(S.f.status().cfg.leadLast,5,'初めは5分前');
+  assert.equal(S.f.set({enabled:true,leadFirst:30,leadLast:3,tan:false}).cfg.leadLast,3);await S.f.tick();S.at('2026-12-10T11:23:00Z');await S.f.tick();assert.ok(S.sys.races.get(id).frozen);assert.deepEqual(S.f.status().done,[],'まだ決め直していない');
+  const n0=S.seen.length;for(const t of ['47:00','48:00','48:30'])S.at('2026-12-10T11:'+t+'Z'),await S.f.tick();assert.equal(S.seen.length,n0,'5分前・4分前には取りに行かない');
+  down=true;for(const t of ['49:00','49:10','49:30'])S.at('2026-12-10T11:'+t+'Z'),await S.f.tick();assert.equal(S.seen.length-n0,2,'30秒ごとに1回');
+  down=false;S.at('2026-12-10T11:50:00Z');await S.f.tick();const x=S.f._state().races[id];assert.equal(x.updAt,'2026-12-10T11:50:00Z');assert.deepEqual(S.f.status().done,[id],'もう変わらない');
+  // 決めたあとで時刻を変えても、決め直さない（買ったあとに買い目が変わらないように）
+  S.f.set({leadLast:4});const n1=S.seen.length;S.at('2026-12-10T11:50:30Z');await S.f.tick();assert.equal(S.seen.length,n1);assert.deepEqual(S.f.status().done,[id]);
+});
 test('自動取得：取れないページは2・4・8分…と間をあけて取り直す（一覧も同じ）',async()=>{
   let down=true;
   const S=setup(url=>url.includes('/kaisai/')?(down?500:IDX):url.includes('/racedetail/')?(down?404:CARD):404);
