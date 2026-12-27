@@ -24,7 +24,7 @@ async function open({mode='',summary=null,state=null,read=true}={}){
     close(){for(const [k,d] of Object.entries(keep)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k]}}};
 }
 const allTabs=a=>Object.fromEntries(TABS.map(t=>{a.go(t);a.scr.openAll(a.main);return [t,{text:a.main.textContent,folds:[...a.main.walk()].filter(x=>x.tagName==='DETAILS'&&x.open).length}]}));
-const clean=text=>assert.doesNotMatch(text,/undefined|NaN|\[object|null/,'中身の無い言葉が画面に出ていない');
+const clean=text=>{assert.doesNotMatch(text,/undefined|NaN|\[object|null/,'中身の無い言葉が画面に出ていない');assert.doesNotMatch(text,/でたらめ/,'システムがいい加減だと読める言葉を使わない（6.41.1）')};
 
 test('画面：記録が無くても、5つのタブを描ける',async()=>{
   const a=await open();

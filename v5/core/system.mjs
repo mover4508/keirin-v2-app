@@ -26,7 +26,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.41.0';
+export const VERSION='6.41.1';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -915,7 +915,7 @@ export class System{
     kub.exp=kub.ps.reduce((a,b)=>a+b,0);const nA=kub.ps.length,base=kub.n?kub.M.reduce((a,x)=>a+x[2],0)/kub.n:1/3;
     const extra=[
       ...(bn?[{key:'fav',text:'勝った組は、人気の組から理論（3分の1）より多く来る',n:bn+'R中'+bandCount['堅め']+'R',p:favP,pOpp:binomLower(bn,bandCount['堅め'],1/3),few:binomUpper(bn,bn,1/3)>=.05}]:[]),
-      ...(kub.ps.length?[{key:'k_skill',text:'「荒れ」と見たレースは、でたらめに選ぶより（全体で荒れた割合 '+pct(base)+'）多く荒れる',n:nA+'R中'+kub.ok+'R',p:binomUpper(nA,kub.ok,base),pOpp:binomLower(nA,kub.ok,base),few:binomUpper(nA,nA,base)>=.05},
+      ...(kub.ps.length?[{key:'k_skill',text:'「荒れ」と見たレースは、くじ引きで選ぶより（全体で荒れた割合 '+pct(base)+'）多く荒れる',n:nA+'R中'+kub.ok+'R',p:binomUpper(nA,kub.ok,base),pOpp:binomLower(nA,kub.ok,base),few:binomUpper(nA,nA,base)>=.05},
         {key:'k_more',text:'「荒れ」と見て荒れた数は、見込みより少ない',n:nA+'R・荒れた'+kub.ok+'／見込み'+kub.exp.toFixed(1),p:poissonBinomLower(kub.ps,kub.ok),pOpp:kub.ok>0?1-poissonBinomLower(kub.ps,kub.ok-1):1,few:tooFewHits(kub.ps)},
         {key:'k_fav',text:'「荒れ」と見たレースで、人気どおりの結果が理論（予想時のオッズ）より多い',n:kub.favP.length+'R・'+kub.fav+'／理論'+kub.favP.reduce((a,b)=>a+b,0).toFixed(1),
           p:kub.fav>0?1-poissonBinomLower(kub.favP,kub.fav-1):1,pOpp:poissonBinomLower(kub.favP,kub.fav),few:tooFewHits(kub.favP)}]:[]),
