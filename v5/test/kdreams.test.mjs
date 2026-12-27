@@ -1,5 +1,5 @@
 // 自動取得（6.9.0）：Kドリームスのページの読み取りと、予想・照合へのつなぎ
-import test from 'node:test';
+import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {parseIndex,parseCard,parseLineup,parseOdds,parseResult,sourceText,decode,cardURL,oddsURL,resultURL,parseTan,closingOdds} from '../core/kdreams.mjs';

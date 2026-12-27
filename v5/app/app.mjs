@@ -42,9 +42,9 @@ function lastMessage(m){
   for(const it of last.items){
     if(it.state==='読み取れない')put('due',it.label+'：'+it.error+(it.need?'（'+it.need+'をもう一度貼ってください）':''));
     else if(it.state==='待ち')put('',it.label+' の'+(it.need==='オッズ表'?'出走表':'オッズ表')+'を受け取りました。次に同じレースの'+it.need+'を貼ってください。');
-    else if(it.state==='記録済み')put('',it.race.label+'：すでに予想済みです（オッズが変わっていないか、結果が出ています）。');
+    else if(it.state==='記録済み')put('',it.race.label+'：すでに予想済みです。');
     else if(it.state==='締切後')put('',it.race.label+'：締切を過ぎたため、前の予想のままです。');
-    else if(it.state==='更新')put(it.maybeLate?'due':'ok',it.race.label+'：最新のオッズで決め直しました。'+(it.maybeLate?(it.closeGuess?'締切（'+hm(it.closeGuess.at)+'ごろ・'+it.closeGuess.basis+'）を過ぎているかもしれません。':'締切の時刻がまだ分かりません。')+'締切のあとに貼った予想は、成績に数えません。':''));
+    else if(it.state==='更新')put(it.maybeLate?'due':'ok',it.race.label+'：決め直しました。'+(it.maybeLate?(it.closeGuess?'締切（'+hm(it.closeGuess.at)+'ごろ・'+it.closeGuess.basis+'）を過ぎているかもしれません。':'締切の時刻がまだ分かりません。')+'締切のあとに貼った予想は、成績に数えません。':''));
     else if(it.state==='照合')put('ok',it.race.label+'：結果を記録しました（'+(it.race.status==='的中'?'当たり・払戻'+yen(it.race.back):it.race.status==='不的中'?'外れ':it.race.status)+'）。');
     else if(it.state==='照合済み'&&it.other)put('due','貼ったのは'+it.race.label+'の結果で、すでに記録済みです。'+it.other+'の結果なら、KEIRIN.JPで日付が'+it.other.slice(0,5)+'の結果詳細を開いてコピーしてください。');
     else if(it.state==='照合済み')put('due',it.race.label+'：この結果はすでに記録済みです。'+(S.pending.length?'結果待ちのレース（'+S.pending.slice(0,3).map(v=>v.label).join('・')+(S.pending.length>3?'など':'')+'）の結果詳細を貼ってください。':''));
@@ -70,9 +70,9 @@ function alerts(m){
     put([w.length?w.map(x=>x.name).join('・')+'は、今日は中止です':'',...p.map(x=>x.name+'は、'+x.n+'レースが中止です')].filter(Boolean).join('。')+'。')}
   if(gone(S).some(v=>v.tickets.length))put('中止になったレースの買い目は無効です。買った車券は返還されます。');
   // 100円あたりの見込みが、誤差を引いても100円を超えたら知らせる（6.39.0）
-  if(F.cfg?.kiroku&&S.gaiin?.top?.over)put('100円あたりの見込みが、100円を超えました。「設定」の「記録だけにする」を切ると、買う時を知らせます。');
+  if(F.cfg?.kiroku&&S.gaiin?.top?.over)put('100円あたりの戻りが、運を除いても100円を超えました。「設定」の「記録だけにする」を切ると、買う時を知らせます。');
   // 決め直して、買わないことになったレース（6.38.0）。締切まで知らせる
-  {const D=S.pending.filter(v=>dropped(v)&&stillOpen(v,t));if(D.length)put(D.map(nameOf).join('・')+'は、最新のオッズで決め直した結果、買わないことになりました。')}
+  {const D=S.pending.filter(v=>dropped(v)&&stillOpen(v,t));if(D.length)put(D.map(nameOf).join('・')+'は、締切前に決め直した結果、買わないことになりました。')}
   for(const x of F.trouble||[])put(x);
   if(H?.ng?.length&&!H.left)put('自動取得で抜けている項目があります：'+H.ng.join('・')+'。');
   if(sp&&t-Date.parse(sp.to)<6*3600e3)put(hm(sp.from)+'から'+hm(sp.to)+'まで、サーバーが止まっていました（'+sp.how+'）。この間は、予想と締切前の決め直しができていません。'+(S.server.watch&&!S.server.watch.on?'「設定」の「止められても、自動で起動し直すようにする」を済ませると、自動で戻ります。':''));

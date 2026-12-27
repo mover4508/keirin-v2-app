@@ -67,8 +67,9 @@ const skyClass=s=>!s||s==='不明'?'不明':/雨|雪/.test(s)?'雨':s;
 
 export function context(race,weather){
   const riders=race.riders,nums=riders.map(r=>r.n),{combos,keys}=comboSet(nums);
-  const oddsMap=new Map(race.odds.map(o=>[o.k,o.odds]));
-  const odds=keys.map(k=>oddsMap.get(k));
+  // オッズの無いレース（6.44.0。レースの前にはオッズを読まない）：どの組も同じとして、入れ物だけを作る。予想はオッズを見ない（marketFree で確かめている）
+  const none=!race.odds?.length,oddsMap=new Map((race.odds||[]).map(o=>[o.k,o.odds]));
+  const odds=none?keys.map(()=>keys.length):keys.map(k=>oddsMap.get(k));
   if(odds.some(v=>!(v>=1)))throw Error('全組のオッズがそろっていません。');
   const pm=normalize(odds.map(o=>1/o));
   const marg=new Map(nums.map(n=>[n,0]));
@@ -79,7 +80,7 @@ export function context(race,weather){
   const decile=Array.from(pm,(p,i)=>Math.min(9,Math.floor(10*(cum[i]+p/2))));
   const byRank=(f,desc=true)=>{const s=[...riders].sort((a,b)=>{const x=f(a),y=f(b);if(x==null&&y==null)return a.n-b.n;if(x==null)return 1;if(y==null)return -1;return desc?y-x:x-y});return new Map(s.map((r,i)=>[r.n,i+1]))};
   const venue=venueOf(race.venue),ex=extrasOf(race);
-  return {race,weather,riders,nums,combos,keys,odds,pm,marg,rank,cum,decile,field:nums.length,votes:ex.votes,
+  return {race,weather,riders,nums,combos,keys,odds,none,pm,marg,rank,cum,decile,field:nums.length,votes:ex.votes,
     tagsBase:{vote:voteClass(ex.votes),day:dayClass(ex.day)},
     marketRank:byRank(r=>marg.get(r.n)),scoreRank:byRank(r=>r.score),venue,
     bank:bankClass(venue),straight:straightClass(venue),

@@ -71,7 +71,7 @@ export function measureModel(baseLoss,candLoss,ids=null){
 //  買い方の案：見込みの回収率（yard.mjs）。
 //   「どの組を買うか」だけの案は、ふだん買わない区分のレースにも同じ選び方（穴の組から）を当てはめて比べる。件数が約3倍になり、早く分かる（wide）。
 //   「どのレースを買うか」が変わる案は、実際に買う区分のレースだけで比べる
-const WHICH=['typeBasis','aimPow','aimNao','aimFav','aimVote','aimGate','typeSpread','typeSpreadN','typeTan','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
+const WHICH=['ownAre','typeBasis','aimPow','aimNao','aimFav','aimVote','aimGate','typeSpread','typeSpreadN','typeTan','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
 export const widen=p=>{const own=p.buyBand?.荒れ||'荒れ';return {...p,buyTypes:['堅め','標準','荒れ'],buyBand:{堅め:own,標準:own,荒れ:own}}};
 const versus=(sys,A,B,ids,wide)=>{const s=compareEV(sys.yard,A,B,ids);let same=true;for(const [id,x] of A)if(x.tk!==B.get(id)?.tk){same=false;break}return {...s,gain:s.cand-s.base,wide,same}};
 export function comparePolicies(sys,a,b,ids){
@@ -88,7 +88,7 @@ export function* measureBuy(sys,comb,ids){
   return bought(sys,versus(sys,A,policyOutcome(D,p,[...races.keys()]),ids,true),sys.outcome(sys.pol),policyOutcome(D,sys.pol,[...races.keys()]),ids);
 }
 // 買い方の案を比べられるレース：結果があり、買う時の3連単のオッズと、締切後のオッズがそろったもの
-export const evalIds=(sys,since=0)=>{const D=sys.brain.derived,Y=sys.yard,out=[];for(const [id,d] of D)if(d.lite?.p3&&Y.has(id)&&(sys.resultSeq.get(id)||0)>since)out.push(id);return out};
+export const evalIds=(sys,since=0)=>{const D=sys.brain.derived,Y=sys.yard,out=[];for(const [id,d] of D)if((d.lite?.p3||(sys.pol.noOdds&&d.lite))&&Y.has(id)&&(sys.resultSeq.get(id)||0)>since)out.push(id);return out};
 // 1日に入るレースの数（直近7日）から、待てる長さを決める
 export function horizon(sys,wide=true){
   const P=loopParams(sys.state.loop.params),now=Date.parse(sys.now()),recent=[...sys.races.values()].filter(r=>settled(r)&&now-Date.parse(r.close||r.result.officialClose||r.at)<7*864e5),o=wide?null:sys.outcome(sys.pol);
@@ -103,7 +103,7 @@ export function* roundSteps(sys){
   if(ids.length<5){L.rounds--;return {rest:true,text:'結果のあるレースが'+ids.length+'件なので、まだ比べられません'}}
   const done=yield* postCheck(sys);if(done)return done;
   const t=yield* judgeTrials(sys);if(t)return t;
-  for(const kind of ['policy','buy','model']){const e=yield* scan(sys,kind);if(e)return e}
+  for(const kind of sys.pol.noOdds?['policy','model']:['policy','buy','model']){const e=yield* scan(sys,kind);if(e)return e}
   L.rounds--;return yield* wander(sys);
 }
 
@@ -113,7 +113,7 @@ export function* roundSteps(sys){
 //  ・予想の案は計算が重いので、modelEvery 回に1回だけ
 const round3=x=>+x.toPrecision(3);
 function* wander(sys){
-  const L=sys.state.loop,P=L.params,X=P.wander,W=L.wander||(L.wander={n:0,by:{}}),ids=evalIds(sys),kinds=ids.length>=P.yardMin?['policy','buy']:[];W.n++;
+  const L=sys.state.loop,P=L.params,X=P.wander,W=L.wander||(L.wander={n:0,by:{}}),ids=evalIds(sys),kinds=ids.length>=P.yardMin?(sys.pol.noOdds?['policy']:['policy','buy']):[];W.n++;
   const kind=!kinds.length||W.n%X.modelEvery===0?'model':kinds[W.n%kinds.length],key=scanKey(sys,kind),size=kind==='model'?sys.brain.loss.length:ids.length,moves={model:modelMoves,buy:buyMoves,policy:policyMoves}[kind];
   let w=W.by[kind];if(!w||w.key!==key)w=W.by[kind]={key,n:0,elite:[]};const r=rng((W.n*2654435761)>>>0),stem=id=>id.replace(/[+-]$/,'').split('.').slice(0,2).join('.');
   // 結果が増えたら、良い案を新しい記録で測り直す。元の案が無ければ、今の値から始める
@@ -264,7 +264,7 @@ function tuneWidth(sys,B){
 export function loopStatus(sys){
   const L=sys.state.loop,P=loopParams(L.params),S=L.scan||{},M=S.model,out=[];
   if(M?.step==='調べる')out.push('予想の案を1つずつ調べています。'+(M.total?M.total+'通りのうち'+Object.keys(M.rows).length+'通りが済みました':''));else if(M?.step==='まとめる')out.push('良さそうな予想の案を重ねて、まとめ案を作っています');
-  if(S.policy?.step==='待ち')out.push('買い方と見込みの案は、締切前と締切後のオッズがそろったレースが'+P.yardMin+'レースたまったら調べ始めます（いま'+S.policy.n+'レース）');
+  if(S.policy?.step==='待ち')out.push((sys.pol.noOdds?'買い方の案は、結果と締切後のオッズがそろったレースが':'買い方と見込みの案は、締切前と締切後のオッズがそろったレースが')+P.yardMin+'レースたまったら調べ始めます（いま'+S.policy.n+'レース）');
   else if(S.buy?.step==='調べる')out.push('買う側の見込みの案を調べています');
   if(!out.length||M?.step==='済み'){const left=Object.values(S).filter(x=>x?.step==='済み').map(x=>Math.max(P.rescanMin,Math.round(P.rescan*x.n)));if(M?.step==='済み'){const n=Object.values(L.wander?.by||{}).reduce((a,w)=>a+w.n,0);out.push('決まった案は調べ終わり、休まずに新しい組み合わせの案を探しています'+(n?'（いままでに'+n.toLocaleString('ja-JP')+'通り）':''))}}
   return out;

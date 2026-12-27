@@ -8,16 +8,15 @@ const size=b=>b>=1e6?(b/1e6).toFixed(1)+'MB':Math.max(1,Math.round(b/1e3))+'KB';
 // 使い方（順番のある3つ）と、ことばの説明
 export function guide(box,done,seen=true){
   const ol=el('ol','steps');
-  for(const [t,s] of [['「まだ買わない」の間は、待つ','「荒れ」そうで、穴を狙いやすいレースだけを選んで出します。買い目は最新のオッズで決めるので、決まる時刻まで待ちます。'],
-    ['「いま買えます」と出たら、買う','初めは「記録だけ」なので、買う知らせは出ません。買うときは、設定の「記録だけにする」を切ります。締切の3分前に出ます（設定で変えられます）。1点100円で、来やすい穴が多いレースほど点数が増えます（1〜3点）。このアプリは車券を買わないので、チャリロトなどで自分で買います。投票した額の1％がポイントで戻るサイトを使うと、そのぶん得です。'],
+  for(const [t,s] of [['「まだ買わない」の間は、待つ','「荒れ」そうで、穴を狙いやすいレースだけを選んで出します。締切の前に、欠車などを確かめて決まるので、その時刻まで待ちます。'],
+    ['「いま買えます」と出たら、買う','初めは「記録だけ」なので、買う知らせは出ません。買うときは、設定の「記録だけにする」を切ります。締切の5分前に出ます（設定で変えられます）。1点100円で、来やすい穴が多いレースほど点数が増えます（1〜3点）。このアプリは車券を買わないので、チャリロトなどで自分で買います。投票した額の1％がポイントで戻るサイトを使うと、そのぶん得です。'],
     ['結果を待つ','締切の10分ほどあとに、結果と収支が自動で入ります。']])ol.append(add(el('li'),el('b',null,t),el('span',null,s)));
   const dl=el('dl','words');
   for(const [k,t] of [['3連複','3着までに入る3人を当てる買い方です。順番は関係ありません。'],
     ['1点','買う組1つのことです。1点は100円です。'],
-    ['オッズ','当たると何倍になるか。124.0倍なら、100円が12,400円になります。'],
-    ['荒れ','人気のない選手が来て、払戻が高くなりそうなレースです。このアプリは、荒れそうで、買う穴の見込みも良いレースだけを選びます。'],
-    ['穴・大穴','買う組の種類です。穴は、当たるとおよそ10倍以上になりそうな組。大穴は、その中でもとくに払戻が高い組です。境目は、これまでの払戻から計算します。'],
-    ['割安','同じ3人の組を、票数がずっと多い3連単のオッズと見比べて、当たったときの払戻が高めに付いている組です。締切が近づくと、差は縮みます。'],
+    ['オッズ','当たると何倍になるか。このアプリは、予想にも、買うレースと組を選ぶのにも使いません。結果が出たあとの採点にだけ使います。'],
+    ['荒れ','人気のない選手が来て、払戻が高くなりそうなレースです。このアプリは、予想で「穴の組が来やすい」と出たレースだけを選びます。'],
+    ['穴・大穴','買う組の種類です。穴は、予想で約12回に1回より来にくい組。大穴は、その中でもとくに来にくい（約60回に1回より少ない）組です。'],
     ['見込み','当たり外れの運をならした、100円あたりの戻りです。競輪は売上の25％が引かれるので75円がふつうで、100円を超えて初めてもうかる計算です。'],
     ['並び（ライン）','レースの途中まで、いっしょに走る仲間です。左が先頭で、うしろの選手の風よけになります。'],
     ['回収率','使ったお金のうち、戻ってきた割合です。100％を超えると黒字です。']])dl.append(el('dt',null,k),el('dd',null,t));
@@ -28,13 +27,13 @@ export function guide(box,done,seen=true){
 export function settei(m,x){
   const {S,api,take,render,work}=x,F=S.fetch,b=S.backup||{},onServer=S.server.mode==='ターマックス';
   if(F){const s=section(m,'自動取得'),p=panel(s),C=F.cfg,T=F.today;
-    p.append(toggle('自動取得','出走表・並び・オッズ（3連複と3連単）・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
+    p.append(toggle('自動取得','出走表・並び・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
       toggle('買い目の通知','追加アプリ「Termux:API」を入れているときだけ届きます',C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
     // 記録だけ（6.39.0）：100円を超えるまで、買わずに確かめる
     p.append(toggle('記録だけにする（買わない）','100円あたりの見込みが、100円を超えるまでのおすすめです'+(S.gaiin?.top?'（いま約'+Math.round(S.gaiin.top.now)+'円）':'')+'。成績と学習は、同じように進みます',C.kiroku,q=>work(q,'',async()=>{const r=await api.fetchSet({kiroku:!C.kiroku});take(r.summary);render();toast(r.fetch.cfg.kiroku?'記録だけにしました':'買う時を知らせるようにしました')})));
     // 買い目を決める時刻（6.37.0）：締切に近いほど払戻を読みやすい。買う時間が短くなるので、選ぶのは使う人
-    if(C.enabled){const at=[5,4,3],pick=async n=>{try{const r=await api.fetchSet({leadLast:n});take(r.summary);render();toast('締切の'+r.fetch.cfg.leadLast+'分前に決めます')}catch(e){toast(e.message)}};
-      p.append(add(el('div','line jikoku'),el('b',null,'買い目を決める時刻'),el('small',null,'締切に近いほど、払戻を読みやすくなります。そのかわり、買う時間は短くなります。'),chips((at.includes(C.leadLast)?at:[C.leadLast,...at]).map(n=>[n,n+'分前']),C.leadLast,pick)));
+    if(C.enabled){const at=[10,5,3],pick=async n=>{try{const r=await api.fetchSet({leadLast:n});take(r.summary);render();toast('締切の'+r.fetch.cfg.leadLast+'分前に決めます')}catch(e){toast(e.message)}};
+      p.append(add(el('div','line jikoku'),el('b',null,'買い目を決める時刻'),el('small',null,'締切に近いほど、欠車などを見落としません。そのかわり、買う時間は短くなります。'),chips((at.includes(C.leadLast)?at:[C.leadLast,...at]).map(n=>[n,n+'分前']),C.leadLast,pick)));
       p.append(add(el('div','line'),facts([['今日',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results+(F.off?'・中止 '+F.off.n:'')],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?'並び・着順・締切後のオッズ　残り'+F.fill.left+'レース':null],['今日の通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
         button('今すぐ取りに行く',q=>work(q,'取りに行っています…',async()=>{const r=await api.fetchRun();take(r.summary);render();toast('取りに行きました')}))));
       if(F.events?.length)fold(p,'f-events','取得の記録',{lazy:z=>{const ul=el('ul','plain');for(const e of F.events)ul.append(el('li',null,hm(e.at)+'　'+e.kind+'：'+e.text));z.append(ul)}})}

@@ -1,5 +1,5 @@
 // 画面（6.16.0）：記録が無くても・あっても、自動取得が切でも入でも、5つのタブが止まらずに描けるか。折りたたみの中身も全部作ってみる。
-import test from 'node:test';
+import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {System,emptyState} from '../core/system.mjs';
@@ -84,7 +84,7 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
       // 8つの進め方の使い分け（6.34.0）
       assert.equal(Object.keys(WAYS).length,8);for(const [t,x] of Object.values(WAYS)){assert.ok(T.gakushu.text.includes(t),t);assert.ok(T.gakushu.text.includes(x),x)}
 assert.match(T.gakushu.text,/まずやって学ぶ使い始め \d+件/);assert.doesNotMatch(T.gakushu.text+T.yoso.text,/どのレースも見送らない/,'オートの決まりは、オートの方に出す（6.43.0）');
-      if(enabled)assert.match(T.gakushu.text,/締切前の決め直し172レース.*締切の5分前に、最新のオッズを取り直します。.*172レースを決め直し、156レースで買い目が変わりました。.*100円あたりの見込みは、はじめの買い目のままなら79円、決め直して82円です。決め直した方が、良くなっています。/);else assert.match(T.gakushu.text,/締切前の決め直し0レース/);
+      if(enabled)assert.match(T.gakushu.text,/締切前の決め直し172レース.*締切の5分前に、出走表をもう1度取ります。.*172レースを決め直し、156レースで買い目が変わりました。.*100円あたりの見込みは、はじめの買い目のままなら79円、決め直して82円です。決め直した方が、良くなっています。/);else assert.match(T.gakushu.text,/締切前の決め直し0レース/);
       if(enabled){assert.match(T.gakushu.text,/決まりを守る守れています/);assert.doesNotMatch(T.yoso.text,/決まりを外れた/)}else{assert.match(T.gakushu.text,/決まりを守る1件の外れ/);assert.match(T.gakushu.text,/締切より前に決める：12\/14 試験 3R。/);assert.match(T.yoso.text,/決まりを外れた予想があります（締切より前に決める）/)}
       assert.match(T.gakushu.text,/3連単と3連複、どちらが正確か/);assert.match(T.gakushu.text,/変えた後に買った4レース（50レースで判定）/);
       assert.match(T.gakushu.text,/169通りのうち42通りが済みました。/);assert.match(T.gakushu.text,/新しい結果 12／86レース。これまでの記録では、見込みの回収率 91\.0％→97\.0％/);assert.match(T.gakushu.text,/見込みと実際の差は、偶然の範囲です/);assert.match(T.gakushu.text,/答えが変わらない案は39通り/);assert.match(T.seiseki.text,/運を除いた値です（105点）/);
@@ -104,7 +104,7 @@ assert.match(T.gakushu.text,/まずやって学ぶ使い始め \d+件/);assert.d
   const go=async(done,gone)=>{const sum={...structuredClone(S),...base,fetch:{...F(true),done,trouble:[]}};for(const v of [...sum.pending,...sum.races])if(v.id===last.id)Object.assign(v,structuredClone(wait),{close:last.close,closeBasis:'公式',before:30},gone?{tickets:[],outOfScope:true,dropped:true}:{});
     const a=await open({mode:'server',summary:sum});try{a.go('yoso');return a.main.textContent}finally{a.close()}};
   const yes=await go([last.id]);assert.match(yes,/次に買うレース/);assert.match(yes,/いま買えます\d+:\d+の締切までに買います。/);assert.match(yes,/3連複で、上の組を100円ずつ買います。/);assert.doesNotMatch(yes,/まだ買わない\d/);
-  const no=await go([last.id],true);assert.match(no,new RegExp(last.venue+' '+last.round+'Rは、最新のオッズで決め直した結果、買わないことになりました。'));
+  const no=await go([last.id],true);assert.match(no,new RegExp(last.venue+' '+last.round+'Rは、締切前に決め直した結果、買わないことになりました。'));
   const all=await show({all:true,n:74,venues:Array.from({length:8},(_,i)=>({name:'場'+i,n:9,whole:true})),races:[last.id]});
   assert.match(all,/今日のレースはすべて中止8場・74レースとも開催なし/);assert.doesNotMatch(all,/このレースをくわしく見る/);
 });
@@ -114,12 +114,12 @@ test('画面：買い目を決める時刻を選べる（自動取得が入の�
     fetch:{cfg:{enabled,notify:true,leadFirst:60,leadLast,gapMs:3000,dailyMax:1500},site:'試験',today:{races:0,withClose:0,predicted:0,results:0},next:null,nextFirst:null,fill:{left:0,failed:0},count:{n:0},errors:[],trouble:[],events:[]}});
   const off=await open({mode:'server',summary:sum(false,5)});try{assert.doesNotMatch(off.go('hozon'),/買い目を決める時刻/)}finally{off.close()}
   const a=await open({mode:'server',summary:sum(true,5)});
-  try{assert.match(a.go('hozon'),/買い目を決める時刻締切に近いほど、払戻を読みやすくなります。そのかわり、買う時間は短くなります。5分前4分前3分前/);assert.equal(a.find('5分前').className,'on');
+  try{assert.match(a.go('hozon'),/買い目を決める時刻締切に近いほど、欠車などを見落としません。そのかわり、買う時間は短くなります。10分前5分前3分前/);assert.equal(a.find('5分前').className,'on');
     const sent=[];globalThis.fetch=async(u,o)=>{sent.push([u,JSON.parse(o.body)]);const s=sum(true,3);return {ok:true,json:async()=>({fetch:s.fetch,summary:s})}};
     await a.find('3分前').onclick();assert.deepEqual(sent.map(x=>x[1]),[{leadLast:3}]);assert.match(sent[0][0],/\/api\/fetch$/);assert.equal(a.find('3分前').className,'on');assert.equal(a.find('5分前').className,'')}
   finally{a.close()}
   // ほかの値が入っているときは、その値も選べる形で出す
-  const b=await open({mode:'server',summary:sum(true,8)});try{assert.match(b.go('hozon'),/8分前5分前4分前3分前/)}finally{b.close()}
+  const b=await open({mode:'server',summary:sum(true,8)});try{assert.match(b.go('hozon'),/8分前10分前5分前3分前/)}finally{b.close()}
   const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;
   try{const {phase}=await import('../app/race.mjs'),now=Date.parse('2026-12-14T03:00:00Z'),v={id:'x',close:'2026-12-14T03:03:30Z',before:5},S=done=>({fetch:{cfg:{enabled:true,leadLast:3},done}});
     assert.equal(phase(v,S([]),now).wait,true);assert.equal(phase(v,S([]),now).title,'まだ買わない');assert.match(phase(v,S([]),now).text,/12:00に、買い目が決まります。/);assert.equal(phase({...v,before:3,fetched:true},S([]),now).fixed,undefined,'自動のレースは、最後の決め直しが済むまで決まりにしない');assert.match(phase({...v,close:'2026-12-14T03:00:40Z'},S([]),now).title,/決め直せませんでした/);assert.equal(phase(v,S(['x']),now).fixed,true);assert.equal(phase(v,{fetch:{...S([]).fetch,undone:['x']}},now).title,'決め直せませんでした')}
@@ -151,7 +151,7 @@ test('画面：「記録だけ」のときは、いま買えますと出さな�
   try{assert.match(a.go('hozon'),/記録だけにする（買わない）100円あたりの見込みが、100円を超えるまでのおすすめです（いま約85円）/);assert.doesNotMatch(a.go('yoso'),/100円を超えました/);a.go('hozon');
     const sent=[];globalThis.fetch=async(u,o)=>{sent.push(JSON.parse(o.body));const s=sum(false,false);return {ok:true,json:async()=>({fetch:s.fetch,summary:s})}};await a.find('記録だけにする').onclick();assert.deepEqual(sent,[{kiroku:false}])}
   finally{a.close()}
-  const b=await open({mode:'server',summary:sum(true,true)});try{assert.match(b.go('yoso'),/100円あたりの見込みが、100円を超えました。/)}finally{b.close()}
+  const b=await open({mode:'server',summary:sum(true,true)});try{assert.match(b.go('yoso'),/100円あたりの戻りが、運を除いても100円を超えました。/)}finally{b.close()}
 });
 
 // 6.42.0：オートも、競輪と同じ5つのタブ。どのタブも空にならず、下のタブが隠れない

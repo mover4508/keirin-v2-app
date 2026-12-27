@@ -5,9 +5,9 @@
 //  id：変数の名前＋向き。W：変数ごとの動かす幅（ループが自分で直す。無ければ初めの幅）
 import {engines,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
-import {withPolicyDefaults,STAR_BASES} from './policy.mjs';
+import {withPolicyDefaults,STAR_BASES,OWN_ANA_MIN} from './policy.mjs';
 
-const sig=x=>+x.toPrecision(4);
+const sig=x=>+x.toPrecision(4),r10=x=>Math.round(10*x)/10;
 export const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率の上限',top3Floor10:'3連対率0の選手に残す確率',lineSize13:'ラインの人数の上乗せ',solo14:'単騎の差し引き',notNige14:'先頭が自力でないときの差し引き',
   jiriki16:'自力の度合いの効き',prior16:'自力の度合いの事前の件数',prior17:'位置取りの事前の件数',consTop36:'合意を数える上位の組の数',consPow36:'合意の強め方',selfBands:'自己較正の帯の数'};
 const K_ENGINE={top3Floor10:[10],lineSize13:[13],solo14:[14],notNige14:[14],jiriki16:[16],prior16:[16],prior17:[17],consTop36:[36],consPow36:[36],selfBands:[1,2,3,5]};
@@ -73,6 +73,15 @@ export function policyMoves(pol,W={}){
   const swap=(id,label,key,list)=>{for(const t of list)if(t!==p[key])put(id+'.'+t,label+' 「'+p[key]+'」→「'+t+'」',{[key]:t})};
   // 並んだ境目の1つを、±d 動かす（順番が入れ替わらず、0〜1の中にあるときだけ）
   const edge=(id,label,arr,i,set)=>{const d=w(id);for(const [k,v] of [['+',sig(arr[i]+d)],['-',sig(arr[i]-d)]]){const a=[...arr];a[i]=v;if(a.every((x,j)=>x>0&&x<1&&(j===0||x>a[j-1])))put(id+k,label+' '+pt(arr[i])+'→'+pt(v),set(a))}};
+  // 予想だけで決めるとき（6.44.0）：効く変数だけを動かす。オッズに関わる変数は、答えが変わらないので試さない
+  if(p.noOdds){
+    edge('typeQ1','①「荒れ」と見る境目（穴が来る見込みを、それまでのレースと並べて、下から）',p.typeQ,1,a=>({typeQ:a}));
+    {const v0=p.typeWin||0,t=v=>v?'直近'+v+'R':'全部';for(const v of v0?[Math.round(v0/2),v0*2,0]:[100,300])if(v!==v0&&(v===0||v>=30))put('typeWin.'+v,'①境目を決める履歴 '+t(v0)+'→'+t(v),{typeWin:v})}
+    for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
+    {const f=1+(w('ownAna')-1)*.4;for(const [d,v] of [['+',sig(p.ownAna*f)],['-',Math.max(OWN_ANA_MIN,sig(p.ownAna/f))]])if(v!==p.ownAna)put('ownAna'+d,'穴とみなす境目 約'+r10(p.ownAna)+'→'+r10(v)+'回に1回より来にくい組',{ownAna:v})}
+    if(p.ptsCap>1){const f=1+(w('ownAdd')-1)*.5;for(const [d,v] of [['+',sig(p.ownAdd*f)],['-',sig(p.ownAdd/f)]])put('ownAdd'+d,'2点目からの条件（来る見込み） '+pt(p.ownAdd)+'以上→'+pt(v)+'以上',{ownAdd:v})}
+    for(const v of [p.minN.hist*2,Math.round(p.minN.hist/2)])if(v>=1&&v!==p.minN.hist)put('minN.hist.'+v,'区分を記録の割合で決め始める件数 '+p.minN.hist+'R→'+v+'R',{minN:{...p.minN,hist:v}});
+    return out}
   // どのレースを買うか
   swap('type','①区分の決め方','typeBasis',TYPE_BASES);
   if(p.typeBasis==='穴の狙いやすさ'){

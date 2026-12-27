@@ -23,7 +23,7 @@ test('新しい版の試し：決まりを外れるレースが多い版は断�
 });
 test('今の版：全部のレースを決め直しても、決まりを外れない。予想にオッズが混じれば見つける',()=>{
   const s=new System(emptyState(T0),{now:()=>T0});assert.equal(broken(s.kimari()),0);assert.equal(refuse(s.kimari(true)),null,'記録が無くても止まらない');
-  s.append('import',{from:'試験',races:world(150,{seed:5})});s.rebuild();const L=s.kimari(true);assert.equal(broken(L),0,JSON.stringify(L.filter(r=>r.bad.length)));assert.ok(L.find(r=>r.name==='穴と大穴だけを買う').n>10);assert.equal(L.at(-1).name,'予想に、オッズや人気を使わない');assert.equal(L.at(-1).n,1);
+  s.append('import',{from:'試験',races:world(150,{seed:5})});s.rebuild();const L=s.kimari(true);assert.equal(broken(L),0,JSON.stringify(L.filter(r=>r.bad.length)));assert.ok(L.find(r=>r.name==='穴と大穴だけを買う').n>10);assert.equal(L.at(-1).name,'予想にも、買うレースと組にも、オッズを使わない');assert.equal(L.at(-1).n,1);
   const before=JSON.stringify([...s.brain.derived.values()].at(-1).top);s.marketFree();assert.equal(JSON.stringify([...s.brain.derived.values()].at(-1).top),before,'確かめても、学んだものは変わらない');
   // 予想の中にオッズを混ぜた作り物の頭に替えると、すぐ見つかる
   const meta=s.brain.meta;s.brain.meta={predict:(l,r)=>({q:r.odds.map(o=>1/o.odds)})};assert.equal(s.marketFree().ok,false);s.brain.meta=meta;assert.equal(s.marketFree().ok,true);

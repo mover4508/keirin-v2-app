@@ -3,12 +3,19 @@
 import {midDrift,learnHaba} from './brain.mjs';
 import {Naoshi} from './naoshi.mjs';
 import {Ranked,Hist} from './ranked.mjs';
-import {decide,aimPick,aimScore,aimClass,driftFactor,addDrift,stars,starValues,classify,payCuts,anaCut,payClass,policyDefaults,SEED,applyScope,outlookOf,Haba} from './policy.mjs';
+import {decide,aimPick,aimScore,aimClass,driftFactor,addDrift,stars,starValues,classify,payCuts,anaCut,payClass,policyDefaults,SEED,applyScope,outlookOf,Haba,ownAre,ownCuts,ownType,freeOf} from './policy.mjs';
 
 export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
 
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 export function policyOutcome(derived,pol,ids){
+  // 予想だけで決めるとき（6.44.0）：荒れる見込みを、それまでのレースと並べて決め直す。オッズは見ない
+  if(freeOf(pol)){const out=new Map(),want=new Set(ids),H=new Hist(),min=(pol.minN||policyDefaults.minN).hist;
+    for(const [id,d] of derived){const L=d?.lite;if(d?.error||!L){if(d&&!d.error&&d.oP&&d.lite===undefined)H.add(d.oP[2],d.field);continue}
+      const are=ownAre(L.q,pol),type=(ownType(are,H,d.field,pol,min)||classify(L.h,H,d.field,SEED,pol.typeQ,1e9)).type;
+      if(want.has(id)){const dec=applyScope(decide(L,L.q,type,pol),type,pol),hit=dec.tickets.some(t=>t.k===L.result.k);out.set(id,{hit,profit:(hit?+L.result.pay:0)-dec.stake,stake:dec.stake,agree:(type==='荒れ')===(+L.result.pay>=ownCuts(pol,L.rate).ana),tk:dec.tickets.map(t=>t.k).join(' '),exp:dec.tickets.reduce((a,t)=>a+100*t.q*t.odds,0)})}
+      H.add(are,d.field)}
+    return out}
   const out=new Map(),want=new Set(ids),pools=new Map(),edges=new Ranked(),H={h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},pays=new Hist(),haba=new Haba(),nao=new Naoshi();
   const T=['堅め','標準','荒れ'],N=pol.minN||policyDefaults.minN,tq=pol.typeQ||policyDefaults.typeQ,tb=pol.typeBasis||'1番人気の配当',sb=pol.starBasis||'期待値',win=pol.typeWin||0;
   // 区分の物差し（決め方の変数）。まだ記録が足りないうちは混戦度

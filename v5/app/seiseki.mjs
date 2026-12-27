@@ -58,7 +58,7 @@ export function seiseki(m,{S,render}){
   fold(more,'s-ahead','これからの見通し',{lazy:b=>ahead(b,S)});
   fold(more,'s-split','自信度で分ける',{lazy:b=>split(b,S)});
   if(S.bySource?.length)fold(more,'s-src','取り込み方で分ける',{lazy:b=>{
-    b.append(table(['取り込み','当たり','回収率','収支'],S.bySource.map(x=>[x.src,x.hit+'／'+x.n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),el('p','note','自動取得は締切前の最後のオッズ、貼り付けは貼った時刻のオッズで選びます。'));
+    b.append(table(['取り込み','当たり','回収率','収支'],S.bySource.map(x=>[x.src,x.hit+'／'+x.n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),el('p','note','自動取得は締切の前に決め直し、貼り付けは貼った時刻に決めます。'));
     const c=S.crossChecks;if(c?.n)b.append(el('p','note','同じレースを両方で取り込んだ'+c.n+'件のうち、出走表の値が一致したのは'+c.same+'件です。'))}});
   // 買い方の見比べ（6.24.0。6.33.0でここへ移した）：今の買い方と前の買い方を、同じ荒れのレースに当てはめる
   if(S.buyCompare?.races)fold(more,'s-buys','今と前の買い方',{lazy:b=>{const [N,O]=S.buyCompare.rows;
@@ -66,7 +66,7 @@ export function seiseki(m,{S,render}){
       bars(S.buyCompare.rows.map((x,i)=>({name:x.name,sub:'100円あたり'+Math.round(per100(x))+'円',value:x.hit,now:!i})),{format:v=>num(v)+'回'}),
       {how:'これまでの荒れのレース（'+num(S.buyCompare.races)+'レース）を、それぞれの買い方で買っていたら、何回当たったか。'}),
       table(['','今','前'],[['当たり',N.hit+'／'+N.n,O.hit+'／'+O.n],['使ったお金',yen(N.stake),yen(O.stake)],['戻ったお金',yen(N.back),yen(O.back)],['いちばん長い外れ',N.miss+'レース',O.miss+'レース'],...(N.ny>=10?[['運を除いた当たり',pct(N.p/N.ny),pct(O.p/O.ny)],['運を除いた回収率',pct(N.exp/N.ys,0),pct(O.exp/O.ys,0)]]:[])],{num:[1,2]}),
-      el('p','note','今の買い方は、来やすくて払戻も割安な穴を1〜3点。前（6.34.1まで）は、来やすさだけで選んでいました。実際に買った成績ではなく、記録に当てはめた計算です。'))}});
+      el('p','note',''+(S.learning.pol?.noOdds?'初めの買い方は、6.44.0で予想だけにしたときの値です。今の買い方は、そこから学習のループが直したものです。':'今の買い方は、来やすくて払戻も割安な穴を1〜3点。前（6.34.1まで）は、来やすさだけで選んでいました。')+'実際に買った成績ではなく、記録に当てはめた計算です。'))}});
   fold(more,'s-compare','今の方式で予想し直すと',{lazy:b=>compare(b,S)});
 }
 // 昨日の外れの形（競輪とオートの合計）

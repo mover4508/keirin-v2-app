@@ -5,10 +5,20 @@ import {Ranked,Hist,sorted,quant,lower,upper} from './ranked.mjs';
 // 予想の決め方の順番：①区分（堅め・標準・荒れ）→②自信度→③自信度に合わせた点数と買い目。
 // 固定は「1点100円」と「見送りなし（1レース1点以上）」（利用者の決まり。見送りなしは2026-12-18）。指針Ver.6の「1レース3点まで（1点・2点も可）」は点数の変数の初めの値で、
 // 上限・★ごとの下限と上限は学習のループが結果で直す（上限に天井なし、下限は1点＝見送りなし）。
+// 決め方の切り替え（6.44.0）：いつも、予想だけで決める（利用者の決まり）。保存した記録の値では変わらない。false は、前の決め方（買うところだけオッズを使う）の試験のためだけ
+export const MODE={noOdds:true};
+export const freeOf=pol=>MODE.noOdds&&pol?.noOdds!==false;
 export const PTS_MIN=1;
+export const OWN_ANA_MIN=10; // 穴専用（利用者の決まり）：予想で10回に1回より来やすい組は、穴とみなさない
 const toPts=(x,d)=>Math.max(0,Math.round(Number.isFinite(+x)?+x:d));
 // 数値は人が決めない。区分の境目は過去の全レースの割合（3等分）から、帯と買う基準は理論の値から始め、学習のループが結果で直す。
 export const policyDefaults=Object.freeze({
+  // オッズを使わない（6.44.0。利用者の決まり、2026-12-28「競輪でも、オートレースでも、買うレースと組を選ぶところ、でも、オッズを使わない形にして下さい」）。学習のループは動かさない
+  noOdds:true,
+  // 予想だけで決めるときの変数（学習のループが直す）
+  ownAna:12,       // 穴とみなす境目：予想で、約何回に1回より来にくい組か（12＝払戻の目安が約9倍）。穴専用なので10回に1回より来やすい組へは広げない
+  ownBig:60,       // 大穴とみなす境目：約何回に1回より来にくい組か（払戻の目安が約45倍）
+  ownAdd:.055,     // 2点目からの条件：来る見込みがこの割合以上の穴だけを足す
   bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
   tau:1,           // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
   bandBasis:'市場', // 3等分に使う確率：「市場」（オッズ）か「予想」（実際の結果で補正された確率）。並び順はどちらも人気順
@@ -118,6 +128,7 @@ export function driftFactor(pools,votes,q,min=10){
 export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,new Ranked());pools.get(k).push(v)}}
 // 見送りなし（利用者の決まり、6.6.0）：前の版の値に「見送り」や下限0があっても、区分と同じ帯・下限1点に読み替える
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
+  x.noOdds=MODE.noOdds;x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
   // 6.15.0 買う帯は区分通り（利用者の運用）：前の版の採用や検証中の案の値も、この形にそろえる。帯を問わない「来やすい順」は「帯で来やすい順」に
   x.buyBand={堅め:'堅め',標準:'標準',荒れ:'荒れ'};if(x.pickMode==='来やすい順')x.pickMode='帯で来やすい順';delete x.gamiPick; // 帯を問わない選び方と、その取りガミ防止のしかたは 6.21.0 で消した
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));
@@ -220,7 +231,19 @@ export function aimClass(aim,are,histAim,histAre,field,pol,min){
 // 有利な組が無いときは、帯の中で最も来やすい1点だけにする（見送りなし：どのレースも1点以上買う）。
 // どの組も当たれば必ず投資を上回る（取りガミ無し）。オッズ表示の上限（9999.9倍＝発売なし）の組は買わない。
 // 固定は「1点100円」だけ。点数の上限・下限、境目、基準はすべて変数で、学習のループが新しい結果で確かめて決める。
+// ── 予想だけで決める（6.44.0）。オッズ・人気・票数は受け取らない
+//  荒れる見込み：穴の組（予想で約 ownAna 回に1回より来にくい組）のどれかが来る確率。それまでのレース（同じ車立て）と並べて、高い方の3分の1を「荒れ」と見る。
+//  根拠（12/27までの681R、各レースより前の記録だけ。5通りの見分け方を比べた）：この形が 88R・当たり23・100円→130円、締切後のオッズから出した見込み77.0円。前の、払戻の境目で見る式をそのまま使うと72.5円
+export const ownAre=(q,pol)=>{const line=1/(pol.ownAna??policyDefaults.ownAna);let z=0;for(const p of q)if(p<=line)z+=p;return z};
+//  払戻の目安（円）で言いかえた境目。rate＝売上のうち払い戻される割合（競輪75％・オート70％）
+export const ownCuts=(pol,rate=.75)=>{const ana=100*rate*(pol.ownAna??policyDefaults.ownAna);return {ana,big:100*rate*(pol.ownBig??policyDefaults.ownBig),cuts:[ana/2,ana]}};
+export const ownType=(are,hist,field,pol,min)=>hist.length>=min?classify(are,hist,field,null,pol.typeQ,min,pol.typeWin||0):null;
+function decideOwn(ctx,q,pol){
+  const line=1/pol.ownAna,all=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),list=all.filter(i=>q[i]<=line),L=list.length?list:all.slice(-1),pick=L.slice(0,Math.max(1,toPts(pol.ptsCap,3))).filter((i,j)=>j===0||q[i]>=pol.ownAdd),P=pick.reduce((s,i)=>s+q[i],0);
+  return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:q[i]})),P,edge:1,skip:false,expected:Math.round(pick.reduce((s,i)=>s+100*q[i]*ctx.odds[i],0)),stake:100*pick.length,candidates:L.length,drift:null,band:'荒れ',mode:'予想だけ',rank:'来やすい',add:pol.ownAdd};
+}
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
+  if(freeOf(pol))return decideOwn(ctx,q,pol);
   const ok=i=>ctx.odds[i]<9999,cum=cumFor(ctx,q,pol);
   // 帯の中の並べ方：予想の確率／市場の確率／補正した確率（人気薄の過大評価を補正）／期待値（補正した確率×オッズ×締切までの下がり）
   const pc=pol.rankBasis==='補正'||pol.rankBasis==='期待値'?calProbs(ctx.pm,ctx.gamma||1):null;

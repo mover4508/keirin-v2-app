@@ -354,6 +354,6 @@ export function sourceText(card,odds,url){
     ...card.riders.filter(r=>!r.scratched).flatMap(r=>[line(r),...(r.recent?.length?[r.recent.map(x=>'般'+x).join('')]:[])]),
     ...(gs?['周回予想',gs.map(g=>g.join('\t')).join('\t\t')]:[]),
     '（'+SITE+'から自動取得'+(card.close?'・投票締切 '+card.close.slice(11,16):'')+'）',url||''].join('\n');
-  const oddsText=['3連複オッズ（'+SITE+'から自動取得'+(odds.at?'・'+odds.at.slice(5,16).replace('T',' ')+'現在':'')+'）',...(odds.votes!=null?['発売票数：'+odds.votes+'票']:[]),...odds.odds.map(o=>o.k+' '+o.odds)].join('\n');
+  const oddsText=!odds?'':['3連複オッズ（'+SITE+'から自動取得'+(odds.at?'・'+odds.at.slice(5,16).replace('T',' ')+'現在':'')+'）',...(odds.votes!=null?['発売票数：'+odds.votes+'票']:[]),...odds.odds.map(o=>o.k+' '+o.odds)].join('\n');
   return {card:cardText,odds:oddsText};
 }
