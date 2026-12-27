@@ -15,7 +15,7 @@ const kind=t=>t?el('span','ana'+(t==='大穴'?' big':''),t):null;
 // 買い目が決まっているか（締切直前のオッズで決め直したあとか）と、その案内
 export function phase(v,S,now){
   const F=S.fetch?.cfg,on=!!F?.enabled,c=closeAt(v),left=c==null?null:(c-now)/6e4;
-  if(v.before!=null&&v.before>=0&&v.before<=(F?.leadLast??5)+1)return {fixed:true,text:'決まりました。締切までに買えます。'};
+  if((v.before!=null&&v.before>=0&&v.before<=(F?.leadLast??5)+1)||(on&&S.fetch.done?.includes(v.id)))return {fixed:true,text:'決まりました。締切までに買えます。'};
   if(on&&left!=null)return left>F.leadLast?{fixed:false,text:hm(new Date(c-F.leadLast*6e4).toISOString())+'に、最新のオッズで買い目を決め直します。買うのはそのあとです。'}:{fixed:false,text:'最新のオッズで買い目を決め直しています。'};
   return {fixed:false,text:(v.before>0?'締切の'+v.before+'分前のオッズで選んだ買い目です。':'')+'締切の直前にオッズ表を貼ると、最新のオッズで決め直します。'};
 }

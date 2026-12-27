@@ -99,6 +99,23 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
   const all=await show({all:true,n:74,venues:Array.from({length:8},(_,i)=>({name:'場'+i,n:9,whole:true})),races:[last.id]});
   assert.match(all,/今日のレースはすべて中止8場・74レースとも開催なし/);assert.doesNotMatch(all,/このレースをくわしく見る/);
 });
+// 6.37.0：買い目を決める時刻を、設定で選ぶ。決め直しが済んだレースは、選んだ時刻に関わらず「決まりました」
+test('画面：買い目を決める時刻を選べる（自動取得が入のときだけ出る）',async()=>{
+  const sys=new System(emptyState('2026-12-14T00:00:00Z'),{now:()=>'2026-12-14T00:00:00Z'}),sum=(enabled,leadLast)=>({...structuredClone(sys.summary()),server:{mode:'ターマックス',loopMs:20000,stops:[]},backup:{driveReady:true,folder:'試験',shared:true,files:[]},update:{},
+    fetch:{cfg:{enabled,notify:true,leadFirst:60,leadLast,gapMs:3000,dailyMax:1500},site:'試験',today:{races:0,withClose:0,predicted:0,results:0},next:null,nextFirst:null,fill:{left:0,failed:0},count:{n:0},errors:[],trouble:[],events:[]}});
+  const off=await open({mode:'server',summary:sum(false,5)});try{assert.doesNotMatch(off.go('hozon'),/買い目を決める時刻/)}finally{off.close()}
+  const a=await open({mode:'server',summary:sum(true,5)});
+  try{assert.match(a.go('hozon'),/買い目を決める時刻締切に近いほど、払戻を読みやすくなります。そのかわり、買う時間は短くなります。5分前4分前3分前/);assert.equal(a.find('5分前').className,'on');
+    const sent=[];globalThis.fetch=async(u,o)=>{sent.push([u,JSON.parse(o.body)]);const s=sum(true,3);return {ok:true,json:async()=>({fetch:s.fetch,summary:s})}};
+    await a.find('3分前').onclick();assert.deepEqual(sent.map(x=>x[1]),[{leadLast:3}]);assert.match(sent[0][0],/\/api\/fetch$/);assert.equal(a.find('3分前').className,'on');assert.equal(a.find('5分前').className,'')}
+  finally{a.close()}
+  // ほかの値が入っているときは、その値も選べる形で出す
+  const b=await open({mode:'server',summary:sum(true,8)});try{assert.match(b.go('hozon'),/8分前5分前4分前3分前/)}finally{b.close()}
+  const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;
+  try{const {phase}=await import('../app/race.mjs'),now=Date.parse('2026-12-14T03:00:00Z'),v={id:'x',close:'2026-12-14T03:03:30Z',before:5},S=done=>({fetch:{cfg:{enabled:true,leadLast:3},done}});
+    assert.equal(phase(v,S([]),now).fixed,false);assert.match(phase(v,S([]),now).text,/12:00に、最新のオッズで買い目を決め直します/);assert.equal(phase(v,S(['x']),now).fixed,true)}
+  finally{globalThis.document=keep}
+});
 test('画面：はじめて開いた時は使い方が開いていて、「読みました」で閉じる',async()=>{
   const a=await open({read:false});
   try{a.go('yoso');const b=a.find('読みました');assert.ok(b);b.click();assert.equal(a.store.get('keirin-guide'),'1');assert.equal(a.find('読みました'),undefined)}

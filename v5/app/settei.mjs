@@ -1,5 +1,6 @@
 // 設定タブ（6.16.0。前の「保存」）：自動取得の入・切、記録の保存と復元、更新、安全の確かめ。使い方とことばの説明もここに置く。
 import {el,add,yen,hm,num,fold,section,panel,facts,button,toggle,toast} from './parts.mjs';
+import {chips} from './charts.mjs';
 
 const when=iso=>new Date(iso).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 const size=b=>b>=1e6?(b/1e6).toFixed(1)+'MB':Math.max(1,Math.round(b/1e3))+'KB';
@@ -8,7 +9,7 @@ const size=b=>b>=1e6?(b/1e6).toFixed(1)+'MB':Math.max(1,Math.round(b/1e3))+'KB';
 export function guide(box,done,seen=true){
   const ol=el('ol','steps');
   for(const [t,s] of [['「次に買うレース」を見る','「荒れ」そうで、穴を狙いやすいレースだけを選んで、買う組と締切までの残り時間を出します。'],
-    ['買い目が決まったら、車券を買う','締切の5分前に最新のオッズで決め直し、「決定」と出ます。1点100円で、来やすい穴が多いレースほど点数が増えます（1〜3点）。このアプリは車券を買わないので、チャリロトなどで自分で買います。'],
+    ['買い目が決まったら、車券を買う','締切の少し前に最新のオッズで決め直し、「決定」と出ます（初めは5分前。設定で変えられます）。1点100円で、来やすい穴が多いレースほど点数が増えます（1〜3点）。このアプリは車券を買わないので、チャリロトなどで自分で買います。'],
     ['結果を待つ','締切の10分ほどあとに、結果と収支が自動で入ります。']])ol.append(add(el('li'),el('b',null,t),el('span',null,s)));
   const dl=el('dl','words');
   for(const [k,t] of [['3連複','3着までに入る3人を当てる買い方です。順番は関係ありません。'],
@@ -29,7 +30,9 @@ export function settei(m,x){
   if(F){const s=section(m,'自動取得'),p=panel(s),C=F.cfg,T=F.today;
     p.append(toggle('自動取得','出走表・並び・オッズ（3連複と3連単）・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
       toggle('買い目の通知','追加アプリ「Termux:API」を入れているときだけ届きます',C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
-    if(C.enabled){
+    // 買い目を決める時刻（6.37.0）：締切に近いほど払戻を読みやすい。買う時間が短くなるので、選ぶのは使う人
+    if(C.enabled){const at=[5,4,3],pick=async n=>{try{const r=await api.fetchSet({leadLast:n});take(r.summary);render();toast('締切の'+r.fetch.cfg.leadLast+'分前に決めます')}catch(e){toast(e.message)}};
+      p.append(add(el('div','line jikoku'),el('b',null,'買い目を決める時刻'),el('small',null,'締切に近いほど、払戻を読みやすくなります。そのかわり、買う時間は短くなります。'),chips((at.includes(C.leadLast)?at:[C.leadLast,...at]).map(n=>[n,n+'分前']),C.leadLast,pick)));
       p.append(add(el('div','line'),facts([['今日',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results+(F.off?'・中止 '+F.off.n:'')],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?'並び・着順・締切後のオッズ　残り'+F.fill.left+'レース':null],['今日の通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
         button('今すぐ取りに行く',q=>work(q,'取りに行っています…',async()=>{const r=await api.fetchRun();take(r.summary);render();toast('取りに行きました')}))));
       if(F.events?.length)fold(p,'f-events','取得の記録',{lazy:z=>{const ul=el('ul','plain');for(const e of F.events)ul.append(el('li',null,hm(e.at)+'　'+e.kind+'：'+e.text));z.append(ul)}})}
