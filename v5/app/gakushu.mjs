@@ -21,7 +21,7 @@ export function gakushu(m,{S}){
   const K=G.loss.points;
   if(K){const q=section(m,'予想の点数');q.classList.add('hero');const d=100-K.all,rest=K.by.slice(1),avg=rest.reduce((a,x)=>a+x.v,0)/(rest.length||1);
     q.append(lap({value:K.all,unit:'点',top:'いまの予想',sub:d>=.5?'オッズまで、あと'+Math.round(d)+'点':d>-.5?'オッズと同じです':'オッズより上です',flag:'1周で100点（オッズと同じ）'}),
-      el('p','note','でたらめに選ぶと0点、オッズどおりに選ぶと100点です。'));
+      el('p','note','くじ引きで選ぶと0点、オッズどおりに選ぶと100点です。'));
     if(rest.length)panel(q,'pad').append(zu('はじめの100レースは'+Math.round(K.by[0].v)+'点、そのあとは平均'+Math.round(avg)+'点',
       columns(K.by.map((x,i)=>({label:'〜'+x.to,value:Math.max(0,x.v),strong:i===K.by.length-1})),{goal:100,good:100}),
       {how:'古い順に、100レースごとの点数です。1本ごとの'+Math.round(K.sd)+'点くらいの上下は、運の範囲です。',keys:[['goal','100点（オッズと同じ）']]}))}
