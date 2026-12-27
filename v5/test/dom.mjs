@@ -18,7 +18,8 @@ class Node{
   *walk(){yield this;for(const k of this.childNodes)if(k instanceof Node)yield* k.walk()}
 }
 export function screen(){
-  const ids={};for(const id of ['main','status','ver','toast','tabs'])ids[id]=new Node('div');
+  const ids={};for(const id of ['main','status','ver','toast','tabs','kind','title'])ids[id]=new Node('div');
+  for(const k of ['keirin','auto']){const b=new Node('button');b.dataset.kind=k;ids.kind.append(b)}
   for(const t of ['yoso','kekka','seiseki','gakushu','hozon']){const b=new Node('button');b.dataset.tab=t;ids.tabs.append(b)}
   const document={createElement:t=>new Node(t),createElementNS:(_,t)=>new Node(t),querySelector:s=>s[0]==='#'?ids[s.slice(1)]||null:null,activeElement:null,visibilityState:'visible',body:new Node('body')};
   return {Node,document,ids,make:t=>new Node(t),

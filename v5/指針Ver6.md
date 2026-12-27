@@ -54,4 +54,5 @@
 | すべての変数化・メタループの無制限化 | `core/meta.mjs`（段の数に上限なし）・`core/loop.mjs`（学習のループ、回数の上限なし）・`core/moves.mjs`（すべての変数を動かす案の一覧） |
 | PDCA・OODA・①〜⑥ | `core/pdca.mjs`・`core/system.mjs`（学習タブ） |
 | 勝因・敗因 | `core/review.mjs` |
+| オートレース | 6.45.0から、この表の働き（36エンジン・荒れだけ・穴と大穴・1〜3点・メタループ・学習のループ・点検・勝因と敗因など）を、同じ部品でオートにも使う（`auto/hontai.mjs`・`auto/enjin.mjs`）。オッズは取りに行かない |
 | グーグルドライブへの保存 | `drive.mjs`・`app/drive-uketuke.gs`（フォルダが無ければ作る） |

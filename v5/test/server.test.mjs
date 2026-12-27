@@ -183,8 +183,11 @@ test('サーバー：オートレース版の受け渡し（合言葉つき・�
   const base='http://127.0.0.1:'+port,H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim(),'Content-Type':'application/json'};
   assert.equal((await fetch(base+'/api/auto/summary')).status,403,'合言葉が無ければ断る');
   assert.equal((await (await fetch(base+'/api/summary',{headers:H})).json()).auto,true);
-  const a=await (await fetch(base+'/api/auto/summary',{headers:H})).json();assert.equal(a.total.n,0);assert.equal(a.fetch.on,true);
-  assert.equal((await (await fetch(base+'/api/auto/set',{method:'POST',headers:H,body:'{"on":false}'})).json()).fetch.on,false);
+  const a=await (await fetch(base+'/api/auto/summary',{headers:H})).json();assert.equal(a.sport,'auto');assert.equal(a.stats.live.n,0);assert.equal(a.fetch.cfg.enabled,true);assert.equal(a.auto,true);assert.ok(a.server&&a.backup&&a.rules.some(r=>r.of==='オート'));
+  const set=async b=>(await fetch(base+'/api/auto/fetch',{method:'POST',headers:H,body:JSON.stringify(b)})).json();assert.equal((await set({enabled:false})).fetch.cfg.enabled,false);
+  // 決める時刻と「記録だけ」は、競輪と共通。入・切は別
+  {const x=await set({leadLast:10,kiroku:false});assert.deepEqual([x.fetch.cfg.leadLast,x.fetch.cfg.kiroku,x.fetch.cfg.enabled],[10,false,false]);const k=(await (await fetch(base+'/api/summary',{headers:H})).json()).fetch.cfg;assert.deepEqual([k.leadLast,k.kiroku,k.enabled],[10,false,false]);const e=(await set({enabled:true})).fetch.cfg.enabled;assert.equal(e,true);assert.equal((await (await fetch(base+'/api/summary',{headers:H})).json()).fetch.cfg.enabled,false,'オートを入れても、競輪は入らない')}
+  assert.equal((await fetch(base+'/api/auto/export')).status,403);assert.equal((await (await fetch(base+'/api/auto/export',{headers:H})).json()).format,'keirin-auto-pack');
   const bad=await fetch(base+'/api/auto/import',{method:'POST',headers:H,body:'{"format":"keirin-v5"}'});assert.equal(bad.status,400);assert.match((await bad.json()).error,/オートレースの控えではありません/);
   assert.ok(fs.existsSync(path.join(home,'auto')));assert.equal((await fetch(base+'/auto/kiroku.mjs')).status,404,'中の仕組みは配らない');
 });

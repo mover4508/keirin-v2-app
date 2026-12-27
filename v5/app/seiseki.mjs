@@ -49,15 +49,15 @@ export function seiseki(m,{S,render}){
       bars(A.rows.filter(x=>x.pts).map(x=>({name:x.name,sub:x.pts?num(x.pts)+'点で当たり'+x.hit:'',value:x.pts?per100(x):NaN,pin:luck(x)})),{goal:100}),
       {how:'今の買い方を、これまでの荒れのレース（'+num(A.races)+'レース）に当てはめて、100円買うといくら戻るか。',keys:[['s1','これまでの実際'],...(ex?[['pin','運を除いた見込み']]:[]),['goal','100円（元どおり）']]}),
       A.rows.some(x=>x.name==='大穴'&&!x.pts)?el('p','note','見込みの良い大穴が、まだ出ていません。'):null,
-      el('p','note','穴や大穴は当たりが少ないので、実際の戻りは運で大きく動きます。見込みは、締切後のオッズから計算した、当たり外れの運を除いた値です（'+num(ex)+'点）。'))})}
+      el('p','note','穴や大穴は当たりが少ないので、実際の戻りは運で大きく動きます。'+(ex?'見込みは、締切後のオッズから計算した、当たり外れの運を除いた値です（'+num(ex)+'点）。':'')))})}
 
   // 版ごと
   if(S.byVersion?.length){const V=S.byVersion,cur=V.slice(0,4),old=V.slice(4),sum=a=>a.reduce((x,y)=>({n:x.n+y.n,hit:x.hit+y.hit,stake:x.stake+y.stake,back:x.back+y.back}),{n:0,hit:0,stake:0,back:0});
-    fold(more,'s-han','版ごと',{lazy:b=>b.append(table(['版','当たり','回収率','収支'],[...cur.map(x=>['Ver.'+x.ver,x]),...(old.length?[['Ver.'+old.at(-1).ver+'〜'+old[0].ver,sum(old)]]:[])].map(([k,x])=>[k,x.hit+'／'+x.n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}))})}
+    fold(more,'s-han','版ごと',{lazy:b=>b.append(table(['版','当たり','回収率','収支'],[...cur.map(x=>[x.ver==='—'?'6.44まで':'Ver.'+x.ver,x]),...(old.length?[['Ver.'+old.at(-1).ver+'〜'+old[0].ver,sum(old)]]:[])].map(([k,x])=>[k,x.hit+'／'+x.n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}))})}
 
   fold(more,'s-ahead','これからの見通し',{lazy:b=>ahead(b,S)});
   fold(more,'s-split','自信度で分ける',{lazy:b=>split(b,S)});
-  if(S.bySource?.length)fold(more,'s-src','取り込み方で分ける',{lazy:b=>{
+  if(S.bySource?.length&&!S.sport)fold(more,'s-src','取り込み方で分ける',{lazy:b=>{
     b.append(table(['取り込み','当たり','回収率','収支'],S.bySource.map(x=>[x.src,x.hit+'／'+x.n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),el('p','note','自動取得は締切の前に決め直し、貼り付けは貼った時刻に決めます。'));
     const c=S.crossChecks;if(c?.n)b.append(el('p','note','同じレースを両方で取り込んだ'+c.n+'件のうち、出走表の値が一致したのは'+c.same+'件です。'))}});
   // 買い方の見比べ（6.24.0。6.33.0でここへ移した）：今の買い方と前の買い方を、同じ荒れのレースに当てはめる
@@ -66,7 +66,7 @@ export function seiseki(m,{S,render}){
       bars(S.buyCompare.rows.map((x,i)=>({name:x.name,sub:'100円あたり'+Math.round(per100(x))+'円',value:x.hit,now:!i})),{format:v=>num(v)+'回'}),
       {how:'これまでの荒れのレース（'+num(S.buyCompare.races)+'レース）を、それぞれの買い方で買っていたら、何回当たったか。'}),
       table(['','今','前'],[['当たり',N.hit+'／'+N.n,O.hit+'／'+O.n],['使ったお金',yen(N.stake),yen(O.stake)],['戻ったお金',yen(N.back),yen(O.back)],['いちばん長い外れ',N.miss+'レース',O.miss+'レース'],...(N.ny>=10?[['運を除いた当たり',pct(N.p/N.ny),pct(O.p/O.ny)],['運を除いた回収率',pct(N.exp/N.ys,0),pct(O.exp/O.ys,0)]]:[])],{num:[1,2]}),
-      el('p','note',''+(S.learning.pol?.noOdds?'初めの買い方は、6.44.0で予想だけにしたときの値です。今の買い方は、そこから学習のループが直したものです。':'今の買い方は、来やすくて払戻も割安な穴を1〜3点。前（6.34.1まで）は、来やすさだけで選んでいました。')+'実際に買った成績ではなく、記録に当てはめた計算です。'))}});
+      el('p','note',''+(S.learning.pol?.noOdds?'初めの買い方は、'+(S.sport?'6.45.0で競輪と同じ形にした':'6.44.0で予想だけにした')+'ときの値です。今の買い方は、そこから学習のループが直したものです。':'今の買い方は、来やすくて払戻も割安な穴を1〜3点。前（6.34.1まで）は、来やすさだけで選んでいました。')+'実際に買った成績ではなく、記録に当てはめた計算です。'))}});
   fold(more,'s-compare','今の方式で予想し直すと',{lazy:b=>compare(b,S)});
 }
 // 昨日の外れの形（競輪とオートの合計）
@@ -119,7 +119,7 @@ function compare(b,S){
   const L=S.stats.live,R=S.stats.recalc,V4=S.stats.v4,cv=S.stats.curve,at=cv.findIndex(x=>x.live!==0),start=at<0?0:Math.max(0,at-1),
     T=[{name:'実際の予想',cls:'s1',start,values:at<0?[]:cv.slice(start).map(x=>x.live)},{name:'今の方式で再現',cls:'s2',values:cv.map(x=>x.recalc)},{name:'Ver.4の実績',cls:'s3',values:cv.map(x=>x.v4)}].filter(s=>s.values.some(v=>v!==0));
   const val=(s,i)=>{const v=s.values[i-(s.start||0)];return v==null?null:s.name+' '+signed(v)};
-  if(T.length&&cv.length>1)b.append(zu('収支を、3つのやり方で並べると',flow(T,{marks:[{at:0,text:short(day(cv[0].id))},{at:cv.length-1,text:short(day(cv.at(-1).id))}],tell:i=>{const a=T.map(s=>val(s,i)).filter(Boolean);return [raceName(cv[i].id),a[0]||'—',a.slice(1).join('　')]}}),{keys:T.map(s=>[s.cls,s.name+'　'+signed(s.values.at(-1))])}));
-  b.append(table(['','当たり','回収率','収支'],[['実際',L.n,L],['今の方式',R.n-(R.skip||0),R],['Ver.4',V4.n,V4]].map(([k,n,x])=>[k,x.hit+'／'+n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),
+  if(T.length&&cv.length>1)b.append(zu('収支を、'+T.length+'つのやり方で並べると',flow(T,{marks:[{at:0,text:short(day(cv[0].id))},{at:cv.length-1,text:short(day(cv.at(-1).id))}],tell:i=>{const a=T.map(s=>val(s,i)).filter(Boolean);return [raceName(cv[i].id),a[0]||'—',a.slice(1).join('　')]}}),{keys:T.map(s=>[s.cls,s.name+'　'+signed(s.values.at(-1))])}));
+  b.append(table(['','当たり','回収率','収支'],[['実際',L.n,L],['今の方式',R.n-(R.skip||0),R],...(V4.n?[['Ver.4',V4.n,V4]]:[])].map(([k,n,x])=>[k,x.hit+'／'+n,roi(x),cash(x.back-x.stake)]),{num:[1,2,3]}),
     el('p','note','「再現」は、これまでの記録を、各レースより前の記録だけで予想し直した試算です。実際に買った成績ではありません。'));
 }

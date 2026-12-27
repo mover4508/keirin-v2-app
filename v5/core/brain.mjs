@@ -49,7 +49,7 @@ function step(r,B){
   const free=freeOf(B.pol);if(free)ownOdds(ctx,q,B.pol);
   const K=free?{qc:q,qc0:q,p3:null,oc:null,honest:1}:B.kau.look(r,ctx.keys,ctx.odds,q,ctx.pm),{qc0,p3}=K,
     // オッズが見落とした所の学び（6.39.0、miotoshi.mjs）で、来やすさを直す。使う強さは、結果で当てた分だけ
-    MF=mioFeatures(r,ctx.combos,weatherOf(r)),qc=free?q:B.mio.mix(K.qc,MF),tilt=Float64Array.from(qc,(x,i)=>x/K.qc[i]),qb=B.pol.buyProb==='予想'?q:qc;ctx.p3=p3;ctx.oc=K.oc;ctx.honest=K.honest;ctx.tv=free?null:r.tan?.votes??null;
+    MF=r.sport?null:mioFeatures(r,ctx.combos,weatherOf(r)),qc=free?q:B.mio.mix(K.qc,MF),tilt=Float64Array.from(qc,(x,i)=>x/K.qc[i]),qb=B.pol.buyProb==='予想'?q:qc;ctx.p3=p3;ctx.oc=K.oc;ctx.honest=K.honest;ctx.tv=free?null:r.tan?.votes??null;
   const oP=free?[0,0,ownAre(q,B.pol)]:outlookOf({pm:ctx.pm,odds:ctx.odds,gamma,dmed:med,p3,qc,oc:K.oc},cuts,B.pol,B.haba,ctx.votes),o=oP&&!free?oP[1]+2*oP[2]:null;
   // 荒れの見込み（6.10.0）：結果が荒れ寄り（払戻がそれまでの上位3分の1）になる確率。同じ車立ての過去レースで並べて区分する
   const are=oP?oP[2]:null,{o:histO,fav:histF,are:histA}=B.hist;
@@ -109,10 +109,11 @@ export function learnOne(B,r,keep=true){
       d.review=review({ctx,logs,weights,q,tickets,type:r.frozen?.type||cls.type,bands:r.frozen?.bands||B.pol.bands,result:r.result,seen:ctx.free?marketOf(ctx,r)?.rank||null:ctx.rank,pol:r.frozen?{bandBasis:r.frozen.bandBasis||'市場',bandBy:r.frozen.bandBy||'確率'}:B.pol});
       d.hit=decision.tickets.some(t=>t.k===r.result.k);
       d.back=d.hit?r.result.pay*1:0;d.stake=decision.stake;
-      const mk=marketOf(ctx,r),pmY=mk?mk.pm[y]:null;d.qY=q[y];d.pmY=pmY;d.rankY=mk?mk.rank[y]:null;if(ctx.free)d.cumM=mk?mk.cum[y]:null;
+      // オート（6.45.0）：オッズは取りに行かないので、みんなの見方は、来た組の払戻から逆に出す（払戻＝払い戻される割合÷売れた割合）
+      const mk=marketOf(ctx,r),pmY=mk?mk.pm[y]:r.sport&&+r.result.pay>=100?Math.min(1,100*ctx.rate/+r.result.pay):null;d.qY=q[y];d.pmY=pmY;d.rankY=mk?mk.rank[y]:null;if(ctx.free)d.cumM=mk?mk.cum[y]:null;
       const end=closingShares(r.result.closing,ctx.keys)?.tan||null;
       B.loss.push({id:r.id,model:-Math.log(q[y]),market:pmY>0?-Math.log(pmY):null,beat:beatOf(q,end,y)});
-      if(end)B.mio.learn(end,s.MF,y);
+      if(end&&s.MF)B.mio.learn(end,s.MF,y);
       d.rev=ctx.free?null:B.kau.back(r,ctx.keys,q);if(d.rev&&s.pick)B.nao.add(s.pick.x,s.pick.said,s.pick.ix.reduce((a,i)=>a+d.rev[i],0)/s.pick.ix.length);
       B.meta.update(trace,logs,y,pmY>0?pmY:1/ctx.keys.length);
       if(!ctx.free)B.kau.learn(r,ctx.keys,q,ctx.pm,ctx.p3,y);

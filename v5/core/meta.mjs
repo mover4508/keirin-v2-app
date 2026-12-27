@@ -30,7 +30,7 @@ export const scopeKey=(scope,race,tags)=>scope==='全体'?'all':scope==='車立'
 
 // まとめて学ぶ：組の確率 ∝ exp(Σ 重み×エンジンの対数の確率)。重みはベイズの逐次更新（正規分布の事前→結果ごとにラプラス近似で事後へ）で学ぶ。重みは合計1に縛らず、負にもなる
 export class Stack{
-  constructor(lam,ids){this.lam=lam;this.ids=ids;const k=ids.length;this.w=new Float64Array(k).fill(1/k);this.P=Array.from({length:k},(_,i)=>{const r=new Float64Array(k);r[i]=lam;return r})}
+  constructor(lam,ids,first=null){this.lam=lam;this.ids=ids;const k=ids.length;this.w=first?Float64Array.from(ids,e=>first[e]):new Float64Array(k).fill(1/k);this.P=Array.from({length:k},(_,i)=>{const r=new Float64Array(k);r[i]=lam;return r})}
   copy(){return Object.assign(Object.create(Stack.prototype),this,{w:this.w.slice(),P:this.P.map(r=>r.slice())})}
   probs(logs,w=this.w){const N=logs[0].length,z=new Float64Array(N);this.ids.forEach((e,a)=>{const x=logs[e],c=w[a];for(let i=0;i<N;i++)z[i]+=c*x[i]});
     let m=-Infinity,Z=0;for(let i=0;i<N;i++)if(z[i]>m)m=z[i];for(let i=0;i<N;i++){z[i]=Math.exp(z[i]-m);Z+=z[i]}for(let i=0;i<N;i++)z[i]/=Z;return z}
@@ -50,10 +50,12 @@ export class Meta{
   constructor(conf={},use=useMask(null)){
     const g={...grid,...conf};
     this.g=g;this.n=0;this.learners=[];this.use=use;this.k=use.filter(Boolean).length;
+    // first（6.45.0）：初めの重み（エンジンの番号→重み）。記録が少ないうちから、頼れるエンジンを中心に始める。無ければ均等
+    this.first=g.first?Array.from(use,(u,i)=>u?+g.first[i+1]||0:0):null;if(this.first&&!(this.first.reduce((a,b)=>a+b,0)>0))this.first=null;
     for(const scope of g.scope.filter(s=>!MARKET_SCOPES.has(s)))for(const eta of g.eta)for(const sharp of g.sharp)this.learners.push({scope,eta,sharp,w:new Map(),loss:0});
     // 錨（いかり）：予想に使うエンジンを均等に混ぜ、直さない学習者。ほかが崩れても、ここへ戻れる（負のスパイラル対策）。
     this.learners.push({scope:'全体',eta:0,sharp:1,anchor:true,w:new Map(),loss:0});
-    const ids=[...use.keys()].filter(e=>use[e]);for(const lam of g.stack)this.learners.push({scope:'全体',stack:new Stack(lam,ids),loss:0});
+    const ids=[...use.keys()].filter(e=>use[e]);for(const lam of g.stack)this.learners.push({scope:'全体',stack:new Stack(lam,ids,this.first?this.prior():null),loss:0});
     this.levels=[];this.loss={top:0,market:0};this.ensure();
   }
   copy(){const c=Object.create(Meta.prototype);
@@ -67,7 +69,7 @@ export class Meta{
     }
   }
   // 初めの重み：予想に使うエンジンに均等。使わないエンジンは0のまま
-  prior(){return Float64Array.from(this.use,u=>u?1/this.k:0)}
+  prior(){if(this.first){const z=this.first.reduce((a,b)=>a+b,0);return Float64Array.from(this.first,x=>x/z)}return Float64Array.from(this.use,u=>u?1/this.k:0)}
   weights(l,key){if(!l.w.has(key))l.w.set(key,this.prior());return l.w.get(key)}
   predict(logs,race,tags){
     const N=logs[0].length,first=this.learners.map(l=>{
