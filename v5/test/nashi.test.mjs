@@ -8,7 +8,7 @@ import {System,emptyState,hasCombo} from '../core/system.mjs';
 import {predict,replay} from '../core/brain.mjs';
 import {decide,withPolicyDefaults,ownAre,ownCuts,MODE,OWN_ANA_MIN,policyDefaults} from '../core/policy.mjs';
 import {policyMoves} from '../core/moves.mjs';
-import {roundSteps,evalIds} from '../core/loop.mjs';
+import {roundSteps,evalIds,scanKey} from '../core/loop.mjs';
 import {makeSite} from './site.mjs';
 import {createFetcher} from '../fetcher.mjs';
 import {createBackup} from '../backup.mjs';
@@ -68,4 +68,24 @@ test('1日の通し（オッズなし）：レースの前にオッズのペー�
       assert.doesNotMatch(R,/割安|いま[\d.]+倍|票数/);assert.match(R,/予想での目安/);assert.doesNotMatch(G,/最新のオッズを取り直します|オッズの見落とし|3連単と3連複/);assert.match(G,/出走表をもう1度取ります/);if(n==='終わり')assert.match(P,/これまでの収支/)}
     finally{for(const [k,d] of Object.entries(keep)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k]}}}
   fs.rmSync(home,{recursive:true,force:true});
+});
+
+// ── 6.46.0：評価を、見込みと同じ数え方にする。評価の結果を、次の案えらびにつなぐ
+test('荒れの見立ての評価：見込みと実際を、同じ数え方で比べる（予想で来にくい組が来たか）。払戻が安かった分は、分けて数える',()=>{
+  const s=made(220,{seed:31,noise:.5}),K=s.kubunCount(),D=s.brain.derived;let n=0,came=0,cheap=0,exp=0;
+  for(const [id,x] of s.outcome(s.pol)){if(!x.stake)continue;const L=D.get(id).lite,q=L.q[L.keys.indexOf(L.result.k)];n++;exp+=ownAre(L.q,s.pol);if(q<=1/s.pol.ownAna){came++;if(+L.result.pay<ownCuts(s.pol).ana)cheap++}}
+  assert.ok(n>30);assert.deepEqual([K.ps.length,K.came,K.cheap],[n,came,cheap]);assert.ok(Math.abs(K.exp-exp)<1e-6);
+  const h=s.summary().pdca.hyp.find(h=>h.key==='k_more');assert.match(h.text,/穴の組が来た数/);assert.ok(h.n.includes('来た'+came+'／見込み'+exp.toFixed(1)),h.n);
+});
+test('計画と実績のはっきりした差は、次の案えらびに使う。差が無ければ、前と同じ選び方',()=>{
+  const bad=n=>Array.from({length:n},(_,i)=>({id:String(i),P:.2,hit:i<1})),good=n=>Array.from({length:n},(_,i)=>({id:String(i),P:.2,hit:i%5===0}));
+  const s=made(200,{seed:32}),t=made(200,{seed:32});s.ledger=()=>bad(60);t.ledger=()=>good(60);
+  const A=s.aims();assert.equal(A[0].name,'当たりが計画より少ない');assert.deepEqual([A[0].n,Math.round(A[0].exp)],[1,12]);assert.ok(!t.aims().some(a=>a.name==='当たりが計画より少ない'));
+  // 決まった案は、近いものから先に調べる
+  const first=x=>{for(let i=0;i<3&&!x.state.loop.scan?.policy?.rows;i++)x.exploreOnce();return Object.keys(x.state.loop.scan.policy.rows)[0]};assert.match(first(s),/^(ownAdd|ownAna|ptsCap)/);assert.match(first(t),/^typeQ/);assert.match(s.state.loop.scan.policy.cause,/当たりが計画より少ない/);assert.equal(t.state.loop.scan.policy.cause,undefined);
+  // 休まずに探すときも、近い変数から選ぶことが増える
+  const share=x=>{let near=0,all=0;const o=x.outcome.bind(x);for(const k of ['policy','model'])x.state.loop.scan[k]={key:scanKey(x,k),step:'済み',n:1e6,rows:{}};
+    x.outcome=p=>{const c=['ownAdd','ownAna','ptsCap'].filter(k=>JSON.stringify(p[k])!==JSON.stringify(x.pol[k])).length,d=['typeQ','typeWin','minN'].filter(k=>JSON.stringify(p[k])!==JSON.stringify(x.pol[k])).length;if(c+d){all+=c+d;near+=c}return o(p)};
+    const W=x.state.loop;W.trials=[];for(let i=0;i<120;i++){W.wander={n:i+1,by:{}};if((i+2)%40===0)continue;x.exploreOnce()}return near/all};
+  s.state.loop.scan.policy.cause=undefined;const a=share(s),b=share(t);assert.ok(a>b+.1,'近い変数を選んだ割合 '+a.toFixed(2)+'／差が無いとき '+b.toFixed(2));
 });

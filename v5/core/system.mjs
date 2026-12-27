@@ -26,7 +26,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.45.0';
+export const VERSION='6.46.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -267,6 +267,28 @@ export class System{
     const Y=this.yard,rows=[['今の買い方',{}],this.pol.noOdds?['初めの買い方',first]:['前の買い方',{valueMix:0,addMin:.05}]].map(([name,ch])=>{const t={name,n:0,hit:0,stake:0,back:0,miss:0,ny:0,p:0,exp:0,ys:0};let run=0;
       for(const [id,x] of this.outcome({...this.pol,...ch})){if(!x.stake)continue;t.n++;t.stake+=x.stake;t.back+=x.profit+x.stake;if(x.hit){t.hit++;run=0}else t.miss=Math.max(t.miss,++run);if(Y.real&&Y.has(id)){const y=Y.value(id,x.tk.split(' '));t.ny++;t.p+=y.p;t.exp+=y.ev;t.ys+=x.stake}}return t});
     const v={races:rows[0].n,rows};this._buys={key,v};return v;
+  }
+  // 「荒れ」の見立ての当たり外れ（6.46.0で1か所にまとめた）。全部の記録を、その時点の学びで分けて数える。
+  //  M：見立て×結果（払戻で3つに分けた位置）。ok：払戻が高かった数。
+  //  exp：見込み、came：見込みと同じ数え方で数えた実際。予想だけで決めるときの見込みは「予想で来にくい組（穴）のどれかが来る」なので、払戻ではなく、来た組が穴の組だったかで数える。
+  //  前は払戻で数えていたので、予想は合っているのに「見込みより少ない」と出ていた（競輪95レースで、見込み73.1・穴の組が来た71・払戻が高かった59）
+  kubunCount(){
+    const key=this.gen+'|'+this.races.size;if(this._kc?.key===key)return this._kc.v;
+    const T3=['堅め','標準','荒れ'],K={M:T3.map(()=>[0,0,0]),n:0,ok:0,came:0,cheap:0,ps:[],fav:0,favP:[],live:{n:0,ok:0}};
+    for(const r of this.races.values()){if(r.result?.kind!=='normal')continue;const d=this.brain.derived.get(r.id);if(!d?.cuts||!d.oP)continue;
+      const c=payClass(+r.result.pay,d.cuts),t=T3.indexOf(d.type),L=d.lite,own=L?.free?L.q[L.keys.indexOf(r.result.k)]<=1/this.pol.ownAna:c===2;K.n++;K.M[t][c]++;if(t===2){if(c===2)K.ok++;if(own){K.came++;if(c!==2)K.cheap++}K.ps.push(d.oP[2])}
+      if(r.frozen?.type==='荒れ'&&!r.frozen.past){K.live.n++;if(c===2)K.live.ok++}
+      if(t===2&&r.odds?.length){const inv=r.odds.reduce((a,o)=>a+1/o.odds,0);let p0=0;for(const o of r.odds)if(payClass(o.odds*100,d.cuts)===0)p0+=(1/o.odds)/inv;K.favP.push(p0);if(c===0)K.fav++}}
+    K.exp=K.ps.reduce((a,b)=>a+b,0);this._kc={key,v:K};return K;
+  }
+  // 計画と実績の差から、次に優先して試すこと（6.46.0）：評価（長い目の見直し）を、次の案えらびにつなぐ。
+  //  偶然とは言えない差だけを入れる（見た数で割った基準）。前は評価を画面に出すだけで、学習のループは使っていなかった
+  aims(){
+    const key=this.gen+'|'+this.state.events.length;if(this._aims?.key===key)return this._aims.v;
+    const P=loopParams(this.state.loop.params).cause,K=this.kubunCount(),L=this.ledger(),ps=L.map(x=>x.P),hit=L.filter(x=>x.hit).length,plan=ps.reduce((a,b)=>a+b,0),nA=K.ps.length,base=K.n?K.M.reduce((a,x)=>a+x[2],0)/K.n:1/3,
+      T=[!tooFewHits(ps)&&{name:'当たりが計画より少ない',n:hit,exp:plan,p:poissonBinomLower(ps,hit)},!tooFewHits(K.ps)&&{name:'穴の組が見込みより来ない',n:K.came,exp:K.exp,p:poissonBinomLower(K.ps,K.came)},
+        nA>=20&&{name:'荒れるレースを見分けられていない',n:K.ok,exp:base*nA,p:K.ok>=nA?1:1-binomUpper(nA,K.ok+1,base)}].filter(Boolean),v=T.filter(x=>x.p<P.level/T.length).sort((a,b)=>a.p-b.p).map(x=>({...x,kind:'計画',over:true}));
+    this._aims={key,v};return v;
   }
   // 締切のオッズの見込みの点検（6.19.0）：買う時に出した見込みと、締切後のオッズのずれ（対数のまん中。±何％か）。今のオッズのまま・これまでの下がり方で見込んだときと比べる。
   //  pick（6.21.0）：買った組の「100円あたりの見込み」を、買う時の画面の値（said）と、締切後のオッズから出し直した値（real）で比べる。見込みが甘くなっていないかの確かめ
@@ -953,23 +975,18 @@ export class System{
     const gap=this.roundGap(),pendingLate=views.filter(v=>v.status==='結果待ち'&&v.source==='v5'&&v.close&&Date.parse(v.close)<now-(v.fetched?AUTO_RESULT_MS:0)).length;
     const binomLower=(n,k,q)=>k>=n?1:1-binomUpper(n,k+1,q),M=this.money();
     // ①区分の当たり外れ（全記録・その時点の学習で分けた区分）。見込みは補正つき（人気薄の過大評価と締切までの下がり）、理論は予想時のオッズのまま。
-    const T3=['堅め','標準','荒れ'],kub={M:T3.map(()=>[0,0,0]),n:0,ok:0,ps:[],fav:0,favP:[],live:{n:0,ok:0}};
-    for(const r of all){if(r.result?.kind!=='normal')continue;const d=this.brain.derived.get(r.id);if(!d?.cuts||!d.oP)continue;
-      const c=payClass(+r.result.pay,d.cuts),t=T3.indexOf(d.type);kub.n++;kub.M[t][c]++;if(t===2){if(c===2)kub.ok++;kub.ps.push(d.oP[2])}
-      if(r.frozen?.type==='荒れ'&&!r.frozen.past){kub.live.n++;if(c===2)kub.live.ok++}
-      if(t===2&&r.odds?.length){const inv=r.odds.reduce((a,o)=>a+1/o.odds,0);let p0=0;for(const o of r.odds)if(payClass(o.odds*100,d.cuts)===0)p0+=(1/o.odds)/inv;kub.favP.push(p0);if(c===0)kub.fav++}}
-    kub.exp=kub.ps.reduce((a,b)=>a+b,0);const nA=kub.ps.length,base=kub.n?kub.M.reduce((a,x)=>a+x[2],0)/kub.n:1/3;
+    const kub=this.kubunCount(),nA=kub.ps.length,base=kub.n?kub.M.reduce((a,x)=>a+x[2],0)/kub.n:1/3;
     const extra=[
       ...(bn?[{key:'fav',text:'勝った組は、人気の組から理論（3分の1）より多く来る',n:bn+'R中'+bandCount['堅め']+'R',p:favP,pOpp:binomLower(bn,bandCount['堅め'],1/3),few:binomUpper(bn,bn,1/3)>=.05}]:[]),
       ...(kub.ps.length?[{key:'k_skill',text:'「荒れ」と見たレースは、くじ引きで選ぶより（全体で荒れた割合 '+pct(base)+'）多く荒れる',n:nA+'R中'+kub.ok+'R',p:binomUpper(nA,kub.ok,base),pOpp:binomLower(nA,kub.ok,base),few:binomUpper(nA,nA,base)>=.05},
-        {key:'k_more',text:'「荒れ」と見て荒れた数は、見込みより少ない',n:nA+'R・荒れた'+kub.ok+'／見込み'+kub.exp.toFixed(1),p:poissonBinomLower(kub.ps,kub.ok),pOpp:kub.ok>0?1-poissonBinomLower(kub.ps,kub.ok-1):1,few:tooFewHits(kub.ps)},
+        {key:'k_more',text:this.pol.noOdds?'「荒れ」と見たレースで、穴の組が来た数は、見込みより少ない':'「荒れ」と見て荒れた数は、見込みより少ない',n:nA+'R・'+(this.pol.noOdds?'来た':'荒れた')+kub.came+'／見込み'+kub.exp.toFixed(1),p:poissonBinomLower(kub.ps,kub.came),pOpp:kub.came>0?1-poissonBinomLower(kub.ps,kub.came-1):1,few:tooFewHits(kub.ps)},
         ...(this.pol.noOdds?[]:[{key:'k_fav',text:'「荒れ」と見たレースで、人気どおりの結果が理論（予想時のオッズ）より多い',n:kub.favP.length+'R・'+kub.fav+'／理論'+kub.favP.reduce((a,b)=>a+b,0).toFixed(1),
           p:kub.fav>0?1-poissonBinomLower(kub.favP,kub.fav-1):1,pOpp:poissonBinomLower(kub.favP,kub.fav),few:tooFewHits(kub.favP)}])]:[]),
       ...(M.longPs.length&&!this.pol.noOdds?[{key:'long',text:'オッズが最も高い4分の1の組（'+M.byOdds.at(-1).lo+'倍以上）は、理論（市場の確率）より当たらない',n:M.longPs.length+'組・的中'+M.longHits+'／理論'+M.longPs.reduce((a,b)=>a+b,0).toFixed(1),
         p:poissonBinomLower(M.longPs,M.longHits),pOpp:M.longHits>0?1-poissonBinomLower(M.longPs,M.longHits-1):1,few:tooFewHits(M.longPs)}]:[]),
       ...(diffs.length?[{key:'model',text:'予想は市場より確か（外れ具合が小さい）',n:diffs.length+'R',p:lossP,pOpp:pairedLess(diffs.map(x=>-x)),few:diffs.length<10}]:[])];
     const Lp=loopParams(this.state.loop.params);
-    const P=pdca(this.ledger(),{gap,pendingLate,trials:this.state.loop.trials,adoptions:this.adoptions,drift:this.brain.pools.get('all')||[],extra,level:Lp.level,sims:Lp.measure.sims,free:!!this.pol.noOdds,
+    const P=pdca(this.ledger(),{gap,pendingLate,trials:this.state.loop.trials,adoptions:this.adoptions,drift:this.brain.pools.get('all')||[],extra,level:Lp.level,sims:Lp.measure.sims,free:!!this.pol.noOdds,aims:this.pol.noOdds?this.aims():null,
       lossCheck:{name:'予想の確かさ',plan:'市場より良い',actual:diffs.length?(mean<0?'市場より良い':'市場より悪い')+'（1Rあたり'+Math.abs(mean).toFixed(4)+'）':'—',
         check:diffs.length?(tooFewSign(diffs.length)?'データ不足：現時点では市場より良いか判断できません':'市場より良い方向の片側検定 '+pText(lossP)):'—'}});
     {const h=P.hyp.find(x=>x.key==='model'),k=P.plan.find(x=>x.name==='予想の確かさ');if(h&&k)k.check='【'+h.v+'】'+k.check}
@@ -982,7 +999,7 @@ export class System{
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,mio:{...this.brain.mio.summary(),with:[...this.races.values()].filter(r=>settled(r)&&r.riders?.some(x=>x.sz)).length},kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
         loop:this.loopView()},
       pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},redo:this.redo(),
-      kubun:{line:this.pol.noOdds?Math.round(ownCuts(this.pol,this.rate).ana):null,M:kub.M,n:kub.n,ok:kub.ok,exp:kub.exp,live:kub.live,scale:this.kubunScale(),rel:relTable(this.brain.rel).map(x=>({...x,buy:this.pol.buyBand?.[x.type]||x.type}))},
+      kubun:{line:this.pol.noOdds?Math.round(ownCuts(this.pol,this.rate).ana):null,M:kub.M,n:kub.n,ok:kub.ok,came:kub.came,cheap:kub.cheap,exp:kub.exp,live:kub.live,scale:this.kubunScale(),rel:relTable(this.brain.rel).map(x=>({...x,buy:this.pol.buyBand?.[x.type]||x.type}))},
       money:(({longPs,...x})=>x)(M),
       drafts:Object.entries(this.state.drafts).map(([id,d])=>({id,has:Object.keys(d).filter(k=>!k.startsWith('_')),error:d._error||null}))};
   }

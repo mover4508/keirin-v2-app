@@ -209,7 +209,7 @@ test('PDCA：計画と実績の差を、的中のずれとオッズの下がり�
   assert.equal(T.back,200);assert.ok(Math.abs(T.plan+T.luck+T.drop-T.back)<1e-9,'実績＝計画＋的中のずれ＋オッズの下がり');
   assert.equal(T.drop,-100);assert.equal(rows[0].mins,120);
   assert.ok(P.actions.some(a=>a.who==='使う人'&&a.text.includes('貼り直す')),'早く貼っていれば、締切直前の貼り直しを計画に入れる');
-  assert.equal(P.focus.bands,1,'偶然と区別できない差では、優先を変えない');
+  assert.ok(!P.actions.some(x=>/近い買い方の案から先に/.test(x.text)),'偶然と区別できない差では、優先を変えない');assert.match(pdca(rows,{aims:[{name:'当たりが計画より少ない',n:1,exp:12,p:.0001}]}).actions.map(x=>x.text).join(),/「当たりが計画より少ない」（実際1・見込み12\.0.*近い買い方の案から先に試す/);
   assert.ok(!P.actions.some(a=>a.text.includes('優先して検証')&&a.text.includes('帯の境目')),'偶然と区別できない差を原因と呼ばない');
   assert.ok(P.hyp.every(h=>h.v!=='採用'),'3Rでは、どの仮説も採用にしない');
   assert.equal(P.plan.find(k=>k.name==='的中率').actual,'33.3% （1/3R）');

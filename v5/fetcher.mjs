@@ -392,7 +392,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   function start(every=30000){stop();timer=setInterval(()=>tick().catch(e=>log('自動取得：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),5000)}
   function stop(){if(timer)clearInterval(timer);timer=null}
-  return {tick,status,quiet,set,start,stop,diag,trouble,_state:()=>st,_jobs:jobs,_fills:fills,_sample:sample};
+  return {tick,status,quiet,set,start,stop,diag,trouble,cfg:()=>st.cfg,_state:()=>st,_jobs:jobs,_fills:fills,_sample:sample};
 }
 // スマホの通知（ターマックスの「Termux:API」が入っているときだけ。無ければ何もしない）
 export function defaultNotify(title,content){

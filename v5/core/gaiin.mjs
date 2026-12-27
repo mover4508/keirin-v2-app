@@ -29,7 +29,7 @@ export function kinds(list,names){
 }
 // 原因と呼ぶのは、見た数で割り引いても偶然とは言いにくいものだけ
 export function causesOf(S,K,level=.05){const all=[...S.rows.map(r=>({...r,kind:'形'})),...K.map(r=>({...r,kind:'種類'}))].filter(r=>!r.few&&r.exp>0),m=all.length;return all.filter(r=>r.p<level/m).sort((a,b)=>a.p-b.p).map(({name,kind,n,exp,p})=>({name,kind,n,exp,p,over:n<exp}))}
-export function say(c){return c.kind==='種類'?'「'+c.name+'」の選手を'+(c.over?'高く':'低く')+'見すぎている（3着までに 実際'+c.n+'人・見込み'+Math.round(c.exp)+'人）':'「'+c.name+'」が見込みより'+(c.over?'少ない':'多い')+'（実際'+c.n+'回・見込み'+Math.round(c.exp)+'回）'}
+export function say(c){return c.kind==='計画'?'「'+c.name+'」（実際'+c.n+'・見込み'+c.exp.toFixed(1)+'）':c.kind==='種類'?'「'+c.name+'」の選手を'+(c.over?'高く':'低く')+'見すぎている（3着までに 実際'+c.n+'人・見込み'+Math.round(c.exp)+'人）':'「'+c.name+'」が見込みより'+(c.over?'少ない':'多い')+'（実際'+c.n+'回・見込み'+Math.round(c.exp)+'回）'}
 
 // ── 競輪の選手の種類（予想に使う出走表の値だけ。オッズや人気は使わない）
 export const KEIRIN=['得点1・2位','得点の低い人','ラインの先頭','番手','三番手','単騎','いちばん強いライン','印のない人','近走が良い','近走が悪い','25歳以下','1番車'];
@@ -43,11 +43,14 @@ export function keirinKinds(race){
 // 計画：原因が見つかった種類と関係の深い変数。学習のループは、ここに当たる案から先に試す
 const LINE=/^(line|k\.(lineSize13|notNige14|jiriki16|prior16|prior17)|stat\.lam2)/,SHARP=/^(meta\.(sharp|stack|eta)|stat\.lamT|k\.capTop3)/,LOW=/^(smooth|k\.(floor|top3Floor10)|meta\.floor|stat\.lams)/,FORM=/^(stat\.(lams|depth)|smooth|meta\.eta)/;
 const HANDE=/^((use|beta|sharpen)\.(4|5|15|20|24)(?!\d)|stat\.off\.2$)/,SHISO=/^((use|beta|sharpen)\.(6|7|13|19|21)(?!\d)|stat\.(off\.10$|scale)|time\.)/,KAKU=/^((use|beta|sharpen)\.(11|23|25)(?!\d)|stat\.off\.(5|18)$)/,KURUMA=/^((use|sharpen)\.26(?!\d)|stat\.off\.3$)/,CHIKA=/^((use|beta|sharpen)\.(18|27|32)(?!\d)|stat\.off\.(6|15)$)/;
-export const RELATED={'得点1・2位':SHARP,得点の低い人:LOW,ラインの先頭:LINE,番手:LINE,三番手:LINE,単騎:/^(k\.solo14|line|stat\.lam2)/,いちばん強いライン:LINE,印のない人:LOW,近走が良い:FORM,近走が悪い:FORM,'25歳以下':LOW,'1番車':SHARP,一人違い:SHARP,二人以上違い:SHARP,荒れなかった:SHARP,当たり:SHARP,
+// 計画と実績の差（system.mjs の aims）に近い、買い方の変数
+const DORE=/^(ownAdd|ownAna|ptsCap)/,DONO=/^(typeQ|typeWin|minN)/;
+export const RELATED={当たりが計画より少ない:DORE,穴の組が見込みより来ない:DONO,荒れるレースを見分けられていない:DONO,'得点1・2位':SHARP,得点の低い人:LOW,ラインの先頭:LINE,番手:LINE,三番手:LINE,単騎:/^(k\.solo14|line|stat\.lam2)/,いちばん強いライン:LINE,印のない人:LOW,近走が良い:FORM,近走が悪い:FORM,'25歳以下':LOW,'1番車':SHARP,一人違い:SHARP,二人以上違い:SHARP,荒れなかった:SHARP,当たり:SHARP,
   // オート（6.45.0）：番号は auto/enjin.mjs のエンジンと、統計の模型の項目
   ハンデ0m:HANDE,いちばん重いハンデ:HANDE,試走がいちばん速い:SHISO,試走が遅い半分:SHISO,S級:KAKU,B級:KAKU,'内の車番（1〜3）':KURUMA,'外の車番（7・8）':KURUMA,近ごろ良い:CHIKA,近ごろ悪い:CHIKA};
 // 案を、原因に近い順に並べ替える（同じ順位の中は、もとの順のまま）
 export function byCause(moves,causes){if(!causes.length)return moves;const at=id=>{const i=causes.findIndex(c=>RELATED[c.name]?.test(id));return i<0?causes.length:i};return moves.map((m,i)=>[at(m.id),i,m]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2])}
+export const nearBy=(moves,causes)=>causes.length?moves.filter(m=>causes.some(c=>RELATED[c.name]?.test(m.id))):[];
 export const causeKey=causes=>causes.map(c=>c.name+(c.over?'−':'＋')).sort().join('／');
 
 // ── オートレースの選手の種類
