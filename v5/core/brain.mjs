@@ -3,7 +3,7 @@
 import {context,runEngines,Memory,defaults,remember,withDefaults,useMask} from './engines.mjs';
 import {Meta} from './meta.mjs';
 import {calProbs} from './money.mjs';
-import {classify,decide,stars,starValues,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,anaCut,payClass,outlookOf,Haba,SEED,gammaGrid,applyScope} from './policy.mjs';
+import {classify,aimOf,aimClass,decide,stars,starValues,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,anaCut,payClass,outlookOf,Haba,SEED,gammaGrid,applyScope} from './policy.mjs';
 
 // 区分と配当の関係表（6.7.0）：区分ごとに、それまでの結果（払戻の3等分のどこか）の割合と払戻の中央を学ぶ。
 // 予想のときは、そのレースより前の記録だけを使う（区分の割合・オッズ（1番人気の配当）・配当を1つの表でつなぐ）
@@ -39,18 +39,20 @@ function step(r,B){
   // 荒れの見込み（6.10.0）：結果が荒れ寄り（払戻がそれまでの上位3分の1）になる確率。同じ車立ての過去レースで並べて区分する
   const are=oP?oP[2]:null,{o:histO,fav:histF,are:histA}=B.hist;
   const clsH=classify(ctx.h,B.hist.h,ctx.field,B.seed,B.pol.typeQ,N.hist,B.pol.typeWin||0),tb=B.pol.typeBasis||'1番人気の配当';
-  const cls=tb==='荒れの見込み'&&are!=null&&histA.length>=N.hist?{...classify(are,histA,ctx.field,null,B.pol.typeQ,N.hist,B.pol.typeWin||0),by:'荒れの見込み',value:are}
+  const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ,N.drift),aim=tb==='穴の狙いやすさ'?aimOf(ctx,qb,B.pol,drift):null;
+  const cls=aim!=null&&B.hist.aim.length>=N.hist?{...aimClass(aim,are,B.hist.aim,histA,ctx.field,B.pol,N.hist),by:'穴の狙いやすさ',value:aim}
+    :(tb==='荒れの見込み'||tb==='穴の狙いやすさ')&&are!=null&&histA.length>=N.hist?{...classify(are,histA,ctx.field,null,B.pol.typeQ,N.hist,B.pol.typeWin||0),by:'荒れの見込み',value:are}
     :tb==='荒れ具合'&&o!=null&&histO.length>=N.hist?{...classify(o,histO,ctx.field,null,B.pol.typeQ,N.hist,B.pol.typeWin||0),by:'荒れ具合',value:o}
     :tb==='1番人気の配当'&&histF.length>=N.hist?{...classify(ctx.fav,histF,ctx.field,null,B.pol.typeQ,N.hist,B.pol.typeWin||0),by:'1番人気の配当',value:ctx.fav}
     :{...clsH,by:'混戦度',value:ctx.h};
   const tags={...ctx.tagsBase,type:cls.type};
   // ②自信度は、まず指針どおり（1〜3点）に選んだときの有利さで決め、③その自信度に合わせて点数と買い目を決める
-  const drift=driftFactor(B.pools,ctx.votes,B.pol.gamiQ,N.drift),first=decide(ctx,qb,cls.type,B.pol,drift);
+  const first=decide(ctx,qb,cls.type,B.pol,drift);
   const basis=B.pol.starBasis||'期待値',sv=starValues(first,{keys:ctx.keys,pm:ctx.pm,odds:ctx.odds,gamma,dmed:med,p3,qc,oc:ctx.oc,honest:ctx.honest}),star=stars(sv[basis],B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
   const decision=applyScope(decide(ctx,qb,cls.type,B.pol,drift,star),cls.type,B.pol);
   // 区分→人気帯の並行記録（検証用・6.8.0）：購入候補とは別に、区分ごとの人気帯から選んだ予想目と荒れ見込みを記録する（そのレースより前の結果だけ）
   let vt=null;try{vt=vtFor({keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,gamma,dmed:med},qb,cls.type,groupKey(r.div,ctx.field),ctx.field,B.vt.hist,B.vt.cal)}catch(e){vt={state:'未判定',why:e.message}}
-  return {ctx,logs,trace,q,qc,qc0,cls,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts,gamma,vt};
+  return {ctx,logs,trace,q,qc,qc0,cls,aim,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts,gamma,vt};
 }
 const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=>({k:ctx.keys[i],q:q[i],pm:ctx.pm[i],odds:ctx.odds[i]}));
 
@@ -66,13 +68,13 @@ export const sortRaces=races=>[...races].map(r=>({r,t:timeOf(r)})).sort((a,b)=>a
 // 学習の状態の初め（何も学んでいない）
 export function newBrain({cfg=defaults,pol=policyDefaults,seed=SEED}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
-  return {mem:new Memory(),kau:new Kau(cfg.comb),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
+  return {mem:new Memory(),kau:new Kau(cfg.comb),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
 }
 // 学習の状態の写し（6.18.0）：途中の状態を取っておき、後ろのレースだけを作り直すため。1レース分の答え（derived）は、できた後は変わらないので同じものを指す
 export function copyBrain(B){
   const pools=new Map();for(const [k,v] of B.pools)pools.set(k,v.copy());
   const rel={};for(const [k,v] of Object.entries(B.rel))rel[k]={n:v.n,c:[...v.c],pays:v.pays.copy()};
-  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
+  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
     vt:{hist:B.vt.hist.copy(),keys:new Map(B.vt.keys),cal:{pts:B.vt.cal.pts.slice()}}};
 }
 // 1レース分：その時点までの学習で予想し、結果があれば学ぶ
@@ -116,7 +118,7 @@ export function learnOne(B,r,keep=true){
   if(r.result?.kind==='normal'&&r.result.pay){const st=vtSettle(s.vt,r.result);if(st){d.vtRes=st;calAdd(B.vt.cal,s.vt.raw,st.are)}
     const key=groupKey(r.div,ctx.field);B.vt.hist.add(+r.result.pay,key,ctx.field);B.vt.keys.set(key,ctx.field)}
   d.edge0=edge0;d.sv=sv;
-  B.hist.h.add(ctx.h,ctx.field);if(o!=null)B.hist.o.add(o,ctx.field);if(ctx.fav!=null)B.hist.fav.add(ctx.fav,ctx.field);if(oP)B.hist.are.add(oP[2],ctx.field);
+  B.hist.h.add(ctx.h,ctx.field);if(o!=null)B.hist.o.add(o,ctx.field);if(ctx.fav!=null)B.hist.fav.add(ctx.fav,ctx.field);if(oP)B.hist.are.add(oP[2],ctx.field);if(s.aim!=null)B.hist.aim.add(s.aim,ctx.field);
   if(!d.decision?.outOfScope)B.edges.push(sv[basis]); // ★は、買うレースどうしで比べる（6.26.0。前は、買わない堅いレースも混ぜて比べていた）
   B.derived.set(r.id,d);
 }
@@ -158,7 +160,7 @@ export function predict(B,race){
   const pc=ctx.p3?qc:calProbs(ctx.pm,ctx.gamma||1),dm=ctx.dmed||1;
   for(const t of decision.tickets){const i=ctx.keys.indexOf(t.k),oc=ctx.oc?ctx.oc[i]:ctx.odds[i]*dm;t.pc=pc[i];t.ev=pc[i]*oc*(ctx.honest||1);if(ctx.p3){t.cheap=ctx.p3[i]/ctx.pm[i]-1;t.oc=Math.round(10*oc)/10}}
   const evRace=decision.tickets.reduce((a,t)=>a+t.ev,0)/Math.max(1,decision.tickets.length);
-  return {ev:evRace,pAny:decision.tickets.reduce((a,t)=>a+t.pc,0),gamma:ctx.gamma,dmed:dm,type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,fav:ctx.fav,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,rel:relOf(B.rel,cls.type),by:cls.by,value:cls.value,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
+  return {ev:evRace,pAny:decision.tickets.reduce((a,t)=>a+t.pc,0),gamma:ctx.gamma,dmed:dm,type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,fav:ctx.fav,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,rel:relOf(B.rel,cls.type),by:cls.by,value:cls.value,are:oP?oP[2]:null,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
     tickets:decision.tickets,band:decision.band??null,mode:decision.mode||null,rank:decision.rank,add:decision.add||null,tan:!!ctx.p3,outOfScope:!!decision.outOfScope,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
     outlook:oP,vt,candidates:decision.candidates,drift:decision.drift,pts:[B.pol.ptsMin?.[star-1]??1,Math.max(B.pol.ptsMin?.[star-1]??1,B.pol.ptsMax?.[star-1]??3)],top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }

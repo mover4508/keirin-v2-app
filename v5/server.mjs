@@ -125,9 +125,9 @@ let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0,rest:false},breath=()=>n
 async function loopTick(){
   const cur=sys;
   try{const e=await cur.explore(breath);if(sys!==cur)return;
-    loopInfo.last=e.busy||0;loopInfo.rest=!!e.rest;loopInfo.every=Math.max(e.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,loopInfo.last/Math.max(.001,cur.state.loop.params?.share??.05));
+    loopInfo.last=e.busy||0;loopInfo.rest=!!e.rest&&!e.wander;loopInfo.every=Math.max(loopInfo.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,loopInfo.last/Math.max(.001,cur.state.loop.params?.share??.05));
     if(e.adopt){await serial(()=>save());backup.run('採用');log('学習のループ：',e.text)}
-    else if(!e.rest&&Date.now()-lastLoopSave>60000){saveLoop();lastLoopSave=Date.now()}}
+    else if((!e.rest||e.wander)&&Date.now()-lastLoopSave>(e.wander?600e3:60e3)){saveLoop();lastLoopSave=Date.now()}}
   catch(e){log('学習のループ：',e.message);loopInfo.every=Math.max(LOOP_MS,60e3)}
   finally{setTimeout(loopTick,loopInfo.every)}
 }

@@ -2,35 +2,35 @@
 // 案の作り方は moves.mjs、進め方は loop.mjs、見込みの物差しは yard.mjs（6.18.0で分けた）
 import {midDrift,learnHaba} from './brain.mjs';
 import {Ranked,Hist} from './ranked.mjs';
-import {decide,driftFactor,addDrift,stars,starValues,classify,payCuts,anaCut,payClass,policyDefaults,SEED,applyScope,outlookOf,Haba} from './policy.mjs';
+import {decide,aimOf,aimClass,driftFactor,addDrift,stars,starValues,classify,payCuts,anaCut,payClass,policyDefaults,SEED,applyScope,outlookOf,Haba} from './policy.mjs';
 
 export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
 
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 export function policyOutcome(derived,pol,ids){
-  const out=new Map(),want=new Set(ids),pools=new Map(),edges=new Ranked(),H={h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist()},pays=new Hist(),haba=new Haba();
+  const out=new Map(),want=new Set(ids),pools=new Map(),edges=new Ranked(),H={h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},pays=new Hist(),haba=new Haba();
   const T=['堅め','標準','荒れ'],N=pol.minN||policyDefaults.minN,tq=pol.typeQ||policyDefaults.typeQ,tb=pol.typeBasis||'1番人気の配当',sb=pol.starBasis||'期待値',win=pol.typeWin||0;
   // 区分の物差し（決め方の変数）。まだ記録が足りないうちは混戦度
-  const K={荒れの見込み:'are',荒れ具合:'o','1番人気の配当':'fav'}[tb];
+  const K={荒れの見込み:'are',穴の狙いやすさ:'are',荒れ具合:'o','1番人気の配当':'fav'}[tb];
   // 記録の順（予想した順）にたどり、区分・払戻の境目・オッズの動き・自信度も、その時点までの記録と、この案の変数だけで決め直す
   for(const [id,d] of derived){
     if(!d||d.error)continue;
     // 結果の荒れ具合の見込みは、この案の変数で出し直す（6.23.0。前は、今の変数で出した値を使い回していた）
     const dmed=midDrift(pools,N.drift),cuts=d.lite?payCuts(pays,d.field,tq,N.pay):null,oP=d.lite?outlookOf({...d.lite,dmed,...(pol.noTan?{p3:null}:{})},cuts,pol,haba,d.votes):d.oP,v={h:d.h,fav:d.fav,are:oP?oP[2]:null,o:oP?oP[1]+2*oP[2]:null};
-    const k=K&&v[K]!=null&&H[K].length>=N.hist?K:'h',type=classify(v[k],H[k],d.field,k==='h'?SEED:null,tq,N.hist,win).type;
+    // noTan（6.17.0）：3連単を使わない前の選び方なら、という見比べ
+    const L=d.lite?{...d.lite,cuts,ana:anaCut(pays,d.field,pol.anaQ,N.pay),big:anaCut(pays,d.field,pol.bigQ,N.pay),dmed,...(pol.noTan?{p3:null,oc:null,honest:1,qc:d.lite.qc0||d.lite.qc}:{})}:null,qb=L?pol.buyProb==='予想'||!L.qc?L.q:L.qc:null,drift=L?driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift):1;
+    const aim=L&&tb==='穴の狙いやすさ'?aimOf(L,qb,pol,drift):null;if(aim!=null)v.aim=aim;
+    const k=K&&v[K]!=null&&H[K].length>=N.hist?K:'h',type=aim!=null&&H.aim.length>=N.hist?aimClass(aim,v.are,H.aim,H.are,d.field,pol,N.hist).type:classify(v[k],H[k],d.field,k==='h'?SEED:null,tq,N.hist,win).type;
     let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;
     if(d.lite&&type){
-      // noTan（6.17.0）：3連単を使わない前の選び方なら、という見比べ
-      const L={...d.lite,cuts,ana:anaCut(pays,d.field,pol.anaQ,N.pay),big:anaCut(pays,d.field,pol.bigQ,N.pay),dmed,...(pol.noTan?{p3:null,oc:null,honest:1,qc:d.lite.qc0||d.lite.qc}:{})},real=d.lite.qc||d.lite.q;
-      const qb=pol.buyProb==='予想'||!L.qc?L.q:L.qc;
-      const drift=driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift),first=decide(L,qb,type,pol,drift);e0=starValues(first,L)[sb];
+      const real=d.lite.qc||d.lite.q,first=decide(L,qb,type,pol,drift);e0=starValues(first,L)[sb];
       if(want.has(id)){const dec=applyScope(decide(L,qb,type,pol,drift,stars(e0,edges,pol.starQ,N.star,pol.starInit,sb)),type,pol),hit=dec.tickets.some(t=>t.k===L.result.k);
         const c=payClass(+L.result.pay,cuts);
         // exp：100円ずつ買ったときの払戻の見込み（買うための確率×締切のオッズの見込み）。実際の払戻より、運のばらつきがずっと小さい物差し
         out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c,tk:dec.tickets.map(t=>t.k).join(' '),exp:dec.tickets.reduce((a,t)=>{const i=L.keys.indexOf(t.k);return a+100*real[i]*(d.lite.oc?d.lite.oc[i]*(d.lite.honest||1):t.odds*dmed)},0)})}
       pays.add(+d.lite.result.pay,d.field);
     }
-    for(const x of ['h','o','fav','are'])if(v[x]!=null)H[x].add(v[x],d.field);
+    for(const x of ['h','o','fav','are','aim'])if(v[x]!=null)H[x].add(v[x],d.field);
     if(d.samples){addDrift(pools,d.votes,d.samples);learnHaba(haba,d,dmed)}
     if(e0!=null&&(!pol.buyTypes||pol.buyTypes.includes(type)))edges.push(e0);
   }

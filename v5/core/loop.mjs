@@ -14,7 +14,7 @@
 //  ・ほとんど同じ案が2つ並んで枠をふさいでいたので、1つにまとめる
 //  ・1つ使い始めたら、残りの案は新しい値を土台に組み直す（前は、残りの案を使い始めると、先に使い始めた分が元に戻ってしまう作りだった）
 //  はっきりとは言えない案で変えないこと：過去の記録で良かっただけでは使わない。選んだ後に出た新しい結果でも良いときだけ使う。判定の回数が増えても、間違った採用が増えすぎないように「採用の余裕」を使う。
-import {policyOutcome,judgeCost,refillWealth,rewardWealth} from './explore.mjs';
+import {policyOutcome,judgeCost,refillWealth,rewardWealth,rng} from './explore.mjs';
 import {modelMoves,buyMoves,policyMoves,widthOf} from './moves.mjs';
 import {compareEV} from './yard.mjs';
 import {lossSteps,kauSteps,settled} from './brain.mjs';
@@ -39,6 +39,7 @@ export const LOOP_DEFAULTS=Object.freeze({
   level:.05,                                         // 検証の判定の基準（成績の表）
   cause:{level:.05,share:.5,min:200,rest:10},        // 外れの原因（6.33.0、gaiin.mjs）：偶然と区別する基準（見た数で割る）・新しい方から見る割合と少なくともの数・新しい原因が見つかったときに調べ直すまでの、増えた結果の数
   first:{level:.05,rest:30,step:10,back:.2},         // まず使ってみる（6.35.0）：はっきり良いと言う基準（調べた案の数で割る）・使い始めたら次の案まで見る新しい結果の数・確かめ中の案をもう一度見る間隔・戻す基準（先に使う分、ふつうより早めに戻す）
+  wander:{modelEvery:40,elite:.5,keep:4,most:5},     // 休まずに探す（6.36.0）：予想の案を試す間隔・良い案を元に変える割合・残す良い案の数・1つの案で動かす変数の数の目安
   share:.05,                                         // ループが使う計算の割合（スマホの負担）
   measure:{sims:20000,boot:5000,horizon:100,horizonSims:4000}  // 資金管理の試算の回数と見通しのレース数
 });
@@ -68,7 +69,7 @@ export function measureModel(baseLoss,candLoss,ids=null){
 //  買い方の案：見込みの回収率（yard.mjs）。
 //   「どの組を買うか」だけの案は、ふだん買わない区分のレースにも同じ選び方（穴の組から）を当てはめて比べる。件数が約3倍になり、早く分かる（wide）。
 //   「どのレースを買うか」が変わる案は、実際に買う区分のレースだけで比べる
-const WHICH=['typeBasis','typeSpread','typeSpreadN','typeTan','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
+const WHICH=['typeBasis','aimPow','aimGate','typeSpread','typeSpreadN','typeTan','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
 const widen=p=>{const own=p.buyBand?.荒れ||'荒れ';return {...p,buyTypes:['堅め','標準','荒れ'],buyBand:{堅め:own,標準:own,荒れ:own}}};
 const versus=(sys,A,B,ids,wide)=>{const s=compareEV(sys.yard,A,B,ids);let same=true;for(const [id,x] of A)if(x.tk!==B.get(id)?.tk){same=false;break}return {...s,gain:s.cand-s.base,wide,same}};
 export function comparePolicies(sys,a,b,ids){
@@ -101,7 +102,32 @@ export function* roundSteps(sys){
   const done=yield* postCheck(sys);if(done)return done;
   const t=yield* judgeTrials(sys);if(t)return t;
   for(const kind of ['policy','buy','model']){const e=yield* scan(sys,kind);if(e)return e}
-  L.rounds--;return {rest:true};
+  L.rounds--;return yield* wander(sys);
+}
+
+// 休まずに探す（6.36.0）：決まった案を1つずつ調べ終わっても休まず、動かす変数・組み合わせ・幅を毎回変えて、新しい案を作って試し続ける。
+//  ・これまでの良い案（elite）を元に、さらに少し変えることもある。だから、1つずつ動かしたのでは見つからない組み合わせにも届く
+//  ・たくさん試すほど、偶然良く見える案も増える。使い始める基準は「5％÷これまでに試した数」なので、試すほど厳しくなる（sure）
+//  ・予想の案は計算が重いので、modelEvery 回に1回だけ
+const round3=x=>+x.toPrecision(3);
+function* wander(sys){
+  const L=sys.state.loop,P=L.params,X=P.wander,W=L.wander||(L.wander={n:0,by:{}}),ids=evalIds(sys),kinds=ids.length>=P.yardMin?['policy','buy']:[];W.n++;
+  const kind=!kinds.length||W.n%X.modelEvery===0?'model':kinds[W.n%kinds.length],key=scanKey(sys,kind),size=kind==='model'?sys.brain.loss.length:ids.length,moves={model:modelMoves,buy:buyMoves,policy:policyMoves}[kind];
+  let w=W.by[kind];if(!w||w.key!==key)w=W.by[kind]={key,n:0,elite:[]};const r=rng((W.n*2654435761)>>>0),stem=id=>id.replace(/[+-]$/,'').split('.').slice(0,2).join('.');
+  // 結果が増えたら、良い案を新しい記録で測り直す。元の案が無ければ、今の値から始める
+  const old=w.elite.find(e=>e.size!==size),pool=w.elite.filter(e=>e.used.length<X.most),from=old||(pool.length&&r()<X.elite?pool[Math.floor(r()*pool.length)]:null);
+  let value=structuredClone(from?from.value:valueOf(sys,kind)),used=[...(from?.used||[])],changes=[...(from?.changes||[])];
+  if(!old)for(let i=0,k=1+(r()<.5)+(r()<.25);i<k;i++){
+    const width={};for(const [id,v] of Object.entries(L.params.width))width[id]=v;const s=Math.exp((r()+r()+r()-1.5)*1.2),M=moves(value,new Proxy(width,{get:(o,id)=>{if(typeof id!=='string')return o[id];const b=o[id]??widthOf(id);return b>1?1+(b-1)*s:Math.min(.4,b*s)}})).filter(m=>!used.includes(stem(m.id)));
+    if(!M.length)break;const m=M[Math.floor(r()*M.length)];value=m.value;used.push(stem(m.id));changes.push(m.change)}
+  if(!changes.length)return {rest:true,wander:true};w.n++;
+  let x;if(kind==='model'){const c=yield* lossSteps(sys.frozenRaces(),value);x=measureModel(sys.brain.loss,c)}else{const s=kind==='buy'?yield* measureBuy(sys,value,ids):measurePolicy(sys,value,ids);x={...s,buys:[s.buysBase,s.buysCand]}}
+  if(scanKey(sys,kind)!==key||!L.wander)return null;
+  const change=(changes.length>1?'まとめ案（'+changes.length+'個）：':'')+changes.join('／'),tried=w.n+Object.keys(L.scan?.[kind]?.rows||{}).length;w.elite=w.elite.filter(e=>e!==old);
+  if(sure(P,x,tried)&&!watching(sys,kind)){delete W.by[kind];return useFirst(sys,kind,value,change,x)}
+  // 同じ答えになる案（答えの変わらない変数を足しただけ）は残さない
+  if(!x.same&&x.z>0&&x.half.every(h=>h>0)&&!fewerHits(P,x)&&!w.elite.some(e=>e.z===round3(x.z)||same(kind,e.value,value)))w.elite=[...w.elite,{value,used,changes,z:round3(x.z),size}].sort((a,b)=>b.z-a.z).slice(0,kind==='model'?2:X.keep);
+  return {rest:true,wander:true,kind,tried};
 }
 
 // 使い始めた案・版の更新で変えた既定が、変えた後の新しい結果でも前より良いか。悪いと分かったら、すぐ前の値に戻す
@@ -238,6 +264,6 @@ export function loopStatus(sys){
   if(M?.step==='調べる')out.push('予想の案を1つずつ調べています。'+(M.total?M.total+'通りのうち'+Object.keys(M.rows).length+'通りが済みました':''));else if(M?.step==='まとめる')out.push('良さそうな予想の案を重ねて、まとめ案を作っています');
   if(S.policy?.step==='待ち')out.push('買い方と見込みの案は、締切前と締切後のオッズがそろったレースが'+P.yardMin+'レースたまったら調べ始めます（いま'+S.policy.n+'レース）');
   else if(S.buy?.step==='調べる')out.push('買う側の見込みの案を調べています');
-  if(!out.length||M?.step==='済み'){const left=Object.values(S).filter(x=>x?.step==='済み').map(x=>Math.max(P.rescanMin,Math.round(P.rescan*x.n)));if(M?.step==='済み')out.push('全部の案を調べ終わりました。新しい結果が入るのを待っています'+(left.length?'（約'+Math.min(...left)+'レース増えたら調べ直します）':''))}
+  if(!out.length||M?.step==='済み'){const left=Object.values(S).filter(x=>x?.step==='済み').map(x=>Math.max(P.rescanMin,Math.round(P.rescan*x.n)));if(M?.step==='済み'){const n=Object.values(L.wander?.by||{}).reduce((a,w)=>a+w.n,0);out.push('決まった案は調べ終わり、休まずに新しい組み合わせの案を探しています'+(n?'（いままでに'+n.toLocaleString('ja-JP')+'通り）':''))}}
   return out;
 }
