@@ -122,10 +122,12 @@ const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
 // 学習のループ：上限なく回し続ける。1周にかかった計算の時間を、計算の割合（変数・初め5%）で割った間隔で回す。記録が増えて1周が重くなっても、電池を使い切らない。
 // 6.18.0：1周を細かく区切り、合間に画面や自動取得の仕事を通す（前は1周の間、画面が止まっていた）。することが無ければ1分休む
 let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0,rest:false},autoLoop={every:LOOP_MS,last:0,rest:false,saved:0},breath=()=>new Promise(r=>setImmediate(r));
+// 計算の割合（初めは5％）は、競輪とオートを合わせた分（6.46.0）。両方が動いているときは、半分ずつ使う
+const shareOf=x=>Math.max(.001,(x.state.loop.params?.share??.05)/(auto?2:1));
 async function loopTick(){
   const cur=sys;
   try{const e=await cur.explore(breath);if(sys!==cur)return;
-    loopInfo.last=e.busy||0;loopInfo.rest=!!e.rest&&!e.wander;loopInfo.every=Math.max(loopInfo.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,loopInfo.last/Math.max(.001,cur.state.loop.params?.share??.05));
+    loopInfo.last=e.busy||0;loopInfo.rest=!!e.rest&&!e.wander;loopInfo.every=Math.max(loopInfo.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,loopInfo.last/shareOf(cur));
     if(e.adopt){await serial(()=>save());backup.run('採用');log('学習のループ：',e.text)}
     else if((!e.rest||e.wander)&&Date.now()-lastLoopSave>(e.wander?600e3:60e3)){saveLoop();lastLoopSave=Date.now()}}
   catch(e){log('学習のループ：',e.message);loopInfo.every=Math.max(LOOP_MS,60e3)}
@@ -134,7 +136,7 @@ async function loopTick(){
 setTimeout(loopTick,LOOP_MS);
 // オートの学習のループ（6.45.0）：競輪と同じもの。競輪の番と重ならないように、同じ順番待ちには入れず、少しずつ計算して合間をあける
 async function autoTick(){
-  try{if(auto){const cur=auto.sys,e=await cur.explore(breath);if(cur===auto.sys){const I=autoLoop;I.last=e.busy||0;I.rest=!!e.rest&&!e.wander;I.every=Math.max(I.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,I.last/Math.max(.001,cur.state.loop.params?.share??.05));
+  try{if(auto){const cur=auto.sys,e=await cur.explore(breath);if(cur===auto.sys){const I=autoLoop;I.last=e.busy||0;I.rest=!!e.rest&&!e.wander;I.every=Math.max(I.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,I.last/shareOf(cur));
     if(e.adopt){await serial(()=>{auto.save();auto.saveLoop()});log('オートの学習のループ：',e.text)}else if((!e.rest||e.wander)&&Date.now()-I.saved>(e.wander?600e3:60e3)){auto.saveLoop();I.saved=Date.now()}}}}
   catch(e){log('オートの学習のループ：',e.message);autoLoop.every=Math.max(LOOP_MS,60e3)}
   finally{setTimeout(autoTick,autoLoop.every)}
@@ -225,7 +227,7 @@ setTimeout(()=>{try{fs.unlinkSync(BEFORE)}catch{}},60e3).unref();
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
 // オートレース版（6.27.0）：記録は auto フォルダに分ける。受け口は、受け取るたびに「いちばん新しい控え」を上書きするので、オートの控えを送ったら、競輪の控えを送り直す
-let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.status().cfg||{},notify:(t,b)=>{const c=fetcher.status().cfg;if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start();if(auto){setTimeout(()=>serial(auto.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+5e3).unref();setInterval(()=>serial(auto.saveStash),30*60e3).unref()}}catch(e){log('オート：起動できません：',e.message)}
+let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start();if(auto){setTimeout(()=>serial(auto.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+5e3).unref();setInterval(()=>serial(auto.saveStash),30*60e3).unref()}}catch(e){log('オート：起動できません：',e.message)}
 // 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
 const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
 const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();
