@@ -696,25 +696,25 @@ test('連続不的中は、見送り（投資0円）を数えない',()=>{
 test('区分の物差し：1番人気の配当（いちばん低いオッズ×100円）を、同じ車立ての過去レースで3等分して区分を決める',()=>{
   const races=Array.from({length:40},(_,i)=>fake(i,7));
   const ctx=context(races[0],null);assert.equal(ctx.fav,Math.round(100*Math.min(...ctx.odds)));
-  assert.equal(policyDefaults.typeBasis,'荒れの見込み','6.10.0の既定');
+  assert.equal(policyDefaults.typeBasis,'穴の狙いやすさ','6.36.0の既定');
   const B=replay(races,{pol:{...policyDefaults,typeBasis:'1番人気の配当'}});let n=0;
   for(const r of races){const d=B.derived.get(r.id);if(d.by!=='1番人気の配当')continue;n++;
     assert.equal(d.value,d.fav);assert.ok(d.bounds[0]<=d.bounds[1]);
     assert.equal(d.type,d.fav<d.bounds[0]?'堅め':d.fav<d.bounds[1]?'標準':'荒れ','区分は1番人気の配当と境目（円）で決まる')}
   assert.ok(n>=25,String(n));
   assert.equal(B.derived.get(races[0].id).by,'混戦度','記録が足りないうちは混戦度');
-  // 学習のループは、今と違う3つの決め方を試す
-  for(const now of ['荒れの見込み','混戦度'])assert.deepEqual(policyMoves({...policyDefaults,typeBasis:now}).filter(m=>/^type\./.test(m.id)).map(m=>m.value.typeBasis).sort(),['荒れの見込み','1番人気の配当','混戦度','荒れ具合'].filter(x=>x!==now).sort());
+  // 学習のループは、今と違う決め方を全部試す
+  for(const now of ['穴の狙いやすさ','荒れの見込み','混戦度'])assert.deepEqual(policyMoves({...policyDefaults,typeBasis:now}).filter(m=>/^type\./.test(m.id)).map(m=>m.value.typeBasis).sort(),['穴の狙いやすさ','荒れの見込み','1番人気の配当','混戦度','荒れ具合'].filter(x=>x!==now).sort());
 });
 test('区分の物差しの画面と後検証：レースに1番人気の配当・境目・払戻の境目を出し、混戦度からの変更を後検証に登録する',async()=>{
   const races=Array.from({length:30},(_,i)=>fake(i,7));
   const s1=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-01T00:00:00Z'});s1.append('import',{from:'試験',races});
   const st=structuredClone(s1.state);st.loop.applied=['6.6.0'];
   const s2=new System(st,{now:()=>'2026-12-01T00:00:00Z'});
-  // 6.10.0で同じ変数（区分の決め方）をまた変えたので、後検証は新しい方（1番人気の配当→荒れの見込み）だけ
-  const post=s2.state.loop.post.find(a=>a.change.includes('6.10.0'));assert.ok(post);assert.equal(post.prev.typeBasis,'1番人気の配当');assert.equal(post.value.typeBasis,'荒れの見込み');
-  assert.ok(!s2.state.loop.post.some(a=>a.change.includes('6.7.0')),'古い方は登録しない');
-  const v=s2.view([...s2.races.values()].at(-1));assert.equal(v.by,'荒れの見込み');assert.ok(v.byValue>0&&v.byValue<1&&v.bounds.length===2);
+  // 6.10.0と6.36.0で同じ変数（区分の決め方）をまた変えたので、後検証は新しい方（荒れの見込み→穴の狙いやすさ）だけ
+  const post=s2.state.loop.post.find(a=>a.change.includes('6.36.0'));assert.ok(post);assert.equal(post.prev.typeBasis,'荒れの見込み');assert.equal(post.value.typeBasis,'穴の狙いやすさ');
+  assert.ok(!s2.state.loop.post.some(a=>/6\.7\.0|6\.10\.0/.test(a.change)),'古い方は登録しない');
+  const v=s2.view([...s2.races.values()].at(-1));assert.equal(v.by,'荒れの見込み','3連単が無いレースは、荒れの見込みで決める');assert.ok(v.byValue>0&&v.byValue<1&&v.bounds.length===2);
   const sc=s2.kubunScale();assert.equal(sc.by,'荒れの見込み');const tc=sc.rows.find(x=>x.field===7).typeCuts;assert.ok(tc.length===2&&tc[0]<=tc[1]&&tc[1]<1);
   assert.ok(s2.analysis().区分と配当の物差し.rows.length>=1);
 });

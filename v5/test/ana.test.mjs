@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {world} from './world.mjs';
-import {outlookOf,outlookP,Haba,payClass,policyDefaults,withPolicyDefaults} from '../core/policy.mjs';
+import {outlookOf,outlookP,Haba,payClass,policyDefaults,withPolicyDefaults,decide,aimOf,aimClass} from '../core/policy.mjs';
 import {replay} from '../core/brain.mjs';
+import {Hist} from '../core/ranked.mjs';
 import {policyOutcome} from '../core/explore.mjs';
 import {policyMoves} from '../core/moves.mjs';
 import {pdca,raceLedger} from '../core/pdca.mjs';
@@ -48,3 +49,17 @@ test('変えたことの確かめ：画面には短い言い方で出す。今�
   sys.state.loop.post=[{kind:'policy',prev:{...sys.pol,typeSpread:0},value:{...sys.pol},change:'長い説明',since:0,done:false,byVersion:'6.23.0'}];const P=sys.postChecks();assert.ok(P.length&&P.some(x=>x.short==='荒れる見込みに、オッズが締切までに動く幅と、3連単のオッズを入れた'),JSON.stringify(P.map(x=>x.change.slice(0,30))));
   const h=sys.anaCompare().hope,o=[...sys.outcome(sys.pol)].filter(([,x])=>x.stake);assert.equal(h.n,o.length);assert.ok(Math.abs(h.p-o.reduce((a,[id,x])=>a+sys.yard.value(id,x.tk.split(' ')).p,0)/o.length)<1e-12);assert.ok(h.p>0&&h.p<1);
 });
+
+// ── 6.36.0：穴の狙いやすさ（買うレースの選び方）
+test('穴の狙いやすさ：買う組の見込みと来やすさから出す。3連単が無ければ出さない。荒れそうにないレースは外す',()=>{
+  const keys=['1-2-3','1-2-4','1-2-5','1-3-4'],q=Float64Array.from([.5,.08,.06,.05]),L={keys,odds:[2,12,15,20],oc:[2,12,15,20],pm:[.375,.0625,.05,.0375],cum:[0,.4,.5,.6],cuts:[430,1400],ana:900,big:1e9,dmed:1,honest:1,p3:true},p=withPolicyDefaults({aimPow:0});
+  const T=decide(L,q,'荒れ',p,1).tickets.map(t=>keys.indexOf(t.k)),ev=T.reduce((a,i)=>a+q[i]*L.oc[i],0)/T.length,pp=T.reduce((a,i)=>a+q[i],0);assert.ok(Math.abs(aimOf(L,q,p)-ev)<1e-12);assert.ok(Math.abs(aimOf(L,q,withPolicyDefaults({aimPow:.5}))-ev*Math.sqrt(pp))<1e-12);assert.equal(aimOf({...L,p3:null},q,p),null);
+  const A=new Hist(),R=new Hist();for(let i=1;i<=30;i++){A.add(i/30,7);R.add(i/30,7)}const c=(a,r,x)=>aimClass(a,r,A,R,7,withPolicyDefaults(x||{}),9);
+  assert.equal(c(.9,.9).type,'荒れ');assert.equal(c(.5,.9).type,'標準');assert.equal(c(.9,.05).type,'標準','荒れそうにない下2割は、見込みが良くても買わない');assert.equal(c(.9,.05).gated,true);assert.equal(c(.9,.05,{aimGate:0}).type,'荒れ');
+});
+test('穴の狙いやすさ：本番の計算と、学習のループの試算は同じ答え。買う数は全体の3分の1ほど',()=>{
+  const s=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2027-01-01T00:00:00Z'});s.append('import',{from:'試験',races:world(260,{seed:9})});s.rebuild();const o=s.outcome(s.pol);let n=0,buy=0,by=0;
+  for(const [id,d] of s.brain.derived){const x=o.get(id);if(!x)continue;n++;assert.equal(x.tk,d.decision.tickets.map(t=>t.k).join(' '));if(x.stake)buy++;if(d.by==='穴の狙いやすさ'){by++;assert.ok(d.value>0);if(d.type==='荒れ')assert.ok(d.value>=d.bounds[1])}}
+  assert.ok(by>200,String(by));assert.ok(buy/n>.2&&buy/n<.42,String(buy/n));
+});
+

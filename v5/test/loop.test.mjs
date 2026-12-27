@@ -117,7 +117,7 @@ test('ループ：本当に良い案を1回の調べで見つけ、新しい結�
   const L=s.state.loop,e=s.exploreOnce();assert.equal(e.category,'②増やすべきもの',e.text);assert.equal(L.trials.length,1);assert.equal(s.pol.rankBasis,'予想','過去の記録で良いだけでは使わない');
   const t=L.trials[0];assert.equal(t.value.rankBasis,'割安');assert.ok(t.need>=LOOP_DEFAULTS.yardMin&&t.screen.cand>t.screen.base);assert.ok(L.scan.policy.rows['rank.割安'].z>5);assert.ok(Object.values(L.scan.policy.rows).some(x=>x.same),'答えが変わらない案は見分ける');
   // 新しい結果が無ければ、同じ案を試し直さずに休む
-  const n=L.rounds;for(let i=0;i<5;i++)assert.equal(s.exploreOnce().rest,true);assert.equal(L.rounds,n);assert.match(loopStatus(s).join(),/新しい結果が入るのを待っています/);
+  const n=L.rounds;for(let i=0;i<5;i++)assert.equal(s.exploreOnce().rest,true);assert.equal(L.rounds,n);assert.match(loopStatus(s).join(),/休まずに新しい組み合わせの案を探しています/);
   let k=300,used=null;while(!used&&k<900){add(s,W.slice(k,k+40));k+=40;for(let i=0;i<3;i++){const x=s.exploreOnce();if(x.adopt)used=x}}
   assert.ok(used,'使い始める');assert.match(used.text,/^使い始めた/);assert.equal(s.pol.rankBasis,'割安');assert.equal(L.tests,1);assert.equal(s.adoptions.length,3);assert.equal(s.integrity.ok,true);
   assert.equal(L.post.at(-1).done,false);while(!L.post[0].done&&k<900){add(s,W.slice(k,k+40));k+=40;for(let i=0;i<3;i++)s.exploreOnce()}
@@ -131,7 +131,7 @@ test('ループ：買う側の見込みの案は、見込みの回収率で比�
   const bad=drain(measureBuy(s,{...good,tanK:3e6},ids));assert.ok(bad.cand<bad.base&&bad.pWorse<.01,JSON.stringify([bad.base,bad.cand,bad.pWorse]));
   // 3連単をほとんど信じない値から始めると、もっと信じる案を自分で見つけ、新しい結果で確かめてから使う
   s.append('adopt',{kind:'model',value:{...s.cfg,smooth:5,comb:{...good,tanK:3e6}},change:'試験の始まり'});s.rebuild();
-  s.state.loop.params={...s.state.loop.params,first:{level:0,rest:30,step:10,back:.2}};const S=L.scan||(L.scan={});for(const k of ['model','policy'])S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}};
+  s.state.loop.params=loopParams({...s.state.loop.params,hitKeep:0,first:{level:0,rest:30,step:10,back:.2}});const S=L.scan||(L.scan={});for(const k of ['model','policy'])S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}};
   const e=s.exploreOnce();assert.equal(e.kind,'見込み',e.text);assert.equal(e.category,'②増やすべきもの',e.text);assert.equal(s.cfg.comb.tanK,3e6,'過去の記録で良いだけでは使わない');const t=L.trials[0];assert.equal(t.kind,'buy');assert.ok(t.value.tanK<3e6,JSON.stringify(t.value));assert.match(e.text,/見込みの回収率/);
   let k=200,used=null;while(!used&&k<900){add(s,W.slice(k,k+40));k+=40;for(let i=0;i<3;i++){const x=s.exploreOnce();if(x.adopt)used=x}}
   assert.ok(used,'使い始める');assert.ok(s.cfg.comb.tanK<3e6);assert.equal(s.cfg.smooth,5,'予想の変数はそのまま');const P=L.post.at(-1);assert.equal(P.kind,'buy');assert.equal(P.prev.tanK,3e6);
@@ -256,4 +256,19 @@ test('ほとんど同じ案は1つにまとめ、1つ使い始めたら、残り
 test('当たりの見込みは、実際に買うレースで比べる。買うレースが少ない間は、広く当てはめた値で比べる',()=>{
   const s=make(world(360,{seed:6})),ids=evalIds(s),b={...s.pol,anaQ:.6},x=comparePolicies(s,s.pol,b,ids),o=compareEV(s.yard,s.outcome(s.pol),s.outcome(b),ids);assert.equal(x.wide,true);assert.deepEqual(x.hits,o.hits);assert.ok(x.n>o.n);
   const few=comparePolicies(s,s.pol,b,ids.slice(0,40));assert.equal(few.own,undefined);
+});
+
+// ── 6.36.0：休まずに探す
+test('休まずに探す：決まった案を調べ終わっても休まず、組み合わせと幅を変えた案を作り続ける。試した数の分だけ、使い始める基準は厳しくなる',()=>{
+  const s=make(world(200,{seed:31})),L=s.state.loop;s.state.loop.params=loopParams({first:{level:0,rest:30,step:10,back:.2}});skip(s,'model','policy');const n=L.rounds;let k=0;for(let i=0;i<60;i++){const e=s.exploreOnce();if(e.wander)k++}
+  assert.ok(k>=50,'休まない '+k);const W=L.wander;assert.ok(W.by.policy.n>=20&&W.by.buy.n>=20,JSON.stringify([W.by.policy?.n,W.by.buy?.n]));assert.equal(W.by.model?.n,1,'重い予想の案は、たまにだけ');assert.equal(s.adoptions.length,0,'はっきり良いと言えなければ、使い始めない');
+  for(const w of Object.values(W.by)){assert.ok(w.elite.length<=LOOP_DEFAULTS.wander.keep);assert.equal(new Set(w.elite.map(e=>e.z)).size,w.elite.length,'同じ答えの案は残さない');for(const e of w.elite){assert.ok(e.z>0&&e.changes.length===e.used.length);assert.equal(new Set(e.used).size,e.used.length,'1つの案で、同じ変数を2度動かさない')}}
+  assert.match(loopStatus(s).join(),/休まずに新しい組み合わせの案を探しています（いままでに\d+通り）/);
+  const P=loopParams({}),x={z:3.5,n:60,half:[1,1],hits:[.13,.13],buys:[40,38]};assert.equal(sure(P,x,60),true);assert.equal(sure(P,x,2000),false,'たくさん試すほど、厳しくなる');assert.equal(sure(P,{...x,z:4.5},2000),true);
+  // 今の値が変わったら、良い案は捨てて、新しい値から探し直す
+  s.append('adopt',{kind:'policy',value:{...s.pol,anaQ:.6},change:'試し'});s.rebuild();skip(s,'model','policy');for(let i=0;i<4;i++)s.exploreOnce();assert.ok(L.wander.by.policy.n<=4);assert.equal(L.wander.by.policy.key,scanKey(s,'policy'));
+});
+test('休まずに探す：本当に良い組み合わせは、見つけて使い始める',()=>{
+  const W=world(300,{seed:1}),s=old(W);s.append('adopt',{kind:'policy',value:{...s.pol,rankBasis:'予想',valueMix:0},change:'前のやり方'});s.rebuild();skip(s,'model','policy');
+  let e=null;for(let i=0;i<400&&!e?.adopt;i++)e=s.exploreOnce();assert.ok(e.adopt,'見つける');assert.match(e.text,/^まず使い始めた/);assert.equal(s.state.loop.post.at(-1).first,true);assert.equal(s.integrity.ok,true);
 });

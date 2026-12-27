@@ -14,7 +14,7 @@ const K_ENGINE={top3Floor10:[10],lineSize13:[13],solo14:[14],notNige14:[14],jiri
 const K_INT=new Set(['consTop36','selfBands']);
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 // 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
-export const widthOf=v=>v==='valueMix'?.15:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
+export const widthOf=v=>v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
 export function modelMoves(cfg,W={}){
@@ -59,7 +59,7 @@ export function buyMoves(comb,W={}){
   return out;
 }
 
-export const TYPE_BASES=['荒れの見込み','1番人気の配当','混戦度','荒れ具合'];
+export const TYPE_BASES=['穴の狙いやすさ','荒れの見込み','1番人気の配当','混戦度','荒れ具合'];
 export const RANKS=['割安','予想','期待値','補正','市場'];
 // 並べ方の、画面に出す言い方
 export const RANK_NAME={割安:'割安な順',予想:'来やすい順',期待値:'期待値の高い順',補正:'来やすい順（3連複のオッズを補正）',市場:'人気順'};
@@ -75,7 +75,10 @@ export function policyMoves(pol,W={}){
   const edge=(id,label,arr,i,set)=>{const d=w(id);for(const [k,v] of [['+',sig(arr[i]+d)],['-',sig(arr[i]-d)]]){const a=[...arr];a[i]=v;if(a.every((x,j)=>x>0&&x<1&&(j===0||x>a[j-1])))put(id+k,label+' '+pt(arr[i])+'→'+pt(v),set(a))}};
   // どのレースを買うか
   swap('type','①区分の決め方','typeBasis',TYPE_BASES);
-  edge('typeQ1','①「荒れ」と見る境目（荒れの見込みを並べて、下から）',p.typeQ,1,a=>({typeQ:a})); // 荒れより手前の境目は、買うレースにも組にも関わらないので動かさない（6.23.0）
+  if(p.typeBasis==='穴の狙いやすさ'){
+   for(const [k,v] of [['+',sig(p.aimPow+w('aimPow'))],['-',sig(Math.max(0,p.aimPow-w('aimPow')))]])if(v!==p.aimPow)put('aimPow'+k,'①狙いやすさで、来る見込みを見る強さ '+p.aimPow+'→'+v,{aimPow:v});
+   for(const [k,v] of [['+',sig(Math.min(.8,p.aimGate+w('aimGate')))],['-',sig(Math.max(0,p.aimGate-w('aimGate')))]])if(v!==p.aimGate)put('aimGate'+k,'①荒れそうにないとして外すレースの割合 '+pt(p.aimGate)+'→'+pt(v),{aimGate:v})}
+  edge('typeQ1','①「荒れ」と見る境目（それまでのレースと並べて、下から）',p.typeQ,1,a=>({typeQ:a})); // 荒れより手前の境目は、買うレースにも組にも関わらないので動かさない（6.23.0）
   {const f=w('typeSpread');for(const v of [sig(p.typeSpread*f),sig(p.typeSpread/f),0])if(v!==p.typeSpread)put('typeSpread.'+v,'①締切までにオッズが動く幅の、初めの値 '+p.typeSpread+'→'+(v||'0（動かないとみなす）'),{typeSpread:v})
    for(const v of [p.typeSpreadN*2,sig(p.typeSpreadN/2)])if(v>0)put('typeSpreadN.'+v,'①締切までにオッズが動く幅を、記録から学ぶ速さ（初めの値の強さ） '+p.typeSpreadN+'→'+v+'レース分',{typeSpreadN:v});
    put('typeTan.'+!p.typeTan,'①荒れの見込みに3連単のオッズを'+(p.typeTan?'使わない':'使う'),{typeTan:!p.typeTan})}

@@ -46,7 +46,7 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
     if(v.tickets.length){if(live)c.append(phaseLine(phase(v,S,now)));c.append(kumi(v))}
     else c.append(el('p','note',v.outOfScope?'荒れそうなレースではないので、買いません。予想は記録して、学習に使います。':'見送りました（前の版の予想）。'))}
   if(v.result)c.append(resultBox(v));
-  const are=v.by==='荒れの見込み'&&v.byValue!=null?'（荒れる見込み '+Math.round(100*v.byValue)+'％）':'';
+  const ap=v.by==='荒れの見込み'?v.byValue:v.by==='穴の狙いやすさ'?v.are:null,are=ap!=null?'（荒れる見込み '+Math.round(100*ap)+'％）':'';
   c.append(facts([
     ['締切',v.close?hm(v.close)+est(v)+(live&&closeAt(v)?'（あと'+ago(Math.max(0,Math.round((closeAt(v)-now)/6e4)))+'）':''):'まだ分かりません'],
     ['レース',[v.grade,v.div,v.field+'車'].filter(Boolean).join('　')],
@@ -68,6 +68,7 @@ export function phaseLine(p){return add(el('p','phase'+(p.fixed?' fixed':'')),el
 function moreOf(box,v){
   const more=[],r=x=>yen(Math.round(x)),p=x=>Math.round(100*x)+'％',A=v.anaFrom;
   if(v.source==='v5'&&v.type==='荒れ'){
+    if(v.by==='穴の狙いやすさ'&&v.byValue!=null&&v.bounds)more.push('穴の「狙いやすさ」（買う組の見込みと来やすさを合わせた点数）は'+v.byValue.toFixed(2)+'。これまでのレースを並べた上位（'+v.bounds[1].toFixed(2)+'以上）に入るので、買うレースに選びました。');
     if(v.by==='荒れの見込み'&&v.byValue!=null&&v.bounds)more.push('荒れる見込みは'+p(v.byValue)+'。同じ車立てのこれまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。');
     if(A&&v.tickets.length&&v.tickets.every(t=>t.kind))more.push('買う組は、払戻の見込みが'+r(A[0])+'以上の組（穴'+(A[1]?'。'+r(A[1])+'以上は大穴':'')+'）から、'+(v.rank==='割安'?'来やすさ（3連単のオッズ・'+(v.tan?.votes?.toLocaleString('ja-JP')||'—')+'票から）と、締切のオッズの見込みを掛けて、高い順':v.rank==='両方'?'来やすさと、払戻の割安さの両方を見た順':'来やすい順')+'に選びました。')}
   if(v.source==='v5'&&v.type==='荒れ'&&v.rel?.n)more.push('「荒れ」と見たこれまでの'+v.rel.n+'レースのうち、本当に荒れたのは'+p(v.rel.share[2])+'。払戻のまん中は'+yen(v.rel.payMed)+'。');

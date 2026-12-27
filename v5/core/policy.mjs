@@ -45,7 +45,12 @@ export const policyDefaults=Object.freeze({
   // 記録（確定206R、その時点より前の記録だけで判定）：実際の払戻との順位相関 混戦度0.400→0.426、区分と結果の一致 47.1%→47.6%（重み付きκ 0.248→0.270）。差は偶然の範囲で、劣らず簡単
   // 6.10.0で既定を「荒れの見込み」に（利用者の指示「確実性を完璧に」。荒れ寄りになる確率そのもので区分する。条件付き採用・後検証）。
   // 記録の再現（荒れの区分で買ったレース）：的中33→38（的中率33%→41%）・回収率75%→88%・本当に荒れた割合39%→40%
-  typeBasis:'荒れの見込み',
+  // 6.36.0で既定を「穴の狙いやすさ」に：荒れそうかだけでなく、そのレースで買う穴の組の見込みまで見て、買うレースを選ぶ（利用者の指示「回収率を最重視」「買ったレースを的中するように」）。
+  //  点数＝買う組の見込み（100円あたり）×来る見込みの aimPow 乗。それまでのレースと並べて、上から typeQ の割合を選ぶ。荒れの見込みが下から aimGate に入るレースは、荒れそうにないので選ばない
+  //  3連単のオッズが無いレースでは、買う組の見込みを正しく出せないので「荒れの見込み」で決める
+  typeBasis:'穴の狙いやすさ',
+  aimPow:.1,
+  aimGate:.2,
   // 6.23.0 荒れの見込みに、オッズが締切までに動く幅を入れる。前は、境目（払戻の3等分）のすぐ上の組もすぐ下の組も「必ずその荒れ具合になる」と言い切っていて、
   //  人気の組のオッズが境目をほんの少し上回っただけで「堅い結果になる見込み0％」になっていた（12/22 小松島8R：0％と言って、堅い結果）。
   //  幅は、それまでの来た組の「確定の払戻÷見込んだ払戻」から、票数の区分ごとに学ぶ（票が少ないほど大きく動く。1万票以上で約±26％、300票未満で約±65％）。
@@ -184,6 +189,18 @@ export function classify(h,history,field,seed,q=[1/3,2/3],min=9,win=0){
 export function bandOf(type,cum,bands){
   const [b1,b2]=bands;
   return type==='堅め'?cum<b1:type==='標準'?cum>=b1&&cum<b2:cum>=b2;
+}
+// 穴の狙いやすさ（6.36.0）：荒れの帯で実際に選ぶ組から出す。3連単が無ければ null
+export function aimOf(L,q,pol,drift=1){
+  if(!L.p3)return null;const T=decide(L,q,'荒れ',pol,drift).tickets;if(!T.length)return null;let ev=0,p=0;
+  for(const t of T){const i=L.keys.indexOf(t.k);ev+=q[i]*(L.oc?L.oc[i]*(L.honest||1):L.odds[i]*(L.dmed||1));p+=q[i]}
+  return ev/T.length*Math.max(p,1e-6)**(pol.aimPow??policyDefaults.aimPow);
+}
+// 狙いやすさでの区分：荒れの見込み are が、それまでのレースの下から aimGate に入るときは、荒れと見ない
+export function aimClass(aim,are,histAim,histAre,field,pol,min){
+  const c=classify(aim,histAim,field,null,pol.typeQ,min,pol.typeWin||0),g=pol.aimGate??policyDefaults.aimGate;
+  if(c.type==='荒れ'&&g>0&&are!=null&&histAre.length>=min){const own=histAre.of(field),gate=quant(own.length>=min?own:histAre.all,g);if(are<gate)return {...c,type:'標準',gated:true}}
+  return c;
 }
 // ②③自信度と買い目。帯の中で来やすい上位 W 組（W＝点数の上限、初めは3）のうち、市場より有利（q/市場 ≥ tau）な組を買う。
 // 有利な組が無いときは、帯の中で最も来やすい1点だけにする（見送りなし：どのレースも1点以上買う）。
