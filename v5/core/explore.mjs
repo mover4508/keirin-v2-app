@@ -1,14 +1,15 @@
 // 案を比べるための部品：同じ予想のまま買い方だけを変えたらどうなるか（policyOutcome）と、間違った採用を増やさないための「採用の余裕」。
 // 案の作り方は moves.mjs、進め方は loop.mjs、見込みの物差しは yard.mjs（6.18.0で分けた）
 import {midDrift,learnHaba} from './brain.mjs';
+import {Naoshi} from './naoshi.mjs';
 import {Ranked,Hist} from './ranked.mjs';
-import {decide,aimOf,aimClass,driftFactor,addDrift,stars,starValues,classify,payCuts,anaCut,payClass,policyDefaults,SEED,applyScope,outlookOf,Haba} from './policy.mjs';
+import {decide,aimPick,aimScore,aimClass,driftFactor,addDrift,stars,starValues,classify,payCuts,anaCut,payClass,policyDefaults,SEED,applyScope,outlookOf,Haba} from './policy.mjs';
 
 export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
 
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 export function policyOutcome(derived,pol,ids){
-  const out=new Map(),want=new Set(ids),pools=new Map(),edges=new Ranked(),H={h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},pays=new Hist(),haba=new Haba();
+  const out=new Map(),want=new Set(ids),pools=new Map(),edges=new Ranked(),H={h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},pays=new Hist(),haba=new Haba(),nao=new Naoshi();
   const T=['堅め','標準','荒れ'],N=pol.minN||policyDefaults.minN,tq=pol.typeQ||policyDefaults.typeQ,tb=pol.typeBasis||'1番人気の配当',sb=pol.starBasis||'期待値',win=pol.typeWin||0;
   // 区分の物差し（決め方の変数）。まだ記録が足りないうちは混戦度
   const K={荒れの見込み:'are',穴の狙いやすさ:'are',荒れ具合:'o','1番人気の配当':'fav'}[tb];
@@ -19,7 +20,7 @@ export function policyOutcome(derived,pol,ids){
     const dmed=midDrift(pools,N.drift),cuts=d.lite?payCuts(pays,d.field,tq,N.pay):null,oP=d.lite?outlookOf({...d.lite,dmed,...(pol.noTan?{p3:null}:{})},cuts,pol,haba,d.votes):d.oP,v={h:d.h,fav:d.fav,are:oP?oP[2]:null,o:oP?oP[1]+2*oP[2]:null};
     // noTan（6.17.0）：3連単を使わない前の選び方なら、という見比べ
     const L=d.lite?{...d.lite,votes:d.votes,cuts,ana:anaCut(pays,d.field,pol.anaQ,N.pay),big:anaCut(pays,d.field,pol.bigQ,N.pay),dmed,...(pol.noTan?{p3:null,oc:null,honest:1,qc:d.lite.qc0||d.lite.qc}:{})}:null,qb=L?pol.buyProb==='予想'||!L.qc?L.q:L.qc:null,drift=L?driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift):1;
-    const aim=L&&tb==='穴の狙いやすさ'?aimOf(L,qb,pol,drift):null;if(aim!=null)v.aim=aim;
+    const pick=L&&tb==='穴の狙いやすさ'?aimPick(L,qb,pol,drift):null,aim=pick?aimScore(pick,L,pol,nao):null;if(aim!=null)v.aim=aim;
     const k=K&&v[K]!=null&&H[K].length>=N.hist?K:'h',type=aim!=null&&H.aim.length>=N.hist?aimClass(aim,v.are,H.aim,H.are,d.field,pol,N.hist).type:classify(v[k],H[k],d.field,k==='h'?SEED:null,tq,N.hist,win).type;
     let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;
     if(d.lite&&type){
@@ -30,6 +31,7 @@ export function policyOutcome(derived,pol,ids){
         out.set(id,{hit,profit:(hit?L.result.pay:0)-dec.stake,stake:dec.stake,agree:c==null?null:T.indexOf(type)===c,tk:dec.tickets.map(t=>t.k).join(' '),exp:dec.tickets.reduce((a,t)=>{const i=L.keys.indexOf(t.k);return a+100*real[i]*(d.lite.oc?d.lite.oc[i]*(d.lite.honest||1):t.odds*dmed)},0)})}
       pays.add(+d.lite.result.pay,d.field);
     }
+    if(pick&&d.lite.rev)nao.add(pick.x,pick.said,pick.ix.reduce((a,i)=>a+d.lite.rev[i],0)/pick.ix.length);
     for(const x of ['h','o','fav','are','aim'])if(v[x]!=null)H[x].add(v[x],d.field);
     if(d.samples){addDrift(pools,d.votes,d.samples);learnHaba(haba,d,dmed)}
     if(e0!=null&&(!pol.buyTypes||pol.buyTypes.includes(type)))edges.push(e0);

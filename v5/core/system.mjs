@@ -26,7 +26,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.39.0';
+export const VERSION='6.40.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -98,7 +98,9 @@ export const stepsFor=n=>{const out=new Set();for(let s=20;s<=n;s*=5){const k=Ma
 const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data:ev.data}));
 
 // 版の更新で変えた既定（後検証に登録する）
-const DEFAULT_CHANGES=[{id:'6.36.0',key:'typeBasis',prev:'荒れの見込み',short:'買うレースの選び方：荒れそうか → 荒れそうで、穴の見込みも良いか',
+const DEFAULT_CHANGES=[{id:'6.40.0',key:'aimNao',prev:false,short:'買うレースの選び方：見込みの甘さを、結果から学んで直す',
+  change:'見込みの直しの既定の変更（Ver.6.40.0）：買う時の見込みの甘さ（票が少ないレースほど甘い）を、締切後のオッズから学んで直してから、買うレースを選ぶ'},
+  {id:'6.36.0',key:'typeBasis',prev:'荒れの見込み',short:'買うレースの選び方：荒れそうか → 荒れそうで、穴の見込みも良いか',
   change:'区分の決め方の既定の変更（Ver.6.36.0）：荒れの見込みだけ→穴の狙いやすさ（買う組の見込み×来る見込み。荒れそうにない下2割のレースは外す）'},
   {id:'6.35.0',key:'valueMix',prev:0,short:'穴の組の並べ方：来やすさだけ → 来やすさと割安さの両方',
   change:'穴の組の並べ方の既定の変更（Ver.6.35.0）：来やすさだけの順→来やすさと割安さを混ぜた順（割安さを見る割合70％）。荒れの44Rの記録で、見込みの回収率 78.8％→80.9％、当たりの見込みは13.2％のまま（点数の条件の変更と合わせて）'},
@@ -729,7 +731,7 @@ export class System{
       v.vt={live:!!f?.vt,are:vt.are,oana:vt.oana,top3:vt.top3,yard:vt.yard,key:vt.key,basis:vt.basis,set:vt.sets[0]?{name:vt.sets[0].name,tickets:vt.sets[0].tickets,cuts:vt.sets[0].cuts}:null,label:st?.label||null,hit:st?st.sets[0]?.hit:null}}
     else if(vt)v.vt={state:vt.state,why:vt.why};
     if(!v.cuts&&(f?.cuts||d?.cuts))v.cuts=f?.cuts||d?.cuts;
-    if(f?.ev!=null){v.ev=f.ev;v.pAny=f.pAny}
+    if(f?.ev!=null){v.ev=f.ev;v.pAny=f.pAny;if(f.nao)v.nao=f.nao}
     else if(d&&tickets.length&&r.odds?.length){const inv=r.odds.reduce((a,o)=>a+1/o.odds,0),pc=calProbs(r.odds.map(o=>(1/o.odds)/inv),d.gamma||1);
       const ps=tickets.map(t=>{const i=r.odds.findIndex(o=>o.k===t.k);return i<0?null:{p:pc[i],ev:pc[i]*t.odds*(d.dmed||1)}}).filter(Boolean);
       if(ps.length){v.ev=ps.reduce((a,x)=>a+x.ev,0)/ps.length;v.pAny=ps.reduce((a,x)=>a+x.p,0)}}

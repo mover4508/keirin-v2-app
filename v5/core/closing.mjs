@@ -95,6 +95,8 @@ export class Kau{
     return {p3,qc0,...this.see(odds,q,pm,p3,minsOf(r))};
   }
   see(odds,q,pm,p3,min){const a=this.flow.ahead(pm,p3,min);return {oc:closeOdds(odds,a.fuku),qc:this.tan.probs(q,a.fuku,a.tan,Kau.weights(this.tan)),honest:this.flow.part(min).honest}}
+  // 締切後のオッズから計算し直した、組ごとの見込み（100円あたり、円）。自分の予想は混ぜない
+  back(r,keys,q){const c=closingShares(r.result?.closing,keys);if(!c)return null;const [,b,t]=Kau.weights(this.tan),p=this.tan.probs(q,c.fuku,c.tan,[0,b,t]);return Float32Array.from(p,(x,i)=>100*x*r.result.closing.odds[keys[i]])}
   learn(r,keys,q,pm,p3,y){
     this.comb.update(q,pm,y);const c=closingShares(r.result?.closing,keys);if(!c)return;
     // その時刻の写し：今の予想と、決め直す前（1時間前など）の予想

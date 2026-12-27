@@ -77,6 +77,7 @@ export function policyMoves(pol,W={}){
   swap('type','①区分の決め方','typeBasis',TYPE_BASES);
   if(p.typeBasis==='穴の狙いやすさ'){
    for(const [k,v] of [['+',sig(p.aimPow+w('aimPow'))],['-',sig(Math.max(0,p.aimPow-w('aimPow')))]])if(v!==p.aimPow)put('aimPow'+k,'①狙いやすさで、来る見込みを見る強さ '+p.aimPow+'→'+v,{aimPow:v});
+   put('aimNao.'+!p.aimNao,'①買うレースを選ぶとき、見込みの甘さを'+(p.aimNao?'直さない':'直す'),{aimNao:!p.aimNao});
    for(const [key,label] of [['aimFav','①1番人気に票が集まったレースを避ける強さ'],['aimVote','①票が多く入ったレースを選ぶ強さ']])for(const [k,v] of [['+',sig(p[key]+w(key))],['-',sig(Math.max(0,p[key]-w(key)))]])if(v!==p[key])put(key+k,label+' '+p[key]+'→'+v,{[key]:v});
    for(const [k,v] of [['+',sig(Math.min(.8,p.aimGate+w('aimGate')))],['-',sig(Math.max(0,p.aimGate-w('aimGate')))]])if(v!==p.aimGate)put('aimGate'+k,'①荒れそうにないとして外すレースの割合 '+pt(p.aimGate)+'→'+pt(v),{aimGate:v})}
   edge('typeQ1','①「荒れ」と見る境目（それまでのレースと並べて、下から）',p.typeQ,1,a=>({typeQ:a})); // 荒れより手前の境目は、買うレースにも組にも関わらないので動かさない（6.23.0）
