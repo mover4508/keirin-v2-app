@@ -180,16 +180,33 @@ test('まとめ役と画面：1レース目から買い目を出して知らせ�
   const home=tmp(t),S=site(),sent=[],told=[];let after=0;const A=createAuto({home,notify:(a,b)=>told.push([a,b]),now:S.now,fetchImpl:S.f,sleep:async()=>{},send:async(n,x)=>{sent.push([n,x]);return {ok:true}},after:()=>after++});
   const {autoScreen}=await import('../app/auto.mjs').catch(e=>{throw e});
   const D=screen(),keep={document:globalThis.document,Node:globalThis.Node};Object.assign(globalThis,{document:D.document,Node:D.Node});t.after(()=>Object.assign(globalThis,keep));
-  const show=()=>{const m=D.make('div');autoScreen(m,JSON.parse(JSON.stringify(A.summary())),{api:{},work(){},render(){},toast(){},setA(){}});D.openAll(m);const s=m.textContent;assert.doesNotMatch(s,/undefined|NaN|null|\[object/);return s};
-  assert.match(show(),/今日の開催を調べています/);
-  for(let i=0;i<190;i++){await A.T.tick();S.step(30)}const mid=show();assert.match(mid,/次に買うレース/);assert.match(mid,/買い目（1点100円）/);assert.match(mid,/まだ\d+レースしか学んでいない/);assert.doesNotMatch(mid,/200レース|試し|いちばん来やすいとみた3組/);
+  const show=(tab='yoso',{only=false,sum=null}={})=>{const m=D.make('div');autoScreen(m,sum||JSON.parse(JSON.stringify(A.summary())),{tab,now:Date.parse(S.now()),only,S:{rules:[]},api:{},work(){},render(){},toast(){},setA(){},take(){}});D.openAll(m);const s=m.textContent;assert.doesNotMatch(s,/undefined|NaN|null|\[object|でたらめ/);return s};
+  assert.match(show(),/今日の開催を調べています/);for(const t of ['kekka','seiseki'])assert.match(show(t),/まだありません/);assert.match(show('gakushu'),/学んだレース0/);assert.match(show('hozon'),/自動で取る/);
+  for(let i=0;i<190;i++){await A.T.tick();S.step(30)}const mid=show();assert.match(mid,/次に買うレース/);assert.match(mid,/いま買えます|まだ買わない|仮の買い目/);assert.match(mid,/上の組を100円ずつ買います/);assert.match(show('gakushu'),/まだ\d+レースしか学んでいない/);const rec=show('yoso',{only:true});assert.match(rec,/次のレース/);assert.match(rec,/買ったことにして/);assert.doesNotMatch(rec.split('使い方とことば')[0],/いま買えます|まだ買わない|次に買う/,'記録だけの間は、買えと言わない');assert.doesNotMatch(mid,/200レース|試し|いちばん来やすいとみた3組/);
   assert.match(told[0][0],/^オート：(飯塚|川口)1R$/);assert.match(told[0][1],/^締切\d\d:\d\d・[1-3]点 \d-\d-\d/);
-  for(let i=0;i<310;i++){await A.T.tick();S.step(30)}const end=show();assert.match(end,/全部1点100円で買ったときの計算/);assert.match(end,/学んだ選手の過去走8人・40走/);assert.match(end,/今の買い方（結果で自動で変わります）/);assert.match(end,/100円あたり/);assert.equal(told.filter(x=>x[0].startsWith('オート：')).length,6,'1レース1回');assert.match(end,/今日の予想は終わりました/);
+  for(let i=0;i<310;i++){await A.T.tick();S.step(30)}const end=show(),R=show('kekka'),P=show('seiseki'),L=show('gakushu'),Z=show('hozon');assert.match(R,/これまでの結果/);assert.match(R,/6レースで\d回当たり/);assert.match(R,/買い目（1点100円）/);assert.match(P,/全部1点100円で買ったときの計算/);assert.match(P,/100円あたり/);assert.match(P,/日ごとの成績/);assert.match(L,/学んだ選手の過去走8人・40走/);assert.match(L,/今の買い方/);assert.match(Z,/ドライブに保存/);assert.match(Z,/控えから戻す/);
+  // 1つのことは、1つのタブにだけ出す（6.42.0）
+  assert.doesNotMatch(end,/100円あたり|今の買い方|ドライブに保存/);assert.doesNotMatch(R,/今の買い方|ドライブに保存/);assert.doesNotMatch(P,/今の買い方|自動で取る/);assert.doesNotMatch(L,/ドライブに保存|これまでの結果/);assert.doesNotMatch(Z,/これまでの結果|今の買い方/);assert.equal(told.filter(x=>x[0].startsWith('オート：')).length,6,'1レース1回');assert.match(end,/今日の予想は終わりました/);
   await A.backup();await A.backup();assert.equal(sent.length,1,'6時間に1回まで');assert.equal(sent[0][0],DRIVE_NAME);assert.match(DRIVE_NAME,/^keirin-v5_[0-9A-Za-z_.\-]+\.json$/);assert.equal(after,1);
   const back=unpackAuto(JSON.parse(sent[0][1]));assert.equal(back.events.length,A.K.events.length);assert.deepEqual(back.見本,[],'読めた物の見本は残さない（6.32.0）');
   // 新しい種類の実物が届いたら、6時間を待たずに送る（20分はあける）
   fs.mkdirSync(path.join(home,'auto','mihon'),{recursive:true});fs.writeFileSync(path.join(home,'auto','mihon','ng-result.json'),'{}');await A.backup();assert.equal(sent.length,1,'20分たつまでは送らない');S.step(21*60);await A.backup();assert.equal(sent.length,2);await A.backup();assert.equal(sent.length,2);
   await A.backup(true);assert.equal(sent.length,3);
+});
+
+// ── 6.42.0：競輪と同じタブ分け
+test('買ってよいかの知らせ：締切5分前の確かめが済んだレースだけ「いま買えます」。確かめに失敗したら「仮の買い目」',async t=>{
+  const {autoPhase}=await import('../app/auto.mjs');
+  for(const ng of [false,true]){const kinds={},S=site({kinds}),T=createToru({dir:tmp(t),K:new Kiroku(tmp(t),{now:S.now}),now:S.now,fetchImpl:S.f,sleep:async()=>{}}),st=T._st;let x=null,seen=null;
+    for(let i=0;i<400&&!seen;i++){await T.tick();S.step(30);x=Object.values(st().races).find(r=>r.first)||null;if(!x)continue;const F=T.status(),v={id:x.id,close:x.close},now=Date.parse(S.now()),p=autoPhase(v,{fetch:F},now,false);
+      if(!x.last){assert.equal(p.title,'まだ買わない');assert.deepEqual(F.sure,[]);if(ng&&Date.parse(x.close)-now<6*6e4)kinds.down=500}else seen={F,p,only:autoPhase(v,{fetch:F},now,true)}}
+    assert.ok(seen,'締切前の確かめまで進んだ');if(ng){assert.deepEqual(seen.F.sure,[]);assert.deepEqual(seen.F.unsure,[x.id]);assert.equal(seen.p.title,'仮の買い目')}else{assert.deepEqual(seen.F.sure,[x.id]);assert.equal(seen.p.title,'いま買えます');assert.equal(seen.only.title,'決まりました')}}
+});
+test('結果のタブ：前の日のレースも日ごとに出す。7日より前は数だけ。結果が来ていない前の日のレースは「結果待ち」に残す',async t=>{
+  const home=tmp(t),S=site(),A=createAuto({home,now:S.now,fetchImpl:S.f,sleep:async()=>{}});for(let i=0;i<500;i++){await A.T.tick();S.step(30)}
+  const K=A.K,s=K.summary('2026-12-26'),z=K.summary('2027-01-05');assert.equal(s.today.length,0);assert.equal(s.races.length,6);assert.equal(s.olderDays,0);assert.deepEqual([z.races.length,z.olderDays],[0,1]);assert.equal(z.total.n,s.total.n,'成績には入ったまま');
+  assert.deepEqual(K.summary('2026-12-26').races,s.races,'使い回しても同じ');
+  const r=[...K.races.values()][0],keep=r.result;delete r.result;const w=K.summary('2026-12-26');assert.deepEqual(w.wait.map(v=>v.id),[r.id]);assert.equal(w.races.length,5);assert.equal(K.summary('2027-01-05').wait.length,0,'3日たったら出さない');r.result=keep;
 });
 
 test('版を直したら：前の版の休みと失敗の印を消して、すぐやり直す（予想したレースは残す）',async t=>{

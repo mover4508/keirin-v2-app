@@ -8,14 +8,14 @@ const pages=JSON.parse(fs.readFileSync(new URL('./fixtures/pages.json',import.me
 const TABS=['yoso','kekka','seiseki','gakushu','hozon'];
 let turn=0;
 // 画面を1つ開く。mode：'server'＝ターマックス、''＝この画面のみ
-async function open({mode='',summary=null,state=null,read=true}={}){
-  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));
+async function open({mode='',summary=null,state=null,read=true,auto=null}={}){
+  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));if(auto)store.set('keirin-kind','auto');
   const query=scr.document.querySelector;scr.document.querySelector=s=>{const m=/meta\[name="([\w-]+)"\]/.exec(s);return m?{content:m[1]==='keirin-mode'?mode:'印'}:query(s)};
   const keep={},put=(k,v)=>{keep[k]=Object.getOwnPropertyDescriptor(globalThis,k);Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true})},timers=[];
   put('document',scr.document);put('Node',scr.Node);put('window',{addEventListener(){}});put('scrollTo',()=>{});
   put('localStorage',{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)});
   put('setInterval',(f,ms)=>{timers.push({f,ms});return 0});
-  put('fetch',async()=>({ok:true,json:async()=>structuredClone(summary)}));
+  put('fetch',async u=>({ok:true,json:async()=>structuredClone(auto&&String(u).includes('/api/auto/')?auto:summary)}));
   await import('../app/app.mjs?'+(++turn));await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
   const {main,tabs,status,ver}=scr.ids;
   return {scr,main,status,ver,store,timers,
@@ -150,4 +150,19 @@ test('画面：「記録だけ」のときは、いま買えますと出さな�
     const sent=[];globalThis.fetch=async(u,o)=>{sent.push(JSON.parse(o.body));const s=sum(false,false);return {ok:true,json:async()=>({fetch:s.fetch,summary:s})}};await a.find('記録だけにする').onclick();assert.deepEqual(sent,[{kiroku:false}])}
   finally{a.close()}
   const b=await open({mode:'server',summary:sum(true,true)});try{assert.match(b.go('yoso'),/100円あたりの見込みが、100円を超えました。/)}finally{b.close()}
+});
+
+// 6.42.0：オートも、競輪と同じ5つのタブ。どのタブも空にならず、下のタブが隠れない
+test('画面：オートも、予想・結果・成績・学習・設定の5つのタブで描ける。押したタブだけが選ばれる',async()=>{
+  const at=m=>new Date(Date.now()+m*6e4).toISOString(),day=new Date(Date.now()+9*3600e3).toISOString().slice(0,10),old=new Date(Date.now()+9*3600e3-864e5).toISOString().slice(0,10);
+  const v=(no,m,o={})=>({id:day+'|飯塚|'+no,place:'飯塚',no,date:day,close:at(m),track:'良',distance:3100,trial:true,at:at(m-12),picks:[{k:'1-2-8',p:.05},{k:'3-4-5',p:.03}],riders:[1,2,3,4,5,6,7,8].map(n=>({n,name:'試験'+n,hande:10,trial:3.3,gone:false,rank:null})),result:null,chance:.08,stake:200,back:0,hit:false,...o}),R=(k,back)=>({result:{state:'確定',k,pay:1540,rank:9,finish:[1,2,8]},hit:back>0,back});
+  const A={now:at(0),day,fetch:{on:true,sure:[day+'|飯塚|3'],unsure:[],errors:[],rest:null,next:null,known:true,timed:3,places:[{name:'飯塚'}],left:2,count:9,max:400},today:[v(1,-60,R('1-2-8',1540)),v(2,-5),v(3,4),v(4,30)],races:[v(1,-1500,{id:old+'|飯塚|1',date:old,...R('1-2-3',0)})],wait:[],olderDays:2,days:[{day,n:1,hit:1,stake:200,back:1540}],
+    total:{n:2,buys:2,hit:1,stake:400,back:1540,top1:0,top3:0,noPay:0},curve:[{id:old+'|飯塚|1',d:-200,hit:false},{id:day+'|飯塚|1',d:1340,hit:true}],power:{times:2.2},gaiin:null,marks:1,learned:2,events:40,loop:{rounds:5,changes:1,team:3,time:.6,top:[{name:'試走タイム',w:1.2}],buyRounds:4,buyChanges:0},buy:{ana:14,addMin:.045,cap:3},hashiri:80,riders:16,backup:{drive:at(-30),error:null}};
+  const S=new System(emptyState()).screen(),sum={...S,auto:true,server:{mode:'ターマックス',loopMs:20000,stops:[]},backup:{files:[]},fetch:{cfg:{enabled:true,kiroku:false},errors:[],trouble:[],events:[]},rules:[{of:'オート',name:'どのレースも見送らない',n:9,bad:[]},{of:'競輪',name:'1点は100円',n:20,bad:[]}]};
+  const a=await open({mode:'server',summary:sum,auto:A});
+  try{assert.equal(a.scr.ids.tabs.hidden,false,'下のタブを隠さない');const T=allTabs(a);for(const t of TABS){clean(T[t].text);assert.ok(T[t].text.length>40,t);a.go(t);assert.deepEqual(a.scr.ids.tabs.children.filter(b=>b.className.includes('on')).map(b=>b.dataset.tab),[t])}
+    assert.match(T.yoso.text,/次に買うレース.*あと\d:\d\d.*締切.*いま買えます/);assert.match(T.yoso.text,/このあとのレース1レース/);assert.match(T.yoso.text,/結果待ち1レース/);assert.match(T.yoso.text,/当たり1／1収支\+1,340円/);
+    assert.match(T.kekka.text,/これまでの結果/);assert.match(T.kekka.text,/1レースで1回当たり\+1,340円/);assert.match(T.kekka.text,/1レースで0回当たり−200円/);assert.match(T.kekka.text,/それより前の2日分/);assert.match(T.seiseki.text,/\+1,140円/);
+    assert.match(T.gakushu.text,/学んだレース2試した案9入れ替え1/);assert.match(T.gakushu.text,/どのレースも見送らない/);assert.doesNotMatch(T.gakushu.text,/1点は100円/,'競輪の決まりは、競輪の方に出す');assert.match(T.hozon.text,/記録だけにする（買わない）/);
+  }finally{a.close()}
 });

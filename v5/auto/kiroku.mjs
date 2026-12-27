@@ -102,8 +102,13 @@ export class Kiroku{
   }
   dayView(day){return [...this.races.values()].filter(r=>r.date===day).map(r=>this.view(r))}
   summary(day){
-    const V=[...this.races.values()].map(r=>this.view(r)),done=V.filter(v=>v.result?.state==='確定'&&v.at),buys=done.filter(v=>v.picks.length&&!(v.hit&&!v.back)),sum=k=>buys.reduce((a,v)=>a+v[k],0);
-    return {today:V.filter(v=>v.date===day).sort((a,b)=>a.close.localeCompare(b.close)),days:[...new Set(done.map(v=>v.date))].sort().reverse().slice(0,14).map(d=>{const L=buys.filter(v=>v.date===d);return {day:d,n:done.filter(v=>v.date===d).length,hit:L.filter(v=>v.hit).length,stake:L.reduce((a,v)=>a+v.stake,0),back:L.reduce((a,v)=>a+v.back,0)}}),
+    // 結果が出たレースは、もう変わらないので、1度作ったものを使い回す（6.42.0）
+    const M=this._views||(this._views=new Map()),one=r=>{if(!r.result)return this.view(r);const c=M.get(r.id);if(c&&c.r===r.result&&c.y===r.yosou&&c.n===r.riders)return c.v;const v=this.view(r);M.set(r.id,{r:r.result,y:r.yosou,n:r.riders,v});return v};
+    const V=[...this.races.values()].map(one),done=V.filter(v=>v.result?.state==='確定'&&v.at),buys=done.filter(v=>v.picks.length&&!(v.hit&&!v.back)),sum=k=>buys.reduce((a,v)=>a+v[k],0);
+    // 結果のタブ（6.42.0）：今日より前の7日分と、まだ結果が来ていないレース（3日前まで）
+    const ago=n=>new Date(Date.parse(day+'T00:00:00Z')-n*864e5).toISOString().slice(0,10),had=V.filter(v=>v.date<day&&v.result);
+    return {day,races:had.filter(v=>v.date>=ago(7)),wait:V.filter(v=>v.date<day&&v.date>=ago(3)&&v.at&&!v.result),olderDays:new Set(had.filter(v=>v.date<ago(7)).map(v=>v.date)).size,
+      today:V.filter(v=>v.date===day).sort((a,b)=>a.close.localeCompare(b.close)),days:[...new Set(done.map(v=>v.date))].sort().reverse().slice(0,14).map(d=>{const L=buys.filter(v=>v.date===d);return {day:d,n:done.filter(v=>v.date===d).length,hit:L.filter(v=>v.hit).length,stake:L.reduce((a,v)=>a+v.stake,0),back:L.reduce((a,v)=>a+v.back,0)}}),
       total:{n:done.length,buys:buys.length,hit:buys.filter(v=>v.hit).length,stake:sum('stake'),back:sum('back'),top1:done.filter(v=>v.result.rank===1).length,top3:done.filter(v=>v.result.rank&&v.result.rank<=3).length,noPay:done.length-buys.length},
       curve:buys.sort((a,b)=>a.close.localeCompare(b.close)).map(v=>({id:v.id,d:v.back-v.stake,hit:v.hit})),power:power(this.rows),gaiin:this.gaiin(),marks:[...this.races.values()].filter(r=>r.lesson&&r.riders.some(x=>x.mk)).length,learned:this.brain.done.length,events:this.events.length,loop:{rounds:this.brain.rounds,changes:this.brain.changes,team:this.brain.team.length,time:this.brain.timeShare,top:this.brain.done.length?this.brain.top():[],buyRounds:this.kai.rounds,buyChanges:this.kai.changes},buy:this.kai.b,hashiri:[...this.runs.values()].reduce((a,m)=>a+m.size,0),riders:this.runs.size,gaps:this.gaps.get()};
   }
