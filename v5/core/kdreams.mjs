@@ -1,6 +1,7 @@
 // 自動取得（6.9.0）：楽天Kドリームスのページを読む。通信はしない（読むだけ。通信はサーバーの fetcher.mjs）。
 // 1レースのページに、出走表・並び予想・3連複オッズ（オッズのページ）・結果と払戻（結果のページ）がまとまっている。
 // 読み取れないときは、理由を付けて止める（推定で埋めない）。読み取った値は、貼り付けと同じ確かめ方（着数と率の一致など）で確かめる。
+import {readZairyo} from './zairyo.mjs';
 import {parsePast} from './kinsou.mjs';
 import {parse,all,find,byClass,kids,rows,cells,hasClass,textOf,clean} from './html.mjs';
 import {venues} from './venues.mjs';
@@ -105,23 +106,30 @@ function spRoster(root,why){
       const n=+(textOf(nc).match(/[1-9]/)?.[0]||0);if(!n)continue;
       const x=by.get(n)||{n,_gone:false};by.set(n,x);
       const rider=cs[ri],home=find(rider,y=>hasClass(y,'home')),profile=home?textOf(home):'';
-      if(x.name==null){let name=textOf(rider);if(profile&&name.endsWith(profile))name=name.slice(0,-profile.length);
+      if(x.name==null){let name=textOf(rider);if(profile&&name.endsWith(profile))name=name.slice(0,-profile.length);x._sei=name.trim().split(/\s+/)[0]||'';
         x._gone=GONE.test(name)||hasClass(tr,'absence')||hasClass(tr,'cancel');x.name=name.replace(/[（(]?\s*(?:欠車|取消|欠場)\s*[)）]?/g,'').replace(/\s/g,'');
         const pm=profile.replace(/\s/g,'').match(/^([^/／]+)[/／](\d{1,2})[/／](\d{1,3})(?:[/／]([A-Z]{1,2}\d?))?/);
         x.pref=pm?.[1]||null;x.age=pm?+pm[2]:null;x.term=pm?+pm[3]:null;if(pm?.[4])x.cls=pm[4].toUpperCase()}
+      // 好気合と総評は、選手名より前の列にある（6.39.0）
+      const kiai=cs.find(c=>hasClass(c,'kiai')),total=cs.find(c=>hasClass(c,'evaluation'));if(kiai&&(textOf(kiai).trim()||find(kiai,y=>y.tag==='img'||y.tag==='span'||y.tag==='i')))x._kiai=true;if(total)x._total=textOf(total);
       const tip=cs.find(c=>hasClass(c,'tip'));if(tip){const m=textOf(tip).match(/[◎○▲△×注☆★]/);if(m)x.mark=m[0]}
       for(let j=hi+1;j<head.length;j++){const cell=cs[ri+(j-hi)];if(!cell)continue;const lab=head[j],v=cellText(cell);
         if(LABELS[lab])x['_'+LABELS[lab]]=v;
+        else if(lab==='選手コメント')x._comment=v;else if(lab==='走り評')x._run=v;
+        // 1着・2着・3着・着外の4つが並ぶ表（6.39.0）
+        else if(/年間勝利度数|当所/.test(lab)){const four=cs.slice(ri+(j-hi),ri+(j-hi)+4).map(c=>{const t=textOf(c).trim();return /^\d+$/.test(t)?+t:NaN}),k=/当所/.test(lab)?'_venue':/同走路/.test(lab)?'_same':/決勝|準決/.test(lab)?'_big':/選抜|予選/.test(lab)?'_usual':null;if(k)(x[k]||(x[k]=[])).push(four)}
         // 今場所・前場所・前々場所の成績：着順（1〜9着）を直近の成績として使う（貼り付けの「3回前までの成績」と同じ役目）
-        else if(/場所成績/.test(lab)){(x._recent||(x._recent=[])).push(...[...v.matchAll(/(?:^|\s)([1-9])着/g)].map(m=>+m[1]));(x._past||(x._past=[])).push(...parsePast(v))}}
+        else if(/場所成績/.test(lab)){(x._recent||(x._recent=[])).push(...[...v.matchAll(/(?:^|\s)([1-9])着/g)].map(m=>+m[1]));(x._past||(x._past=[])).push(...parsePast(v));if(/今場所/.test(lab))x._laps=parsePast(v).map(q=>q[5]).filter(q=>q!=null)}}
     }
   }
   if(by.size<5)return null;
+  const said=byClass(root,'racereview').map(textOf).join(' '); // レース評（文は残さず、名前が出たかだけを使う）
   const list=[];
   for(const x of [...by.values()].sort((a,b)=>a.n-b.n)){
     const st=statsFrom([x.cls||'',x._style||'',x._gear,x._score,x._S,x._B,x._nige,x._makuri,x._sashi,x._marker,x._c1,x._c2,x._c3,x._c4,x._win,x._top2,x._top3]);
     if(!st&&!x._gone)why(x.n+'番車の成績の列（級班・脚質・ギヤ・競走得点・着数・率）を読み取れません。');
-    list.push({n:x.n,name:x.name,mark:x.mark||'',pref:x.pref,age:x.age,term:x.term,scratched:x._gone,recent:x._recent||[],...(x._past?.length?{past:x._past}:{}),...(st||{})});
+    const sz=readZairyo({comment:x._comment,run:x._run,total:x._total,kiai:x._kiai,laps:x._laps,named:x._sei?.length>=2&&said.includes(x._sei),same:x._same,venue:x._venue,big:x._big,usual:x._usual});
+    list.push({n:x.n,name:x.name,mark:x.mark||'',pref:x.pref,age:x.age,term:x.term,scratched:x._gone,recent:x._recent||[],...(sz?{sz}:{}),...(x._past?.length?{past:x._past}:{}),...(st||{})});
   }
   return list;
 }

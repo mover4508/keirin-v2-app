@@ -15,10 +15,10 @@ const kind=t=>t?el('span','ana'+(t==='大穴'?' big':''),t):null;
 // いま買ってよいか（6.38.0で作り直し）。状態は2つだけ：「いま買えます」（最後の決め直しが済んだ）と「まだ買わない」（wait。決まる時刻だけを出し、買い目は「いまの候補」にたたむ）。
 //  1時間前の買い目がそのまま決まったのは、12/26からの22レースのうち2レースだけだった。前はそれを大きく出していて、決まる前に買ってしまいやすかった
 export function phase(v,S,now){
-  const F=S.fetch?.cfg,on=!!F?.enabled,c=closeAt(v),left=c==null?null:(c-now)/6e4;
+  const F=S.fetch?.cfg,on=!!F?.enabled,c=closeAt(v),left=c==null?null:(c-now)/6e4,only=!!F?.kiroku,yet=only?'まだ決まっていません':'まだ買わない';
   // 自動で取ったレースは、最後の決め直しが済んだかどうかだけで決める（締切の間ぎわに初めて予想したレースも、もう一度決め直すため）
-  if((!(on&&v.fetched)&&v.before!=null&&v.before>=0&&v.before<=(F?.leadLast??5)+1)||(on&&S.fetch.done?.includes(v.id)))return {fixed:true,title:'いま買えます',text:v.close?hm(v.close)+'の締切までに買います。':'締切までに買います。'};
-  if(on&&left!=null&&left>1&&!S.fetch.undone?.includes(v.id))return left>F.leadLast?{wait:true,at:hm(new Date(c-F.leadLast*6e4).toISOString()),title:'まだ買わない',text:hm(new Date(c-F.leadLast*6e4).toISOString())+'に、買い目が決まります。'}:{wait:true,title:'まだ買わない',text:'いま決めています。このままお待ちください。'};
+  if((!(on&&v.fetched)&&v.before!=null&&v.before>=0&&v.before<=(F?.leadLast??5)+1)||(on&&S.fetch.done?.includes(v.id)))return only?{fixed:true,only,title:'決まりました',text:'記録だけ。買わずに結果を待ちます。'}:{fixed:true,title:'いま買えます',text:v.close?hm(v.close)+'の締切までに買います。':'締切までに買います。'};
+  if(on&&left!=null&&left>1&&!S.fetch.undone?.includes(v.id))return left>F.leadLast?{wait:true,only,at:hm(new Date(c-F.leadLast*6e4).toISOString()),title:yet,text:hm(new Date(c-F.leadLast*6e4).toISOString())+'に、買い目が決まります。'}:{wait:true,only,title:yet,text:'いま決めています。このままお待ちください。'};
   if(on&&left!=null)return {title:'決め直せませんでした',text:'最新のオッズが取れなかったので、前のオッズで選んだ買い目です。'};
   return {title:'仮の買い目',text:(v.before>0?'締切の'+v.before+'分前のオッズで選びました。':'')+'締切の直前にオッズ表を貼ると、最新のオッズで決め直します。'};
 }
@@ -68,7 +68,7 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
   fold(c,'more|'+v.id,'決め方とくわしい数字',{open,cls:'plain',lazy:box=>moreOf(box,v)});
   return c;
 }
-export function phaseLine(p){return add(el('div','phase'+(p.fixed?' fixed':'')),el('b',null,p.title),el('span',null,p.text))}
+export function phaseLine(p){return add(el('div','phase'+(p.fixed&&!p.only?' fixed':'')),el('b',null,p.title),el('span',null,p.text))}
 // 決まる前の候補。変わることが多いので、たたんでおく
 export function maybe(box,v){fold(box,'maybe|'+v.id,'いまの候補を見る',{note:'変わることが多い',cls:'plain',lazy:b=>b.append(kumi(v))})}
 // くわしい数字：区分・配当の物差し、期待値、検証用の並行記録、決め方、上位5組
@@ -102,7 +102,7 @@ export function raceRow(parent,v,S,now){
   if(p?.wait)mid.append(el('span','rs',p.at?p.at+'に決まります':'いま決めています'));
   else if(v.tickets.length){const k=el('span','rk');for(const t of v.tickets)k.append(caps(t.k,'small'+(winsOf(v).includes(t.k)?' hit':'')));mid.append(k)}
   else mid.append(el('span','rs','買いません'));
-  if(!p?.wait&&v.tickets.some(t=>t.kind==='大穴'))head.append(kind('大穴'));if(p?.fixed)head.append(el('span','ima','いま買えます'));
+  if(!p?.wait&&v.tickets.some(t=>t.kind==='大穴'))head.append(kind('大穴'));if(p?.fixed)head.append(el('span',p.only?'ana':'ima',p.only?'決まりました':'いま買えます'));
   if(done){const net=v.back-v.stake;
     s.append(mark(v),mid,!v.tickets.length||v.status==='対象外'?el('span','rr',v.result?.pay?'払戻 '+yen(v.result.pay):'—'):el('span','rr strong '+(net>=0?'plus':'minus'),signed(net)))}
   else s.append(add(el('time','rt'+(c!=null&&c<=now?' past':'')),el('b',null,c==null?'—':hm(v.close)),el('small',null,c==null?'締切不明':'締切')),mid,

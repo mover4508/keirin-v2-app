@@ -18,7 +18,7 @@ test('1日の通し：全部のレースを締切前に予想・決め直し、�
   let q=Promise.resolve();const run=fn=>{const p=q.then(fn);q=p.catch(()=>{});return p},notes=[],drive=new Map();
   const f=createFetcher({home,getSys:()=>sys,run,save:()=>{},backup:r=>B.auto(r),now,fetchImpl:S.fetchImpl(.03),sleep:async()=>{},notify:(t,c)=>notes.push(t+' '+c)});
   const B=createBackup({home,shared:path.join(home,'なし','x'),getSys:()=>sys,driveConfig:()=>({url:'a'}),send:async(c,n,t)=>{drive.set(n,t);return {ok:true}},extra:()=>({自動取得:f.diag()}),every:1e9});
-  f.set({enabled:true});
+  f.set({enabled:true,kiroku:false});
   for(let m=7*60;m<16*60;m+=.5){clock=new Date(Date.parse(day+'T00:00:00+09:00')+m*6e4).toISOString();await f.tick();if(m%60===0){await B.run('自動取得');sys.exploreOnce();const s=sys.screen();assert.equal(s.integrity.ok,true);f.status()}}
   assert.equal(S.races.size,16);let bought=0;
   for(const r of S.races.values()){const x=sys.races.get(r.id),v=sys.view(x),T=x.frozen.tickets,before=(Date.parse(r.close)-Date.parse(x.at))/6e4;

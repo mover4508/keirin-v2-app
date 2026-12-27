@@ -11,9 +11,10 @@ import {lacksOf} from './core/system.mjs';
 
 // 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
 export const FETCH_DEFAULTS={enabled:false,notify:true,
+  kiroku:true,    // 記録だけ（6.39.0）：買う知らせを出さない。100円あたりの見込みが100円を超えるまでは、これがおすすめ。予想・成績・学習は、買わなくても同じように進む
   tan:true,       // 3連単のオッズも取る（6.17.0。買う組を選ぶ材料。1回の予想につき1ページ増える）
   leadFirst:60,   // 締切の何分前に初めて予想するか（6.10.2：30→60。おすすめを早めに出す。締切5分前に予想し直す）
-  leadLast:5,     // 締切の何分前に予想し直すか（最新のオッズ）。画面の設定で、5・4・3分前から選べる（6.37.0。近いほど払戻を読みやすいが、買う時間は短くなる）
+  leadLast:3,     // 締切の何分前に予想し直すか（最新のオッズ）。画面の設定で、5・4・3分前から選べる（6.37.0。近いほど払戻を読みやすいが、買う時間は短くなる）。6.39.0で5→3
   resultAfter:10, // 締切の何分後から結果を見に行くか
   resultEvery:8,  // 結果がまだのとき、何分ごとに見直すか
   resultTries:12, // 結果を、続けて見に行く回数（この後は1時間おき。6.23.0。前は、ここで二度と見に行かなくなっていた）
@@ -45,6 +46,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   let st=load();
   // 段取りの既定を変えた版（6.10.2）：前の既定のまま保存されている値は、新しい既定にそろえる
   if((st.cfgRev||0)<2){if(st.cfg.leadFirst===30)st.cfg.leadFirst=FETCH_DEFAULTS.leadFirst;st.cfgRev=2}
+  if(st.cfgRev<3){if(st.cfg.leadLast===5)st.cfg.leadLast=FETCH_DEFAULTS.leadLast;st.cfgRev=3} // 6.39.0：決める時刻 5→3分前
   // 読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）
   if(st.parser!==K.PARSER){for(const x of Object.values(st.races)){for(const k of ['cardFails','cardError','cardNet','predFails','skip','fails','nextTry','fail','resultError','oddsWait','nextOdds','resultTries','resultNext'])delete x[k];
       if(x.skip==null&&!x.close)delete x.cardAt}
@@ -199,7 +201,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     else if(out.state==='締切後'||out.state==='対象外'){x.predAt=x.predAt||now();x.updAt=x.updAt||now();x.skip=out.state+(out.reason?'（'+out.reason+'）':'')}
     // 通知（6.38.0で1レース1回に）：買い目が決まって、買ってよくなったときだけ知らせる。前は1時間前にも「おすすめ」と知らせていたが、そのほとんどが後で変わっていた
     const v=out.race,keys=v?.tickets?.map(t=>t.k).join(' ')||'';
-    if(st.cfg.notify&&phase==='last'&&['予想','更新','記録済み'].includes(out.state)&&v&&!v.result&&!v.outOfScope&&keys&&!x.told){notify('いま買えます：'+r.venue+r.round+'R','締切'+hm(c.close)+'・'+v.tickets.length+'点'+100*v.tickets.length+'円　'+v.tickets.map(t=>t.k).join('　'));x.told=keys}
+    if(st.cfg.notify&&!st.cfg.kiroku&&phase==='last'&&['予想','更新','記録済み'].includes(out.state)&&v&&!v.result&&!v.outOfScope&&keys&&!x.told){notify('いま買えます：'+r.venue+r.round+'R','締切'+hm(c.close)+'・'+v.tickets.length+'点'+100*v.tickets.length+'円　'+v.tickets.map(t=>t.k).join('　'));x.told=keys}
     return out;
   }
   async function resultOf(r){

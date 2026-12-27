@@ -60,7 +60,9 @@ export function autoKinds(race){
 //  見込みがいちばん良く見えた組を後から選ぶので、本当の上限はこれより低い。オッズより正確な予想ができない限り、買い方の直しだけではここを超えない
 export function ceiling(rows){
   const X=rows.filter(r=>r.n>0&&r.evs.length).map(r=>{const e=[...r.evs].sort((a,b)=>b-a).slice(0,r.n);return {n:e.length,ev:e.reduce((a,b)=>a+b,0)}}).sort((a,b)=>b.ev/b.n-a.ev/a.n),B=rows.filter(r=>r.buy),m=B.length;
-  if(!X.length||!m)return null;const T=X.slice(0,m);return {races:rows.length,buys:T.length,now:B.reduce((a,x)=>a+x.now,0)/B.reduce((a,x)=>a+x.n,0),best:T.reduce((a,x)=>a+x.ev,0)/T.reduce((a,x)=>a+x.n,0)};
+  if(!X.length||!m)return null;const T=X.slice(0,m),now=B.reduce((a,x)=>a+x.now,0)/B.reduce((a,x)=>a+x.n,0),e=B.map(x=>x.now/x.n),em=e.reduce((a,x)=>a+x,0)/m,se=m>1?Math.sqrt(e.reduce((a,x)=>a+(x-em)**2,0)/(m-1)/m):Infinity;
+  // over：誤差を引いても、100円あたりの見込みが100円を超えているか（買ってよい目安。6.39.0）
+  return {races:rows.length,buys:T.length,now,over:now-1.64*se>100,best:T.reduce((a,x)=>a+x.ev,0)/T.reduce((a,x)=>a+x.n,0)};
 }
 // ── 100円の行き先（競輪）：締切後のオッズから、減った分と増えた分を原因ごとに分ける
 //  list：[{stake,back,tickets:[{ev,zone}],rate}]。ev：その組の見込みの払戻（100円あたり）、zone：同じ穴（または大穴）の組を売れ方どおりに買ったときの見込み、rate：手数料を引いた後に戻る割合
