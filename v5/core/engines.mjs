@@ -10,6 +10,12 @@ import {extrasOf,voteClass,dayClass} from './extras.mjs';
 import {StatModel,PREF} from './stat.mjs';
 import {KAU} from './closing.mjs';
 
+// 競技ごとの部品（6.45.0）：本体は1つで、競輪とオートの両方を動かす。オートの36エンジンと材料は auto/enjin.mjs が、ここに登録する。
+//  レース（race.sport）と予想の値（cfg.sport）の印で選ぶ。印が無ければ競輪。部品：engines・defaults・stats（統計の模型）・prepare（材料）・remember（結果で覚える）・rate（払い戻される割合）
+export const SPORTS=new Map();
+export const sportOf=x=>{if(!x?.sport)return null;const S=SPORTS.get(x.sport);if(!S)throw Error('この競技の部品が入っていません：'+x.sport);return S};
+export const enginesOf=x=>sportOf(x)?.engines||engines;
+export const defaultsOf=x=>sportOf(x)?.defaults||defaults;
 export const defaults=Object.freeze({
   // ルールで動くエンジンの効きの強さ（変数。学習のループが試して、良ければ候補に加える）
   beta:{7:1.2,8:1,9:1,11:.8,12:1,13:1,14:1,16:1,17:.7,18:.5,32:.8,33:.5},
@@ -49,7 +55,7 @@ export function migrate(cfg){
 // 以前に採用された値に、新しく増えた変数の初期値を足す（古い記録もそのまま使える）。
 // 買う側の変数：今ある名前だけを受け取る（6.19.0までの tan・flow は、式を作り直したので使わない）
 const combOf=c=>Object.fromEntries(Object.entries(defaults.comb).map(([k,v])=>[k,c?.[k]!==undefined?structuredClone(c[k]):structuredClone(v)]));
-export const withDefaults=raw=>{const cfg=migrate(raw);return {...structuredClone(defaults),...structuredClone(cfg||{}),k:{...defaults.k,...(cfg?.k||{})},beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:combOf(cfg?.comb),sharpen:{...(cfg?.sharpen||{})},use:useOf(cfg),engineSet:ENGINE_SET}};
+export const withDefaults=raw=>{const cfg=migrate(raw),defaults=defaultsOf(cfg);return {...structuredClone(defaults),...structuredClone(cfg||{}),k:{...defaults.k,...(cfg?.k||{})},beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...defaults.meta,...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:combOf(cfg?.comb),sharpen:{...(cfg?.sharpen||{})},use:useOf(cfg),engineSet:ENGINE_SET}};
 
 // 学習データ（③）：結果が出たレースから、項目ごとに「実際に3着以内に入った数」と「基準の数」をためる。
 export class Memory{
@@ -67,8 +73,9 @@ const skyClass=s=>!s||s==='不明'?'不明':/雨|雪/.test(s)?'雨':s;
 
 export function context(race,weather){
   const riders=race.riders,nums=riders.map(r=>r.n),{combos,keys}=comboSet(nums);
-  const oddsMap=new Map(race.odds.map(o=>[o.k,o.odds]));
-  const odds=keys.map(k=>oddsMap.get(k));
+  // オッズの無いレース（6.44.0。レースの前にはオッズを読まない）：どの組も同じとして、入れ物だけを作る。予想はオッズを見ない（marketFree で確かめている）
+  const none=!race.odds?.length,oddsMap=new Map((race.odds||[]).map(o=>[o.k,o.odds]));
+  const odds=none?keys.map(()=>keys.length):keys.map(k=>oddsMap.get(k));
   if(odds.some(v=>!(v>=1)))throw Error('全組のオッズがそろっていません。');
   const pm=normalize(odds.map(o=>1/o));
   const marg=new Map(nums.map(n=>[n,0]));
@@ -78,27 +85,30 @@ export function context(race,weather){
   let acc=0;order.forEach((i,r)=>{rank[i]=r+1;cum[i]=acc;acc+=pm[i]});
   const decile=Array.from(pm,(p,i)=>Math.min(9,Math.floor(10*(cum[i]+p/2))));
   const byRank=(f,desc=true)=>{const s=[...riders].sort((a,b)=>{const x=f(a),y=f(b);if(x==null&&y==null)return a.n-b.n;if(x==null)return 1;if(y==null)return -1;return desc?y-x:x-y});return new Map(s.map((r,i)=>[r.n,i+1]))};
-  const venue=venueOf(race.venue),ex=extrasOf(race);
-  return {race,weather,riders,nums,combos,keys,odds,pm,marg,rank,cum,decile,field:nums.length,votes:ex.votes,
+  const S=sportOf(race),venue=S?null:venueOf(race.venue),ex=extrasOf(race);
+  const ctx={race,weather,riders,nums,combos,keys,odds,none,pm,marg,rank,cum,decile,field:nums.length,votes:ex.votes,
     tagsBase:{vote:voteClass(ex.votes),day:dayClass(ex.day)},
     marketRank:byRank(r=>marg.get(r.n)),scoreRank:byRank(r=>r.score),venue,
-    bank:bankClass(venue),straight:straightClass(venue),
+    bank:S?null:bankClass(venue),straight:S?null:straightClass(venue),...(S?{rate:S.rate}:{}),
     sky:skyClass(weather?.sky),wind:windClass(weather?.wind),h:entropyRatio(pm),
     // 1番人気の配当（6.7.0）：いちばん低いオッズ×100円。区分の物差し（区分・配当・オッズを同じ「円」でつなぐ）
     fav:Math.round(100*odds.reduce((a,b)=>Math.min(a,b),Infinity))};
+  S?.prepare?.(ctx);return ctx;
 }
 
 const strengthFrom=(ctx,f,beta)=>{const z=zscores(ctx.riders,f);return new Map(ctx.nums.map(n=>[n,Math.exp(beta*z.get(n))]))};
-const pl=(ctx,f,beta)=>trioFromStrength(strengthFrom(ctx,f,beta),ctx.combos);
+export const pl=(ctx,f,beta)=>trioFromStrength(strengthFrom(ctx,f,beta),ctx.combos);
 const sameLine=(ctx,c)=>{const by=new Map(ctx.riders.map(r=>[r.n,r.line]));let k=0;for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)if(by.get(c[i])!=null&&by.get(c[i])===by.get(c[j]))k++;return k};
 // 選手ごとの学習済みの比 → 3着内の見込み → 組の確率
-const learnedRider=(ctx,mem,cfg,keyOf,base=r=>3/ctx.field,prior=()=>1)=>trioFromTop3(new Map(ctx.riders.map(r=>[r.n,Math.min(cfg.k.capTop3,base(r)*mem.ratio(keyOf(r),cfg.smooth,prior(r)))])),ctx.combos);
+export const learnedRider=(ctx,mem,cfg,keyOf,base=r=>3/ctx.field,prior=()=>1)=>trioFromTop3(new Map(ctx.riders.map(r=>[r.n,Math.min(cfg.k.capTop3,base(r)*mem.ratio(keyOf(r),cfg.smooth,prior(r)))])),ctx.combos);
 
 // 結果が出たレースを学習データに加える（どのエンジンも、予想時点より前の結果しか使わない）。
 export function remember(mem,ctx,winKey,finish){
+  const Sp=sportOf(ctx.race);
   for(const S of mem.stats||[])S.update(ctx,winKey,finish);
   const top=new Set(winKey.split('-').map(Number)),base=3/ctx.field,win=ctx.keys.indexOf(winKey);
   const add=(k,hit,b=base)=>mem.add(k,hit,b);
+  if(Sp){Sp.remember(ctx,top,add);selfLearn(mem,ctx,win,Sp.shapes(ctx),add);mem.races++;return}
   const roles=rolesOf(ctx),gap=gapOf(ctx),stable=stableRank(ctx),home=homeOf(ctx);
   for(const r of ctx.riders){
     const hit=top.has(r.n)?1:0,st=STYLE(r.style),pos=r.linePos==null?'不明':Math.min(r.linePos,3)+'|'+Math.min(r.lineSize??0,3);
@@ -117,22 +127,24 @@ export function remember(mem,ctx,winKey,finish){
     add('H|'+home(r)+'|'+(r.linePos==null?'不明':Math.min(r.linePos,3)),hit);
     add('F|'+stable.get(r.n),hit);
   }
-  // 組の学習データ（予想の自己較正・組の形）：市場ではなく、統計の模型の予想（予想の時点の値）を基準にする
+  selfLearn(mem,ctx,win,shapesOf(ctx),add);
+  mem.races++;
+}
+// 組の学習データ（予想の自己較正・組の形）：市場ではなく、統計の模型の予想（予想の時点の値）を基準にする
+function selfLearn(mem,ctx,win,shapes,add){
   const b=ctx.base;
   if(b&&win>=0){
     const mass=new Map(),hitKey=new Set();
     const put=(k,p,i)=>{mass.set(k,(mass.get(k)||0)+p);if(i===win)hitKey.add(k)};
-    const shapes=shapesOf(ctx);
     b.q.forEach((p,i)=>{const d=b.dec[i];put('C1|'+d,p,i);put('C2|'+ctx.race.venue+'|'+d,p,i);put('C3|'+ctx.race.grade+'|'+ctx.field+'|'+d,p,i);put('K|'+shapes[i],p,i)});
     for(const [k,m] of mass)add(k,hitKey.has(k)?1:0,m);
   }
-  mem.races++;
 }
 
 // ── 6.0.0の新しいエンジンの部品（どれも出走表・学習・外部だけ。市場は使わない）
 // 予想の自己較正の基準：統計の模型（中くらい）の予想。全組を予想の高い順に並べ、確率の合計で10の帯に分ける（全数と割合）
-const statQ=(c,m,cfg,i)=>{c.sq||(c.sq=[]);return c.sq[i]||(c.sq[i]=statOf(m,cfg,i).probs(c).q)};
-function baseOf(c,m,cfg){
+export const statQ=(c,m,cfg,i)=>{c.sq||(c.sq=[]);return c.sq[i]||(c.sq[i]=statOf(m,cfg,i).probs(c).q)};
+export function baseOf(c,m,cfg){
   if(c.base)return c.base;
   const q=statQ(c,m,cfg,1),order=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),dec=new Int32Array(q.length),N=Math.max(1,Math.round(cfg.k.selfBands));
   let acc=0;for(const i of order){dec[i]=Math.min(N-1,Math.floor(N*(acc+q[i]/2)));acc+=q[i]}
@@ -172,7 +184,7 @@ function stableRank(c){
 }
 // 地元：競輪場の都道府県と、選手の府県が同じか（地区は、選手の地区と競輪場の地区の分け方が資料で一致しないため使わない）
 function homeOf(c){const v=PREF[c.race.venue]||PREF[c.venue?.name];return r=>v&&r.pref&&String(r.pref).slice(0,2)===v?'地元':'地元外'}
-const selfCal=(c,m,cfg,key,prior)=>{const b=baseOf(c,m,cfg);return normalize(Array.from(b.q,(p,i)=>p*m.ratio(key(i,b.dec[i]),cfg.smooth,prior?prior(b.dec[i]):1)))};
+export const selfCal=(c,m,cfg,key,prior)=>{const b=baseOf(c,m,cfg);return normalize(Array.from(b.q,(p,i)=>p*m.ratio(key(i,b.dec[i]),cfg.smooth,prior?prior(b.dec[i]):1)))};
 // 5.17.1のエンジン36（エンジンの合意）が見ていたエンジン。番号の並びが変わっても、合意の中身は変えない
 const CONSENSUS=new Set([7,8,9,10,11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,32,33]);
 
@@ -233,22 +245,22 @@ export const engines=[
 ];
 
 // 統計の模型は学習データ（Memory）と一緒に持つ。変数（事前の強さなど）は cfg.stat から作る
-function statOf(m,cfg,i){const S={...defaults.stat,...(cfg?.stat||{})};if(!m.stats)m.stats=S.lams.map(lam=>new StatModel({...S,lam}));return m.stats[i]||m.stats[0]}
+function statOf(m,cfg,i){const Sp=sportOf(cfg);if(Sp){if(!m.stats)m.stats=Sp.stats(cfg);return m.stats[i]}const S={...defaults.stat,...(cfg?.stat||{})};if(!m.stats)m.stats=S.lams.map(lam=>new StatModel({...S,lam}));return m.stats[i]||m.stats[0]}
 // 市場（オッズ・人気・票数）を使うエンジン。6.0.0から0個（36のエンジンは、どれも市場を使わない）
 export const MARKET=new Set(engines.filter(e=>e.market).map(e=>e.id));
 // 予想に使うエンジン（変数 cfg.use）。6.21.0から初めは36個全部（前は6.0.0で加えた9個を外していた）。重なる分・効かない分は、まとめて学ぶ重み（meta.mjs の Stack）が引く
 export const DEFAULT_USE=Object.freeze(engines.map(e=>e.id));
-export function useOf(cfg){const u=Array.isArray(cfg?.use)?[...new Set(cfg.use.map(Number))].filter(id=>engines.some(e=>e.id===id)&&!MARKET.has(id)).sort((a,b)=>a-b):null;return u&&u.length?u:[...DEFAULT_USE]}
-export const useMask=cfg=>{const u=new Set(useOf(cfg));return engines.map(e=>u.has(e.id))};
+export function useOf(cfg){const u=Array.isArray(cfg?.use)?[...new Set(cfg.use.map(Number))].filter(id=>enginesOf(cfg).some(e=>e.id===id)&&!MARKET.has(id)).sort((a,b)=>a-b):null;return u&&u.length?u:[...DEFAULT_USE]}
+export const useMask=cfg=>{const u=new Set(useOf(cfg));return enginesOf(cfg).map(e=>u.has(e.id))};
 // 5.17.1までに記録した予想（凍結）のエンジン番号は、その時の名前で出す（番号の並びが6.0.0で変わったため）
 const OLD_NAMES={1:'市場そのまま',2:'本命寄りの市場',3:'穴寄りの市場',4:'選手別の市場評価',5:'2車の結びつき',6:'人気順だけ',19:'人気帯の当たりやすさ',20:'選手の人気順位',
   29:'競輪場ごとの人気帯',30:'グレード・車立の人気帯',31:'力と人気のずれ',35:'混戦の度合い',37:'統計の模型（細かめ）',38:'統計の模型（中くらい）',39:'統計の模型（控えめ）'};
-export function engineName(id,version){const old=version&&parseInt(String(version),10)<6;return (old&&OLD_NAMES[id])||engines[id-1]?.name||id+'番'}
+export function engineName(id,version,sport=null){if(sport)return enginesOf({sport})[id-1]?.name||id+'番';const old=version&&parseInt(String(version),10)<6;return (old&&OLD_NAMES[id])||engines[id-1]?.name||id+'番'}
 
 // すべてのエンジンを動かし、対数の確率（エンジン×組）を返す。
 export function runEngines(ctx,mem,cfg=defaults){
   const done=new Map(),logs=[];
-  for(const e of engines){
+  for(const e of enginesOf(ctx.race)){
     const p=floor(e.run(ctx,mem,cfg,done),cfg.k.floor);
     done.set(e.id,p);const l=Float64Array.from(p,Math.log),k=cfg.sharpen?.[e.id]??1;
     if(k!==1){let m=-Infinity;for(let i=0;i<l.length;i++){l[i]*=k;if(l[i]>m)m=l[i]}let z=0;for(let i=0;i<l.length;i++)z+=Math.exp(l[i]-m);z=m+Math.log(z);for(let i=0;i<l.length;i++)l[i]-=z}

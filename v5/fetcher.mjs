@@ -14,7 +14,7 @@ export const FETCH_DEFAULTS={enabled:false,notify:true,
   kiroku:true,    // 記録だけ（6.39.0）：買う知らせを出さない。100円あたりの見込みが100円を超えるまでは、これがおすすめ。予想・成績・学習は、買わなくても同じように進む
   tan:true,       // 3連単のオッズも取る（6.17.0。買う組を選ぶ材料。1回の予想につき1ページ増える）
   leadFirst:60,   // 締切の何分前に初めて予想するか（6.10.2：30→60。おすすめを早めに出す。締切5分前に予想し直す）
-  leadLast:3,     // 締切の何分前に予想し直すか（最新のオッズ）。画面の設定で、5・4・3分前から選べる（6.37.0。近いほど払戻を読みやすいが、買う時間は短くなる）。6.39.0で5→3
+  leadLast:5,     // 締切の何分前に決め直すか（欠車・並び・天気）。画面の設定で、10・5・3分前から選べる。6.44.0で3→5：オッズを使わなくなり、締切ぎりぎりまで待つ理由が無くなったので、買う時間を長くした
   resultAfter:10, // 締切の何分後から結果を見に行くか
   resultEvery:8,  // 結果がまだのとき、何分ごとに見直すか
   resultTries:12, // 結果を、続けて見に行く回数（この後は1時間おき。6.23.0。前は、ここで二度と見に行かなくなっていた）
@@ -47,6 +47,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   // 段取りの既定を変えた版（6.10.2）：前の既定のまま保存されている値は、新しい既定にそろえる
   if((st.cfgRev||0)<2){if(st.cfg.leadFirst===30)st.cfg.leadFirst=FETCH_DEFAULTS.leadFirst;st.cfgRev=2}
   if(st.cfgRev<3){if(st.cfg.leadLast===5)st.cfg.leadLast=FETCH_DEFAULTS.leadLast;st.cfgRev=3} // 6.39.0：決める時刻 5→3分前
+  if(st.cfgRev<4){if([3,4].includes(st.cfg.leadLast))st.cfg.leadLast=FETCH_DEFAULTS.leadLast;st.cfgRev=4} // 6.44.0：決める時刻 3→5分前（オッズを使わないので、ぎりぎりまで待たない）
   // 読み取りの版が変わったら、前の版で読み取れなかったレースを取り直す（6.10.1）
   if(st.parser!==K.PARSER){for(const x of Object.values(st.races)){for(const k of ['cardFails','cardError','cardNet','predFails','skip','fails','nextTry','fail','resultError','oddsWait','nextOdds','resultTries','resultNext'])delete x[k];
       if(x.skip==null&&!x.close)delete x.cardAt}
@@ -181,8 +182,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   // 予想（初めて・予想し直し）
   async function predictRace(r,phase){
-    const c=await readCardOf(r),o=await readOddsOf(r,c);
-    if(o.odds.length&&!o.missing.length&&c.close&&Date.parse(c.close)>Date.parse(now()))o.tan=await readTanOf(r,c);
+    // 6.44.0：買うレースと組は予想だけで決めるので、レースの前のオッズは読まない（取りに行くページも減る）
+    const free=getSys().pol.noOdds,c=await readCardOf(r),o=free?null:await readOddsOf(r,c);
+    if(o&&o.odds.length&&!o.missing.length&&c.close&&Date.parse(c.close)>Date.parse(now()))o.tan=await readTanOf(r,c);
     // 並びが読めないとき（6.15.0）：まだ発表前なら締切直前の予想し直しで読み直す。欄が見つからない・車番が合わないときは、作りの変化かもしれないので知らせて見本を残す（1日に1回）
     if(c.lineup&&c.lineup!=='あり'){const day=jstDay(now());st.races[r.id].lineup=c.lineup;
       if(c.lineup!=='未発表'&&st.lineupNg!==day){st.lineupNg=day;note('失敗',r.venue+r.round+'R：並び予想を読み取れません（'+c.lineup+'。見本を保存しました）',r.id,true);sample('lineup',r.id,cardHtml.get(r.id)||'','並び予想が'+c.lineup)}}
@@ -192,7 +194,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     // 照らし合わせ（6.9.1）：貼り付けた出走表と自動取得の出走表の違い
     if(out.cross){st.cross={n:(st.cross?.n||0)+1,same:(st.cross?.same||0)+(out.cross.same?1:0)};note(out.cross.same?'照合':'失敗','照らし合わせ：'+r.venue+r.round+'R の出走表は'+(out.cross.same?'貼り付けと一致':'貼り付けと違う（'+out.cross.diffs.slice(0,3).join('、')+'）'),r.id,!out.cross.same);if(!out.cross.same)sample('card',r.id+'-cross',cardHtml.get(r.id)||'','照らし合わせで違い')}
     if(out.state==='予想'||out.state==='更新'){x[phase==='first'?'predAt':'updAt']=now();
-      note(out.state,K.SITE+'：'+r.venue+r.round+'R を'+(out.state==='予想'?'予想':'予想し直し')+'（3連複'+o.odds.length+'組'+(o.votes!=null?'・票数'+o.votes:'')+(o.tan?.p?'、3連単'+o.tan.n+'通り'+(o.tan.votes!=null?'・票数'+o.tan.votes:''):'')+'）',r.id);
+      note(out.state,K.SITE+'：'+r.venue+r.round+'R を'+(out.state==='予想'?'予想':'予想し直し')+(o?'（3連複'+o.odds.length+'組'+(o.votes!=null?'・票数'+o.votes:'')+(o.tan?.p?'、3連単'+o.tan.n+'通り'+(o.tan.votes!=null?'・票数'+o.tan.votes:''):'')+'）':''),r.id);
       backup?.('自動取得');
     }else if(out.state==='記録済み'){x[phase==='first'?'predAt':'updAt']=now()}
     else if(out.state==='発売前'){x.oddsWait=(x.oddsWait||0)+1;x.nextOdds=new Date(Date.parse(now())+3*min).toISOString();

@@ -1,5 +1,5 @@
 // 荒れの見込み（オッズが締切までに動く幅）と、穴・大穴専用の中身（6.23.0）
-import test from 'node:test';
+import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import {world} from './world.mjs';
 import {outlookOf,outlookP,Haba,payClass,policyDefaults,withPolicyDefaults,decide,aimOf,aimClass,spreadOf} from '../core/policy.mjs';

@@ -69,4 +69,6 @@ export function toggle(label,note,on,fn){
 }
 export function toast(text){const t=$('#toast');t.textContent=text;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,3600)}
 // 穴・大穴専用（6.23.0）：前の版の記録の文に残っている、今は使わない分け方の話。画面には出さない
+// いま見ている競技の名前（S：画面の中身）
+export const sportName=S=>S?.sport==='auto'?'オート':'競輪';
 export const OLD=/堅め|標準|中穴|本命/;

@@ -1,46 +1,82 @@
-// オートレース版のまとめ役（6.27.0）。競輪のサーバーの中で動く。ここで失敗しても、競輪は止まらない。
-// 6.28.0から、1レース目から買い目を出す。記録・自動取得・保存・画面への受け渡しをする
+// オートレース版のまとめ役。競輪のサーバーの中で動く。ここで失敗しても、競輪は止まらない。
+// 6.45.0から、予想・買い方・成績・点検・学習は、競輪と同じ本体（core/system.mjs をオート用にした hontai.mjs）がする。ここは、取得・保存・画面への受け渡しだけ
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import {writeAtomic} from '../store.mjs';
+import {fileURLToPath} from 'node:url';
+import {writeAtomic,lines,readStash,writeStash,codeOf,sha} from '../store.mjs';
 import {Kiroku} from './kiroku.mjs';
-import {createToru} from './toru.mjs';
+import {createToru,CFG} from './toru.mjs';
+import {AutoSystem,autoState} from './hontai.mjs';
 export const DRIVE_NAME='keirin-v5_auto.json'; // 受け口が受け取るのは keirin-v5_ で始まる名前だけ
-const PACK='keirin-auto-pack';
-export const pack=json=>JSON.stringify({format:PACK,説明:'オートレースの予想の記録の控え。競輪の記録ではありません。アプリの「オート」の画面から戻せます。中身（data）は、brotli で縮めて base64 にしたもの。',at:json.at,events:json.events.length,data:zlib.brotliCompressSync(Buffer.from(JSON.stringify(json)),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:6,[zlib.constants.BROTLI_PARAM_MODE]:zlib.constants.BROTLI_MODE_TEXT}}).toString('base64')});
-export const unpackAuto=j=>j?.format===PACK?JSON.parse(zlib.brotliDecompressSync(Buffer.from(String(j.data),'base64'),{maxOutputLength:400e6}).toString('utf8')):j;
-export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=null,notify,fetchImpl,sleep,every=6*3600e3}){
-  const dir=path.join(home,'auto'),K=new Kiroku(dir,{now,log}),st={local:null,drive:null,error:null,sentN:0},SENT=path.join(dir,'okutta.json');
+const PACK='keirin-auto-pack',Z=zlib.constants,HERE=path.dirname(fileURLToPath(import.meta.url));
+// 控え：取ってきた物の記録（events）と、本体の記録（予想）を1つに縮める。同じ出走表が両方に入っているので、遠くの同じ文も見つけられる縮め方（窓16MB）にする
+export const pack=json=>JSON.stringify({format:PACK,説明:'オートレースの予想の記録の控え。競輪の記録ではありません。アプリの「オート」の画面から戻せます。中身（data）は、brotli で縮めて base64 にしたもの。',at:json.at,events:json.events.length,...(json.要約?{要約:json.要約}:{}),
+  data:zlib.brotliCompressSync(Buffer.from(JSON.stringify(json)),{params:{[Z.BROTLI_PARAM_QUALITY]:6,[Z.BROTLI_PARAM_LGWIN]:24,[Z.BROTLI_PARAM_MODE]:Z.BROTLI_MODE_TEXT}}).toString('base64')});
+export const unpackAuto=j=>j?.format===PACK?JSON.parse(zlib.brotliDecompressSync(Buffer.from(String(j.data),'base64'),{maxOutputLength:800e6}).toString('utf8')):j;
+// 本体の記録の入れ物：出来事を1行ずつ足すだけ（auto/yosou.jsonl）。学習のループの状態は auto/loop.json、学びの写しは auto/manabi.bin（消えても困らない）
+export function createHokan(dir,{now,log=()=>{}}){
+  const FILE=path.join(dir,'yosou.jsonl'),LOOP=path.join(dir,'loop.json'),STASH=path.join(dir,'manabi.bin'),CODE=sha(codeOf(path.join(HERE,'..','core'))+codeOf(HERE));let n=0,stashed='';
+  const write=events=>{writeAtomic(FILE,events.map(e=>JSON.stringify(e)+'\n').join(''));n=events.length};
+  function load(){
+    const st=autoState(now());let cut=false;if(fs.existsSync(FILE))for(const l of lines(FILE)){if(!l.trim())continue;try{st.events.push(JSON.parse(l))}catch{cut=true;break}}
+    try{const L=JSON.parse(fs.readFileSync(LOOP,'utf8'));if(L?.rounds>=0)st.loop=L}catch{}
+    // 書き換えや途中で切れた行があれば、元のファイルを残してから、つながる所までにする（取ってきた物の記録から、結果などは戻る）
+    const chk=AutoSystem.prototype.verify.call({state:st});if(!chk.ok){st.events.length=chk.at-1;cut=true}
+    if(cut){fs.copyFileSync(FILE,FILE+'.kowareta');write(st.events);log('オート：予想の記録の終わりが切れていたので、つながる所（'+st.events.length+'件）までに直しました')}
+    n=st.events.length;return new AutoSystem(st,{now,stash:readStash(STASH,CODE)});
+  }
+  return {load,rewrite:sys=>write(sys.state.events),saveLoop:sys=>writeAtomic(LOOP,JSON.stringify(sys.state.loop)),
+    save(sys){const ev=sys.state.events;if(ev.length>n){fs.appendFileSync(FILE,ev.slice(n).map(e=>JSON.stringify(e)+'\n').join(''),{mode:0o600});n=ev.length}},
+    stash(sys){const x=sys.stash(sha);if(!x)return;const sum=x.sum(),id=x.key+x.n+sum;if(id===stashed)return;try{writeStash(STASH,{code:CODE,key:x.key,n:x.n,sum,brain:x.brain()});stashed=id}catch(e){log('オート：学びの写しを書けません：',e.message)}}};
+}
+// run：記録の書き換えを1つずつ順番にする関数。settings：競輪と共通の設定（決める時刻・記録だけ・通知）
+export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=null,notify=()=>{},settings=()=>({}),run=async fn=>fn(),fetchImpl,sleep,every=8*3600e3}){
+  const dir=path.join(home,'auto'),K=new Kiroku(dir,{now,log}),H=createHokan(dir,{now,log}),st={local:null,drive:null,error:null,sentN:0},SENT=path.join(dir,'okutta.json');let sys=H.load();
+  {const k=sys.follow(K);if(k){H.save(sys);log('オート：これまでの記録を、本体へ引き継ぎました（'+k+'件）')}}
   try{Object.assign(st,JSON.parse(fs.readFileSync(SENT,'utf8')))}catch{}
-  const T=createToru({dir,K,now,log,notify,fetchImpl,sleep});
-  // 控え：スマホの中はその都度、ドライブは6時間に1回まで（1日4回。1か月1000レースで1回およそ2MBなので、ゴミ箱へ行くのは1日8MBほど）
+  // 取ってきた物を、まず記録（kiroku.jsonl）に残してから、本体で予想・照合する
+  const rec={card:d=>run(async()=>{K.card(d);const r=await sys.autoRace(K.races.get(d.id));H.save(sys);return r}),
+    result:(id,R)=>run(()=>{K.result(id,R);if(!sys.races.has(id))sys.follow(K);else sys.autoResult(id,R);H.save(sys)}),
+    chaku:(id,f)=>run(()=>{K.chaku(id,f);sys.autoFill(id,f);H.save(sys)})};
+  const T=createToru({dir,K,rec,settings,now,log,notify,fetchImpl,sleep}),size=()=>K.events.length+sys.state.events.length;
+  // ひと目で分かる要約（控えの頭に、縮めずに付ける）
+  const digest=()=>{const S=sys.summary(),L=S.stats.live;return {版:S.version,レース:S.counts.races,成績:{レース:L.n,当たり:L.hit,使った円:L.stake,戻った円:L.back},予想の点数:S.learning.loss.points&&Math.round(S.learning.loss.points.all),学習のループ:{周:S.learning.loop.rounds,様子:S.learning.loop.status,使い始めた案:S.learning.adoptions.length}}};
+  // 控え：ドライブへは8時間に1回まで（6.45.0。前は6時間）。予想の記録が増えて1レースおよそ2.4→3.1KBになったので、回数を減らして、1日にゴミ箱へ行く量を前と同じくらいにした（1000レースで1回3.1MB×3回＝1日9MBほど）
   let saving=null;
   async function backup(force=false){
     if(saving)return saving;
     // 保存中の印は、終わってから必ず消す（すぐ終わる場合にも残らないように、外側で消す）
     saving=(async()=>{try{
-      const n=K.events.length,S=T.samples();if(!n&&!S.length)return;
-      // 読めない物が新しく出たときは、6時間を待たずに送る（20分あける）。読み方の間違いに早く気づくため
+      const n=size(),S=T.samples();if(!n&&!S.length)return;
+      // 読めない物が新しく出たときは、8時間を待たずに送る（20分あける）。読み方の間違いに早く気づくため
       const kinds=S.map(x=>x.name).sort().join(),ago=st.drive?Date.parse(now())-Date.parse(st.drive):Infinity,fresh=kinds!==st.kinds;
       if(!force&&(ago<(fresh?20*60e3:every)||(st.sentN===n&&!fresh)))return;
-      const text=pack(K.export({見本:S,様子:T.status(),組:K.team()}));
+      const text=pack(K.export({要約:digest(),見本:S,様子:T.status(),予想:{events:sys.state.events,loop:sys.state.loop}}));st.size=text.length;
       for(const d of [path.join(home,'backups'),shared].filter(Boolean))try{fs.mkdirSync(d,{recursive:true});const f=path.join(d,'auto-hikae.json');try{writeAtomic(f,text)}catch{fs.writeFileSync(f,text)}st.local=now()}catch{}
       if(send){const r=await send(DRIVE_NAME,text);if(r?.ok){st.drive=now();st.sentN=n;st.kinds=kinds;st.error=null;after()}else if(r)st.error=r.error}
-      writeAtomic(SENT,JSON.stringify({local:st.local,drive:st.drive,error:st.error,sentN:st.sentN,kinds:st.kinds}));
+      writeAtomic(SENT,JSON.stringify({local:st.local,drive:st.drive,error:st.error,sentN:st.sentN,kinds:st.kinds,size:st.size}));
     }catch(e){st.error=e.message;log('オート：控え：',e.message)}})();
     try{await saving}finally{saving=null}
   }
-  const day=()=>new Date(Date.parse(now())+9*3600e3).toISOString().slice(0,10);
-  const timers=[];let loopT=null,stopped=false;
-  return {K,T,backup,quiet:T.quiet,
-    summary:()=>({now:now(),fetch:T.status(),...K.summary(day()),backup:{local:st.local,drive:st.drive,error:st.error}}),
-    set:on=>T.set(on),
-    import:j=>K.import(unpackAuto(j)),
-    // メタループ：止まらずに回り続ける。予想の組と買い方を少し変えて、全部の記録で試す。計算は少しずつ進めて、合間にほかの仕事をはさむ。
-    // 1回ごとに、かかった時間の20倍（短くても20秒）休むので、電池と競輪の予想のじゃまをしない
-    start(){T.start();const b=setInterval(()=>backup(),10*60e3);b.unref?.();timers.push(b);
-      const once=async()=>{let used=0;try{const g=K.trial();for(;;){const t=Date.now(),x=g.next();used+=Date.now()-t;if(x.done||stopped)break;await new Promise(r=>setImmediate(r))}}catch(e){log('オート：',e.message)}if(!stopped){loopT=setTimeout(once,Math.max(20e3,used*20));loopT.unref?.()}};
-      loopT=setTimeout(once,20e3);loopT.unref?.()},
-    stop(){stopped=true;clearTimeout(loopT);T.stop();timers.forEach(clearInterval)}};
+  // 控えから戻す：取ってきた物の記録を戻し、本体の記録は、多い方に少ない方のレースを足し合わせる。6.44.0までの控え（本体の記録が無い）なら、取ってきた物から作り直す
+  function restore(j){
+    const json=unpackAuto(j),n=K.import(json),P=json.予想;
+    if(P?.events?.length){const like={format:sys.state.format,sport:'auto',events:P.events,loop:P.loop};sys=sys.state.events.length?AutoSystem.merge(like,sys.state,{now}).sys:AutoSystem.restore(like,{now})}
+    sys.follow(K);H.rewrite(sys);H.saveLoop(sys);return n;
+  }
+  // 画面に出す取得の様子。競輪（fetcher.mjs の status）と同じ形にして、同じ画面で見せる
+  function fetchView(){
+    const F=T.status(),c=settings(),day=new Date(Date.parse(now())+9*3600e3).toISOString().slice(0,10),L=[...sys.races.values()].filter(r=>r.date===day);
+    return {site:'オートレース公式サイト',cfg:{enabled:F.on,notify:c.notify!==false,kiroku:c.kiroku!==false,leadFirst:CFG.lead,leadLast:F.leadLast,gapMs:CFG.gap,dailyMax:CFG.dailyMax},places:F.places,known:F.known,
+      today:{races:F.races,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:F.next?{at:F.next.at,race:F.next.race,left:F.left}:null,
+      done:F.sure,undone:F.unsure,pausedUntil:F.rest,count:{n:F.count},fill:{left:F.lacking},errors:F.errors,trouble:F.on?F.errors.map(e=>e.text+'。'):[]};
+  }
+  const timers=[];
+  return {K,T,rec,backup,quiet:T.quiet,get sys(){return sys},
+    summary:()=>({...sys.screen(),fetch:fetchView(),runs:{people:K.runs.size,n:[...K.runs.values()].reduce((a,m)=>a+m.size,0)},store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    set:on=>T.set(on),tick:()=>T.tick(),import:restore,exportText:()=>pack(K.export({要約:digest(),予想:{events:sys.state.events,loop:sys.state.loop}})),
+    save:()=>H.save(sys),saveLoop:()=>H.saveLoop(sys),saveStash:()=>H.stash(sys),
+    start(){T.start();const b=setInterval(()=>backup(),10*60e3);b.unref?.();timers.push(b)},
+    stop(){T.stop();timers.forEach(clearInterval)}};
 }

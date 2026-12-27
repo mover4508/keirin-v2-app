@@ -22,6 +22,7 @@ export async function connect(){
       if(!res.ok)throw Error(j.error||'失敗しました');
       return j;
     };
+    const file=async path=>{const r=await fetch(path,{headers:{'X-Keirin':token}});if(!r.ok)throw Error('書き出せませんでした');return URL.createObjectURL(await r.blob())};
     if(given&&locker.put(given))call('/api/paired',{}).catch(()=>{});
     return {mode:'server',
       summary:()=>call('/api/summary'),
@@ -37,9 +38,11 @@ export async function connect(){
       fetchSet:patch=>call('/api/fetch',patch),
       fetchRun:()=>call('/api/fetch/run',{}),
       // オートレース版（6.27.0）
-      auto:{summary:()=>call('/api/auto/summary'),set:on=>call('/api/auto/set',{on}),backup:()=>call('/api/auto/backup',{}),importJSON:j=>call('/api/auto/import',j)},
+      //  6.45.0から、競輪と同じ画面を使うので、同じ名前の操作をそろえる
+      auto:{mode:'server',summary:()=>call('/api/auto/summary'),fetchSet:patch=>call('/api/auto/fetch',patch),fetchRun:()=>call('/api/auto/run',{}),backup:()=>call('/api/auto/backup',{}),importJSON:j=>call('/api/auto/import',j),
+        drive:url=>call('/api/drive',{url}),update:()=>call('/api/update',{}),updateCheck:()=>call('/api/update-check',{}),updateAuto:on=>call('/api/update-auto',{on}),exportURL:()=>file('/api/auto/export')},
       // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
-      exportURL:async()=>{const r=await fetch('/api/export',{headers:{'X-Keirin':token}});if(!r.ok)throw Error('書き出せませんでした');return URL.createObjectURL(await r.blob())}};
+      exportURL:()=>file('/api/export')};
   }
   // この画面だけで動かす（ターマックスが無いとき）。記録はこの端末のブラウザに保存する。
   const STATE='keirin-v5-state';

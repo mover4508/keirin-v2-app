@@ -9,8 +9,7 @@ const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,clamp=(v,a,b)=>Math.min(b,Math.max
 export const ITEMS=['試走タイム','試走タイム（湿）','試走タイム（斑）','試走と本番の差','平均タイム','ハンデの重さ','同じハンデの中の内側','格付け','近ごろの着順'];
 const MU=[.56,.16,.08,.5,.25,-.006,0,0,0],SD=[.12,.1,.1,.25,.1,.006,.004,.004,.004],M=MU.length;
 const S0={良:.022,湿:.032,斑:.027},N0=60; // 言い当てた後に残るばらつき（1人分）と、その初めの値の重さ（人数）
-export const TSTART={type:'時間',sc:1,tail:.1,lam:1};         // ばらつきの広げ方・大きく外れる人の割合・初めの値の信じ方
-export const TRANGE={sc:[.6,1.8],tail:[.01,.4],lam:[.1,8]};
+export const TSTART={sc:1,tail:.1,lam:1};         // ばらつきの広げ方・大きく外れる人の割合・初めの値の信じ方
 const mid=v=>{const a=v.filter(ok),m=a.length?mean(a):0;return v.map(x=>ok(x)?x-m:0)};
 // レースを表に：すべて「そのレースの平均との差」。r.d＝その時点までの過去走から出した値
 export function timeRows(race,kind,G,gradeOf){
@@ -22,7 +21,7 @@ export function timeRows(race,kind,G,gradeOf){
   const lv=R.map(r=>r.trial).filter(ok),base=lv.length?mean(lv)+G.m:3.47;
   return {n:R.map(r=>r.n),kind,dist,base,h,X:R.map((_,i)=>[t[i],kind==='湿'?t[i]:0,kind==='斑'?t[i]:0,gap[i],race1[i],hm[i],ins[i],gr[i],fo[i]])};
 }
-export function freshTime(p=TSTART){const q={...TSTART,...p};return {p:q,mu:Float64Array.from(MU),P:SD.map((s,i)=>Float64Array.from({length:M},(_,j)=>i===j?q.lam/s**2:0)),v:Object.fromEntries(Object.entries(S0).map(([k,s])=>[k,{n:N0,ss:N0*s*s}])),loss:0,n:0,pen:0}}
+export function freshTime(p=TSTART){const q={...TSTART,...p};return {p:q,mu:Float64Array.from(MU),P:SD.map((s,i)=>Float64Array.from({length:M},(_,j)=>i===j?q.lam/s**2:0)),v:Object.fromEntries(Object.entries(S0).map(([k,s])=>[k,{n:N0,ss:N0*s*s}]))}}
 export const sdOf=(m,kind)=>Math.sqrt(m.v[kind].ss/m.v[kind].n);
 // ゴールまでの秒（平均との差）と、そのばらつき
 export function goals(m,T){const s=sdOf(m,T.kind)*m.p.sc*T.dist/100,y=T.X.map(x=>x.reduce((a,v,j)=>a+v*m.mu[j],0)),g=y.map((v,i)=>v*(T.dist+T.h[i]*10)/100+T.base*T.h[i]/10);const c=mean(g);return {g:g.map(v=>v-c),s}}

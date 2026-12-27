@@ -2,7 +2,7 @@
 const lgamma=x=>{const c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,.1208650973866179e-2,-.5395239384953e-5];let y=x,t=x+5.5;t-=(x+.5)*Math.log(t);let s=1.000000000190015;for(const v of c)s+=v/++y;return -t+Math.log(2.5066282746310005*s/x)};
 const lchoose=(n,k)=>lgamma(n+1)-lgamma(k+1)-lgamma(n-k+1);
 // 二項分布で k 回以上（多い方向）
-export function binomUpper(n,k,p){let s=0;for(let i=k;i<=n;i++)s+=Math.exp(lchoose(n,i)+i*Math.log(p)+(n-i)*Math.log(1-p));return Math.min(1,s)}
+export function binomUpper(n,k,p){if(k<=0||p>=1)return 1;if(p<=0)return 0;let s=0;for(let i=k;i<=n;i++)s+=Math.exp(lchoose(n,i)+i*Math.log(p)+(n-i)*Math.log(1-p));return Math.min(1,s)}
 // 当たる確率がレースごとに違うときの、的中回数の分布（ポアソン二項）。少ない方向の確率 P(X<=k)。
 export function poissonBinomLower(ps,k){
   // k 回までの確率だけを順に求める（組の数が何万になっても重くならないように）

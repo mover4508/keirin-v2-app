@@ -1,0 +1,71 @@
+// 6.44.0：買うレースと組を、予想だけで決める（オッズを使わない。利用者の決まり、2026-12-28）
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {System,emptyState,hasCombo} from '../core/system.mjs';
+import {predict,replay} from '../core/brain.mjs';
+import {decide,withPolicyDefaults,ownAre,ownCuts,MODE,OWN_ANA_MIN,policyDefaults} from '../core/policy.mjs';
+import {policyMoves} from '../core/moves.mjs';
+import {roundSteps,evalIds} from '../core/loop.mjs';
+import {makeSite} from './site.mjs';
+import {createFetcher} from '../fetcher.mjs';
+import {createBackup} from '../backup.mjs';
+import {unpack} from '../pack.mjs';
+import {join} from '../core/hikae.mjs';
+import {world} from './world.mjs';
+import {screen} from './dom.mjs';
+System.guard=true;
+const T0='2026-12-23T00:00:00Z',made=(n,o={})=>{const s=new System(emptyState(T0),{now:()=>T0});s.append('import',{from:'試験',races:world(n,o)});s.rebuild();return s};
+
+test('決め方：予想で約12回に1回より来にくい組から、来やすい順に1〜3点。オッズ・人気・票数は、何を渡しても答えに関わらない',()=>{
+  const keys=['1-2-3','1-2-4','1-2-5','1-3-4','2-3-4','3-4-5'],q=[.5,.2,.08,.06,.05,.004],pol=withPolicyDefaults({}),pick=(odds,ch={})=>decide({keys,odds,pm:odds.map(o=>1/o),votes:9},q,'荒れ',{...pol,...ch}).tickets.map(t=>t.k);
+  assert.equal(pol.noOdds,true);const a=pick([2,4,9,14,16,200]);assert.deepEqual(a,['1-2-5','1-3-4'],'3つ目は来る見込み5.5％に届かない');assert.deepEqual(pick([200,16,14,9,4,2]),a);
+  assert.deepEqual(pick([2,4,9,14,16,200],{ownAdd:.04}),['1-2-5','1-3-4','2-3-4']);assert.deepEqual(pick([2,4,9,14,16,200],{ptsCap:1}),['1-2-5']);
+  assert.ok(Math.abs(ownAre(q,pol)-.194)<1e-9,'荒れる見込み＝穴の組のどれかが来る見込み');assert.equal(Math.round(ownCuts(pol).ana),900,'払戻の目安で約9倍');
+  // 利用者の決まり：保存した値で「オッズを使う」にはならない。穴は10回に1回より来やすい組へ広げない
+  assert.equal(withPolicyDefaults({noOdds:false}).noOdds,true);assert.equal(withPolicyDefaults({ownAna:4}).ownAna,OWN_ANA_MIN);assert.equal(MODE.noOdds,true);
+});
+test('通し：荒れそうな3分の1ほどを、どれも穴だけで買う。本番と試算は同じ答え。オッズを逆さまにしても、選ぶ答えは変わらない',()=>{
+  const s=made(160,{seed:3}),o=s.outcome(s.pol);let n=0;for(const [id,x] of o){const d=s.brain.derived.get(id);assert.equal(x.tk,d.decision.tickets.map(t=>t.k).join(' '),id);if(x.stake){n++;for(const t of d.decision.tickets)assert.ok(t.q<=1/s.pol.ownAna)}}
+  assert.ok(n/160>.2&&n/160<.5,'買った割合 '+n/160);
+  const turned=world(160,{seed:3}).map(r=>({...r,odds:r.odds.map((x,i)=>({...x,odds:r.odds[r.odds.length-1-i].odds})),tan:null})),B=replay(turned,{});for(const [id,d] of s.brain.derived)assert.deepEqual(B.derived.get(id).decision.tickets.map(t=>t.k),d.decision.tickets.map(t=>t.k),id);
+  const none=world(160,{seed:3}).map(r=>({...r,odds:[],tan:null})),N=replay(none,{});for(const [id,d] of s.brain.derived)assert.deepEqual(N.derived.get(id).decision.tickets.map(t=>t.k),d.decision.tickets.map(t=>t.k),'レースの前のオッズが無くても同じ');
+  const L=s.kimari(true);assert.equal(L.reduce((a,r)=>a+r.bad.length,0),0,JSON.stringify(L.filter(r=>r.bad.length)));assert.equal(s.marketFree().ok,true);
+});
+test('点検：買う組の選び方にオッズが混じれば、すぐ見つける',()=>{
+  const s=made(60,{seed:4}),keep=s.brain.meta;s.brain.meta={...keep,levels:keep.levels,predict:(l,r,t)=>{const x=r.odds.map(o=>1/o.odds),z=x.reduce((a,b)=>a+b,0);return {...keep.predict(l,r,t),q:Float64Array.from(x,v=>v/z)}},engineWeights:(...a)=>keep.engineWeights(...a)};
+  assert.equal(s.marketFree().ok,false);s.brain.meta=keep;assert.equal(s.marketFree().ok,true);
+});
+test('学習のループ：効く変数の案だけを試し、オッズに関わる案は作らない。見込みは、締切後のオッズで採点する',()=>{
+  const M=policyMoves({}),ids=M.map(m=>m.id);assert.ok(ids.some(i=>i.startsWith('ownAna'))&&ids.some(i=>i.startsWith('ownAdd'))&&ids.some(i=>i.startsWith('typeQ1')));for(const m of M){assert.doesNotMatch(m.change,/オッズ|人気|票|市場|割安/);assert.ok(m.value.ownAna>=OWN_ANA_MIN);assert.equal(m.value.noOdds,true)}
+  const s=made(120,{seed:5});assert.ok(evalIds(s).length>=30);for(let i=0;i<40;i++){const g=roundSteps(s);let x;while(!(x=g.next()).done);}
+  assert.equal(s.state.loop.scan?.buy,undefined);assert.ok(Object.keys(s.state.loop.scan.policy.rows).length>=5);assert.equal(s.pol.noOdds,true);
+});
+test('版の切り替え：オッズで選んでいたころの確かめは終える。前の記録は書き換えない',()=>{
+  const st=emptyState(T0);st.loop={applied:['6.8.4-基準','6.15.0-区分通り','6.17.0-数え直し','6.18.0-ループ','6.23.0-名前','6.24.0-当てる','6.39.0-見落とし','6.21.0-比べ方'],rounds:9,log:[],counts:{},trials:[{kind:'policy',value:{}},{kind:'buy',value:{}},{kind:'model',value:{},need:50,change:'z'}],tests:0,post:[{kind:'policy',prev:{},value:{},since:0,change:'x'},{kind:'model',prev:{},value:{},since:0,change:'y'}],scan:{policy:{rows:{}},buy:{rows:{}}}};
+  const s=new System(st,{now:()=>T0}),L=s.state.loop;assert.deepEqual(L.trials.map(t=>t.kind),['model']);assert.equal(L.post[0].state,'比べられない');assert.ok(!L.post[1].done);assert.equal(L.scan.policy,undefined);assert.ok(L.metaLog.some(e=>/予想だけで決めるようにした/.test(e.text)));
+});
+test('1日の通し（オッズなし）：レースの前にオッズのページを読まない。締切前に決め直し、荒れだけを買い、結果のあとで採点する。控えから同じ買い目に戻せる。画面も描ける',async()=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-nashi-')),day='2026-12-23';let clock=day+'T00:00:00Z';const now=()=>clock,sys=new System(emptyState(clock),{now}),S=makeSite({day,places:['熊本','宇都宮'],rounds:8,every:22,seed:21,now});
+  let q=Promise.resolve();const run=fn=>{const p=q.then(fn);q=p.catch(()=>{});return p},notes=[],drive=new Map(),F0=S.fetchImpl(.03),seen=[];
+  const f=createFetcher({home,getSys:()=>sys,run,save:()=>{},backup:()=>{},now,fetchImpl:async(u,o)=>{seen.push(String(u));return F0(u,o)},sleep:async()=>{},notify:(t,c)=>notes.push(t+' '+c)});
+  const B=createBackup({home,shared:path.join(home,'なし','x'),getSys:()=>sys,driveConfig:()=>({url:'a'}),send:async(c,n,t)=>{drive.set(n,t);return {ok:true}},every:1e9});
+  assert.equal(f.status().cfg.leadLast,5);f.set({enabled:true,kiroku:false});let mid=null;
+  for(let m=7*60;m<16*60;m+=.5){clock=new Date(Date.parse(day+'T00:00:00+09:00')+m*6e4).toISOString();await f.tick();if(m===12*60)mid=structuredClone({...sys.screen(),fetch:f.status()});if(m%60===0){sys.exploreOnce();assert.equal(sys.screen().integrity.ok,true)}}
+  assert.ok(!seen.some(u=>/pageType=odds/.test(u)),'オッズのページは読まない');assert.ok(seen.length<=5*S.races.size,'通信は1レース5回まで '+seen.length);
+  let bought=0;for(const r of S.races.values()){const x=sys.races.get(r.id),v=sys.view(x),T=x.frozen.tickets,before=(Date.parse(r.close)-Date.parse(x.at))/6e4;assert.ok(before>0&&before<9,'最後の予想は締切の'+before+'分前');assert.equal(x.frozen.noOdds,true);assert.equal(x.odds.length,0);assert.equal(x.tan,undefined);
+    assert.equal(x.result.k,r.win.join('-'));assert.ok(x.result.closing,'採点に使う、締切後のオッズは残す');assert.equal(x.frozen.type==='荒れ',T.length>0,'荒れだけを買い、見送らない');for(const t of T){assert.ok(t.q<=1/12&&t.pc===t.q&&t.ev===undefined);assert.ok(!t.k.split('-').includes(String(r.out)))}if(T.length){bought++;assert.equal(v.noOdds,true);assert.ok(v.pAny>0)}}
+  assert.ok(bought>=2);assert.equal(notes.filter(n=>/^いま買えます/.test(n)).length,bought);assert.ok(sys.yardCheck().n>=bought-1);assert.ok(hasCombo(sys.races.values().next().value,'1-2-3')&&!hasCombo(sys.races.values().next().value,'1-1-3'));
+  await B.run('手動');const J=join([...drive.values()].map(t=>unpack(JSON.parse(t)))),s2=System.restore(JSON.parse(JSON.stringify(J)),{now});assert.equal(s2.integrity.ok,true);for(const r of S.races.values())assert.deepEqual(s2.brain.derived.get(r.id).decision.tickets,sys.brain.derived.get(r.id).decision.tickets);
+  // 画面：途中（まだ買わない・いま買えます）と、終わったあとの両方で、5つのタブが描ける
+  for(const [n,X] of [['途中',mid],['終わり',{...sys.screen(),fetch:f.status()}]]){
+    const scr=screen(),keep={},put=(k,v)=>{keep[k]=Object.getOwnPropertyDescriptor(globalThis,k);Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true})};put('document',scr.document);put('Node',scr.Node);
+    try{const {seiseki}=await import('../app/seiseki.mjs'),{gakushu}=await import('../app/gakushu.mjs'),{settei,guide}=await import('../app/settei.mjs'),{raceRow}=await import('../app/race.mjs'),Z={...JSON.parse(JSON.stringify(X)),server:{mode:'ターマックス',stops:[]},backup:{files:[]},rules:[]},x={S:Z,api:{},work(){},render(){},take(){},go(){}};
+      const say=fn=>{const m=scr.make('div');fn(m);scr.openAll(m);const s=m.textContent;assert.doesNotMatch(s,/undefined|NaN|null|\[object/,n);return s};
+      const R=say(m=>{for(const v of [...Z.pending,...Z.races].filter(v=>v.tickets.length))raceRow(m,v,Z,Date.parse(Z.now))}),G=say(m=>gakushu(m,x)),P=say(m=>seiseki(m,x));say(m=>settei(m,x));assert.doesNotMatch(say(m=>guide(m,()=>{})),/割安/);
+      assert.doesNotMatch(R,/割安|いま[\d.]+倍|票数/);assert.match(R,/予想での目安/);assert.doesNotMatch(G,/最新のオッズを取り直します|オッズの見落とし|3連単と3連複/);assert.match(G,/出走表をもう1度取ります/);if(n==='終わり')assert.match(P,/これまでの収支/)}
+    finally{for(const [k,d] of Object.entries(keep)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k]}}}
+  fs.rmSync(home,{recursive:true,force:true});
+});

@@ -19,8 +19,8 @@ try{
   const v=s.screen();if(v.version!==VERSION||JSON.stringify(v).length<100)throw Error('画面の中身を作れません');
   // 決まりの点検（6.34.0）：この版で決め直したら、利用者の決まりを外れる買い方になる版には、切り替えない
   {const {refuse}=await import('./core/kimari.mjs'),why=refuse(s.kimari(true));if(why)throw Error(why)}
-  // オートレース版（6.27.0）：記録のまねを作らず、読み込めるか・今ある記録を読めるかだけを見る（元のファイルには触らない）
+  // オートレース版（6.27.0）：写しを作って、本物の記録で起動できるか・記録が減らないか・決まりを外れないかを見る（元のファイルには触らない）
   {const {check,Kiroku}=await import('./auto/kiroku.mjs');await import('./auto/index.mjs');const f=path.join(HOME||'','auto','kiroku.jsonl');
-    if(HOME&&fs.existsSync(f)){const os=await import('node:os'),d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-auto-'));try{fs.copyFileSync(f,path.join(d,'kiroku.jsonl'));const n0=fs.readFileSync(f,'utf8').split('\n').filter(x=>x.trim()).length,k=new Kiroku(d);k.summary(new Date().toISOString().slice(0,10));if(check(k.events).length<n0-1)throw Error('オートの記録の数が減ります')}finally{fs.rmSync(d,{recursive:true,force:true})}}}
+    if(HOME&&fs.existsSync(f)){const os=await import('node:os'),d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-auto-'));try{fs.copyFileSync(f,path.join(d,'kiroku.jsonl'));const n0=fs.readFileSync(f,'utf8').split('\n').filter(x=>x.trim()).length,Y=path.join(HOME,'auto','yosou.jsonl'),k=new Kiroku(d);if(check(k.events).length<n0-1)throw Error('オートの記録の数が減ります');const {createHokan}=await import('./auto/index.mjs'),{refuse}=await import('./core/kimari.mjs'),n1=fs.existsSync(Y)?(fs.copyFileSync(Y,path.join(d,'yosou.jsonl')),fs.readFileSync(Y,'utf8').split('\n').filter(x=>x.trim()).length):0,a=createHokan(d,{now:()=>new Date().toISOString()}).load();if(a.state.events.length<n1-1)throw Error('オートの予想の記録の数が減ります');a.follow(k);const w=a.screen();if(w.version!==VERSION)throw Error('オートの画面の中身を作れません');const why=refuse(a.kimari(true));if(why)throw Error('オート：'+why)}finally{fs.rmSync(d,{recursive:true,force:true})}}}
   console.log('Ver.'+VERSION+' は動きます（'+s.races.size+'レース）');process.exit(0);
 }catch(e){console.log(String(e?.message||e).split('\n').filter(x=>x.trim()).slice(0,1).join('').slice(0,200));process.exit(1)}

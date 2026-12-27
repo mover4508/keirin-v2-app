@@ -29,7 +29,7 @@ const med=a=>{if(!a.length)return null;const x=[...a].sort((p,q)=>p-q),m=x.lengt
 export function raceLedger(r,winsOf,closeAt){
   const f=r.frozen,w=winsOf(r.result);
   // 計画（基準）は理論＝市場の確率。予想の確率は買い目を選ぶ時に市場より高いものを選ぶため、選んだ買い目では高めに出る（選び方による偏り）。
-  const inv=r.odds?.length?r.odds.reduce((a,o)=>a+1/o.odds,0):null,pmOf=t=>inv?(1/t.odds)/inv:(t.q??0);
+  const inv=!f.noOdds&&r.odds?.length?r.odds.reduce((a,o)=>a+1/o.odds,0):null,pmOf=t=>inv?(1/t.odds)/inv:(t.q??0);
   const plan=f.tickets.reduce((s,t)=>s+pmOf(t)*t.odds*100,0),Pm=f.tickets.reduce((s,t)=>s+pmOf(t),0);
   let atOdds=0,back=0;
   for(const t of f.tickets){const x=w.find(v=>v.k===t.k);if(x){atOdds+=t.odds*100;back+=x.pay}}
@@ -40,7 +40,7 @@ export function raceLedger(r,winsOf,closeAt){
   // 貼り直したレース：同じレースの最初の予想と、数えた予想（締切前の最後）を比べる
   const v0=r.versions?.[0];
   if(v0?.frozen&&w.length){
-    const pmOf=(odds,k)=>{const inv=odds.reduce((a,o)=>a+1/o.odds,0),o=odds.find(x=>x.k===k);return o?(1/o.odds)/inv:null};
+    const pmOf=(odds,k)=>{if(!odds?.length)return null;const inv=odds.reduce((a,o)=>a+1/o.odds,0),o=odds.find(x=>x.k===k);return o?(1/o.odds)/inv:null};
     let b0=0;for(const t of v0.frozen.tickets){const x=w.find(v=>v.k===t.k);if(x)b0+=x.pay}
     row.first={hit:b0>0,profit:b0-v0.frozen.stake,pm:pmOf(v0.odds,w[0].k)};row.final={hit,profit:back-f.stake,pm:pmOf(r.odds,w[0].k)};
   }
@@ -58,7 +58,7 @@ function sum(rows,f){return rows.reduce((s,x)=>s+f(x),0)}
 
 // rows: raceLedger の配列、gap: 前後のレースの締切の間隔（分、記録から求めた値）、pendingLate: 締切を過ぎて結果待ちのレース数
 const simCache=new Map();
-export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossCheck=null,drift=null,extra=null,sim=true,level=.05,sims=20000}={}){
+export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossCheck=null,drift=null,extra=null,sim=true,level=.05,sims=20000,free=false}={}){
   const n=rows.length,stake=sum(rows,x=>x.stake),plan=sum(rows,x=>x.plan),back=sum(rows,x=>x.back);
   const luck=sum(rows,x=>x.luck),drop=sum(rows,x=>x.drop),hits=rows.filter(x=>x.hit).length,gami=rows.filter(x=>x.gami).length;
   const hc=hitCheck(rows.map(x=>x.P),hits,level);
@@ -94,14 +94,17 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
     hyp.push({key:'stars',text:'自信度★4・★5のレースは、理論（市場）より当たる',n:a.length+'R・的中'+k+'／理論'+sum(a,x=>x.P).toFixed(1),
       p:k>0?1-poissonBinomLower(ps,k-1):1,pOpp:poissonBinomLower(ps,k),few:tooFewHits(ps)})}}
   if(extra)hyp.push(...extra);
+  // 予想だけで決めるとき（6.44.0）：オッズの動きに関わる仮説は、買い方に関係が無くなったので出さない
+  if(free){for(const k of ['drop','later'])hyp.splice(hyp.findIndex(h=>h.key===k)>>>0,hyp.some(h=>h.key===k)?1:0);const say={hit:'的中が、予想の見込みより少ない',repaste:'締切の前に決め直すと、当たりやすくなる',roi:'回収率が、予想の見込みより低い',stars:'自信度★4・★5のレースは、見込みより当たる'};for(const h of hyp)if(say[h.key]){h.text=say[h.key];h.n=h.n.replace('理論','見込み').replace('貼り直し','決め直し')}}
   const m=hyp.length;
   for(const h of hyp)Object.assign(h,{judge:judge({...h,m,level,cond:h.p<level/m?h.cond:null})});
   const J=k=>hyp.find(h=>h.key===k);
   // ── 計画（目標とKPI）
+  const DROP=free?'払戻が目安とちがった分':'オッズの下がり';
   const kpi=[
     {name:'的中率',plan:n?pct(sum(rows,x=>x.P)/n)+'（理論）・予想'+pct(sum(rows,x=>x.Pq??x.P)/n):'—',actual:n?pct(hits/n)+' （'+hits+'/'+n+'R）':'—',check:J('hit')?'【'+J('hit').judge.v+'】'+hc.text:hc.text},
     {name:'回収率',plan:stake?pct(plan/stake)+'（理論）':'—',actual:stake?pct(back/stake):'—',
-      check:n?'差 '+yenS(back-plan)+'＝的中のずれ '+yenS(luck)+'・オッズの下がり '+yenS(drop):'—'},
+      check:n?'差 '+yenS(back-plan)+'＝的中のずれ '+yenS(luck)+'・'+DROP+' '+yenS(drop):'—'},
     {name:'取りガミ',plan:'0回',actual:gami+'回',check:gami?'取りガミ防止の見込みを検証します':'○'},
     {name:'貼る時刻',plan:gap?'締切'+Math.round(gap)+'分前以降':'締切の直前',
       actual:timed.length?'締切の中央'+Math.round(med(timed.map(x=>x.mins)))+'分前・直前は'+near.length+'/'+timed.length+'R':'—',
@@ -110,24 +113,25 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
       actual:'締切の中央'+Math.round(med(autoTimed.map(x=>x.mins)))+'分前'+(gap?'・'+Math.round(gap)+'分以内は'+autoTimed.filter(x=>x.mins<=gap).length+'/'+autoTimed.length+'R':''),
       check:autoTimed.every(x=>!gap||x.mins<=gap)?'○':'取り直せなかったレースがあります（自動取得の記録を確かめます）'}]:[])
   ];
+  if(free)kpi.splice(0,kpi.length,...kpi.filter(k=>k.name!=='取りガミ'&&k.name!=='貼る時刻'));
   if(lossCheck)kpi.push(lossCheck);
   // ── 評価：日ごと（計画と実績）と、原因の内訳（円）
   const days=[...new Set(rows.map(x=>x.date))].sort().map(date=>{const a=rows.filter(x=>x.date===date);
-    const parts=[{name:'的中のずれ',v:sum(a,x=>x.luck)},{name:'オッズの下がり',v:sum(a,x=>x.drop)}].sort((p,q)=>p.v-q.v);
+    const parts=[{name:'的中のずれ',v:sum(a,x=>x.luck)},{name:DROP,v:sum(a,x=>x.drop)}].sort((p,q)=>p.v-q.v);
     return {date,n:a.length,hits:a.filter(x=>x.hit).length,planHits:sum(a,x=>x.P),stake:sum(a,x=>x.stake),back:sum(a,x=>x.back),plan:sum(a,x=>x.plan),
       cause:parts[0].v<0?parts[0].name+' '+yenS(parts[0].v):'計画どおり以上'}});
   // 日ごとの差は件数が少なく、ほとんどが偶然と区別できない。原因の判定は下の「検証の判定」で行う。
-  const causes=[{name:'的中のずれ',yen:luck,key:'band',judge:J('hit')?.judge},{name:'オッズの下がり',yen:drop,key:'gami',judge:J('drop')?.judge}];
+  const causes=[{name:'的中のずれ',yen:luck,key:'band',judge:J('hit')?.judge},{name:DROP,yen:drop,key:'gami',judge:J('drop')?.judge}];
   // ── 改善：差の大きさ（円）ではなく、証拠の強さ（検定のp値）で優先を決める。偶然と区別できない差は原因と呼ばない。
   const strength=h=>h&&!h.few&&h.p<level?-Math.log10(Math.max(h.p,1e-12)):0;
   const ws=J('hit')?strength(J('hit')):0;
   const focus={basis:1+strength(J('fav')),gami:1+strength(J('drop'))+Math.min(gami,3),bands:1+ws,tau:1,pts:1+ws,rank:1+strength(J('long')),type:1+strength(J('k_fav'))+strength(J('k_more')),bandBy:1+strength(J('k_fav')),buyBand:1+strength(J('fav'))+ws};
   const actions=[];
   const dj=J('drop');
-  if(recentFar.length)actions.push({who:'使う人',text:'締切の直前'+(gap?'（あと'+Math.round(gap)+'分以内）':'')+'に、オッズ表を貼り直す。【'+J('repaste').judge.v+'】'+
+  if(recentFar.length&&!free)actions.push({who:'使う人',text:'締切の直前'+(gap?'（あと'+Math.round(gap)+'分以内）':'')+'に、オッズ表を貼り直す。【'+J('repaste').judge.v+'】'+
     (dj&&dj.judge.v!=='追加調査'?'根拠：的中組の払戻は予想時のオッズより下がる傾向（'+dj.n+'、'+pText(dj.p)+'）。':'')+'直前に貼る効果そのものは、貼り直したレースで確かめます。'});
   if(pendingLate)actions.push({who:'使う人',text:'締切を過ぎたレースの結果表を貼る（'+pendingLate+'R）。評価と学習に使います。'});
-  if(dj&&dj.p<level||gami)actions.push({who:'システム',text:'取りガミ防止の見込み（締切までのオッズの下がり）を優先して検証'});
+  if(!free&&(dj&&dj.p<level||gami))actions.push({who:'システム',text:'取りガミ防止の見込み（締切までのオッズの下がり）を優先して検証'});
   {const h=J('k_fav');if(h&&h.p<level)actions.push({who:'システム',text:'「荒れ」と見たレースで、人気どおりの結果が理論より多い【'+h.judge.v+'】。見立ての決め方の案を優先して検証'})}
   if(J('hit')){const h=J('hit');
     actions.push(h.p<level?{who:'システム',text:'的中が理論より少ない【'+h.judge.v+'】。買う組の選び方と点数を優先して検証'}
