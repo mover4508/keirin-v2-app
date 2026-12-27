@@ -15,7 +15,8 @@ function at(s){
 }
 const oval=(r,extra={})=>({d:`M${cx-A} ${cy+r}H${cx+A}A${r} ${r} 0 0 0 ${cx+A} ${cy-r}H${cx-A}A${r} ${r} 0 0 0 ${cx-A} ${cy+r}Z`,fill:'none',...extra});
 // from：1周の始まり（締切の何分前か）、mark：最終の買い目が決まる時刻（締切の何分前か）、cars：買い目の車番
-export function bank({from=60,mark=null,cars=[],label=''}={}){
+// plain：まだ決まっていないとき。車番と色を付けない（6.38.0。決まる前の車番を、買い目と間違えないように）
+export function bank({from=60,mark=null,cars=[],label='',plain=false}={}){
   const box=document.createElement('div');box.className='bank';
   const root=svg('svg',{viewBox:`0 0 ${W} ${H}`,'aria-hidden':'true'});
   svg('path',oval(R-BAND/2,{class:'field'}),root);
@@ -27,7 +28,7 @@ export function bank({from=60,mark=null,cars=[],label=''}={}){
   const text=(x,t,cls)=>{svg('text',{x,y:cy+R+BAND/2+17,'text-anchor':'middle',class:cls},root).textContent=t};
   line(GOAL,'goal');if(cars.length)text(GOAL,'締切','flag');
   if(mark!=null){const x=at(LAP*(1-mark/from))[0];line(x,'mark');text(x-4,'買い目が決まる','flag soft')}
-  const g=svg('g',{},root),riders=cars.map(n=>{const c=svg('g',{class:'rider c'+n},g);svg('circle',{r:15},c);svg('text',{'text-anchor':'middle',y:5.6},c).textContent=n;return c});
+  const g=svg('g',{},root),riders=cars.map(n=>{const c=svg('g',{class:'rider '+(plain?'kari':'c'+n)},g);svg('circle',{r:15},c);svg('text',{'text-anchor':'middle',y:5.6},c).textContent=plain?'':n;return c});
   const mid=document.createElement('div');mid.className='infield';
   const top=document.createElement('p'),big=document.createElement('p'),sub=document.createElement('p');
   top.className='i-top';big.className='i-big';sub.className='i-sub';top.textContent=label;mid.append(top,big,sub);

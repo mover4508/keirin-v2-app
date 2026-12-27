@@ -67,7 +67,7 @@ test('自動取得：結果がまだなら間をあけて見直す。混み合�
   T.at('2026-12-10T10:40:00Z');await T.f.tick();T.at('2026-12-10T11:20:00Z');await T.f.tick();
   const k=T.seen.length;T.at('2026-12-10T12:00:00Z');await T.f.tick();assert.equal(T.seen.length,k,'3回読めなければ諦める');
 });
-test('自動取得：おすすめ（荒れの購入候補）になったら通知。1日の上限を守る',async()=>{
+test('自動取得：通知は、買い目が決まったときの1回だけ。1日の上限を守る',async()=>{
   const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?CARD:404);
   S.f.set({enabled:true,dailyMax:50,leadFirst:30});S.f._state().count={day:'2026-12-10',n:48};await S.f.tick();
   S.at('2026-12-10T11:23:00Z');await S.f.tick();
@@ -76,7 +76,10 @@ test('自動取得：おすすめ（荒れの購入候補）になったら通�
   const U=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('/racedetail/')?CARD:404);
   U.f.set({enabled:true,leadFirst:30});await U.f.tick();U.at('2026-12-10T11:23:00Z');await U.f.tick();
   const view=U.sys.view(U.sys.races.get('2026-12-10|豊橋|1'));
-  assert.equal(U.notes.length,!view.outOfScope&&view.tickets.length?1:0,'荒れの購入候補のときだけ通知');
+  assert.equal(U.notes.length,0,'1時間前の予想では知らせない（6.38.0）');
+  // 買い目があるときの通知：どの区分でも確かめられるように、最後の決め直しの答えに買い目を持たせる
+  const keep=U.sys.autoRace.bind(U.sys);U.sys.autoRace=async(...a)=>{const o=await keep(...a);if(o.race)o.race={...o.race,outOfScope:false,tickets:[{k:'1-2-3'},{k:'2-4-7'}]};return o};
+  U.at('2026-12-10T11:47:30Z');for(let i=0;i<3;i++)await U.f.tick();assert.equal(U.notes.length,1);assert.match(U.notes[0],/^いま買えます：豊橋1R 締切20:52・2点200円　1-2-3　2-4-7$/);
 });
 test('自動取得：設定は決まった範囲の中だけ（間隔2秒以上・1日3000回まで）',async()=>{
   const S=setup(()=>404);

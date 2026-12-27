@@ -3,7 +3,7 @@
 import {el,add,pct,yen,signed,num,hm,md,jstDay,oneIn,fold,section,panel,table,tally,facts} from './parts.mjs';
 import {zu,lap,bars,columns,range,dots,strip,flow,chips,legend} from './charts.mjs';
 import {closeAt} from './race.mjs';
-import {yenBox,missBox,mostMiss} from './gaiin.mjs';
+import {yenBox,missBox,mostMiss,farBox} from './gaiin.mjs';
 
 const roi=x=>x.stake?pct(x.back/x.stake):'—';
 const per100=x=>x?.stake?100*x.back/x.stake:NaN; // 100円あたりの戻り（円）
@@ -29,6 +29,7 @@ export function seiseki(m,{S,render}){
   // なぜ減ったか（6.33.0）：100円の行き先と、外れの中身。結果の数字だけでなく、本当の原因を見せる
   const G=S.gaiin;
   if(G?.shape.n>=10){const p=panel(section(m,L.net<0?'なぜ減ったか':'お金の中身'));if(G.yen)p.append(add(el('div','pad16'),...yenBox(G.yen)));
+    if(G.yen&&G.top)fold(p,'s-far','どこまで伸ばせるか',{note:'約'+Math.round(G.top.best)+'円',lazy:b=>farBox(b,G)});
     fold(p,'s-miss','外れの中身',{open:!G.yen,note:'最多は'+mostMiss(G).text,lazy:b=>missBox(b,G,'s')})}
 
   money(m,S,render);

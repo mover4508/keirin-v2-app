@@ -69,8 +69,8 @@ export function measureModel(baseLoss,candLoss,ids=null){
 //  買い方の案：見込みの回収率（yard.mjs）。
 //   「どの組を買うか」だけの案は、ふだん買わない区分のレースにも同じ選び方（穴の組から）を当てはめて比べる。件数が約3倍になり、早く分かる（wide）。
 //   「どのレースを買うか」が変わる案は、実際に買う区分のレースだけで比べる
-const WHICH=['typeBasis','aimPow','aimGate','typeSpread','typeSpreadN','typeTan','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
-const widen=p=>{const own=p.buyBand?.荒れ||'荒れ';return {...p,buyTypes:['堅め','標準','荒れ'],buyBand:{堅め:own,標準:own,荒れ:own}}};
+const WHICH=['typeBasis','aimPow','aimFav','aimVote','aimGate','typeSpread','typeSpreadN','typeTan','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
+export const widen=p=>{const own=p.buyBand?.荒れ||'荒れ';return {...p,buyTypes:['堅め','標準','荒れ'],buyBand:{堅め:own,標準:own,荒れ:own}}};
 const versus=(sys,A,B,ids,wide)=>{const s=compareEV(sys.yard,A,B,ids);let same=true;for(const [id,x] of A)if(x.tk!==B.get(id)?.tk){same=false;break}return {...s,gain:s.cand-s.base,wide,same}};
 export function comparePolicies(sys,a,b,ids){
   const wide=!WHICH.some(k=>canonical(a[k]??null)!==canonical(b[k]??null));if(!wide)return versus(sys,sys.outcome(a),sys.outcome(b),ids,false);

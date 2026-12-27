@@ -111,9 +111,11 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .bank.urgent .i-big{color:var(--minus)}
 
 /* 買い目 */
-.phase{display:flex;align-items:center;gap:10px;margin:4px 0 12px;font-size:.9rem;line-height:1.5}
-.phase b{flex:none;padding:3px 10px;border-radius:6px;box-shadow:inset 0 0 0 1.5px var(--usu);color:var(--usu);font-size:.84rem;line-height:1.4}
-.phase.fixed b{background:var(--ki);box-shadow:none;color:#14233b}
+.phase{display:grid;gap:2px;margin:6px 0 12px;padding:14px 16px;border-radius:16px;background:var(--men);font-size:.92rem;line-height:1.55}
+.phase b{font-size:1.3rem;line-height:1.4}.phase span{color:var(--usu)}
+.phase.fixed{background:var(--ki);color:#14233b}.phase.fixed span{color:inherit}
+.ima{padding:1px 8px;border-radius:6px;background:var(--ki);color:#14233b;font-size:.74rem;font-weight:700;line-height:1.6}
+.rider.kari circle{fill:var(--s0);stroke:var(--usu)}
 .kumi{background:var(--men);border-radius:16px;overflow:hidden}
 .kumi li{display:flex;align-items:center;gap:clamp(6px,2.4vw,12px);padding:13px clamp(10px,3.6vw,16px)}
 .kumi li+li,.kumi .total{border-top:1px solid var(--keisen)}
@@ -162,7 +164,7 @@ h4{margin:22px 0 8px;font-size:.94rem}
 
 /* 中身 */
 .detail .kumi{margin:4px 0 14px;border-radius:12px;background:var(--ji)}
-.detail .phase{margin-top:0}
+.detail .phase{margin-top:0;border-radius:12px;background:var(--ji)}.detail .phase.fixed{background:var(--ki)}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;font-size:.9rem;line-height:1.6}
 .facts dt{color:var(--usu);max-width:8.5em}.facts dd{min-width:0;overflow-wrap:anywhere}
 .facts.stack{display:block}.facts.stack dt{max-width:none;margin-top:12px;font-weight:700;color:inherit}

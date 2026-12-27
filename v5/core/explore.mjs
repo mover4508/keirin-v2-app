@@ -18,7 +18,7 @@ export function policyOutcome(derived,pol,ids){
     // 結果の荒れ具合の見込みは、この案の変数で出し直す（6.23.0。前は、今の変数で出した値を使い回していた）
     const dmed=midDrift(pools,N.drift),cuts=d.lite?payCuts(pays,d.field,tq,N.pay):null,oP=d.lite?outlookOf({...d.lite,dmed,...(pol.noTan?{p3:null}:{})},cuts,pol,haba,d.votes):d.oP,v={h:d.h,fav:d.fav,are:oP?oP[2]:null,o:oP?oP[1]+2*oP[2]:null};
     // noTan（6.17.0）：3連単を使わない前の選び方なら、という見比べ
-    const L=d.lite?{...d.lite,cuts,ana:anaCut(pays,d.field,pol.anaQ,N.pay),big:anaCut(pays,d.field,pol.bigQ,N.pay),dmed,...(pol.noTan?{p3:null,oc:null,honest:1,qc:d.lite.qc0||d.lite.qc}:{})}:null,qb=L?pol.buyProb==='予想'||!L.qc?L.q:L.qc:null,drift=L?driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift):1;
+    const L=d.lite?{...d.lite,votes:d.votes,cuts,ana:anaCut(pays,d.field,pol.anaQ,N.pay),big:anaCut(pays,d.field,pol.bigQ,N.pay),dmed,...(pol.noTan?{p3:null,oc:null,honest:1,qc:d.lite.qc0||d.lite.qc}:{})}:null,qb=L?pol.buyProb==='予想'||!L.qc?L.q:L.qc:null,drift=L?driftFactor(pools,d.votes,pol.gamiQ??.05,N.drift):1;
     const aim=L&&tb==='穴の狙いやすさ'?aimOf(L,qb,pol,drift):null;if(aim!=null)v.aim=aim;
     const k=K&&v[K]!=null&&H[K].length>=N.hist?K:'h',type=aim!=null&&H.aim.length>=N.hist?aimClass(aim,v.are,H.aim,H.are,d.field,pol,N.hist).type:classify(v[k],H[k],d.field,k==='h'?SEED:null,tq,N.hist,win).type;
     let e0=d.sv?.[sb]??d.edge0??d.decision?.edge;

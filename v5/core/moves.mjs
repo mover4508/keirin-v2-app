@@ -14,7 +14,7 @@ const K_ENGINE={top3Floor10:[10],lineSize13:[13],solo14:[14],notNige14:[14],jiri
 const K_INT=new Set(['consTop36','selfBands']);
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 // 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
-export const widthOf=v=>v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
+export const widthOf=v=>v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:v==='aimFav'?.5:v==='aimVote'?.05:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
 export function modelMoves(cfg,W={}){
@@ -77,6 +77,7 @@ export function policyMoves(pol,W={}){
   swap('type','①区分の決め方','typeBasis',TYPE_BASES);
   if(p.typeBasis==='穴の狙いやすさ'){
    for(const [k,v] of [['+',sig(p.aimPow+w('aimPow'))],['-',sig(Math.max(0,p.aimPow-w('aimPow')))]])if(v!==p.aimPow)put('aimPow'+k,'①狙いやすさで、来る見込みを見る強さ '+p.aimPow+'→'+v,{aimPow:v});
+   for(const [key,label] of [['aimFav','①1番人気に票が集まったレースを避ける強さ'],['aimVote','①票が多く入ったレースを選ぶ強さ']])for(const [k,v] of [['+',sig(p[key]+w(key))],['-',sig(Math.max(0,p[key]-w(key)))]])if(v!==p[key])put(key+k,label+' '+p[key]+'→'+v,{[key]:v});
    for(const [k,v] of [['+',sig(Math.min(.8,p.aimGate+w('aimGate')))],['-',sig(Math.max(0,p.aimGate-w('aimGate')))]])if(v!==p.aimGate)put('aimGate'+k,'①荒れそうにないとして外すレースの割合 '+pt(p.aimGate)+'→'+pt(v),{aimGate:v})}
   edge('typeQ1','①「荒れ」と見る境目（それまでのレースと並べて、下から）',p.typeQ,1,a=>({typeQ:a})); // 荒れより手前の境目は、買うレースにも組にも関わらないので動かさない（6.23.0）
   {const f=w('typeSpread');for(const v of [sig(p.typeSpread*f),sig(p.typeSpread/f),0])if(v!==p.typeSpread)put('typeSpread.'+v,'①締切までにオッズが動く幅の、初めの値 '+p.typeSpread+'→'+(v||'0（動かないとみなす）'),{typeSpread:v})

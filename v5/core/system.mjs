@@ -17,16 +17,16 @@ import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults} from './policy.mj
 import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,binomUpper} from './stats.mjs';
 import {policyOutcome,wealthMax} from './explore.mjs';
-import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,KIND,LOOP_DEFAULTS} from './loop.mjs';
+import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,widen,KIND,LOOP_DEFAULTS} from './loop.mjs';
 import {brief,RANK_NAME} from './moves.mjs';
 import {Yard,checkYard} from './yard.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
 import {keirinRules,since} from './kimari.mjs';
-import {shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from './gaiin.mjs';
+import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from './gaiin.mjs';
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.37.0';
+export const VERSION='6.38.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -235,7 +235,11 @@ export class System{
         const zone=z=>mean[z]??=Y.zoneEV(id,k=>at.has(k)&&oc(at.get(k))>=L.ana&&big(k)===z);
         M.push({stake:x.stake,back:x.profit+x.stake,rate:Y.by.get(id).rate,tickets:T.map(k=>{const ev=Y.value(id,[k]).ev;return {ev,zone:zone(big(k))??ev}})})}}
     const late=all.sort((a,b)=>a[0]-b[0]).slice(-Math.max(C.min,Math.ceil(all.length*C.share))),shape=shapes(S),kind=kinds(late.map(([,id,L,y])=>({keys:L.keys,p:L.q,y,of:keirinKinds(this.races.get(id))})),KEIRIN);
-    const v={shape,kinds:kind,from:late.length,causes:causesOf(shape,kind,C.level),yen:M.length>=10?yen100(M):null};this._why={key,v};return v;
+    // どこまで伸ばせるか（6.38.0）：とくに払戻が高い大穴は、見込みのぶれが大きいので入れない
+    const W=this.outcome(widen(this.pol)),O=this.outcome(this.pol),R=[];for(const [id,x] of W){const L=D.get(id)?.lite;if(!L?.p3||!x.stake||!Y.has(id))continue;const e=Y.by.get(id),at=new Map(L.keys.map((k,i)=>[k,i]));
+      R.push({n:x.stake/100,buy:!!O.get(id)?.stake,now:Y.value(id,x.tk.split(' ')).ev,evs:e.keys.flatMap((k,i)=>{const j=at.get(k);if(j==null)return [];const pay=100*(L.oc?L.oc[j]:L.odds[j]*(L.dmed||1));return pay>=L.ana&&!(pay>=(L.big??Infinity))?[e.ev[i]]:[]})})}
+    const top=R.length>=30?ceiling(R):null;
+    const v={shape,kinds:kind,top,from:late.length,causes:causesOf(shape,kind,C.level),yen:M.length>=10?yen100(M):null};this._why={key,v};return v;
   }
   // 買い方の見比べ（6.24.0。帯の中の選び方の見比べ（6.17.0）と入れ替えた）：今の買い方と、6.23.0までの買い方（約14倍以上を、割安な順に2点）を、荒れのレース全部に当てはめて比べる。
   //  hit・back：実際の結果。exp・p：締切後のオッズから出した、運を除いた戻りと当たり（yard.mjs。ny レース）
@@ -708,6 +712,7 @@ export class System{
       status:!res?'結果待ち':paid(r)?(!tickets.length?(f?.outOfScope?'購入なし':'見送り'):hit?'的中':'不的中'):'対象外',reason:res?.reason||null,
       result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null}:null,stake:100*tickets.length,back,
       review:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[],fetched:!!r.fetched,lines:hasLines(r)?r.groups:null,tan:r.tan?{votes:r.tan.votes??null}:null,rank:f?.rank||null};
+    if(!res&&!tickets.length&&r.versions?.some(x=>x.frozen?.tickets?.length))v.dropped=true; // 決め直して、買わないことになった（6.38.0）
     const c=this.closeOf(r);if(c&&r.source==='v5')v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
     // 区分の見込みと当たり外れ：結果の荒れ具合（払戻を、それまでの記録で3等分した位置）と比べる
     const oP=f?.outlook||d?.oP;if(oP)v.outlook=oP.map(x=>Math.round(100*x));
@@ -943,7 +948,7 @@ export class System{
   screen(days=14){
     const S=this.summary(),list=[...new Set(S.races.map(v=>v.date))].sort().reverse(),keep=new Set(list.slice(0,days));
     // 6.23.0：画面に中身を出さないレース（買わなかったもの・荒れ以外で買ったもの）は、数えるのに要る分だけにする（送る量が1.4MB→0.6MB。スマホの電池のため）
-    const thin=v=>v.tickets.length&&inScope(v.type,this.pol)?v:{id:v.id,label:v.label,date:v.date,venue:v.venue,round:v.round,source:v.source,status:v.status,type:v.type,outOfScope:v.outOfScope,close:v.close,at:v.at,stake:v.stake,back:v.back,tickets:v.tickets.map(t=>({k:t.k}))};
+    const thin=v=>v.tickets.length&&inScope(v.type,this.pol)?v:{id:v.id,label:v.label,date:v.date,venue:v.venue,round:v.round,source:v.source,status:v.status,type:v.type,outOfScope:v.outOfScope,close:v.close,at:v.at,stake:v.stake,back:v.back,...(v.dropped?{dropped:true}:{}),tickets:v.tickets.map(t=>({k:t.k}))};
     return {...S,races:S.races.filter(v=>keep.has(v.date)||v.status==='結果待ち').map(thin),pending:S.pending.map(thin),recommend:undefined,olderDays:Math.max(0,list.length-days)};
   }
   // 学習のループの様子（画面用）：いましていること、確かめ中の案、調べた案（良い順）、記録

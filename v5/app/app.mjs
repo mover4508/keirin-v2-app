@@ -3,7 +3,7 @@
 import {connect,comeBack} from './backend.mjs';
 import {$,el,add,pct,yen,signed,hm,jstDay,md,ago,fold,section,panel,stats,button,toast,tally,setOpen,move} from './parts.mjs';
 import {bank} from './bank.mjs';
-import {nameOf,closeAt,stillOpen,phase,phaseLine,kumi,detail,raceRow} from './race.mjs';
+import {nameOf,closeAt,stillOpen,phase,phaseLine,maybe,dropped,kumi,detail,raceRow} from './race.mjs';
 import {seiseki} from './seiseki.mjs';
 import {touching} from './charts.mjs';
 import {gakushu} from './gakushu.mjs';
@@ -68,6 +68,8 @@ function alerts(m){
   if(F.off&&!F.off.all){const V=F.off.venues,w=V.filter(x=>x.whole),p=V.filter(x=>!x.whole);
     put([w.length?w.map(x=>x.name).join('・')+'は、今日は中止です':'',...p.map(x=>x.name+'は、'+x.n+'レースが中止です')].filter(Boolean).join('。')+'。')}
   if(gone(S).some(v=>v.tickets.length))put('中止になったレースの買い目は無効です。買った車券は返還されます。');
+  // 決め直して、買わないことになったレース（6.38.0）。締切まで知らせる
+  {const D=S.pending.filter(v=>dropped(v)&&stillOpen(v,t));if(D.length)put(D.map(nameOf).join('・')+'は、最新のオッズで決め直した結果、買わないことになりました。')}
   for(const x of F.trouble||[])put(x);
   if(H?.ng?.length&&!H.left)put('自動取得で抜けている項目があります：'+H.ng.join('・')+'。');
   if(sp&&t-Date.parse(sp.to)<6*3600e3)put(hm(sp.from)+'から'+hm(sp.to)+'まで、サーバーが止まっていました（'+sp.how+'）。この間は、予想と締切前の決め直しができていません。'+(S.server.watch&&!S.server.watch.on?'「設定」の「止められても、自動で起動し直すようにする」を済ませると、自動で戻ります。':''));
@@ -78,13 +80,13 @@ function alerts(m){
 const gone=S=>{const I=S.fetch?.off?.races||[];return I.length?S.pending.filter(v=>I.includes(v.id)):[]};
 const byClose=(a,b)=>(closeAt(a)??Infinity)-(closeAt(b)??Infinity)||a.round-b.round;
 function hero(m,v){
-  const s=section(m,v?'次に買うレース':'次の予想'),F=S.fetch;s.classList.add('hero');dial=null;
+  const p=v?phase(v,S,now()):null,s=section(m,v?(p.wait?'次の候補':'次に買うレース'):'次の予想'),F=S.fetch;s.classList.add('hero');dial=null;
   const from=F?.cfg?.leadFirst||60,mark=auto()?F.cfg.leadLast:null;
   if(v){
-    const d=bank({from,mark,cars:v.tickets[0].k.split('-').map(Number),label:nameOf(v)});s.append(d.node);
+    const d=bank({from,mark,cars:v.tickets[0].k.split('-').map(Number),plain:!!p.wait,label:nameOf(v)});s.append(d.node);
     if(v.close){d.sub(hm(v.close)+' 締切'+(v.closeBasis&&v.closeBasis!=='公式'?'（推定）':''));dial={d,close:closeAt(v)};tick()}
     else{d.move(from);d.big([el('b','long','締切 不明')]);d.sub('レースのページで確かめてください')}
-    s.append(phaseLine(phase(v,S,now())),kumi(v),el('p','note','選んだ3人が、3着までに入れば当たりです。順番は関係ありません。'));
+    s.append(phaseLine(p));if(p.wait)maybe(s,v);else s.append(kumi(v),el('p','note','3連複で、上の組を100円ずつ買います。3人が3着までに入れば当たりです（順番は関係ありません）。'));
     fold(s,'hero|'+v.id,'このレースをくわしく見る',{cls:'plain',lazy:box=>box.append(detail(v,S,now(),{withKumi:false}))});
     return}
   const d=bank({from,mark:null});s.append(d.node);d.move(60);
@@ -97,7 +99,7 @@ function hero(m,v){
   if(N)say('次の予想は',hm(N.at),N.race+'から（残り'+N.left+'レース）');
   else if(F.today?.races)say('今日の予想は','終わりました','あすも自動で始まります');
   else say('今日のレースを','調べています','しばらくお待ちください');
-  s.append(el('p','note center','「荒れ」そうなレースが見つかると、ここに買い目が出ます。'));
+  s.append(el('p','note center','「荒れ」そうなレースが見つかると、ここに出ます。'));
 }
 // 残り時間を1秒ごとに進める。締切になったら、次のレースに切り替える
 function tick(){
@@ -121,7 +123,7 @@ function yoso(m){
   if(last?.kind==='予想')for(const it of last.items)if(it.state==='予想'||it.state==='更新'){const s=section(m,'いま予想したレース');add(panel(s,'pad'),el('h3',null,nameOf(it.race)),detail(it.race,S,now(),{open:true}))}
   const t=now(),off=new Set(gone(S).map(v=>v.id)),buys=S.pending.filter(v=>v.tickets.length&&!off.has(v.id)).sort(byClose),up=buys.filter(v=>stillOpen(v,t)),wait=buys.filter(v=>!stillOpen(v,t));
   hero(m,up[0]);
-  if(up.length>1){const p=panel(section(m,'そのあとに買うレース',{aside:(up.length-1)+'レース'}));for(const v of up.slice(1))raceRow(p,v,S,t)}
+  if(up.length>1){const p=panel(section(m,'このあとの候補',{aside:(up.length-1)+'レース'}));for(const v of up.slice(1))raceRow(p,v,S,t)}
   today(m);
   if(wait.length){const p=panel(section(m,'結果待ち',{aside:wait.length+'レース'}));for(const v of wait)raceRow(p,v,S,t)}
   if(!auto()&&S.drafts.length){const s=section(m,'受け取り途中');for(const d of S.drafts)s.append(el('p','msg'+(d.error?' due':''),d.id.replace(/\|/g,' ')+'：'+(d.error?'読み取れませんでした（'+d.error+'）':(d.has.join('・')||'なし')+'を受け取り済み。残りの表を貼ってください。')))}

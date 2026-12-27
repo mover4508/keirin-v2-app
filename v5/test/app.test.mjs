@@ -49,7 +49,7 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
   S.learning.loop={rounds:1234,tests:3,status:['予想の案を1つずつ調べています。169通りのうち42通りが済みました'],counts:{'⑥メタループ':3},log:[{category:'②増やすべきもの',kind:'買い方',text:'試験の記録'}],trials:[{kind:'policy',change:'1レースの点数の上限 2点→1点',progress:12,need:86,screen:{n:124,gain:.06,z:2.9,base:.91,cand:.97}},{kind:'model',change:'試験の案',progress:0,need:300,wait:true,screen:{n:400,gain:.004,z:1.4}}],
     board:{policy:{step:'済み',n:60,total:59,done:59,inert:39,result:'確かめに回した',top:[{change:'1レースの点数の上限 2点→1点',z:2.9,gain:.06,base:.91,cand:.97}]},buy:{step:'済み',n:60,total:18,done:18,inert:2,result:'差が小さい',top:[{change:'3連単のオッズを半分信じる票数 10,000→3,333',z:.8,gain:.004,base:.91,cand:.914}]},model:{step:'調べる',n:400,total:169,done:42,inert:3,result:null,top:[{change:'試験の案',z:-.4,gain:-.001,base:null,cand:null}]}}};
   S.yardCheck={n:60,hits:2,expected:1.6,stake:12000,ev:10900,back:9000,low:.7,high:.5,few:false,races:130};S.anaCompare={races:60,rows:[{name:'穴',pts:90,hit:4,stake:9000,back:6900,exp:{pts:80,ev:6000}},{name:'大穴',pts:30,hit:0,stake:3000,back:0,exp:{pts:25,ev:1800}}]};
-  const why=causes=>({shape:{n:178,rows:[{name:'当たり',n:27,exp:24.2,p:.6},{name:'荒れなかった',n:60,exp:61.4,p:.7},{name:'一人違い',n:64,exp:59.6,p:.9},{name:'二人以上違い',n:27,exp:32.8,p:.3}]},kinds:[{name:'単騎',cars:191,n:58,exp:48.2,p:.07,few:false},{name:'番手',cars:9,n:3,exp:2,p:1,few:true}],from:302,causes,
+  const why=causes=>({shape:{n:178,rows:[{name:'当たり',n:27,exp:24.2,p:.6},{name:'荒れなかった',n:60,exp:61.4,p:.7},{name:'一人違い',n:64,exp:59.6,p:.9},{name:'二人以上違い',n:27,exp:32.8,p:.3}]},top:causes.length?{races:195,buys:59,now:99.2,best:104.4}:{races:195,buys:59,now:85.2,best:97.2},kinds:[{name:'単騎',cars:191,n:58,exp:48.2,p:.07,few:false},{name:'番手',cars:9,n:3,exp:2,p:1,few:true}],from:302,causes,
     yen:{races:74,back:67.6,hope:77.5,rows:[{name:'車券の手数料',yen:-25.4},{name:'穴の割高さ',yen:-3.6},{name:'組の選び方',yen:6.4},{name:'運',yen:-9.8}]}});
   S.stats.recStar[2]={s:3,n:60,hit:3,stake:12000,back:6900};S.kubun={...S.kubun,n:300,M:[[60,30,20],[30,40,20],[16,41,43]],live:{n:100,ok:43}};
   // 前の版で買った、荒れ以外のレース（買い目つき）が残っていても、画面に出さない
@@ -68,13 +68,15 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
     try{assert.equal(a.status.textContent,enabled?'自動で動いています':'自動取得は切れています');
       const T=allTabs(a);for(const t of TABS){clean(T[t].text);assert.ok(T[t].folds>=1,t+'の折りたたみ');assert.doesNotMatch(T[t].text,/堅め|標準|中穴|本命/,t+'：穴・大穴専用なので、ほかの分け方の話は出さない（6.23.0）')}
       assert.match(T.kekka.text,/前の版で買った、荒れ以外の\d+レースは、ここには出していません。収支（成績）には入っています。/);assert.match(T.yoso.text,/\d+レースを調べて、荒れそうなのは/);assert.match(T.yoso.text,/荒れ人気のない選手が来て/);
-      assert.match(T.yoso.text,/次に買うレース/);assert.ok(T.yoso.text.includes(last.venue+' '+last.round+'R'));assert.match(T.yoso.text,/点で\d+円/);assert.match(T.yoso.text,/約\d+回に1回/);
+      assert.match(T.yoso.text,enabled?/次の候補/:/次に買うレース/);assert.ok(T.yoso.text.includes(last.venue+' '+last.round+'R'));assert.match(T.yoso.text,/点で\d+円/);assert.match(T.yoso.text,/約\d+回に1回/);
       assert.match(T.yoso.text,/新しい版（Ver\.9\.9\.9）/);
-      if(enabled){assert.match(T.yoso.text,/試験の失敗。19:32に、自動で取り直します。/);assert.doesNotMatch(T.yoso.text,/取り直せた失敗/);assert.match(T.yoso.text,/に、最新のオッズで買い目を決め直します/);assert.match(T.yoso.text,/サーバーが止まっていました/)}
+      if(enabled){assert.match(T.yoso.text,/試験の失敗。19:32に、自動で取り直します。/);assert.doesNotMatch(T.yoso.text,/取り直せた失敗/);assert.match(T.yoso.text,/まだ買わない\d+:\d+に、買い目が決まります。いまの候補を見る変わることが多い/);assert.match(T.yoso.text,/サーバーが止まっていました/)}
       assert.match(T.yoso.text,/割安 21％/);assert.match(T.yoso.text,/約2,180円/);assert.match(T.yoso.text,/いま24\.5倍/);assert.match(T.gakushu.text,/締切のオッズの見込み/);assert.match(T.gakushu.text,/締切まで残るのは約80％とみています/);assert.match(T.gakushu.text,/買った組の見込みは、買う時79円、締切後に計算し直すと76円/);assert.match(T.gakushu.text,/見込みの案/);assert.match(T.gakushu.text,/来た組をより高く見ていたのは3連単です/);assert.match(T.gakushu.text,/予想の点数.*いまの予想88点オッズまで、あと12点/);assert.match(T.gakushu.text,/はじめの100レースは77点、そのあとは平均90点/);
       assert.match(T.seiseki.text,/100円あたり[\d,]+円戻っています/);assert.match(T.seiseki.text,/お金の流れ.*はじめから[\d,]+円(減りました|増えました)/);assert.match(T.seiseki.text,/元を取れた日は、\d+日のうち\d+日/);assert.match(T.seiseki.text,/お金の流れ.*です。12\/12今日(−|0円|\+)/,'お金の流れの目盛りは、暦の日');assert.match(T.seiseki.text,/穴と大穴運を除いた見込みは、穴75円・大穴72円/);assert.match(T.seiseki.text,/穴90点で当たり477円.*大穴30点で当たり00円/);assert.match(T.gakushu.text,/「荒れ」と見たレースは、10回に4\.3回、本当に荒れました/);assert.match(T.gakushu.text,/予想の重みは0から始め/);assert.match(T.seiseki.text,/今と前の買い方/);
       // 今と前の買い方の見比べ（6.24.0）。今の方が悪ければ、悪いと書く
       if(enabled){assert.match(T.seiseki.text,/当たりは、前の買い方の7回から27回に/);assert.match(T.seiseki.text,/いちばん長い外れ16レース55レース/);assert.match(T.seiseki.text,/実際に買った成績ではなく/)}else assert.match(T.seiseki.text,/当たりは、前の買い方の7回より少ない5回です/);
+      // どこまで伸ばせるか（6.38.0）：届かないときは、届かないと書く
+      assert.match(T.seiseki.text,enabled?/どこまで伸ばせるか約97円.*いちばんうまく選べても、約97円.*買い方を直すだけでは、100円は超えられません。/:/いちばんうまく選べれば、約104円.*実際にはここまで届きません。/);
       // なぜ減ったか・外れの中身・観察→分析→計画→実行（6.33.0）
       assert.match(T.seiseki.text,/(なぜ減ったか|お金の中身)いちばん減らしているのは「車券の手数料」の25円/);assert.match(T.seiseki.text,/組の選び方で\+29円が要ります。いまは\+6円です/);assert.match(T.seiseki.text,/最多は「一人違い」/);assert.match(T.seiseki.text,/外れの中身一人違い 3回、荒れなかった 1回/);assert.match(T.seiseki.text,/単騎48人58人/);assert.doesNotMatch(T.seiseki.text,/番手2人3人/,'数が少ない種類は出さない');
       assert.match(T.seiseki.text,enabled?/どれも見込みの範囲内です。/:/「単騎」の選手を、低く見すぎています。学習のループが、これに近い案から先に試します。/);assert.match(T.gakushu.text,/観察 → 分析 → 計画 → 実行。.*観察荒れの178レースで、当たり27回・外れ151回。いちばん多い外れは「一人違い」の64回です。/);assert.match(T.gakushu.text,/100円の行き先は、車券の手数料−25円、穴の割高さ−4円、組の選び方\+6円、運−10円。/);
@@ -96,6 +98,11 @@ test('画面：記録があるとき（結果待ち・的中・外れ）と、�
     const a=await open({mode:'server',summary:sum});try{a.go('yoso');return a.main.textContent}finally{a.close()}};
   const one=await show({all:false,n:3,venues:[{name:last.venue,n:2,whole:true},{name:'試験場',n:1,whole:false}],races:[last.id]});
   assert.match(one,new RegExp(last.venue+'は、今日は中止です。試験場は、1レースが中止です。'));assert.match(one,/中止になったレースの買い目は無効です/);assert.doesNotMatch(one,/このレースをくわしく見る/);
+  // 決まったら「いま買えます」。買わないことになったレースは、そう知らせる（6.38.0）
+  const go=async(done,gone)=>{const sum={...structuredClone(S),...base,fetch:{...F(true),done,trouble:[]}};for(const v of [...sum.pending,...sum.races])if(v.id===last.id)Object.assign(v,structuredClone(wait),{close:last.close,closeBasis:'公式',before:30},gone?{tickets:[],outOfScope:true,dropped:true}:{});
+    const a=await open({mode:'server',summary:sum});try{a.go('yoso');return a.main.textContent}finally{a.close()}};
+  const yes=await go([last.id]);assert.match(yes,/次に買うレース/);assert.match(yes,/いま買えます\d+:\d+の締切までに買います。/);assert.match(yes,/3連複で、上の組を100円ずつ買います。/);assert.doesNotMatch(yes,/まだ買わない\d/);
+  const no=await go([last.id],true);assert.match(no,new RegExp(last.venue+' '+last.round+'Rは、最新のオッズで決め直した結果、買わないことになりました。'));
   const all=await show({all:true,n:74,venues:Array.from({length:8},(_,i)=>({name:'場'+i,n:9,whole:true})),races:[last.id]});
   assert.match(all,/今日のレースはすべて中止8場・74レースとも開催なし/);assert.doesNotMatch(all,/このレースをくわしく見る/);
 });
@@ -113,7 +120,7 @@ test('画面：買い目を決める時刻を選べる（自動取得が入の�
   const b=await open({mode:'server',summary:sum(true,8)});try{assert.match(b.go('hozon'),/8分前5分前4分前3分前/)}finally{b.close()}
   const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;
   try{const {phase}=await import('../app/race.mjs'),now=Date.parse('2026-12-14T03:00:00Z'),v={id:'x',close:'2026-12-14T03:03:30Z',before:5},S=done=>({fetch:{cfg:{enabled:true,leadLast:3},done}});
-    assert.equal(phase(v,S([]),now).fixed,false);assert.match(phase(v,S([]),now).text,/12:00に、最新のオッズで買い目を決め直します/);assert.equal(phase(v,S(['x']),now).fixed,true)}
+    assert.equal(phase(v,S([]),now).wait,true);assert.equal(phase(v,S([]),now).title,'まだ買わない');assert.match(phase(v,S([]),now).text,/12:00に、買い目が決まります。/);assert.equal(phase({...v,before:3,fetched:true},S([]),now).fixed,undefined,'自動のレースは、最後の決め直しが済むまで決まりにしない');assert.match(phase({...v,close:'2026-12-14T03:00:40Z'},S([]),now).title,/決め直せませんでした/);assert.equal(phase(v,S(['x']),now).fixed,true);assert.equal(phase(v,{fetch:{...S([]).fetch,undone:['x']}},now).title,'決め直せませんでした')}
   finally{globalThis.document=keep}
 });
 test('画面：はじめて開いた時は使い方が開いていて、「読みました」で閉じる',async()=>{

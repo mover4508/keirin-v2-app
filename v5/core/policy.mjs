@@ -50,6 +50,8 @@ export const policyDefaults=Object.freeze({
   //  3連単のオッズが無いレースでは、買う組の見込みを正しく出せないので「荒れの見込み」で決める
   typeBasis:'穴の狙いやすさ',
   aimPow:.1,
+  aimFav:0,        // 6.38.0：1番人気の組に票が集まっているレースを、どれだけ避けるか（0＝見ない）
+  aimVote:0,       // 6.38.0：票が多く入っているレースを、どれだけ選びやすくするか（0＝見ない）。どちらもループが動かす
   aimGate:.2,
   // 6.23.0 荒れの見込みに、オッズが締切までに動く幅を入れる。前は、境目（払戻の3等分）のすぐ上の組もすぐ下の組も「必ずその荒れ具合になる」と言い切っていて、
   //  人気の組のオッズが境目をほんの少し上回っただけで「堅い結果になる見込み0％」になっていた（12/22 小松島8R：0％と言って、堅い結果）。
@@ -190,11 +192,16 @@ export function bandOf(type,cum,bands){
   const [b1,b2]=bands;
   return type==='堅め'?cum<b1:type==='標準'?cum>=b1&&cum<b2:cum>=b2;
 }
+// 票の散らばりと厚み（6.38.0）：1番人気の組に票が集まっていないほど、票が多く入っているほど、穴の見込みを読み違えにくい。点数に掛ける
+export function spreadOf(L,pol){
+  const f=pol.aimFav??policyDefaults.aimFav,g=pol.aimVote??policyDefaults.aimVote;let top=0;for(const x of L.pm)if(x>top)top=x;
+  return Math.max(1-top,.05)**f*(L.votes>0?(L.votes/1e4)**g:1);
+}
 // 穴の狙いやすさ（6.36.0）：荒れの帯で実際に選ぶ組から出す。3連単が無ければ null
 export function aimOf(L,q,pol,drift=1){
   if(!L.p3)return null;const T=decide(L,q,'荒れ',pol,drift).tickets;if(!T.length)return null;let ev=0,p=0;
   for(const t of T){const i=L.keys.indexOf(t.k);ev+=q[i]*(L.oc?L.oc[i]*(L.honest||1):L.odds[i]*(L.dmed||1));p+=q[i]}
-  return ev/T.length*Math.max(p,1e-6)**(pol.aimPow??policyDefaults.aimPow);
+  return ev/T.length*Math.max(p,1e-6)**(pol.aimPow??policyDefaults.aimPow)*spreadOf(L,pol);
 }
 // 狙いやすさでの区分：荒れの見込み are が、それまでのレースの下から aimGate に入るときは、荒れと見ない
 export function aimClass(aim,are,histAim,histAre,field,pol,min){
