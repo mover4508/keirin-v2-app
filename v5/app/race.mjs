@@ -53,7 +53,7 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
     ['見立て',v.type==='荒れ'?add(el('span'),kubun('荒れ'),are):v.outOfScope?'荒れそうにない'+are:null],
     ['並び',v.source!=='v5'?null:v.lines?lineup(v.lines):v.status==='結果待ち'?'まだ発表されていません':null],
     ['結果',v.resultAna&&v.type==='荒れ'?(v.resultAna==='荒れず'?'荒れませんでした（見立てと違う）':v.resultAna==='荒れる手前の穴'?'穴の組でしたが、荒れるほどではありませんでした':'荒れました：'+v.resultAna+'（見立てどおり）'):null],
-    ['選び方',v.tickets.length&&v.rank?(v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':'穴の組の中で、来やすい順'+(v.add?'。2点目からは、来る見込みが約'+Math.round(1/v.add)+'回に1回より高い組だけ':'')+(v.add&&v.tickets.some(t=>t.kind==='大穴')?'。見込みの良い大穴も1点':'')):null],
+    ['選び方',v.tickets.length&&v.rank?(v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':(v.rank==='両方'?'穴の組の中で、来やすくて、払戻も割安な順':'穴の組の中で、来やすい順')+(v.add?'。2点目からは、来る見込みが約'+Math.round(1/v.add)+'回に1回より高い組だけ':'')+(v.add&&v.tickets.some(t=>t.kind==='大穴')?'。見込みの良い大穴も1点':'')):null],
     ['天気',v.weather?.sky?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+'（予報）':null],
     ['欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
     ['オッズ',v.source==='v5'&&v.before!=null?(v.before>=0?'締切の'+v.before+'分前の値':'締切のあとの値（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):null]]));
@@ -69,7 +69,7 @@ function moreOf(box,v){
   const more=[],r=x=>yen(Math.round(x)),p=x=>Math.round(100*x)+'％',A=v.anaFrom;
   if(v.source==='v5'&&v.type==='荒れ'){
     if(v.by==='荒れの見込み'&&v.byValue!=null&&v.bounds)more.push('荒れる見込みは'+p(v.byValue)+'。同じ車立てのこれまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。');
-    if(A&&v.tickets.length&&v.tickets.every(t=>t.kind))more.push('買う組は、払戻の見込みが'+r(A[0])+'以上の組（穴'+(A[1]?'。'+r(A[1])+'以上は大穴':'')+'）から、'+(v.rank==='割安'?'来やすさ（3連単のオッズ・'+(v.tan?.votes?.toLocaleString('ja-JP')||'—')+'票から）と、締切のオッズの見込みを掛けて、高い順':'来やすい順')+'に選びました。')}
+    if(A&&v.tickets.length&&v.tickets.every(t=>t.kind))more.push('買う組は、払戻の見込みが'+r(A[0])+'以上の組（穴'+(A[1]?'。'+r(A[1])+'以上は大穴':'')+'）から、'+(v.rank==='割安'?'来やすさ（3連単のオッズ・'+(v.tan?.votes?.toLocaleString('ja-JP')||'—')+'票から）と、締切のオッズの見込みを掛けて、高い順':v.rank==='両方'?'来やすさと、払戻の割安さの両方を見た順':'来やすい順')+'に選びました。')}
   if(v.source==='v5'&&v.type==='荒れ'&&v.rel?.n)more.push('「荒れ」と見たこれまでの'+v.rel.n+'レースのうち、本当に荒れたのは'+p(v.rel.share[2])+'。払戻のまん中は'+yen(v.rel.payMed)+'。');
   if(v.resultClass&&v.cuts&&v.type==='荒れ')more.push('払戻が'+r(v.cuts[1])+'以上なら、荒れたと数えます。');
   if(v.ev!=null&&v.source==='v5'&&v.tickets.length)more.push('見込みは100円あたり'+Math.round(100*v.ev)+'円（締切までのオッズの動きを見込んだ値）。1つ以上当たる確率 '+pct(v.pAny)+'。自信度 ★'+(v.stars||0)+'（5がいちばん当たりやすい）。');

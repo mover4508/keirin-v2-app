@@ -22,6 +22,10 @@ export const policyDefaults=Object.freeze({
   //  根拠：同じ3人の組なのに、2つの賭式の確率は組ごとに15〜24%ずれる（実物の4レース）。穴の組の見込みの回収率は平均67%で、割安な2点に絞ると約91%。買う帯（区分通り）は変えない
   // 6.24.0で「割安」→「予想」（買うための確率の高い順＝来やすい順）。利用者の指示（2026-12-23「買ったレースを的中するようにしなさい」「買い目の決め方など、今までのデータを活かして」）
   rankBasis:'予想',
+  // 割安さを見る割合（6.35.0）：「予想」の順に、払戻の見込みを混ぜる。並べる点数＝来やすさ×払戻の見込みの valueMix 乗。0＝来やすさだけ（6.24.0〜6.34.1）、1＝100円あたりの見込みだけ（割安と同じ）
+  //  根拠（12/27までの記録、締切後のオッズから出す見込み。運を除いた値）：荒れのレース44で 0：78.8円・当たり13.2％ → .7（点数の条件4.5％と合わせて）：80.9円（+2.1±.8）・当たり13.2％。
+  //  荒れ以外にも当てはめた159レースで 77.0円・10.6％ → 78.1円（+1.2±.5）・10.9％。割合を上げるほど回収率は上がるが、.8からは当たりが減るので .7 から始める。学習のループが直す
+  valueMix:.7,
   // 穴とみなす境目（6.24.0）：荒れのレースで買う組の下の限り。過去の払戻（同じ車立て）を並べて、下から何割の所か。払戻の見込みがこの額以上の組だけを買う。
   //  前は区分の境目（typeQ の 2/3。いま約14倍）と同じだった。穴の組としては高すぎて、当たりが少なかった。0.55＝いま約10倍。
   //  区分（どのレースを荒れと見るか）と、荒れたかどうかの判定は、今までどおり typeQ で決める。学習のループが新しい結果で直す
@@ -32,7 +36,8 @@ export const policyDefaults=Object.freeze({
   //  6.24.0で来やすい順にしたら、大穴がほとんど選ばれなくなっていた。0＝分けない（6.24.0まで）。穴・大穴専用は利用者の運用なので、学習のループは動かさない
   bigMin:.6,
   // 2点目からの条件（6.25.0。利用者の指示「いつも2点予想はおかしい」）：来る見込みがこの割合以上の穴だけを足す。来やすい穴が多いレースは3点、少ないレースは1点になる。0＝いつも上限まで
-  addMin:.05,
+  //  6.35.0で5％→4.5％：割安さを混ぜると来る見込みが少し下がるので、当たりが減らないように少しゆるめた
+  addMin:.045,
   evMin:0,         // 2点目からの条件（6.18.0）：100円あたりの見込み（買うための確率×オッズ×締切までの下がり）がこの倍率以上の組だけを足す。0＝条件なし。1点目はいつも買う（見送りなし）。学習のループが動かす
   valueMax:10,     // 割安の順で選ぶときの、オッズの上の限り（帯の下の境目の何倍まで）。高すぎるオッズの組は、来やすさの見積もりが粗く、割安に見えやすいため
   // ①区分の決め方：「1番人気の配当」（いちばん低いオッズ×100円）・「混戦度」（市場の確率の散らばり）・「荒れ具合」（結果の荒れ具合の見込み）。学習のループが、区分と結果の一致で比べる。
@@ -192,7 +197,9 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   const value=pol.rankBasis==='割安'&&!!ctx.p3;
   // 払戻の見込み（円）：3連単があれば締切のオッズの見込み（closing.mjs）、無ければ今のオッズ×これまでの下がり方のまん中
   const payAt=i=>100*(ctx.oc?ctx.oc[i]:ctx.odds[i]*(ctx.dmed||1));
-  const by=value?q.map((p,i)=>p*payAt(i)/100*(ctx.honest||1)):pol.rankBasis==='市場'?ctx.pm:pol.rankBasis==='補正'?pc:pol.rankBasis==='期待値'?pc.map((p,i)=>p*ctx.odds[i]*(ctx.dmed||1)):q;
+  const by0=value?q.map((p,i)=>p*payAt(i)/100*(ctx.honest||1)):pol.rankBasis==='市場'?ctx.pm:pol.rankBasis==='補正'?pc:pol.rankBasis==='期待値'?pc.map((p,i)=>p*ctx.odds[i]*(ctx.dmed||1)):q;
+  // 割安さを見る割合（6.35.0）：並べる点数＝来やすさ×払戻の見込みの w 乗。0＝来やすさだけ、1＝100円あたりの見込みだけ
+  const mix=pol.rankBasis==='予想'&&ctx.p3?Math.max(0,+pol.valueMix||0):0,by=mix>0?by0.map((p,i)=>p*(payAt(i)/100)**mix):by0;
   let idx;
   // 6.13.0 帯で来やすい順：区分ごとに買う帯（buyBand）の配当（払戻の見込み＝オッズ×締切までの下がりが、結果の3等分のどこに入るか）の組を、帯の中の並べ方の順に点数の上限まで。
   // 帯に組が無いとき（境目がまだ無い・帯に当てはまる組が無い）は、人気順の確率の帯で選ぶ。取りガミ防止は同じ
@@ -214,7 +221,7 @@ export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
     for(let k=pick.length;k>=1;k--){const g=pick.filter(i=>ctx.odds[i]*drift>k);if(g.length>=k||k===1){pick=(g.length?g:pick).slice(0,k);break}}
     const P=pick.reduce((s,i)=>s+q[i],0),M=pick.reduce((s,i)=>s+ctx.pm[i],0);
     return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:ctx.pm[i]})),P,edge:M>0?P/M:0,skip:!pick.length,
-      expected:Math.round(pick.reduce((s,i)=>s+q[i]*payAt(i),0)),stake:100*pick.length,candidates:list.length,drift,band,mode:'帯で来やすい順',rank:value?'割安':'来やすい',add:t===2&&pol.addMin>0?pol.addMin:undefined};
+      expected:Math.round(pick.reduce((s,i)=>s+q[i]*payAt(i),0)),stake:100*pick.length,candidates:list.length,drift,band,mode:'帯で来やすい順',rank:value?'割安':mix>0?'両方':'来やすい',add:t===2&&pol.addMin>0?pol.addMin:undefined};
   }
   // 払戻の帯：払戻の見込み（オッズ×締切までの下がり）が、区分と同じ荒れ具合に入る組（組ごとに荒れ具合は1つなので、帯は重ならない）。
   // 区分と同じ荒れ具合の組が1つも無いとき（例：堅めなのに払戻の低い組が無い）だけ、人気順の確率の帯で選ぶ。
