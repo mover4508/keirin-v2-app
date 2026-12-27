@@ -12,7 +12,7 @@ import {autoRules} from '../core/kimari.mjs';
 import {PLACES,runKey} from './yomi.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashOf=e=>sha(JSON.stringify([e.seq,e.at,e.type,e.data,e.prev]));
-export const FORMAT='keirin-auto-1',GEN=6;
+export const FORMAT='keirin-auto-1',GEN=7;
 // 指紋がつながる所までを返す
 export function check(events){const ok=[];let prev='';for(const e of events||[]){if(!e||e.seq!==ok.length+1||e.prev!==prev||e.hash!==hashOf(e))break;ok.push(e);prev=e.hash}return ok}
 
@@ -105,7 +105,7 @@ export class Kiroku{
     const V=[...this.races.values()].map(r=>this.view(r)),done=V.filter(v=>v.result?.state==='確定'&&v.at),buys=done.filter(v=>v.picks.length&&!(v.hit&&!v.back)),sum=k=>buys.reduce((a,v)=>a+v[k],0);
     return {today:V.filter(v=>v.date===day).sort((a,b)=>a.close.localeCompare(b.close)),days:[...new Set(done.map(v=>v.date))].sort().reverse().slice(0,14).map(d=>{const L=buys.filter(v=>v.date===d);return {day:d,n:done.filter(v=>v.date===d).length,hit:L.filter(v=>v.hit).length,stake:L.reduce((a,v)=>a+v.stake,0),back:L.reduce((a,v)=>a+v.back,0)}}),
       total:{n:done.length,buys:buys.length,hit:buys.filter(v=>v.hit).length,stake:sum('stake'),back:sum('back'),top1:done.filter(v=>v.result.rank===1).length,top3:done.filter(v=>v.result.rank&&v.result.rank<=3).length,noPay:done.length-buys.length},
-      curve:buys.sort((a,b)=>a.close.localeCompare(b.close)).map(v=>({id:v.id,d:v.back-v.stake,hit:v.hit})),power:power(this.rows),gaiin:this.gaiin(),learned:this.brain.done.length,events:this.events.length,loop:{rounds:this.brain.rounds,changes:this.brain.changes,team:this.brain.team.length,time:this.brain.timeShare,top:this.brain.done.length?this.brain.top():[],buyRounds:this.kai.rounds,buyChanges:this.kai.changes},buy:this.kai.b,hashiri:[...this.runs.values()].reduce((a,m)=>a+m.size,0),riders:this.runs.size,gaps:this.gaps.get()};
+      curve:buys.sort((a,b)=>a.close.localeCompare(b.close)).map(v=>({id:v.id,d:v.back-v.stake,hit:v.hit})),power:power(this.rows),gaiin:this.gaiin(),marks:[...this.races.values()].filter(r=>r.lesson&&r.riders.some(x=>x.mk)).length,learned:this.brain.done.length,events:this.events.length,loop:{rounds:this.brain.rounds,changes:this.brain.changes,team:this.brain.team.length,time:this.brain.timeShare,top:this.brain.done.length?this.brain.top():[],buyRounds:this.kai.rounds,buyChanges:this.kai.changes},buy:this.kai.b,hashiri:[...this.runs.values()].reduce((a,m)=>a+m.size,0),riders:this.runs.size,gaps:this.gaps.get()};
   }
   export(extra={}){return {format:FORMAT,at:this.now(),events:this.events,...extra}}
   // 控えから戻す：指紋を確かめ、今の記録より長く、今の記録の続きになっているものだけ（空なら、どれでもよい）

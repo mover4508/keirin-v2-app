@@ -107,7 +107,7 @@ test('買い方のメタループ：回収率が上がる決め方へ変わる�
 });
 
 test('買い目：オッズを見ずに、自分の予想で14回に1回より来にくい組（穴）から、来やすい順に1〜3点。点数はレースで変わる（6.30.0）',()=>{
-  const n=new Set();for(let i=0;i<60;i++){const P=new Y.Brain().predict(Y.features(M.parseCard(cardR(make(500+i))))),p=Y.picks(P);n.add(p.length);assert.ok(p.length>=1&&p.length<=3);assert.ok(p.every(q=>q.p<=1/14+1e-5));assert.ok(p.slice(1).every(q=>q.p>=.05));assert.equal(p[0].k,P.find(x=>x.p<=1/14).k)}
+  const n=new Set();for(let i=0;i<60;i++){const P=new Y.Brain().predict(Y.features(M.parseCard(cardR(make(500+i))))),p=Y.picks(P);n.add(p.length);assert.ok(p.length>=1&&p.length<=3);assert.ok(p.every(q=>q.p<=1/14+1e-5));assert.ok(p.slice(1).every(q=>q.p>=Y.BUY.addMin));assert.equal(p[0].k,P.find(x=>x.p<=1/14).k)}
   assert.ok(n.size>=2,[...n].join());
   const P=[['1-2-3',.4],['1-2-4',.2],['1-2-5',.07],['1-2-6',.06],['6-7-8',.02]].map(([k,p])=>({k,p}));assert.deepEqual(Y.picks(P).map(x=>x.k),['1-2-5','1-2-6']);assert.deepEqual(Y.picks([P[0],P[1]]).map(x=>x.k),['1-2-4'],'見送らない。いちばん穴に近い組');assert.deepEqual(Y.picks([]),[]);
 });
@@ -198,4 +198,30 @@ test('版を直したら：前の版の休みと失敗の印を消して、す�
   const T=createToru({dir:d,K:new Kiroku(d,{now:S.now}),now:S.now,fetchImpl:S.f,sleep:async()=>{}});assert.equal(T.status().rest,null);assert.equal(T.status().races,0);assert.equal(T.status().count,32,'今日使った回数は引き継ぐ');
   await T.tick();assert.deepEqual(T.status().places.map(p=>p.name),['飯塚','川口']);
   T.set(false);const T2=createToru({dir:d,K:new Kiroku(d,{now:S.now}),now:S.now,fetchImpl:S.f,sleep:async()=>{}});assert.equal(T2.status().on,false,'切は残る');assert.equal(T2.status().places.length,2,'同じ版なら、やり直さない');
+});
+
+// ── 6.41.0
+// 印つきの出走表：mark(p)＝[晴れ用, 雨用] の番号（0＝◎・1＝○・2＝▲・3＝△・''＝なし）
+const cardM=(x,mark)=>{const j=structuredClone(cardR(x)),b=j.body;b.playerList.forEach((o,i)=>{const [g,w]=mark(x.R[i],i);o.sunnyExpectCode=g;o.rainExpectCode=w;o.bikeClass=i<6?1:2});
+  x.R.forEach((p,i)=>{const c=String(1000+p.n);b.latest5GoodTrackList[c].stateCode=String(2+i%3);b.latest5WetTrackList[c].stateCode=null;b.latest90List[c].advanceFinalCount=i});return j};
+test('出走表：記者の予想印・調子の印・車の級・通算の3連対率・優勝戦の回数を読む。印の無い走路の分は付けない（6.41.0）',()=>{
+  const x=make(5),C=M.parseCard(cardM(x,(p,i)=>[i<4?String(i):'',''])).riders;
+  assert.deepEqual(C.map(r=>r.mk),[4,3,2,1,0,0,0,0].map(v=>[v,null]),'◎＝4、○＝3、▲＝2、△＝1、印なし＝0');assert.deepEqual(C[1].sc,{良:3},'書かれていない走路の調子は付けない');assert.deepEqual(C.map(r=>r.cl),[1,1,1,1,1,1,2,2]);assert.equal(C[2].w3,38.3);assert.deepEqual(C.map(r=>r.fi),[0,1,2,3,4,5,6,7]);
+  const D=M.parseCard(cardR(x)).riders;assert.ok(D.every(r=>r.mk===undefined),'印が1つも無い出走表では、付けない');
+  // 走路によって、使う印が変わる：良は晴れ用、湿は雨用、斑は両方
+  const race=t=>({track:t,distance:3100,riders:[1,2,3,4].map(n=>({n,hande:0,trial:3.4,mk:[n===1?4:0,n===2?4:0]}))}),j=Y.BASE.indexOf('記者の予想印'),v=t=>Y.features(race(t)).X.map(r=>r[j]),top=a=>a.indexOf(Math.max(...a));
+  assert.equal(top(v('良')),0);assert.equal(top(v('湿')),1);const m=v('斑');assert.ok(Math.abs(m[0]-m[1])<1e-9&&m[0]>m[2]);assert.ok(Y.features({...race('良'),riders:race('良').riders.map(({mk,...r})=>r)}).X.every(r=>r[j]===0),'印が無ければ、何も足さない');
+});
+test('新しい材料：当たる印なら重みが育ち、でたらめな印なら育たない。記録に残り、戻しても同じ',t=>{
+  const run=good=>{const m=Y.fresh(),r=Y.rng(11),j=Y.BASE.indexOf('記者の予想印');for(let s=0;s<120;s++){const x=make(300+s),o=good?x.fin.map(p=>p.n):[...x.R].sort(()=>r()-.5).map(p=>p.n),race={track:'良',distance:3100,riders:x.R.map(p=>({n:p.n,hande:p.h,trial:p.trial,mk:[Math.max(0,4-o.indexOf(p.n)),null]}))};Y.learn(m,Y.features(race),x.fin)}return m.mu[j]};
+  const a=run(true),b=run(false);assert.ok(a>.6,'当たる印 '+a);assert.ok(Math.abs(b)<.25,'でたらめな印 '+b);
+  const K=new Kiroku(tmp(t)),x=make(9),C=M.parseCard(cardM(x,(p,i)=>[i<4?String(i):'','']));K.card({id:'2026-12-28|飯塚|1',place:'飯塚',no:1,date:'2026-12-28',close:'2026-12-28T05:00:00Z',basis:'締切',distance:3100,track:'良',riders:C.riders});assert.deepEqual(K.races.get('2026-12-28|飯塚|1').riders[0].mk,[4,null]);
+  const L=new Kiroku(tmp(t));L.import(JSON.parse(JSON.stringify(K.export())));assert.deepEqual(L.races.get('2026-12-28|飯塚|1').riders,K.races.get('2026-12-28|飯塚|1').riders);
+});
+test('買い方のループ：同じような決め方を何度試しても、基準は上がり続けない。少ない試しでは甘くしない（6.41.0）',()=>{
+  const r=Y.rng(4),rows=Array.from({length:60},(_,i)=>{const p=trios(8).map(()=>Math.exp(2.5*r())),z=p.reduce((a,b)=>a+b,0),P=trios(8).map((k,j)=>({k:k.join('-'),p:p[j]/z})).sort((a,b)=>b.p-a.p);let u=r(),c=0;while(c<P.length-1&&(u-=P[c].p)>0)c++;return {P,k:P[c].k,pay:Math.round(70/P[c].p)}});
+  const need=n=>new Y.Kaikata(null,{rounds:n}).need(rows);assert.ok(need(5)<need(20));assert.equal(need(1e4),need(1e6),'中身のちがう試しの数で、数え止める');assert.ok(need(1e6)<3.4&&need(1e6)>1.6,String(need(1e6)));assert.ok(need(1e6)<Math.sqrt(2*Math.log(1e6)));
+  const n=Y.chigai(rows);assert.ok(n>=3&&n<=180,String(n));assert.equal(Y.chigai([]),1);assert.equal(Y.chigai(rows),n,'同じ記録なら同じ答え');
+  // 点数は、来やすい穴の数で1〜3点に分かれる
+  assert.deepEqual([[.07,.05,.046],[.07,.05,.044],[.07,.04,.03]].map(a=>Y.picks(a.map((p,i)=>({k:'1-2-'+(3+i),p}))).length),[3,2,1]);
 });

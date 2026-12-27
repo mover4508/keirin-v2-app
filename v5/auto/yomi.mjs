@@ -76,7 +76,17 @@ function detail(b,r,code){
   const put=(k,v,a,c)=>{const n=numOf(v);if(between(n,a,c))r[k]=n};
   put('st',L90?.stAve,0,.9);put('aveTrial',L90?.goodTrackTraialAve??L90?.goodTrackTrialAve,2.9,4.9);put('aveRace',L90?.goodTrackRaceAve,2.9,4.9);put('best',L90?.goodTrackRaceBest,2.9,4.9);
   put('good2',L180?.goodTrackOdds?.rate2,0,100);put('wet2',L180?.wetTrackOdds?.rate2,0,100);put('win1',W?.rate1,0,100);
+  // 6.41.0：同じデータに載っていたのに、使っていなかった項目。取りに行く回数は増えない
+  //  mk＝記者の予想印［良走路用・湿走路用］（4＝◎、3＝○、2＝▲、1＝△、0＝印なし。その走路の印が、レースの中で1つも無ければ付けない）・sc＝走路ごとの調子の印・cl＝車の級・w3＝通算の3連対率・fi＝90日の間に優勝戦へ進んだ回数
+  const sc={良:'latest5GoodTrackList',湿:'latest5WetTrackList',斑:'latest5SpotsTrackList'},S=Object.fromEntries(Object.entries(sc).map(([t,k])=>[t,numOf(at(k)?.stateCode)]).filter(([,v])=>between(v,1,9)));if(Object.keys(S).length)r.sc=S;
+  put('w3',W?.rate3,0,100);put('fi',L90?.advanceFinalCount,0,60);
   return r;
+}
+// 記者の予想印（6.41.0）：0＝◎・1＝○・2＝▲・3＝△・空欄＝印なし（12/25の本物で、当日のほかの項目と見比べて確かめた）。印の無い走路の分は、付けない
+function marks(b,riders){
+  const L=Array.isArray(b?.playerList)?b.playerList:[],by=new Map(L.map(o=>[numOf(o?.carNo),o])),code=v=>/^[0-3]$/.test(String(v??''))?4-+v:0;
+  const has=k=>L.filter(o=>code(o?.[k])>0).length>=2,g=has('sunnyExpectCode'),w=has('rainExpectCode');if(!g&&!w)return;
+  for(const r of riders){const o=by.get(r.n);if(o)r.mk=[g?code(o.sunnyExpectCode):null,w?code(o.rainExpectCode):null]}
 }
 // 走路：0＝良、1＝湿、5＝斑（まだら）、ほかは不明。文字でも読む
 const trackOf=json=>{for(const {path,node} of walk(json)){const k=String(path.at(-1)??'');if(node&&typeof node==='object')continue;const s=String(node??'').trim();if(/^(良|湿|斑|風|オイル)(走路)?$/.test(s))return s.replace('走路','')==='良'?'良':/湿/.test(s)?'湿':'斑';if(/((track|runway|road|soro|souro|course).{0,12}(cond|status|state|code)|situation.?code)/i.test(k)&&/^\d$/.test(s))return s==='0'?'良':s==='1'?'湿':'斑'}return null};
@@ -113,10 +123,11 @@ export function parseToday(json,day){
 }
 // 出走表：いちばん項目の多い「車番ごとの並び」。名前とハンデがそろっているもの
 export function parseCard(json){
-  const b=bodyOf(json),L=listsOf(b).map(x=>({...x,riders:x.list.map(o=>{const r=rider(o,x.car),code=o.playerCode??o.player_code;return code!=null&&str(code)?detail(b,r,code):r})})).filter(x=>x.riders.filter(r=>r.name).length>=x.riders.length*.7);
+  const b=bodyOf(json),L=listsOf(b).map(x=>({...x,riders:x.list.map(o=>{const r=rider(o,x.car),code=o.playerCode??o.player_code;const q=code!=null&&str(code)?detail(b,r,code):r,cl=numOf(o.bikeClass);if(between(cl,1,2))q.cl=cl;return q})})).filter(x=>x.riders.filter(r=>r.name).length>=x.riders.length*.7);
   if(!L.length)throw Error('出走表の選手の並びが見つかりません');
   const score=x=>x.riders.reduce((a,r)=>a+Object.keys(r.x).length+(r.hande!=null?20:0)+(r.trial!=null?20:0),0);L.sort((a,c)=>score(c)-score(a));
   const riders=L[0].riders.sort((a,c)=>a.n-c.n);
+  marks(b,riders);
   if(riders.filter(r=>!r.gone).length<3)throw Error('走る選手が3人いません');
   if(riders.every(r=>r.hande==null))throw Error('ハンデを読み取れません');
   const run=riders.filter(r=>!r.gone);
