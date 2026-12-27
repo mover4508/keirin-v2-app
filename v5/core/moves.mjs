@@ -14,7 +14,7 @@ const K_ENGINE={top3Floor10:[10],lineSize13:[13],solo14:[14],notNige14:[14],jiri
 const K_INT=new Set(['consTop36','selfBands']);
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 // 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
-export const widthOf=v=>/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
+export const widthOf=v=>v==='valueMix'?.15:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
 export function modelMoves(cfg,W={}){
@@ -88,6 +88,7 @@ export function policyMoves(pol,W={}){
   for(const t of RANKS)if(t!==p.rankBasis)put('rank.'+t,'穴の組の並べ方 「'+(RANK_NAME[p.rankBasis]||p.rankBasis)+'」→「'+(RANK_NAME[t]||t)+'」',{rankBasis:t});swap('pick','買い目の選び方','pickMode',PICK_MODES);swap('buyProb','買うための確率','buyProb',['組み合わせ','予想']);
   edge('anaQ','穴とみなす境目（過去の払戻を並べて、下から）',[p.anaQ,p.bigQ],0,a=>({anaQ:a[0]}));edge('bigQ','大穴とみなす境目（過去の払戻を並べて、下から）',[p.anaQ,p.bigQ],1,a=>({bigQ:a[1]}));
   if(p.ptsCap>1&&p.addMin>0){const f=w('addMin');for(const [d,v] of [['+',sig(p.addMin*f)],['-',sig(p.addMin/f)]])put('addMin'+d,'2点目からの条件（来る見込み） '+pt(p.addMin)+'以上→'+pt(v)+'以上',{addMin:v})}
+  if(p.rankBasis==='予想'){const d=w('valueMix');for(const [k,v] of [['+',sig(Math.min(1,p.valueMix+d))],['-',sig(Math.max(0,p.valueMix-d))]])if(v!==p.valueMix)put('valueMix'+k,'穴の組の並べ方で、割安さを見る割合 '+pt(p.valueMix)+'→'+pt(v),{valueMix:v})}
   {const f=w('valueMax');for(const v of [sig(p.valueMax*f),sig(p.valueMax/f)])if(v>1)put('valueMax.'+v,'割安の順で見るオッズの上の限り（帯の下の境目の何倍） '+p.valueMax+'→'+v,{valueMax:v})}
   {const f=w('gamiQ');for(const v of [sig(Math.min(.99,p.gamiQ*f)),sig(p.gamiQ/f)])if(v!==p.gamiQ)put('gamiQ.'+v,'取りガミ防止で見込むオッズの下がり幅（下から） '+pt(p.gamiQ)+'→'+pt(v),{gamiQ:v})}
   for(const v of [sig(p.tau*1.1),sig(p.tau/1.1)])put('tau.'+v,'買う基準（市場の何倍以上） '+p.tau+'→'+v,{tau:v});

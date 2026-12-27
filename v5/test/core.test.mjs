@@ -817,8 +817,12 @@ test('点数はレースごとに1〜3点・大穴も買う（6.25.0）：来る
   assert.deepEqual(k(go([.2,.08,.07,.06,.005,.003])),['1-2-4','1-2-5','1-3-4'],'来やすい穴が3つなら3点');
   assert.deepEqual(k(go([.2,.08,.07,.03,.005,.003])),['1-2-4','1-2-5'],'2つなら2点');assert.deepEqual(k(go([.2,.04,.03,.03,.005,.003])),['1-2-4'],'1つも無くても、1点は買う（見送りなし）');
   assert.deepEqual(k(go([.2,.08,.07,.06,.013,.003])),['1-2-4','1-2-5','1-3-5'],'見込み65円の大穴があれば、3点のうち1点にする');assert.deepEqual(k(go([.2,.04,.03,.03,.013,.003])),['1-2-4','1-3-5']);
-  assert.deepEqual(k(go([.2,.08,.07,.06,.013,.003],{bigMin:0})),['1-2-4','1-2-5','1-3-4']);assert.equal(go([.2,.08,.07,.06,.013,.003]).add,.05);
+  assert.deepEqual(k(go([.2,.08,.07,.06,.013,.003],{bigMin:0})),['1-2-4','1-2-5','1-3-4']);assert.equal(go([.2,.08,.07,.06,.013,.003]).add,.045);
   assert.deepEqual(k(decide({...base,ana:4000},Float64Array.from([.2,.08,.07,.06,.013,.003]),'荒れ',withPolicyDefaults({}),1,3)),['1-3-5'],'穴が無ければ、大穴を1点');
+  // 割安さを見る割合（6.35.0）：3連単があるときだけ、払戻の見込みを混ぜて並べる。0なら来やすい順、1なら100円あたりの見込みの順
+  {const B={...base,p3:Float64Array.from([.2,.08,.075,.07,.01,.01])},q=Float64Array.from([.2,.08,.075,.07,.005,.003]),g=ch=>decide(B,q,'荒れ',withPolicyDefaults({ptsCap:1,...ch}),1,3);
+   assert.deepEqual(k(g({valueMix:0})),['1-2-4']);assert.equal(g({valueMix:0}).rank,'来やすい');assert.deepEqual(k(g({valueMix:.2})),['1-2-4'],'差が大きければ、少し混ぜても変わらない');assert.deepEqual(k(g({})),['1-3-4'],'来る見込みが近ければ、払戻の高い方');assert.equal(g({}).rank,'両方');
+   assert.deepEqual(k(decide(base,q,'荒れ',withPolicyDefaults({ptsCap:1}),1,3)),['1-2-4'],'3連単が無ければ来やすい順');assert.equal(policyDefaults.valueMix,.7)}
   // 作り物の世界で：点数がばらける。大穴も入る。並行記録や学習の再現（policyOutcome）も同じ答え
   const s=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2027-01-01T00:00:00Z'});s.append('import',{from:'試験',races:world(200,{seed:23})});s.rebuild();
   const n=[0,0,0];let big=0;const o=s.outcome(s.pol);for(const [id,d] of s.brain.derived){if(!d.decision?.stake)continue;n[d.decision.tickets.length-1]++;assert.equal(o.get(id).tk,k(d.decision).join(' '));if(d.big)for(const t of d.decision.tickets){const i=d.lite.keys.indexOf(t.k);if(100*(d.lite.oc?d.lite.oc[i]:d.lite.odds[i]*(d.lite.dmed||1))>=d.big)big++}}

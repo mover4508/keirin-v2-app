@@ -65,7 +65,7 @@ export function seiseki(m,{S,render}){
       bars(S.buyCompare.rows.map((x,i)=>({name:x.name,sub:'100円あたり'+Math.round(per100(x))+'円',value:x.hit,now:!i})),{format:v=>num(v)+'回'}),
       {how:'これまでの荒れのレース（'+num(S.buyCompare.races)+'レース）を、それぞれの買い方で買っていたら、何回当たったか。'}),
       table(['','今','前'],[['当たり',N.hit+'／'+N.n,O.hit+'／'+O.n],['使ったお金',yen(N.stake),yen(O.stake)],['戻ったお金',yen(N.back),yen(O.back)],['いちばん長い外れ',N.miss+'レース',O.miss+'レース'],...(N.ny>=10?[['運を除いた当たり',pct(N.p/N.ny),pct(O.p/O.ny)],['運を除いた回収率',pct(N.exp/N.ys,0),pct(O.exp/O.ys,0)]]:[])],{num:[1,2]}),
-      el('p','note','今の買い方は、来やすい穴（いま約10倍以上）を1〜3点。見込みの良い大穴（約45倍以上）があれば、そのうち1点にします。前（6.23.0まで）は、約14倍以上から割安な順に2点でした。実際に買った成績ではなく、記録に当てはめた計算です。'))}});
+      el('p','note','今の買い方は、来やすくて払戻も割安な穴を1〜3点。前（6.34.1まで）は、来やすさだけで選んでいました。実際に買った成績ではなく、記録に当てはめた計算です。'))}});
   fold(more,'s-compare','今の方式で予想し直すと',{lazy:b=>compare(b,S)});
 }
 // 昨日の外れの形（競輪とオートの合計）
