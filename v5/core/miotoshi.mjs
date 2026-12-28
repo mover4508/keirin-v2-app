@@ -21,7 +21,7 @@ export function mioFeatures(race,combos,weather){
 const tiltBy=(F,lp,th)=>{let m=-Infinity,z=0;const v=Float64Array.from(F,(f,i)=>{let u=lp[i];for(let j=0;j<th.length;j++)u+=th[j]*f[j];if(u>m)m=u;return u});for(let i=0;i<v.length;i++){v[i]=Math.exp(v[i]-m);z+=v[i]}for(let i=0;i<v.length;i++)v[i]/=z;return v};
 const logs=p=>Float64Array.from(p,x=>Math.log(Math.max(x,1e-7)));
 export class Mio{
-  constructor(o={}){this.o={...MIO,...o};const DK=this.o.dim||MIO_NAMES.length;this.L=this.o.lams.map(lam=>({lam,mu:new Float64Array(DK),P:Array.from({length:DK},(_,i)=>{const r=new Float64Array(DK);r[i]=lam;return r})}));
+  constructor(o={}){this.o={...MIO,...o};const DK=this.o.dim||MIO_NAMES.length;this.L=this.o.lams.map(lam=>({lam,mu:Float64Array.from({length:DK},(_,i)=>this.o.mu0?.[i]||0),P:Array.from({length:DK},(_,i)=>{const r=new Float64Array(DK);r[i]=lam;return r})}));
     this.w=[1-this.o.start,...this.o.lams.map(()=>this.o.start/this.o.lams.length)];this.w0=[...this.w];this.n=0;this.gain=0}
   copy(){return Object.assign(Object.create(Mio.prototype),this,{w:[...this.w],L:this.L.map(x=>({...x,mu:x.mu.slice(),P:x.P.map(r=>r.slice())}))})}
   // 買う側の来やすさ p を、見落としの学びで直す

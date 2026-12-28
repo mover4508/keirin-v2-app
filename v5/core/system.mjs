@@ -27,7 +27,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.48.1';
+export const VERSION='6.49.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -219,6 +219,12 @@ export class System{
   }
   // 穴と大穴（6.23.0。利用者の指示「穴、大穴専用なので、堅め、標準の情報の表示は要らない」で、買う帯の見比べ（穴・中穴・本命）と入れ替えた）：
   //  今の買い方を、これまでの荒れのレースに当てはめて選んだ組を、穴と大穴に分けて見る（各レースより前の記録だけで選ぶ）。見込みは、締切後のオッズから出した、当たり外れの運を除いた値（yard.mjs）
+  // オッズとの勝負（6.49.0）：来た組を、予想とオッズ（締切後）のどちらが高く見ていたか。100レースごとの勝ち数。採点にだけ使い、予想や買い目には使わない
+  shobu(size=100){
+    const L=this.brain.loss.filter(x=>x.market!=null&&Number.isFinite(x.model)&&Number.isFinite(x.market)),W=[];if(L.length<20)return null;
+    for(let i=L.length;i>0&&W.length<8;i-=size){const a=L.slice(Math.max(0,i-size),i);if(W.length&&a.length<size/2)break;W.unshift({n:a.length,win:a.filter(x=>x.model<x.market).length,gap:a.reduce((p,x)=>p+x.market-x.model,0)/a.length,from:a[0].id.slice(0,10),to:a.at(-1).id.slice(0,10)})}
+    return {n:L.length,size,sets:W};
+  }
   anaCompare(){
     const key=this.gen+'|'+this.closed.length;if(this._ana?.key===key)return this._ana.v;
     const o=this.outcome(this.pol),D=this.brain.derived,Y=this.yard,row=name=>({name,pts:0,hit:0,stake:0,back:0,exp:{pts:0,ev:0}}),T={穴:row('穴'),大穴:row('大穴')},hope={n:0,p:0};let races=0;
@@ -1001,7 +1007,7 @@ export class System{
     for(const d of diag){const h=d.key&&P.hyp.find(x=>x.key===d.key);if(h)d.text='【'+h.v+'】'+d.text}
     // 貼り直しどき：締切まで1レース分の間隔を切ったのに、早い時刻のオッズのままの予想
     for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap&&!v.outOfScope&&!v.fetched}
-    return {version:VERSION,...(this.sport?{sport:this.sport}:{}),now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,anaCompare:this.anaCompare(),gaiin:this.gaiin(),kimari:this.kimari(),buyCompare:this.buyCompare(),reliab:this.reliab(),...(this.pol.noOdds?{tanCheck:null,flowCheck:null}:{tanCheck:this.tanCheck(),flowCheck:this.flowCheck()}),yardCheck:this.yardCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
+    return {version:VERSION,...(this.sport?{sport:this.sport}:{}),now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,shobu:this.shobu(),anaCompare:this.anaCompare(),gaiin:this.gaiin(),kimari:this.kimari(),buyCompare:this.buyCompare(),reliab:this.reliab(),...(this.pol.noOdds?{tanCheck:null,flowCheck:null}:{tanCheck:this.tanCheck(),flowCheck:this.flowCheck()}),yardCheck:this.yardCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,mio:{...this.brain.mio.summary(),with:[...this.races.values()].filter(r=>settled(r)&&r.riders?.some(x=>x.sz)).length},
