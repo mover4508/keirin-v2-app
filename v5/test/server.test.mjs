@@ -67,7 +67,7 @@ test('サーバー',async t=>{
   const s=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
   assert.ok(s.server.denied.count>=2,'断った回数を記録する');
   assert.equal(s.update.available,false,'新しい版を確かめられないときは、更新を出さない');
-  assert.equal(s.counts.events,1);assert.equal(s.server.loopRest,true,'結果が少ないうちは、学習のループは休む');assert.equal(s.backup.driveReady,true);
+  assert.equal(s.counts.events,2,'はじめの学びの印と、予想');assert.equal(s.server.loopRest,true,'結果が少ないうちは、学習のループは休む');assert.equal(s.backup.driveReady,true);
   assert.ok(got.length&&got.every(x=>/^keirin-v5_(zenbu-1|sabun)_c[0-9a-f]{8}\.json$/.test(x))&&got[0].includes('zenbu-1'),'ドライブの受け口に、まず全部の控えが届く（記録の目印つき）');
   assert.ok(fs.existsSync(path.join(home,'state.json')));
   assert.ok(fs.readdirSync(path.join(home,'backups')).some(f=>f.startsWith('keirin-v5_')));
@@ -141,16 +141,16 @@ test('サーバー：追記の控え（events.add.jsonl）から記録をつな�
   const r=await fetch(base+'/api/paste',{method:'POST',headers:{'Content-Type':'application/json','X-Keirin':token},body:JSON.stringify({text:p.card+'\n'+p.odds})});
   assert.equal(r.status,200);
   const st=JSON.parse(fs.readFileSync(path.join(home,'state.json'),'utf8'));
-  assert.equal(st.events.length,0,'記録全体はまだ書き直さない');
+  assert.deepEqual(st.events.map(e=>e.type),['tane'],'記録全体はまだ書き直さない（はじめの学びの印だけ）');
   assert.equal(fs.readFileSync(path.join(home,'events.add.jsonl'),'utf8').trim().split('\n').length,1,'足した出来事は追記の控えへ');
   s1.c.kill('SIGKILL');await new Promise(r=>s1.c.on('exit',r));
   // 途中で切れた行があっても、つながる所までは使う
-  fs.appendFileSync(path.join(home,'events.add.jsonl'),'{"seq":2,"pr');
+  fs.appendFileSync(path.join(home,'events.add.jsonl'),'{"seq":3,"pr');
   const s2=await start();t.after(()=>s2.c.kill('SIGKILL'));
   const sum=await (await fetch(base+'/api/summary',{headers:{'X-Keirin':token}})).json();
-  assert.equal(sum.counts.events,1,'強制終了の後も、追記の控えから記録をつなぐ');assert.equal(sum.integrity.ok,true);
+  assert.equal(sum.counts.events,2,'強制終了の後も、追記の控えから記録をつなぐ');assert.equal(sum.integrity.ok,true);
   assert.match(s2.out(),/追記の控えから1件/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'state.json'),'utf8')).events.length,1,'起動したら記録全体にまとめる');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'state.json'),'utf8')).events.length,2,'起動したら記録全体にまとめる');
   assert.equal(fs.readFileSync(path.join(home,'events.add.jsonl'),'utf8'),'');
 });
 // 6.12.3：サーバーが止まっていた間を記録する。終了の記録が無ければ「スマホに止められた可能性」、keirin stop・更新なら「止めた」

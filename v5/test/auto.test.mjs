@@ -131,12 +131,28 @@ test('自動取得：朝に開催を調べ、試走タイムが出てから予�
   assert.equal(V.length,6);assert.ok(V.every(r=>r.result?.kind==='normal'&&r.riders.every(q=>q.trial>0)),'全部、試走タイムを見て予想し、結果が入る');assert.ok(V.every(r=>r.versions.length===1&&r.versions[0].frozen&&r.frozen),'予想と決め直しの2回');
   assert.ok(V.every(r=>Date.parse(r.at)<Date.parse(r.close)&&Date.parse(r.close)-Date.parse(r.at)<=5*6e4),'最後の予想は締切の5分以内');assert.ok(V.every(r=>r.frozen.version===VERSION&&r.frozen.noOdds));
   assert.ok(S.seen.every(x=>!/odds/i.test(x.url)),'オッズを取りに行かない');assert.doesNotMatch(JSON.stringify(K.events),/odds|votes|オッズ/i,'オッズを記録しない');assert.ok(V.every(r=>!r.odds.length&&!r.tan));
-  assert.ok(waits.length>S.seen.length*.8&&Math.max(...waits)<=CFG.gap,'1回ごとに間をあける');assert.ok(S.seen.length<=6*9+8,'1レースおよそ9回まで（'+S.seen.length+'回）');assert.ok(S.seen.every(x=>x.url.startsWith('https://autorace.jp/')));
+  assert.ok(waits.length>S.seen.length*.8&&Math.max(...waits)<=CFG.gap,'1回ごとに間をあける');assert.ok(S.seen.length<=6*10+8,'1レースおよそ10回まで（'+S.seen.length+'回）');assert.ok(S.seen.every(x=>x.url.startsWith('https://autorace.jp/')));
   assert.ok(V.every(r=>r.result.finish.length===8&&r.result.finish[0].time>3&&r.track==='湿'),'後から全員の着順とタイムも取る。走路は、レース情報から');assert.equal(K.lacking('2026-12-20').length,0);assert.equal(K.runs.size,8,'選手の過去走をためる');assert.ok(V[0].riders.every(q=>q.d.runs===5));
   assert.equal(K.events.filter(e=>e.type==='hashiri').length,1,'持っている過去走は、書き足さない');assert.equal(K.events.filter(e=>e.type==='yosou').length,0,'予想は、本体の記録にだけ書く');
   const s=A.summary();assert.equal(s.sport,'auto');assert.equal(s.stats.live.stake,s.races.reduce((a,v)=>a+v.stake,0));assert.equal(s.learning.meta.races,6);assert.equal(broken(s.kimari),0);
   // 起動し直しても同じ。途中まで学んだ状態の続きからでも同じ
   const again=createAuto({home:x.home,now:S.now});assert.equal(again.sys.state.events.length,A.sys.state.events.length);assert.deepEqual(again.summary().stats.live,s.stats.live);const q=b=>[...b.brain.derived.values()].map(d=>[...d.lite.q]);assert.deepEqual(q(again.sys),q(A.sys));
+});
+// 6.52.0：試走タイムが出る前の「今日のおすすめ（下見）」
+test('下見：朝のうちに、荒れそうなレースと候補の組を出す。記録・成績・学習には入れない。本番の予想が出たら消える。1レース1回だけ',async t=>{
+  const x=make1(t,{races:6}),{S,A,K,T}=x;S.at('2026-12-24T23:00:00Z');await x.go(20);
+  const O=A.summary().osusume;assert.equal(O.length,4,'12レースのうち、上から3分の1');assert.ok(O.every((v,i)=>v.t.length>=1&&v.t.length<=3&&/^\d-\d-\d$/.test(v.t[0])&&v.venue&&v.round&&(!i||v.close>=O[i-1].close)),'締切の順');
+  assert.equal(A.sys.state.events.length,0,'本体の記録には残さない');assert.equal(K.events.length,0,'取ってきた物の記録にも残さない');assert.equal(A.summary().races.length,0);
+  const cards=()=>S.seen.filter(q=>q.url.endsWith('/race_info/Program')).length,n=cards();assert.equal(n,12,'1レース1回');await x.go(20);assert.equal(cards(),n,'何度も取りに行かない');
+  // 1日を通しても、本番の予想は前と同じ（試走を見て予想し、決め直す）。下見は、本番の予想が出たレースから消える
+  const first=O[0].id;let gone=false;for(let i=0;i<9*120&&!(gone=A.sys.races.has(first));i++)await x.go(1);assert.ok(gone);assert.ok(!A.summary().osusume.some(v=>v.id===first));
+  await x.go(6*120);const V=[...A.sys.races.values()];assert.equal(V.length,12);assert.ok(V.every(r=>r.versions.length===1&&r.riders.every(q=>q.trial>0)));assert.deepEqual(A.summary().osusume,[]);assert.equal(A.sys.brain.loss.length,12);
+  assert.ok(S.seen.length<=12*10+8,'1レースおよそ10回まで（'+S.seen.length+'回）');
+});
+test('下見：読めなくても、本番の予想は止めない。残りの回数に余裕が無いときは、下見をしない',async t=>{
+  const x=make1(t,{races:3}),f=x.S.f;let bad=0;const y=make1(t,{races:3,with:{fetchImpl:async(u,o)=>{if(u.endsWith('/race_info/Program')&&Date.parse(y.S.now())<Date.parse('2026-12-25T00:00:00Z')){bad++;return {ok:true,status:200,url:u,headers:{getSetCookie:()=>[]},text:async()=>'{"result":"Success","body":{"nazo":1}}'}}return y.S.f(u,o)}}});
+  await y.go(8*60);assert.ok(bad>=1&&bad<=6,'下見の失敗は '+bad+'回まで');assert.equal(y.A.sys.races.size,6,'本番の予想はそろう');assert.equal(y.T.status().rest,null,'自動取得そのものは休まない');
+  const z=make1(t,{races:3});z.T._st().count={day:'2026-12-25',n:CFG.dailyMax-20};await z.go(10);assert.ok(!z.S.seen.some(q=>q.url.endsWith('/race_info/Program')),'余裕が無ければ、下見はしない');void f;
 });
 test('自動取得：続けて読めないときは3時間休む。断られたらすぐ休む。見本を残す',async t=>{
   const x=make1(t,{kinds:{card:{result:'Success',body:{nazo:1}}}});x.S.at('2026-12-25T00:00:00Z');await x.go(2*120);

@@ -3,7 +3,7 @@
 import {connect,comeBack} from './backend.mjs';
 import {$,el,add,pct,yen,signed,hm,jstDay,md,ago,fold,section,panel,stats,button,toast,tally,setOpen,move} from './parts.mjs';
 import {bank} from './bank.mjs';
-import {nameOf,closeAt,stillOpen,phase,phaseLine,maybe,dropped,kumi,detail,raceRow} from './race.mjs';
+import {nameOf,closeAt,stillOpen,phase,phaseLine,maybe,dropped,kumi,detail,raceRow,preRow} from './race.mjs';
 import {seiseki} from './seiseki.mjs';
 import {touching} from './charts.mjs';
 import {gakushu} from './gakushu.mjs';
@@ -128,7 +128,7 @@ function today(m){
 const newcomer=()=>!!S.fetch&&!auto()&&!S.races.length&&!S.drafts.length;
 function hajime(m){
   const s=section(m,'はじめに'),ol=el('ol','steps');s.classList.add('hero');
-  for(const [t,x] of [['下のボタンを1回押す',(S.sport?'オートの出走表・試走タイム・結果を':'競輪の出走表と結果を')+'、このスマホが自動で取ります。'],['そのまま待つ','「荒れ」そうなレースが見つかると、買い目の候補がここに出ます。はじめは「記録だけ」なので、お金は使いません。'],['記録がたまるのを見る','結果が出るたびに学びます。はじめの数百レースは、まだ当たりにくいです。']])ol.append(add(el('li'),el('b',null,t),el('span',null,x)));
+  for(const [t,x] of [['下のボタンを1回押す',(S.sport?'オートの出走表・試走タイム・結果を':'競輪の出走表と結果を')+'、このスマホが自動で取ります。'],['そのまま待つ','「荒れ」そうなレースが見つかると、買い目の候補がここに出ます。はじめは「記録だけ」なので、お金は使いません。'],['記録がたまるのを見る',(S.tane?'作り手が'+S.tane.races+'レースで学んだ数値から始めます。':'')+'結果が出るたびに学びます。'+(S.tane?'':'はじめの数百レースは、まだ当たりにくいです。')]])ol.append(add(el('li'),el('b',null,t),el('span',null,x)));
   s.append(ol,button('自動取得を入れる',b=>work(b,'入れています…',async()=>{const r=await api.fetchSet({enabled:true});take(r.summary);render();toast('自動取得を入れました')}),'main wide'),el('p','note','もうかることを約束するアプリではありません。車券を買えるのは20歳からです。'));
 }
 function yoso(m){
@@ -138,7 +138,10 @@ function yoso(m){
   if(last?.kind==='予想')for(const it of last.items)if(it.state==='予想'||it.state==='更新'){const s=section(m,'いま予想したレース');add(panel(s,'pad'),el('h3',null,nameOf(it.race)),detail(it.race,S,now(),{open:true}))}
   const t=now(),off=new Set(gone(S).map(v=>v.id)),buys=S.pending.filter(v=>v.tickets.length&&!off.has(v.id)).sort(byClose),up=buys.filter(v=>stillOpen(v,t)),wait=buys.filter(v=>!stillOpen(v,t));
   if(!fresh)hero(m,up[0]);
-  if(up.length>1){const p=panel(section(m,'このあとの候補',{aside:(up.length-1)+'レース'}));for(const v of up.slice(1))raceRow(p,v,S,t)}
+  // 今日のおすすめ（6.52.0）：予想した分（決め直し待ち・決まった分）と、オートは試走タイムが出る前の「下見」を、締切の順に1つの一覧で見せる
+  {const pre=(S.osusume||[]).filter(x=>Date.parse(x.close)>t),L=[...up.slice(1).map(v=>[closeAt(v)??Infinity,p=>raceRow(p,v,S,t)]),...pre.map(x=>[Date.parse(x.close),p=>preRow(p,x,t)])].sort((a,b)=>a[0]-b[0]);
+    if(L.length){const s=section(m,S.sport?'今日のおすすめ':'このあとのおすすめ',{aside:L.length+'レース'}),p=panel(s);for(const [,f] of L)f(p);
+      if(pre.length)s.append(el('p','note','「下見」は、試走タイムが出る前の見立てです。試走を見た予想で、組が変わったり、買わないことになったりします。買うのは、決まってからにしてください。'))}}
   if(!fresh)today(m);
   if(wait.length){const p=panel(section(m,'結果待ち',{aside:wait.length+'レース'}));for(const v of wait)raceRow(p,v,S,t)}
   if(!auto()&&S.drafts.length){const s=section(m,'受け取り途中');for(const d of S.drafts)s.append(el('p','msg'+(d.error?' due':''),d.id.replace(/\|/g,' ')+'：'+(d.error?'読み取れませんでした（'+d.error+'）':(d.has.join('・')||'なし')+'を受け取り済み。残りの表を貼ってください。')))}

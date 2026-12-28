@@ -245,7 +245,8 @@ export const engines=[
 ];
 
 // 統計の模型は学習データ（Memory）と一緒に持つ。変数（事前の強さなど）は cfg.stat から作る
-function statOf(m,cfg,i){const Sp=sportOf(cfg);if(Sp){if(!m.stats)m.stats=Sp.stats(cfg);return m.stats[i]}const S={...defaults.stat,...(cfg?.stat||{})};if(!m.stats)m.stats=S.lams.map(lam=>new StatModel({...S,lam}));return m.stats[i]||m.stats[0]}
+export function newStats(cfg){const Sp=sportOf(cfg);if(Sp)return Sp.stats(cfg);const S={...defaults.stat,...(cfg?.stat||{})};return S.lams.map(lam=>new StatModel({...S,lam}))}
+function statOf(m,cfg,i){if(!m.stats)m.stats=newStats(cfg);return sportOf(cfg)?m.stats[i]:m.stats[i]||m.stats[0]}
 // 市場（オッズ・人気・票数）を使うエンジン。6.0.0から0個（36のエンジンは、どれも市場を使わない）
 export const MARKET=new Set(engines.filter(e=>e.market).map(e=>e.id));
 // 予想に使うエンジン（変数 cfg.use）。6.21.0から初めは36個全部（前は6.0.0で加えた9個を外していた）。重なる分・効かない分は、まとめて学ぶ重み（meta.mjs の Stack）が引く
