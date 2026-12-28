@@ -102,6 +102,16 @@ const sameLine=(ctx,c)=>{const by=new Map(ctx.riders.map(r=>[r.n,r.line]));let k
 // 選手ごとの学習済みの比 → 3着内の見込み → 組の確率
 export const learnedRider=(ctx,mem,cfg,keyOf,base=r=>3/ctx.field,prior=()=>1)=>trioFromTop3(new Map(ctx.riders.map(r=>[r.n,Math.min(cfg.k.capTop3,base(r)*mem.ratio(keyOf(r),cfg.smooth,prior(r)))])),ctx.combos);
 
+// 仕上げの直し（6.58.0）：全部のエンジンを合わせた後の予想で、組の形（競輪＝同じラインの車の数など）ごとに、見込みと実際のずれを直す。
+//  cfg.shapeK＝直しの控えめさ（レースの数。大きいほど、ゆっくり直す）。無い・0＝使わない（初めの値）。使うかどうかは、学習のループが結果で決める
+//  きっかけ：12/29、競輪の本物の789レースで「同じラインの3車」が見込み148回・実際182回。先のレースだけで直すと外れ具合は減るが、まだ偶然と見分けられないので、見張るだけにしてある
+const shapeKeys=c=>{const Sp=sportOf(c.race);return Sp?Sp.shapes(c):shapesOf(c)};
+export function shapeFix(c,q,mem,cfg){
+  if(!(cfg.shapeK>0))return null;const S=shapeKeys(c);return normalize(Array.from(q,(p,i)=>p*mem.ratio('Z|'+S[i],cfg.shapeK)));
+}
+export function shapeLearn(c,q,mem,cfg,y){
+  if(!(cfg.shapeK>0)||y<0)return;const S=shapeKeys(c),m=new Map();q.forEach((p,i)=>m.set(S[i],(m.get(S[i])||0)+p));for(const [k,p] of m)mem.add('Z|'+k,k===S[y]?1:0,p);
+}
 // 結果が出たレースを学習データに加える（どのエンジンも、予想時点より前の結果しか使わない）。
 export function remember(mem,ctx,winKey,finish){
   const Sp=sportOf(ctx.race);

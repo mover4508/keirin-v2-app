@@ -19,7 +19,7 @@ const slim=h=>String(h).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<st
 export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),notify=()=>{},erabu=(L,n)=>[...L].sort((a,b)=>b.are-a.are).slice(0,n)}){
   const FILE=path.join(dir,'toru.json'),TF=path.join(dir,'tochu.json'),SAMPLES=path.join(dir,'mihon');
   // S：結果の一覧にある開催（日付・場ごと。L＝各レースのリンク、n＝読めた数）。D：今日の出馬表。races：選んだレース。ng：読めなかった数
-  const fresh=()=>({rev:REV,on:false,day:null,count:{day:null,n:0},errors:[],rest:null,row:0,netN:0,netRest:null,robots:{},ng:{},S:null,D:null,races:{},nextDay:null,pdf:0});
+  const fresh=()=>({rev:REV,on:false,day:null,count:{day:null,n:0},errors:[],rest:null,row:0,netN:0,netRest:null,robots:{},ng:{},S:null,D:null,races:{},nextDay:null,pdf2:0});
   let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),part=(()=>{try{return JSON.parse(fs.readFileSync(TF,'utf8'))}catch{return {}}})(),busy=false,last=0,timer=null,card=null,wrote='';
   if(st.rev!==REV)st={...st,rev:REV,rest:null,row:0,errors:[],ng:{},S:null};
   const persist=()=>{try{const s=JSON.stringify(st);if(s!==wrote){writeAtomic(FILE,s);wrote=s}}catch(e){log('中央競馬：',e.message)}},savePart=()=>{try{writeAtomic(TF,JSON.stringify(part))}catch{}};
@@ -115,9 +115,10 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     try{const C=parseCard(html);if(C.closed)return;if(C.day!==l.day)throw Error('別のレースのページです');good('card',html);log('中央競馬：次の開催（'+l.day.slice(5).replace('-','/')+'）の出馬表を1つ読めました（'+C.riders.length+'頭）')}
     catch(e){sample('ng-card',{bad:e.message,text:slim(html).slice(0,250e3)});throw Error('次の開催の出馬表を試しに読むと、'+e.message)}
   }
+  //  6.58.0：新しい日のファイルは2MBあり、大きすぎて取りそこねていた（3週間ほどで、0.7MBほどの軽いものに入れ替わる）。25日より前の、いちばん新しい日から、3つまで試す
   async function pdf(){
-    const m=(st.S?.list||[]).filter(m=>Date.parse(dayOf(now()))-Date.parse(m.day)>=14*864e5).sort((a,b)=>b.day.localeCompare(a.day))[st.pdf++];if(!m){st.pdf=9;return}
-    const url=pdfURL(m);await may(url);const b=await get(url,{bin:true});if(b.length>1.2e6||Buffer.from(b.subarray(0,5)).toString('latin1')!=='%PDF-')throw Error('PDFではありません');sample('ok-pdf',{url,b64:Buffer.from(b).toString('base64')});st.pdf=9;
+    const m=(st.S?.list||[]).filter(m=>Date.parse(dayOf(now()))-Date.parse(m.day)>=25*864e5).sort((a,b)=>b.day.localeCompare(a.day))[st.pdf2++];if(!m){st.pdf2=9;return}
+    const url=pdfURL(m);await may(url);const b=await get(url,{bin:true});if(Buffer.from(b.subarray(0,5)).toString('latin1')!=='%PDF-')throw Error('PDFではありません');if(b.length>1.6e6)throw Error('PDFが大きすぎます（'+Math.round(b.length/1e4)/100+'MB）');sample('ok-pdf',{url,b64:Buffer.from(b).toString('base64')});st.pdf2=9;
   }
   function jobs(){
     const day=dayOf(now()),h=hmOf(now()),ready=rec.ready(),out=[],D=st.D?.day===day?st.D:null,S=st.S?.list||[],busyDay=!!D?.M.length;
@@ -137,7 +138,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
       if(now_){const E=ended(m).filter(no=>lackOf(m).includes(no)&&due(m.w?.[no]));if(!E.length)continue;const have=E.filter(no=>m.L?.[no]);if(have.length<E.length&&(!m.at||t()-Date.parse(m.at)>=8*min))out.push({kind:'smeet',rank:3,due:1,m});for(const no of have)out.push({kind:'race',rank:st.races[idOf(day,m.venue,no)]?3:4,due:no,m,no})}
       else if(!m.L){if(due(m.next))out.push({kind:'smeet',rank:5,due:-Date.parse(m.day),m})}else for(const no of lackOf(m))out.push({kind:'race',rank:5,due:-Date.parse(m.day)+no,m,no})}
     if(ready&&D?.next&&!tested()&&st.mae?.day!==day&&(st.mae?.n||0)<3)out.push({kind:'mae',rank:3,due:9});
-    if(ready&&rec.lastDay()&&st.pdf<2&&room&&S.length)out.push({kind:'pdf',rank:6,due:0});
+    if(ready&&rec.lastDay()&&(st.pdf2||0)<3&&room&&S.length)out.push({kind:'pdf',rank:6,due:0});
     return out.sort((a,b)=>a.rank-b.rank||a.due-b.due);
   }
   const NAME={S:'結果の一覧',D:'出馬表の一覧',dmeet:'出馬表のレースの一覧',smeet:'結果のレースの一覧',card:'出馬表',last:'締切前の出馬表',race:'結果',mae:'出馬表の下見',pdf:'過去の成績の見本'};
