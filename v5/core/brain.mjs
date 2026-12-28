@@ -118,7 +118,9 @@ export function learnOne(B,r,keep=true){
       // オート（6.45.0）：オッズは取りに行かないので、みんなの見方は、来た組の払戻から逆に出す（払戻＝払い戻される割合÷売れた割合）
       const mk=marketOf(ctx,r),pmY=mk?mk.pm[y]:r.sport&&+r.result.pay>=100?Math.min(1,100*ctx.rate/+r.result.pay):null;d.qY=q[y];d.pmY=pmY;d.rankY=mk?mk.rank[y]:null;if(ctx.free)d.cumM=mk?mk.cum[y]:null;
       const end=closingShares(r.result.closing,ctx.keys)?.tan||null;
-      B.loss.push({id:r.id,model:-Math.log(q[y]),market:pmY>0?-Math.log(pmY):null,beat:beatOf(q,end,y)});
+      B.loss.push({id:r.id,model:-Math.log(q[y]),market:pmY>0?-Math.log(pmY):null,
+        // raw：材料の学び（kikime.mjs）を足す前の外れ具合。予想の作り方の案（lossSteps）には材料の学びが入らないので、比べるときはこちらを使う（6.51.0。6.48.0から、今の予想だけに材料が入り、比べ方が不公平だった）
+        raw:-Math.log(Math.max(trace.q[y],1e-12)),beat:beatOf(trace.q,end,y)});
       if(end&&s.MF)B.mio.learn(end,s.MF,y);
       d.rev=ctx.free?null:B.kau.back(r,ctx.keys,q);if(d.rev&&s.pick)B.nao.add(s.pick.x,s.pick.said,s.pick.ix.reduce((a,i)=>a+d.rev[i],0)/s.pick.ix.length);
       B.meta.update(trace,logs,y,pmY>0?pmY:1/ctx.keys.length);
@@ -171,7 +173,7 @@ export function* lossSteps(races,cfg,every=4){
     if(!settled(r))continue;
     let ctx,logs;try{ctx=context(r,weatherOf(r));logs=runEngines(ctx,mem,cfg)}catch{continue}
     const y=ctx.keys.indexOf(r.result.k);if(y<0)continue;
-    const t=meta.predict(logs,r,ctx.tagsBase);loss.push({id:r.id,model:-Math.log(t.q[y]),market:-Math.log(ctx.pm[y]),beat:beatOf(t.q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
+    const t=meta.predict(logs,r,ctx.tagsBase);loss.push({id:r.id,model:-Math.log(t.q[y]),raw:-Math.log(Math.max(t.q[y],1e-12)),market:-Math.log(ctx.pm[y]),beat:beatOf(t.q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
     meta.update(t,logs,y,ctx.pm[y]);remember(mem,ctx,r.result.k,r.result.finish);
     if(++n%every===0)yield n;
   }
@@ -189,6 +191,8 @@ export function* kauSteps(derived,races,comb,every=25){
   return out;
 }
 // 新しいレースの予想（学習はしない）。返す値はそのまま「予想時の記録（凍結）」になる。
+// 予想（組ごとの来る見込み）だけを出す。自己点検で、材料を抜いたときと比べるため（6.51.0）
+export const forecast=(B,race)=>step(race,B).q;
 export function predict(B,race){
   const {ctx,logs,q,qc,cls,tags,decision,star,oP,sv,basis,vt}=step(race,B);
   const weights=B.meta.engineWeights(race,tags);

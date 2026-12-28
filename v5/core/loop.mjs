@@ -21,6 +21,7 @@ import {lossSteps,kauSteps,settled} from './brain.mjs';
 import {withDefaults} from './engines.mjs';
 import {withPolicyDefaults} from './policy.mjs';
 import {sha256,canonical} from './sha256.mjs';
+import {runTenken} from './tenken.mjs';
 import {pairedLess,racesNeeded,pText,upperTail} from './stats.mjs';
 import {byCause,causeKey,nearBy,say} from './gaiin.mjs';
 
@@ -52,7 +53,7 @@ const CAT={need:'①必要なもの',more:'②増やすべきもの',fix:'③直
 // その種類の案の数（はっきり良いと言う基準を、調べた数で割るのに使う）
 const movesOf=(sys,kind)=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](valueOf(sys,kind),sys.state.loop.params.width).length;
 // 調べた結果の目印：今の値が変わったら、その種類を調べ直す（予想の目印には、買う側の変数を入れない）
-export const scanKey=(sys,kind)=>sha256(canonical(kind==='model'?{...sys.cfg,comb:null,by:'見落とし'}:valueOf(sys,kind))).slice(0,16);
+export const scanKey=(sys,kind)=>sha256(canonical(kind==='model'?{...sys.cfg,comb:null,by:sys.pol.noOdds?'予想だけ':'見落とし'}:valueOf(sys,kind))).slice(0,16);
 const r1=x=>Math.round(1000*x)/10,same=(kind,a,b)=>canonical(fullOf(kind,a))===canonical(fullOf(kind,b));
 export const gainText=(kind,s,sys)=>kind==='model'?(s.beat===false||sys?.sport?'予想の外れ具合が、1レースあたり':'オッズに足したときの外れ具合が、1レースあたり')+Math.abs(s.gain).toFixed(4)+(s.gain>=0?'小さい':'大きい'):(s.real||sys?.sport?'回収率 ':'見込みの回収率 ')+r1(s.base)+'％→'+r1(s.cand)+'％';
 
@@ -62,8 +63,9 @@ export function metaNote(sys,text){const L=sys.state.loop;L.metaLog=(L.metaLog||
 // ── 案の良さを測る。どちらも「正なら案の方が良い」向きにそろえる
 //  予想の案：予想の外れ具合（来た組に付けていた確率の対数）を、同じレースどうしで比べる
 //  6.39.0：締切後のオッズがあるレースが30以上あれば、「オッズが見落とした所をどれだけ当てたか」（beat）で比べる。100円を超えるのに要るのは、この力だけのため
-export function measureModel(baseLoss,candLoss,ids=null){
-  const want=ids&&new Set(ids),pick=k=>{const c=new Map(candLoss.filter(x=>Number.isFinite(x[k])).map(x=>[x.id,x[k]]));return baseLoss.filter(x=>Number.isFinite(x[k])&&c.has(x.id)&&(!want||want.has(x.id))).map(x=>x[k]-c.get(x.id))};let d=pick('beat'),beat=true;if(d.length<30){d=pick('model');beat=false}
+//  6.51.0：オッズを使わずに予想だけで買い目を決めるとき（own）は、予想だけの当てる力で比べる。6.44.0で買い方を変えたのに、採点だけが「オッズに足したときに役立つか」のままだった
+export function measureModel(baseLoss,candLoss,ids=null,own=false){
+  const want=ids&&new Set(ids),pick=k=>{const c=new Map(candLoss.filter(x=>Number.isFinite(x[k])).map(x=>[x.id,x[k]]));return baseLoss.filter(x=>Number.isFinite(x[k])&&c.has(x.id)&&(!want||want.has(x.id))).map(x=>x[k]-c.get(x.id))};let d=own?[]:pick('beat'),beat=true;if(d.length<30){d=pick('raw');if(!d.length)d=pick('model');beat=false}
   const n=d.length,avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0,mean=avg(d);
   const sd=n>1?Math.sqrt(d.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)):0,h=n>>1;
   return {n,mean,sd,gain:mean,beat,z:sd>0?mean/(sd/Math.sqrt(n)):0,p:pairedLess(d.map(x=>-x)),pWorse:pairedLess(d),half:[avg(d.slice(0,h)),avg(d.slice(h))],same:d.every(x=>Math.abs(x)<1e-12)};
@@ -101,6 +103,8 @@ export function* roundSteps(sys){
   const L=sys.state.loop,P=L.params=loopParams(L.params),ids=[...sys.races.values()].filter(settled).map(r=>r.id);
   L.rounds++;refillWealth(P,ids.length);
   if(ids.length<5){L.rounds--;return {rest:true,text:'結果のあるレースが'+ids.length+'件なので、まだ比べられません'}}
+  // 自己点検（6.51.0、tenken.mjs）：決まりと実際の数がずれていれば、ほかの調べものより先に直す
+  const fixed=runTenken(sys,(value,change)=>adopt(sys,'policy',value,change,{tenken:true}));if(fixed)return log(sys,'tune','policy','自己点検で直した：'+fixed.name+'。'+fixed.fix.say,{adopt:true});
   const done=yield* postCheck(sys);if(done)return done;
   const t=yield* judgeTrials(sys);if(t)return t;
   for(const kind of sys.pol.noOdds?['policy','model']:['policy','buy','model']){const e=yield* scan(sys,kind);if(e)return e}
@@ -125,7 +129,7 @@ function* wander(sys){
     // 理由が見つかっている間は、半分は、それに近い変数から選ぶ（6.46.0。前は、決まった案を調べる順番にだけ使っていた）
     const N=why.length&&r()<.5?nearBy(M,why):[],Q=N.length?N:M,m=Q[Math.floor(r()*Q.length)];value=m.value;used.push(stem(m.id));changes.push(m.change)}
   if(!changes.length)return {rest:true,wander:true};w.n++;
-  let x;if(kind==='model'){const c=yield* lossSteps(sys.frozenRaces(),value);x=measureModel(sys.brain.loss,c)}else{const s=kind==='buy'?yield* measureBuy(sys,value,ids):measurePolicy(sys,value,ids);x={...s,buys:[s.buysBase,s.buysCand]}}
+  let x;if(kind==='model'){const c=yield* lossSteps(sys.frozenRaces(),value);x=measureModel(sys.brain.loss,c,null,!!sys.pol.noOdds)}else{const s=kind==='buy'?yield* measureBuy(sys,value,ids):measurePolicy(sys,value,ids);x={...s,buys:[s.buysBase,s.buysCand]}}
   if(scanKey(sys,kind)!==key||!L.wander)return null;
   const change=(changes.length>1?'まとめ案（'+changes.length+'個）：':'')+changes.join('／'),tried=w.n+Object.keys(L.scan?.[kind]?.rows||{}).length;w.elite=w.elite.filter(e=>e!==old);
   if(sure(P,x,tried)&&!watching(sys,kind)){delete W.by[kind];return useFirst(sys,kind,value,change,x)}
@@ -194,7 +198,7 @@ function* judgeTrials(sys){
     const cost=judgeCost(P);
     if(P.wealth+1e-9<cost){if(!t.wait){t.wait=true;metaNote(sys,'判定を待つ：'+t.change+'（採用の余裕 '+P.wealth.toFixed(3)+'、判定には'+cost.toFixed(3)+'必要。新しい結果約'+Math.ceil((cost-P.wealth)*P.refill/P.alpha)+'Rで戻る）')}continue}
     t.wait=false;
-    if(t.kind==='model'){const base=sys.brain.loss,cand=yield* lossSteps(sys.frozenRaces(),t.value);s=measureModel(base,cand,ids)}
+    if(t.kind==='model'){const base=sys.brain.loss,cand=yield* lossSteps(sys.frozenRaces(),t.value);s=measureModel(base,cand,ids,!!sys.pol.noOdds)}
     if(t.kind==='buy')s=yield* measureBuy(sys,t.value,ids);
     if(!L.trials.includes(t))return null; // 計算している間に外れた案
     L.tests++;L.trials=L.trials.filter(x=>x!==t);const W0=P.wealth;if(s.p<=P.free)P.wealth=+Math.max(0,W0-cost).toFixed(6);
@@ -222,7 +226,7 @@ function* scan(sys,kind){
   if(!B||B.key!==key||B.step==='待ち'||again){if(again)tuneWidth(sys,B);B=T[kind]={key,n:size,step:'調べる',rows:{},at:sys.now(),...(why?{cause:why}:{})};if(found)metaNote(sys,(kind==='model'?'外れの原因':'計画と実績のはっきりした差')+'が見つかったので、近い案から調べ直す：'+causes.map(say).join('／'))}
   if(B.step==='済み')return null;
   const moves=v=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](v,P.width);
-  const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);const base=sys.brain.loss;return measureModel(base,yield* lossSteps(sys.frozenRaces(),value))};
+  const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);const base=sys.brain.loss;return measureModel(base,yield* lossSteps(sys.frozenRaces(),value),null,!!sys.pol.noOdds)};
   const row=s=>({z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),mean:s.mean,sd:s.sd,n:s.n,half:s.half.map(x=>+x.toFixed(4)),...(s.same?{same:true}:{}),...(EV?{base:s.base,cand:s.cand,buys:[s.buysBase,s.buysCand],hits:s.hits.map(x=>+x.toFixed(4)),...(s.own?{own:s.own}:{}),...(s.wide?{wide:true}:{}),...(!s.same&&s.n<P.yardMin?{few:true}:{})}:{})});
   if(B.step==='調べる'){
     const M=byCause(moves(now()),causes);B.total=M.length;

@@ -203,6 +203,7 @@ tr+tr td{border-top:1px solid var(--keisen)}
 .steps li{position:relative;padding:0 0 18px 44px;counter-increment:s}
 .steps li::before{content:counter(s);position:absolute;left:0;top:1px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ki);color:#14233b;font-weight:700;line-height:1}
 .steps li:not(:last-child)::after{content:"";position:absolute;left:13px;top:34px;bottom:4px;width:2px;background:var(--keisen)}
+.steps+.main+.note{margin-top:14px}
 .steps b,.steps span{display:block}.steps span{font-size:.88rem;line-height:1.65;color:var(--usu)}
 .words dt{margin-top:12px;font-weight:700;font-size:.92rem}.words dd{font-size:.88rem;line-height:1.65;color:var(--usu)}
 .words+.note{margin:16px 0 4px}
