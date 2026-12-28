@@ -12,6 +12,7 @@ import {lacksOf} from './core/system.mjs';
 // 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
 export const FETCH_DEFAULTS={enabled:false,notify:true,
   kiroku:true,    // 記録だけ（6.39.0）：買う知らせを出さない。100円あたりの見込みが100円を超えるまでは、これがおすすめ。予想・成績・学習は、買わなくても同じように進む
+  hoka:true,      // ほかのサイトも見る（6.48.0）：対戦表・記者の順位・位置ごとの勝率を、1レースに1回だけ取る
   tan:true,       // 3連単のオッズも取る（6.17.0。買う組を選ぶ材料。1回の予想につき1ページ増える）
   leadFirst:60,   // 締切の何分前に初めて予想するか（6.10.2：30→60。おすすめを早めに出す。締切5分前に予想し直す）
   leadLast:5,     // 締切の何分前に決め直すか（欠車・並び・天気）。画面の設定で、10・5・3分前から選べる。6.44.0で3→5：オッズを使わなくなり、締切ぎりぎりまで待つ理由が無くなったので、買う時間を長くした
@@ -41,7 +42,7 @@ const PAGE_MAX=8e6,SITE_OK=u=>{try{const x=new URL(u);return x.protocol==='https
 // 結果は、出るまで1時間おきに、この日数だけ見に行く（6.23.0）
 const RESULT_DAYS=7,DAY=864e5;
 
-export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},notify=defaultNotify,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
+export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},notify=defaultNotify,sleep=ms=>new Promise(r=>setTimeout(r,ms)),hoka:useHoka=null}){
   const FILE=path.join(home,'fetch.json'),SAMPLES=path.join(home,'fetch-samples');
   let st=load();
   // 段取りの既定を変えた版（6.10.2）：前の既定のまま保存されている値は、新しい既定にそろえる
@@ -57,6 +58,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     try{for(const f of fs.readdirSync(SAMPLES).filter(f=>f.startsWith('ng-')))fs.unlinkSync(path.join(SAMPLES,f))}catch{}}
   const cards=new Map(),cardHtml=new Map(); // 読み取った出走表（メモリだけ。起動し直したら取り直す）
   let busy=false,timer=null,lastReq=0;
+  // ほかのサイト（6.48.0、hoka.mjs）。取れなくても、予想は止めない
+  const hoka=useHoka?.({sample:(...a)=>sample(...a)})||null;
   function load(){try{const s=JSON.parse(fs.readFileSync(FILE,'utf8')),cfg={...FETCH_DEFAULTS,...(s.cfg||{})};for(const [k,[lo,hi]] of Object.entries(BOUNDS))if(!(cfg[k]>=lo&&cfg[k]<=hi))cfg[k]=FETCH_DEFAULTS[k];return {...fresh(),...s,cfg}}catch{return fresh()}}
   function fresh(){return {cfg:{...FETCH_DEFAULTS},day:null,indexAt:{},races:{},meetings:{},fill:{},count:{day:null,n:0},pausedUntil:null,last:null,events:[],errors:[]}}
   function persist(){try{const tmp=FILE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(st));fs.renameSync(tmp,FILE)}catch(e){log('自動取得の記録：',e.message)}}
@@ -189,6 +192,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     if(c.lineup&&c.lineup!=='あり'){const day=jstDay(now());st.races[r.id].lineup=c.lineup;
       if(c.lineup!=='未発表'&&st.lineupNg!==day){st.lineupNg=day;note('失敗',r.venue+r.round+'R：並び予想を読み取れません（'+c.lineup+'。見本を保存しました）',r.id,true);sample('lineup',r.id,cardHtml.get(r.id)||'','並び予想が'+c.lineup)}}
     else if(c.lineup)st.races[r.id].lineup='あり';
+    hoka?.attach(r.id,c.riders);
     const out=await run(async()=>{const x=await getSys().autoRace(c,o,{url:K.cardURL(r),code:r.code});save();return x});
     const x=st.races[r.id];
     // 照らし合わせ（6.9.1）：貼り付けた出走表と自動取得の出走表の違い
@@ -252,6 +256,13 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     if(stop)throw stop;
     return got.length;
   }
+  // ほかのサイトを見る（6.48.0）：手のあいた見回りで、1レースだけ。90秒以内に決め直しが始まるときは行かない
+  async function other(day){
+    if(!hoka||st.cfg.hoka===false||!quiet(90,true))return;const card=x=>cards.get(x.id)||getSys().races.get(x.id),x=hoka.next(Object.values(st.races).filter(x=>x.date===day&&(!x.hokaCard||card(x))),st.cfg);if(!x)return;
+    // 名前を確かめるための出走表が、起動し直しで無くなっていれば、1回だけ取り直す
+    const c=card(x);if(!c?.riders){x.hokaCard=true;try{await readCardOf(x)}catch(e){if(e.stop)throw e}return}
+    await hoka.take(x,c.riders);
+  }
   // 結果が入らないまま残っているレース（6.23.0）：自動取得で予想した直近7日のうち、見に行く一覧から外れたものを戻す
   function waiting(day){
     for(const r of getSys().races.values()){
@@ -291,7 +302,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     try{
       const t=now(),day=jstDay(t);
       // 日が変わったら：結果待ちのレースだけ残す
-      if(st.day!==day){const sys=getSys();for(const [id,x] of Object.entries(st.races)){const r=sys.races.get(id);if(x.date<day&&(!r||r.result||Date.parse(day)-Date.parse(x.date)>RESULT_DAYS*DAY))delete st.races[id]}st.day=day;st.meetings={};st.kept=null}
+      if(st.day!==day){const sys=getSys();for(const [id,x] of Object.entries(st.races)){const r=sys.races.get(id);if(x.date<day&&(!r||r.result||Date.parse(day)-Date.parse(x.date)>RESULT_DAYS*DAY))delete st.races[id]}st.day=day;st.meetings={};st.kept=null;hoka?.tidy(day)}
       if(st.kept!==day){st.kept=day;waiting(day)}
       // 一覧が取れないときは、間をあけて取り直す（2・4・8…分、上限60分。6.9.2）
       const fi=st.indexFail,waitIdx=fi&&fi.day===day&&Date.parse(fi.at)+Math.min(60,2**fi.n)*min>Date.parse(t);
@@ -326,6 +337,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       }
       // 予想・結果の用が無かった見回りでだけ、並び・着順の抜けを補う（今日の上限の8割までに抑え、予想と結果のぶんを残す）
       if(!n&&st.count.n<st.cfg.dailyMax*.8)await fillSome();
+      if(!n)await other(day);
     }catch(e){note(e.stop?'休止':'失敗',e.message)}
     finally{busy=false;persist()}
     return status();
@@ -367,7 +379,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       done:list.filter(x=>x.updAt&&!x.skip&&sys.races.has(x.id)&&!sys.races.get(x.id).result).map(x=>x.id),
       // 欠車や読み取りの失敗で、決め直せなかったレース（6.38.0）。前のオッズの買い目を「いま買えます」と出さない
       undone:list.filter(x=>x.updAt&&x.skip&&sys.races.has(x.id)&&!sys.races.get(x.id).result).map(x=>x.id),
-      events:st.events.slice(0,12),errors:st.errors.filter(e=>Date.parse(now())-Date.parse(e.at)<2*864e5).slice(0,5),cross:st.cross||null,busy,trouble:st.cfg.enabled?trouble():[]};
+      hoka:hoka?{...hoka.status(),on:st.cfg.hoka!==false}:null,events:st.events.slice(0,12),errors:st.errors.filter(e=>Date.parse(now())-Date.parse(e.at)<2*864e5).slice(0,5),cross:st.cross||null,busy,trouble:st.cfg.enabled?trouble():[]};
   }
   // ドライブの控えに入れる見本（読み取れなかったページ。次の版で直すため）
   function diag(){
@@ -378,8 +390,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     return out;
   }
   // いま手を止めてよいか（6.26.0。自動の更新で起動し直す前に見る）：取得の途中でなく、sec 秒以内に始める決め直しも無いとき
-  function quiet(sec=120){
-    if(busy)return false;const t=Date.parse(now()),sys=getSys();
+  function quiet(sec=120,inside=false){
+    if(busy&&!inside)return false;const t=Date.parse(now()),sys=getSys();
     for(const x of Object.values(st.races)){if(!st.cfg.enabled||!x.close||x.updAt||x.off||!sys.races.has(x.id)||sys.races.get(x.id).result)continue;const c=Date.parse(x.close);if(c-min>t&&c-st.cfg.leadLast*min-t<sec*1e3)return false}
     return true;
   }

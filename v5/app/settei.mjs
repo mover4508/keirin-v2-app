@@ -31,11 +31,16 @@ export function settei(m,x){
       toggle('買い目の通知','追加アプリ「Termux:API」を入れているときだけ届きます'+both,C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
     // 記録だけ（6.39.0）：100円を超えるまで、買わずに確かめる
     p.append(toggle('記録だけにする（買わない）','100円あたりの見込みが、100円を超えるまでのおすすめです'+(S.gaiin?.top?'（いま約'+Math.round(S.gaiin.top.now)+'円）':'')+'。成績と学習は、同じように進みます'+both,C.kiroku,q=>work(q,'',async()=>{const r=await api.fetchSet({kiroku:!C.kiroku});take(r.summary);render();toast(r.fetch.cfg.kiroku?'記録だけにしました':'買う時を知らせるようにしました')})));
+    // ほかのサイト（6.48.0）
+    if(!oto&&F.hoka){const H=F.hoka;p.append(toggle('ほかのサイトも見る',H.site+'から、対戦表・記者の順位・並びの位置での勝率を取って、予想の材料にします',H.on,q=>work(q,'',async()=>{const r=await api.fetchSet({hoka:!H.on});take(r.summary);render();toast(r.fetch.hoka?.on?'ほかのサイトも見ます':'ほかのサイトは見ません')})))}
     // 買い目を決める時刻（6.37.0）：締切に近いほど払戻を読みやすい。買う時間が短くなるので、選ぶのは使う人
     if(C.enabled){const at=[10,5,3],pick=async n=>{try{const r=await api.fetchSet({leadLast:n});take(r.summary);render();toast('締切の'+r.fetch.cfg.leadLast+'分前に決めます')}catch(e){toast(e.message)}};
       p.append(add(el('div','line jikoku'),el('b',null,'買い目を決める時刻'),el('small',null,'締切に近いほど、欠車などを見落としません。そのかわり、買う時間は短くなります'+(both||'')+'。'),chips((at.includes(C.leadLast)?at:[C.leadLast,...at]).map(n=>[n,n+'分前']),C.leadLast,pick)));
-      p.append(add(el('div','line'),facts([['今日',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results+(F.off?'・中止 '+F.off.n:'')],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?(oto?'全員の着順とタイム':'並び・着順・締切後のオッズ')+'　残り'+F.fill.left+'レース':null],['今日の通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
+      p.append(add(el('div','line'),facts([['今日',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results+(F.off?'・中止 '+F.off.n:'')],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?(oto?'全員の着順とタイム':'並び・着順・締切後のオッズ')+'　残り'+F.fill.left+'レース':null],['今日の通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['ほかのサイト',!oto&&F.hoka?.on?(F.hoka.rest?F.hoka.rest.why:F.hoka.tried?F.hoka.races+'レースぶん取れました'+(F.hoka.why?'。読めなかった所：'+F.hoka.why:''):'これから取りに行きます'):null],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
         button('今すぐ取りに行く',q=>work(q,'取りに行っています…',async()=>{const r=await api.fetchRun();take(r.summary);render();toast('取りに行きました')}))));
+      fold(p,'f-saito','見ているサイト',{lazy:z=>{const ul=el('ul','plain');
+        for(const [k,t] of oto?[['オートレース公式','出走表・試走タイム・結果'],['天気（オープンメテオ）','天気・風']]:[[F.site,'出走表・並び・選手コメント・結果'],...(F.hoka?[[F.hoka.site,'対戦表・記者の順位・並びの位置での勝率']]:[]),['天気（オープンメテオ）','天気・風']])ul.append(el('li',null,k+'：'+t));
+        z.append(ul,oto?'':el('p','note','自動で見に行かないサイト：チャリロト（外へのデータの提供はしていない、と回答がありました）、ウィンチケット（競輪のレースのページを、機械で読まないように書いてあります）、KEIRIN.JPとオッズパーク（読んでよいかを、まだ確かめられていません）。'))}});
       if(F.events?.length)fold(p,'f-events','取得の記録',{lazy:z=>{const ul=el('ul','plain');for(const e of F.events)ul.append(el('li',null,hm(e.at)+'　'+e.kind+'：'+e.text));z.append(ul)}})}
   }
   // 版

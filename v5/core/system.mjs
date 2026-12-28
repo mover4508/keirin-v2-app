@@ -10,6 +10,7 @@ import {fromV4} from './import.mjs';
 import {replay,predict,settled,timeOf,relTable,newBrain,copyBrain,learnOne,sortRaces,lossSteps} from './brain.mjs';
 import {foldBrain,unfoldBrain} from './utsushi.mjs';
 import {hashiriNew,datedRuns,runForm} from './kinsou.mjs';
+import {KIKIME} from './kikime.mjs';
 import {VT_SETTINGS,YARDSTICK,CAL_BINS,poolFor,cutsOf,labelOf,vtSettle,LABELS,aucOf} from './anaband.mjs';
 import {defaults,enginesOf,defaultsOf,sportOf,withDefaults,engineName,context,runEngines} from './engines.mjs';
 import {grid} from './meta.mjs';
@@ -26,7 +27,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.47.0';
+export const VERSION='6.48.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -1003,7 +1004,9 @@ export class System{
     return {version:VERSION,...(this.sport?{sport:this.sport}:{}),now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,anaCompare:this.anaCompare(),gaiin:this.gaiin(),kimari:this.kimari(),buyCompare:this.buyCompare(),reliab:this.reliab(),...(this.pol.noOdds?{tanCheck:null,flowCheck:null}:{tanCheck:this.tanCheck(),flowCheck:this.flowCheck()}),yardCheck:this.yardCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
-      learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,mio:{...this.brain.mio.summary(),with:[...this.races.values()].filter(r=>settled(r)&&r.riders?.some(x=>x.sz)).length},kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
+      learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,mio:{...this.brain.mio.summary(),with:[...this.races.values()].filter(r=>settled(r)&&r.riders?.some(x=>x.sz)).length},
+      // 材料の学び（6.48.0、kikime.mjs）。site＝ほかのサイトの材料が入ったレース
+      kiki:{...this.brain.kiki.summary(KIKIME),site:[...this.races.values()].filter(r=>settled(r)&&r.riders?.some(x=>x.sz&&(x.sz.h||x.sz.p!=null||x.sz.w!=null))).length},kau:{tan:this.brain.kau.tan.summary(),plain:this.brain.kau.comb.summary()},cfg:this.cfg,pol:this.pol,adoptions:this.adoptions,
         loop:this.loopView()},
       pdca:{...P,do:{...P.do,predictions:all.filter(r=>r.frozen).length,pending:pending.length,gap}},redo:this.redo(),
       kubun:{line:this.pol.noOdds?Math.round(ownCuts(this.pol,this.rate).ana):null,M:kub.M,n:kub.n,ok:kub.ok,came:kub.came,cheap:kub.cheap,exp:kub.exp,live:kub.live,scale:this.kubunScale(),rel:relTable(this.brain.rel).map(x=>({...x,buy:this.pol.buyBand?.[x.type]||x.type}))},

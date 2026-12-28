@@ -15,6 +15,7 @@ import {System,emptyState,VERSION} from './core/system.mjs';
 import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
 import {createFetcher,defaultNotify} from './fetcher.mjs';
+import {createHoka} from './hoka.mjs';
 import {lookNew,viaMerge,HOME_REPO} from './miharu.mjs';
 import {matome,dayBefore} from './matome.mjs';
 import {packEvents,unpack} from './pack.mjs';
@@ -224,7 +225,7 @@ setInterval(autoUpdate,+(process.env.KEIRIN_AUTO_MS||60e3)).unref();
 // 1分動いたら、この版で大丈夫。前の版の印を消す（消えるまでに何度も落ちたら、見張り役が前の版に戻す）
 setTimeout(()=>{try{fs.unlinkSync(BEFORE)}catch{}},60e3).unref();
 // 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
-const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log});
+const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log,hoka:x=>createHoka({home:HOME,now,log,...x})});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
 // オートレース版（6.27.0）：記録は auto フォルダに分ける。受け口は、受け取るたびに「いちばん新しい控え」を上書きするので、オートの控えを送ったら、競輪の控えを送り直す
 let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start();if(auto){setTimeout(()=>serial(auto.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+5e3).unref();setInterval(()=>serial(auto.saveStash),30*60e3).unref()}}catch(e){log('オート：起動できません：',e.message)}

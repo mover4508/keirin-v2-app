@@ -71,6 +71,10 @@ export function gakushu(m,{S}){
     const ml=G.metaLog||[];if(ml.length){b.append(el('h4',null,'ループが自分の変数を直した記録'));for(const e of now([...ml].reverse()).slice(0,8))b.append(el('p','note',e.text))}}});
 
   const p2=group('tashika','予想の確かさ','');
+  // 材料の学び（6.48.0）：コメント・対戦の成績・ほかのサイトの見方が、予想に効いているか
+  if(G.kiki?.n&&G.pol?.noOdds){const K=G.kiki,L=K.top.filter(t=>Math.abs(t.z)>=.5);fold(p2,'g-kiki','材料の効き目',{note:'使う強さ '+Math.round(100*K.use)+'％',lazy:b=>b.append(el('p',null,K.use>=.5?'材料を足すと、予想が良くなっています。':'材料の効き目は、まだ小さく見ています。'),
+    el('p','note','使う強さは10％から始めて、当たりに近づけば上がり、外せば下がります（'+num(K.n)+'レースで学習）。'),
+    facts([['材料',oto?'前に当たったときの先着（手元の記録）':'選手コメント・記者の点数・走りの評価・対戦の成績など17種類'],['ほかのサイトの材料',oto?null:num(K.site)+'レースに入りました'],['いま効いている',L.map(t=>t.name.replace(/（.*/,'')+(t.w>0?'（上げる）':'（下げる）')).join('・')||'はっきりしたものは、まだありません']],'stack'))})}
   // オッズが見落とした所の学び（6.39.0）：100円を超えるのに要る力が、出てきたか
   if(G.mio?.n&&!G.pol?.noOdds)fold(p2,'g-mio','オッズの見落とし',{note:'使う強さ '+Math.round(100*G.mio.use)+'％',lazy:b=>b.append(el('p',null,G.mio.use>=.5?'オッズより正確に当てられる所が、見つかってきました。':'オッズより正確に当てられる所は、まだ見つかっていません。'),
     el('p','note','使う強さは10％から始めて、オッズより良く当てれば上がり、外せば下がります（'+num(G.mio.n)+'レースで学習）。100円を超えるには、ここが上がる必要があります。'),
