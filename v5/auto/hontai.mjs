@@ -11,7 +11,7 @@ import {SITE} from './yomi.mjs';
 const RATE=SPORTS.get('auto').rate;
 
 // 採点の物差し：オッズを取らないので、実際の払戻だけで数える（value＝買った組の、実際の払戻）。運のばらつきが大きいので、見込みとしては画面に出さない
-class PayYard{
+export class PayYard{
   constructor(sys){this.sys=sys;this.by=new Map();this.comb={summary:()=>({})}}
   get real(){return false}
   add(r){this.by.set(r.id,{k:r.result.k,pay:+r.result.pay})}
@@ -19,9 +19,9 @@ class PayYard{
   value(id,tickets){const e=this.by.get(id),hit=tickets.includes(e.k);return {ev:hit?e.pay:0,p:hit?1:0}}
   zoneEV(){return null}
   // この組たちの払戻が、運でどれだけ動くか（円の2乗）：当たる見込み p の組は、当たれば約 70÷p 円なので、ばらつきは 70²÷p
-  spread(id,tickets){const L=this.sys.brain.derived.get(id)?.lite;return L?tickets.reduce((a,k)=>a+(100*RATE)**2/Math.max(1e-4,L.q[L.keys.indexOf(k)]||0),0):0}
+  spread(id,tickets){const L=this.sys.brain.derived.get(id)?.lite;return L?tickets.reduce((a,k)=>a+(100*this.sys.rate)**2/Math.max(1e-4,L.q[L.keys.indexOf(k)]||0),0):0}
 }
-const finishOf=L=>(L||[]).map(f=>({rank:String(f.rank),n:+f.n,...(f.time!=null?{time:f.time}:{})}));
+export const finishOf=L=>(L||[]).map(f=>({rank:String(f.rank),n:+f.n,...(f.time!=null?{time:f.time}:{})}));
 // 記録（kiroku.mjs）の1レースを、本体のレースの形にする。欠車の選手は外す
 export function toRace(r){
   return {id:r.id,sport:'auto',source:'v5',venue:r.place,date:r.date,round:r.no,grade:kindOf(r.track),div:'',track:r.track||null,distance:r.distance||null,...(r.air?{air:r.air}:{}),gaps:r.gaps,
@@ -105,10 +105,12 @@ export class AutoSystem extends System{
     if(v.past)for(const k of ['resultAna','kubunHit','are','bounds','by','byValue','rel'])delete v[k];
     return v;
   }
+  get sources(){return '出走表・試走タイム・過去の走り・これまでの結果'}
+  get core(){return '時間の模型と統計の模型'}
   varsList(){
-    const own=SPORTS.get('auto').vars(this.cfg);
-    return super.varsList().flatMap(v=>v.name.startsWith('統計の模型（')?own:v.name.startsWith('統計の模型が学んだ重み')?[]:/ラインの上乗せ/.test(v.name)?[{...v,name:'学習の控えめさ',value:String(this.cfg.smooth)}]:v.name==='予想に使う情報'?[{...v,value:'出走表・試走タイム・過去の走り・これまでの結果だけ。'+this.engines.length+'エンジンはどれも、オッズを見ない'}]
-      :v.name.startsWith('メタループ（')?[{...v,value:v.value.replace('予想に使うエンジンに均等','時間の模型と統計の模型を中心に')}]:[v]);
+    const own=SPORTS.get(this.sport).vars(this.cfg);
+    return super.varsList().flatMap(v=>v.name.startsWith('統計の模型（')?own:v.name.startsWith('統計の模型が学んだ重み')?[]:/ラインの上乗せ/.test(v.name)?[{...v,name:'学習の控えめさ',value:String(this.cfg.smooth)}]:v.name==='予想に使う情報'?[{...v,value:this.sources+'だけ。'+this.engines.length+'エンジンはどれも、オッズを見ない'}]
+      :v.name.startsWith('メタループ（')?[{...v,value:v.value.replace('予想に使うエンジンに均等',this.core+'を中心に')}]:[v]);
   }
 }
 // 結果（yomi.mjs の parseResult の形）を、本体の結果の形にする

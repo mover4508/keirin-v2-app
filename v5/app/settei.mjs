@@ -1,4 +1,5 @@
 // 設定タブ（6.16.0。前の「保存」）：自動取得の入・切、記録の保存と復元、更新、安全の確かめ。使い方とことばの説明もここに置く。
+import {kyogi} from './kyogi.mjs';
 import {el,add,yen,hm,num,fold,section,panel,facts,button,toggle,toast} from './parts.mjs';
 import {chips} from './charts.mjs';
 
@@ -7,28 +8,28 @@ const size=b=>b>=1e6?(b/1e6).toFixed(1)+'MB':Math.max(1,Math.round(b/1e3))+'KB';
 
 // 使い方（順番のある3つ）と、ことばの説明
 export function guide(box,done,seen=true,S=null){
-  const oto=S?.sport==='auto',ana=Math.round(S?.learning?.pol?.ownAna||12),ol=el('ol','steps');
-  for(const [t,s] of [['「まだ買わない」の間は、待つ',(oto?'締切の15分ほど前に、試走タイムを見て、':'')+'「荒れ」そうで、穴を狙いやすいレースだけを選んで出します。締切の前に、欠車などを確かめて決まるので、その時刻まで待ちます。'],
-    ['「いま買えます」と出たら、買う','初めは「記録だけ」なので、買う知らせは出ません。買うときは、設定の「記録だけにする」を切ります。締切の5分前に出ます（設定で変えられます）。1点100円で、来やすい穴が多いレースほど点数が増えます（1〜3点）。このアプリは車券を買わないので、'+(oto?'':'チャリロトなどで')+'自分で買います。投票した額の1％がポイントで戻るサイトを使うと、そのぶん得です。'],
+  const W=kyogi(S),oto=!!S?.sport,ana=Math.round(S?.learning?.pol?.ownAna||12),ol=el('ol','steps');
+  for(const [t,s] of [['「まだ買わない」の間は、待つ',(W.matsu||'')+'「荒れ」そうで、穴を狙いやすいレースだけを選んで出します。締切の前に、欠車などを確かめて決まるので、その時刻まで待ちます。'],
+    ['「いま買えます」と出たら、買う','初めは「記録だけ」なので、買う知らせは出ません。買うときは、設定の「記録だけにする」を切ります。締切の5分前に出ます（設定で変えられます）。1点100円で、来やすい穴が多いレースほど点数が増えます（1〜3点）。このアプリは'+W.ken+'を買わないので、'+W.mise+'自分で買います。投票した額の1％がポイントで戻るサイトを使うと、そのぶん得です。'],
     ['結果を待つ','締切の10分ほどあとに、結果と収支が自動で入ります。']])ol.append(add(el('li'),el('b',null,t),el('span',null,s)));
   const dl=el('dl','words');
   for(const [k,t] of [['3連複','3着までに入る3人を当てる買い方です。順番は関係ありません。'],
     ['1点','買う組1つのことです。1点は100円です。'],
-    ['オッズ','当たると何倍になるか。このアプリは、買うレースのオッズを見ません。終わったレースのオッズだけを、採点と、「みんなの選び方」を先読みする練習に使います。'],
+    ['オッズ','当たると何倍になるか。このアプリは、買うレースのオッズを見ません。'+(oto?'':'終わったレースのオッズだけを、採点と、「みんなの選び方」を先読みする練習に使います。')],
     ['荒れ','人気のない選手が来て、払戻が高くなりそうなレースです。このアプリは、予想で「穴の組が来やすい」と出たレースだけを選びます。'],
     ...(!oto&&S?.learning?.pol?.ownEdge>0?[['みんなが選びすぎる組','当たっても払戻が安くなりやすい組です。出走表から「みんなの選び方」を先読みして、買う組から外します。']]:[]),
     ['穴・大穴','買う組の種類です。穴は、予想で約'+ana+'回に1回より来にくい組。大穴は、その中でもとくに来にくい（約60回に1回より少ない）組です。'+(S?.learning?.pol?.ownPay>0?'来ても約'+Math.round(S.learning.pol.ownPay)+'円より安くなりそうな組は、外します。':'')],
-    ['見込み','当たり外れの運をならした、100円あたりの戻りです。'+(oto?'オートは売上の30％が引かれるので70円':'競輪は売上の25％が引かれるので75円')+'がふつうで、100円を超えて初めてもうかる計算です。'],
-    ...(oto?[['ハンデ','強い選手ほど、後ろから走り始めます。30mなら、30m後ろからです。'],['試走','レースの前に走って計るタイムです。小さいほど速く、予想のいちばんの手がかりです。'],['走路','良は乾いた路面、湿はぬれた路面、斑（まだら）はその間です。得意な選手が変わります。']]:[['並び（ライン）','レースの途中まで、いっしょに走る仲間です。左が先頭で、うしろの選手の風よけになります。']]),
+    ['見込み','当たり外れの運をならした、100円あたりの戻りです。'+W.hiku+'がふつうで、100円を超えて初めてもうかる計算です。'],
+    ...W.kotoba,
     ['回収率','使ったお金のうち、戻ってきた割合です。100％を超えると黒字です。']])dl.append(el('dt',null,k),el('dd',null,t));
-  box.append(ol,el('h4',null,'ことば'),dl,el('p','note','車券を買えるのは20歳からです。なくなっても困らない金額で楽しんでください。このアプリは、もうかることを約束しません。'),el('p','note','のめり込みが心配なときの相談先：公営競技ギャンブル依存症カウンセリングセンター 0120-321-153（予約の受付は平日9〜17時。年末年始は休み）'));
+  box.append(ol,el('h4',null,'ことば'),dl,el('p','note',W.ken+'を買えるのは20歳からです。なくなっても困らない金額で楽しんでください。このアプリは、もうかることを約束しません。'),el('p','note','のめり込みが心配なときの相談先：公営競技ギャンブル依存症カウンセリングセンター 0120-321-153（予約の受付は平日9〜17時。年末年始は休み）'));
   if(!seen)box.append(button('読みました',()=>{done();toast('いつでも、ここと設定から読めます')},'main'));
 }
 
 export function settei(m,x){
-  const {S,api,take,render,work}=x,oto=S.sport==='auto',both=oto?'。競輪と共通です':S.auto?'。オートと共通です':'',F=S.fetch,b=S.backup||{},onServer=S.server.mode==='ターマックス';
+  const {S,api,take,render,work}=x,W=kyogi(S),oto=!!S.sport,both=S.auto||S.fune?'。どの競技も共通です':'',F=S.fetch,b=S.backup||{},onServer=S.server.mode==='ターマックス';
   if(F){const s=section(m,'自動取得'),p=panel(s),C=F.cfg,T=F.today;
-    p.append(toggle(oto?'オートの自動取得':'自動取得',(oto?'出走表・試走タイム':'出走表・並び')+'・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
+    p.append(toggle(oto?W.name+'の自動取得':'自動取得',W.toru+'・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
       toggle('買い目の通知','追加アプリ「Termux:API」を入れているときだけ届きます'+both,C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
     // 記録だけ（6.39.0）：100円を超えるまで、買わずに確かめる
     p.append(toggle('記録だけにする（買わない）','100円あたりの見込みが、100円を超えるまでのおすすめです'+(S.gaiin?.top?'（いま約'+Math.round(S.gaiin.top.now)+'円）':'')+'。成績と学習は、同じように進みます'+both,C.kiroku,q=>work(q,'',async()=>{const r=await api.fetchSet({kiroku:!C.kiroku});take(r.summary);render();toast(r.fetch.cfg.kiroku?'記録だけにしました':'買う時を知らせるようにしました')})));
@@ -36,11 +37,11 @@ export function settei(m,x){
     if(!oto&&F.hoka){const H=F.hoka;p.append(toggle('ほかのサイトも見る',H.site+'から、対戦表・記者の順位・並びの位置での勝率を取って、予想の材料にします',H.on,q=>work(q,'',async()=>{const r=await api.fetchSet({hoka:!H.on});take(r.summary);render();toast(r.fetch.hoka?.on?'ほかのサイトも見ます':'ほかのサイトは見ません')})))}
     // 買い目を決める時刻（6.37.0）：締切に近いほど払戻を読みやすい。買う時間が短くなるので、選ぶのは使う人
     if(C.enabled){const at=[10,5,3],pick=async n=>{try{const r=await api.fetchSet({leadLast:n});take(r.summary);render();toast('締切の'+r.fetch.cfg.leadLast+'分前に決めます')}catch(e){toast(e.message)}};
-      p.append(add(el('div','line jikoku'),el('b',null,'買い目を決める時刻'),el('small',null,'締切に近いほど、欠車などを見落としません。そのかわり、買う時間は短くなります'+(both||'')+'。'),chips((at.includes(C.leadLast)?at:[C.leadLast,...at]).map(n=>[n,n+'分前']),C.leadLast,pick)));
-      p.append(add(el('div','line'),facts([['今日',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results+(F.off?'・中止 '+F.off.n:'')],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?(oto?'全員の着順とタイム':'並び・着順・締切後のオッズ')+'　残り'+F.fill.left+'レース':null],['今日の通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['ほかのサイト',!oto&&F.hoka?.on?(F.hoka.rest?F.hoka.rest.why:F.hoka.tried?F.hoka.races+'レースぶん取れました'+(F.hoka.why?'。読めなかった所：'+F.hoka.why:''):'これから取りに行きます'):null],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
+      p.append(add(el('div','line jikoku'),el('b',null,'買い目を決める時刻'),el('small',null,'締切に近いほど、'+(S.sport==='fune'?'展示タイム':'欠車')+'などを見落としません。そのかわり、買う時間は短くなります'+(both||'')+'。'),chips((at.includes(C.leadLast)?at:[C.leadLast,...at]).map(n=>[n,n+'分前']),C.leadLast,pick)));
+      p.append(add(el('div','line'),facts([['今日',T.races+'レースのうち、予想 '+T.predicted+'・結果 '+T.results+(F.off?'・中止 '+F.off.n:'')],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?W.nuke+'　残り'+F.fill.left+'レース':null],['今日の通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['ほかのサイト',!oto&&F.hoka?.on?(F.hoka.rest?F.hoka.rest.why:F.hoka.tried?F.hoka.races+'レースぶん取れました'+(F.hoka.why?'。読めなかった所：'+F.hoka.why:''):'これから取りに行きます'):null],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
         button('今すぐ取りに行く',q=>work(q,'取りに行っています…',async()=>{const r=await api.fetchRun();take(r.summary);render();toast('取りに行きました')}))));
       fold(p,'f-saito','見ているサイト',{lazy:z=>{const ul=el('ul','plain');
-        for(const [k,t] of oto?[['オートレース公式','出走表・試走タイム・結果'],['天気（オープンメテオ）','天気・風']]:[[F.site,'出走表・並び・選手コメント・結果'],...(F.hoka?[[F.hoka.site,'対戦表・記者の順位・並びの位置での勝率']]:[]),['天気（オープンメテオ）','天気・風']])ul.append(el('li',null,k+'：'+t));
+        for(const [k,t] of W.sites?W.sites:[[F.site,'出走表・並び・選手コメント・結果'],...(F.hoka?[[F.hoka.site,'対戦表・記者の順位・並びの位置での勝率']]:[]),['天気（オープンメテオ）','天気・風']])ul.append(el('li',null,k+'：'+t));
         z.append(ul,oto?'':el('p','note','自動で見に行かないサイト：チャリロト（外へのデータの提供はしていない、と回答がありました）、ウィンチケット（競輪のレースのページを、機械で読まないように書いてあります）、KEIRIN.JPとオッズパーク（読んでよいかを、まだ確かめられていません）。'))}});
       if(F.events?.length)fold(p,'f-events','取得の記録',{lazy:z=>{const ul=el('ul','plain');for(const e of F.events)ul.append(el('li',null,hm(e.at)+'　'+e.kind+'：'+e.text));z.append(ul)}})}
   }
@@ -67,7 +68,7 @@ export function settei(m,x){
     if(!oto&&b.driveReady&&Date.parse(S.now)<Date.parse('2027-01-23T00:00:00+09:00'))p.append(el('p','note in','前の版（6.19.0まで）の控えが、ドライブのゴミ箱に1GB以上残っていて、保存容量を使っています。ドライブのアプリで「ゴミ箱」を開き、「ゴミ箱を空にする」を押すと空きます（30日たつと自動で消えます）。'));
     if(!b.shared)p.append(el('p','msg ng','スマホの「ドキュメント」に控えを作れていません。ターマックスで termux-setup-storage と入力し、出た画面で「許可」を押してください。'));
     if(b.error)p.append(el('p','msg ng',b.error));
-    if(oto)p.append(el('p','note in','オートの記録は、ドライブの「keirin-v5_auto.json」に、8時間に1回まで保存します。'+(b.driveReady?'':'ドライブのつなぎ方は、競輪の「設定」にあります。')));
+    if(oto)p.append(el('p','note in',W.name+'の記録は、ドライブの「'+W.file+'」に、'+W.every+'に1回まで保存します。'+(b.driveReady?'':'ドライブのつなぎ方は、競輪の「設定」にあります。')));
     else fold(p,'d-setup',b.driveReady?'ドライブをつなぎ直す':'ドライブのつなぎ方',{open:!b.driveReady,lazy:z=>{const ol=el('ol','plain-ol');
       for(const t of ['「受け口のコードをコピー」を押します。','保存したいグーグルアカウントで script.new を開き、中身を全部消して貼り、保存します。','「デプロイ」→「新しいデプロイ」→ 種類「ウェブアプリ」・実行「自分」・アクセス「全員」→「デプロイ」→ 承認します。','出たアドレス（…/exec）を下の欄に貼り、「つなぐ」を押します。'])ol.append(el('li',null,t));
       const inp=el('textarea','short');inp.placeholder='https://script.google.com/macros/s/…/exec';inp.rows=2;inp.setAttribute('aria-label','受け口のアドレス');
@@ -77,8 +78,8 @@ export function settei(m,x){
   const f=el('input');f.type='file';f.accept='application/json,.json';f.multiple=true;f.hidden=true;
   f.onchange=async()=>{const list=[...f.files];if(!list.length)return;toast('取り込んでいます。このままお待ちください…');
     try{const js=[];for(const x of list)js.push(JSON.parse(await x.text()));f.value='';const r=await api.importJSON(js.length>1?{format:'keirin-v5-set',files:js}:js[0]);take(r.summary);render();toast(r.out.restored!=null?'記録を戻しました'+(r.out.added?.races||r.out.added?.results?'（今の記録から足したレース '+r.out.added.races+'・結果 '+r.out.added.results+'）':''):'取り込み '+r.out.added+'レース（重複 '+r.out.same+'・読めない '+r.out.skipped.length+'）')}catch(e){toast(e.message)}};
-  p.append(add(el('div','line'),add(el('div','btns'),button('書き出す',async()=>{try{const u=await api.exportURL(),a=el('a');a.href=u;a.download='keirin-v5_'+(oto?'auto_':'')+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}catch(e){toast(e.message)}}),button('取り込む',()=>f.click())),
-    el('p','note',oto?'取り込みは、書き出したファイルか、ドライブの「keirin-v5_auto.json」から。今の記録の続きになっているものだけを受け付けます。':'取り込みは、書き出したファイルやVer.4の記録から。今ある記録は消えず、足し合わさります。ドライブの控えから戻すときは、名前に zenbu と付くいちばん新しいものと、sabun と付くものの2つを、いっしょに選びます。'),f));
+  p.append(add(el('div','line'),add(el('div','btns'),button('書き出す',async()=>{try{const u=await api.exportURL(),a=el('a');a.href=u;a.download='keirin-v5_'+(oto?S.sport+'_':'')+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}catch(e){toast(e.message)}}),button('取り込む',()=>f.click())),
+    el('p','note',oto?'取り込みは、書き出したファイルか、ドライブの「'+W.file+'」から。'+(S.sport==='auto'?'今の記録の続きになっているものだけを受け付けます。':'今ある記録は消えず、足し合わさります。'):'取り込みは、書き出したファイルやVer.4の記録から。今ある記録は消えず、足し合わさります。ドライブの控えから戻すときは、名前に zenbu と付くいちばん新しいものと、sabun と付くものの2つを、いっしょに選びます。'),f));
   // スマホの中の控えから戻す（今とは別の記録の控えがあるときだけ出る）
   if(b.files?.length){const r=panel(section(m,'控えから戻す',{note:'今とは別の記録の控えがあります。戻すと、今の記録と足し合わさります。どちらのレースも消えません。'}));
     for(const k of b.files)r.append(add(el('div','line'),facts([[when(k.at),(k.count!=null?num(k.count)+'件・':'')+size(k.size)+'　'+k.label]]),

@@ -1,0 +1,70 @@
+// 競艇の本体（6.53.0）：競輪の本体（core/system.mjs）を、そのまま使う。オート（auto/hontai.mjs）と同じく、材料と結果の受け取り方だけがちがう。
+//  オッズは取りに行かず、どこにも使わない。採点は、来た組の払戻から逆に計算したみんなの見方で行う
+import './enjin.mjs';
+import {emptyState,hasCombo,label} from '../core/system.mjs';
+import {settled} from '../core/brain.mjs';
+import {FUNE,funeKinds} from '../core/gaiin.mjs';
+import {SPORTS} from '../core/engines.mjs';
+import {AutoSystem} from '../auto/hontai.mjs';
+import {SITE} from './yomi.mjs';
+export const closeISO=(day,hm)=>new Date(Date.parse(day+'T'+hm+':00+09:00')).toISOString();
+export const idOf=(day,venue,no)=>[day,venue,no].join('|');
+// 番組の強さ：全国勝率の平均で3つに分ける
+const gradeOf=R=>{const w=R.map(r=>r.win).filter(x=>x>0),m=w.length?w.reduce((a,b)=>a+b,0)/w.length:0;return !m?'不明':m>=6.2?'強い番組':m>=4.9?'ふつうの番組':'やさしい番組'};
+// 番組表の1レース（yomi.mjs の parseB）と、手帳（techo.mjs）と、直前情報（あれば）→ 本体のレース。手帳は、その日より前の成績だけのもの
+export function toRace({day,venue,race,techo,info=null,at}){
+  const riders=race.riders.map(({from,bo,...r})=>({...r,...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),d:techo?techo.of(r.code,r.n):null}));
+  return {id:idOf(day,venue,race.no),sport:'fune',source:'v5',venue,date:day,round:race.no,grade:gradeOf(riders),div:'',title:race.title||null,riders,odds:[],at,close:closeISO(day,race.close),groups:[],scratched:[],
+    in:techo?techo.inOf(venue):0,weather:info&&(info.wind!=null||info.wave!=null)?{sky:info.sky||null,wind:info.wind,wave:info.wave,source:SITE}:null,fetched:{site:SITE}};
+}
+// 競走成績の1レースから、学びに使うレース（結果つき）。展示タイム・風・波は、成績に書いてある、そのレースの本当の値
+export function studyRace({day,venue,race,k,res,techo}){
+  const info={ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,info,at:closeISO(day,race.close)});
+  if(r.riders.length<5||res.state!=='確定'||!hasCombo(r,res.k)||!(res.pay>=100)||res.wins)return null;
+  return {...r,result:{kind:'normal',k:res.k,pay:res.pay,finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
+}
+export class FuneSystem extends AutoSystem{
+  get sport(){return 'fune'}
+  kindsOf(r){return funeKinds(r)}
+  get KINDS(){return FUNE}
+  // 版の更新で変えた既定の点検：競艇は6.53.0から始めたので、それより前の変更は載せない
+  defaultChanges(){this.state.loop.applied??=[];const b=!this.state.events.some(e=>e.type==='predict');if(b)this.watchBlank();else this.watchChanges(c=>c.both)}
+  watchBlank(){const st=this.state;const ev=st.events;st.events=[];try{this.watchChanges(c=>c.both)}finally{st.events=ev}}
+  // 1日に最大36レースあるので、画面へ送る一覧は直近5日分にする（スマホの電池のため）
+  screen(days=5){return super.screen(days)}
+  async autoRace(){throw Error('競艇では使いません')}
+  follow(){return 0}
+  // 予想する：info が無ければ、展示タイムが出る前の予想。あれば、締切前の決め直し
+  async yosou({day,venue,race,techo,info=null}){
+    if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
+    const now=this.now(),r=toRace({day,venue,race,techo,info,at:now}),old=this.races.get(r.id);
+    if(old?.result)return {id:r.id,state:'記録済み',race:this.view(old)};
+    if(Date.parse(now)>=Date.parse(r.close))return {id:r.id,state:'締切後',race:old?this.view(old):null};
+    if(r.riders.length<5)return {id:r.id,state:'対象外',reason:r.riders.length+'艇立て'};
+    return this.fix(r,old,now);
+  }
+  kekka(id,res){
+    const race=this.races.get(id);if(!race)return {id,state:'記録なし'};if(race.result)return {id,state:'照合済み',race:this.view(race)};if(res.state==='待ち')return {id,state:'待ち'};
+    this.append('result',{id,result:resultOf(race,res,this.now())});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
+  }
+  inputHealth(n=40){
+    const has=f=>r=>r.riders.filter(f).length>=r.riders.length*.6,list=[...this.races.values()].filter(r=>r.frozen&&(r.result||Date.parse(r.close)<Date.parse(this.now()))).sort((a,b)=>Date.parse(b.close)-Date.parse(a.close)).slice(0,n);
+    const rows=[['全国勝率',has(x=>x.win>0)],['モーターの成績',has(x=>x.m2>0)],['選手の手帳',has(x=>x.d?.n>0)],['展示タイム',has(x=>x.ex>0)],['風と波',r=>r.weather?.wind!=null]].map(([name,f])=>{const have=list.filter(f).length;return {name,have,n:list.length,rate:list.length?have/list.length:null,ng:list.length>=5&&have/list.length<.6}});
+    const out=list.length<5?[]:[{src:'自動取得',n:list.length,rows,ng:rows.filter(x=>x.ng).map(x=>x.name)}];return {list:out,left:0,ng:out[0]?.ng||[]};
+  }
+  view(r){
+    const v=super.view(r);v.sport='fune';v.title=r.title||null;delete v.track;delete v.distance;
+    v.riders=r.riders.map(x=>({n:x.n,name:x.name||null,cls:x.cls||null,win:x.win??null,m2:x.m2??null,ex:x.ex??null,st:x.d?.st??null}));v.tenji=r.riders.some(x=>x.ex!=null);v.wind=r.weather?.wind??null;v.wave=r.weather?.wave??null;
+    if(r.result?.refund?.length)v.refund=r.result.refund;return v;
+  }
+  get sources(){return '番組表・展示タイム・風と波・これまでの成績'}
+  get core(){return '統計の模型'}
+}
+export function resultOf(race,res,at){
+  const refund=(res.finish||[]).filter(f=>/^[FLK欠]/.test(String(f.rank))).map(f=>f.n),wins=(res.wins||[]).filter(w=>hasCombo(race,w.k)&&w.pay>=100),first=race.versions?.length?race.versions[0].at:race.at,late=race.frozen?Date.parse(first)>=Date.parse(race.close):false,ok=res.state==='確定'&&res.k&&hasCombo(race,res.k)&&res.pay>=100;
+  const kind=late?'excluded':wins.length>1?'deadheat':ok?'normal':'excluded';
+  return {at,officialClose:race.close,finish:(res.finish||[]).map(f=>({rank:String(f.rank),n:+f.n})).filter(f=>race.riders.some(r=>r.n===f.n)),source:SITE,kind,reason:late?'締切後の取込':kind==='deadheat'?'同着':kind==='normal'?null:res.state==='中止'?'中止・不成立':'払戻を読み取れない',
+    ...(refund.length?{refund}:{}),...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{})};
+}
+export const funeState=now=>emptyState(now,'fune');
+export {label,settled};

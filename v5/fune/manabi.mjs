@@ -1,0 +1,43 @@
+// 競艇の「学び始め」（6.53.0）：公式サイトが配っている過去の番組表・競走成績で、最初から数千レースを学んだ状態にする。
+//  ・取ってくるのは1日2つのファイルだけ（全国の全レースが入っている）。同じ日は2回取らない。取ったものは、このスマホの中だけに置き、ほかへは送らない
+//  ・古い日から順に、「その日より前の成績だけで予想 → 結果で学ぶ」をくり返す。できた数値は、はじめの学び（core/tane.mjs）と同じ形で使う
+//  ・計算は1レースずつに区切り、合間に画面やほかの仕事を通す
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import {newBrain,learnOne} from '../core/brain.mjs';
+import {Taisen} from '../core/taisen.mjs';
+import {makeTane} from '../core/tane.mjs';
+import {writeAtomic} from '../store.mjs';
+import {sumOf} from '../tane.mjs';
+import {parseB,parseK,resultK} from './yomi.mjs';
+import {Techo} from './techo.mjs';
+import {studyRace} from './hontai.mjs';
+const br=(x,q=5)=>zlib.brotliCompressSync(Buffer.from(x),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:q}}),un=b=>zlib.brotliDecompressSync(b,{maxOutputLength:200e6}).toString('utf8');
+// 取ってきたファイルの置き場所（中身は文字にして縮めたもの）。60日より古いものは消す
+export function createKako(dir){
+  const D=path.join(dir,'kako'),f=(k,day)=>path.join(D,k+day+'.br');fs.mkdirSync(D,{recursive:true,mode:0o700});
+  return {has:(k,day)=>fs.existsSync(f(k,day)),put:(k,day,text)=>writeAtomic(f(k,day),br(text)),get:(k,day)=>un(fs.readFileSync(f(k,day))),
+    clean(day,keep=60){const lim=new Date(Date.parse(day)-keep*864e5).toISOString().slice(0,10);for(const x of fs.readdirSync(D))if(x.slice(1,11)<lim)try{fs.unlinkSync(path.join(D,x))}catch{}}};
+}
+// 手帳の置き場所。壊れていたら、無いものとして作り直す
+export function createTechoFile(dir){
+  const F=path.join(dir,'techo.br');
+  return {load(){try{return Techo.from(JSON.parse(un(fs.readFileSync(F))))}catch{return null}},save(t){writeAtomic(F,br(JSON.stringify(t)))}};
+}
+// days：古い順。cfg・pol：今の版の初めの値。only：手帳だけを作り直すとき
+export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setImmediate(r)),say=()=>{},only=false}){
+  const T=new Techo(),B=newBrain({cfg,pol});let n=0,done=0,used=0,last=null;
+  for(const day of days){
+    let K;try{K=parseK(kako.get('K',day),day)}catch{done++;continue}
+    if(!only&&kako.has('B',day)){let C=null;try{C=parseB(kako.get('B',day),day)}catch{}
+      for(const p of C?.places||[])for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length)continue;
+        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
+      used++}
+    T.add(K);last=day;done++;say({done,of:days.length,races:n});await breath();
+  }
+  if(only)return {techo:T,races:n,days:T.days.length};
+  if(n<200)return {techo:T,races:n,days:used,tane:null};
+  B.tai=new Taisen();const tane=JSON.parse(JSON.stringify(makeTane(B,{id,sport:'fune',races:n,until:last})));tane.sum=sumOf(tane);
+  return {techo:T,races:n,days:used,tane};
+}

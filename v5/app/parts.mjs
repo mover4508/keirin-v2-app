@@ -1,6 +1,7 @@
 // 画面の部品（6.16.0）：どのタブでも同じ形で使う小さな部品と、数字・時刻の書き方。
 export const $=s=>document.querySelector(s);
 export const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+import {kyogi} from './kyogi.mjs';
 export const add=(parent,...kids)=>{for(const k of kids)if(k!=null)parent.append(k);return parent};
 export const pct=(x,d=1)=>x==null||!Number.isFinite(x)?'—':(100*x).toFixed(d)+'％';
 export const num=v=>Math.round(v).toLocaleString('ja-JP');
@@ -70,5 +71,5 @@ export function toggle(label,note,on,fn){
 export function toast(text){const t=$('#toast');t.textContent=text;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,3600)}
 // 穴・大穴専用（6.23.0）：前の版の記録の文に残っている、今は使わない分け方の話。画面には出さない
 // いま見ている競技の名前（S：画面の中身）
-export const sportName=S=>S?.sport==='auto'?'オート':'競輪';
+export const sportName=S=>kyogi(S).name;
 export const OLD=/堅め|標準|中穴|本命/;

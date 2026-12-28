@@ -14,7 +14,7 @@ const daysAgo=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')-n*864e5).toISOString().
 export function seiseki(m,{S,render}){
   // 昨日のまとめ（6.32.0）：朝の知らせと同じ中身
   const M=S.matome;if(M){const row=(k,x)=>x.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
-    panel(section(m,'昨日のまとめ',{note:md(M.day)})).append(add(el('div','pad16'),facts([row('競輪',M.keirin),row('オート',M.auto),missed(M),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean))))}
+    panel(section(m,'昨日のまとめ',{note:md(M.day)})).append(add(el('div','pad16'),facts([row('競輪',M.keirin),row('オート',M.auto),M.fune?row('競艇',M.fune):null,missed(M),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean))))}
   const L=S.stats.live,s=section(m,'これまでの収支');s.classList.add('hero');
   if(!L.n){s.append(el('p','note','まだありません。買ったレースの結果が入ると、ここに出ます。'));return}
   s.append(el('p','bigno '+(L.net>=0?'plus':'minus'),signed(L.net)),
@@ -30,7 +30,7 @@ export function seiseki(m,{S,render}){
   const X=S.shobu;if(X?.sets.length){const now=X.sets.at(-1),was=X.sets.length>1?X.sets[0]:null,rate=x=>100*x.win/x.n,up=rate(now)>50;
     panel(section(m,'オッズとの勝負',{aside:'目標は勝ち越し'})).append(add(el('div','pad16'),zu('直近'+now.n+'レースは、'+now.win+'勝'+(now.n-now.win)+'敗'+(up?'。オッズに勝ち越し':rate(now)===50?'。互角':'。まだ負け越し'),
       columns(X.sets.map((x,i)=>({label:short(x.to),strong:i===X.sets.length-1,value:rate(x),detail:md(x.from)+'〜'+md(x.to)+'　'+x.n+'レースで'+x.win+'勝'+(x.n-x.win)+'敗'})),{goal:50,good:50.01,format:v=>String(Math.round(v))}),
-      {how:'来た組を、予想とオッズのどちらが高く見ていたか。100レースごとの勝った割合（％）です。オッズは、結果が出たあとに見ています。',keys:[['goal','50％（互角）'],['up','勝ち越し']]})))}
+      {how:'来た組を、予想とオッズのどちらが高く見ていたか。100レースごとの勝った割合（％）です。'+(S.sport?'オッズは取らず、来た組の払戻から逆に計算しています。':'オッズは、結果が出たあとに見ています。'),keys:[['goal','50％（互角）'],['up','勝ち越し']]})))}
 
   // なぜ減ったか（6.33.0）：100円の行き先と、外れの中身。結果の数字だけでなく、本当の原因を見せる
   const G=S.gaiin;
@@ -76,7 +76,7 @@ export function seiseki(m,{S,render}){
   fold(more,'s-compare','今の方式で予想し直すと',{lazy:b=>compare(b,S)});
 }
 // 昨日の外れの形（競輪とオートの合計）
-function missed(M){const T={};for(const x of [M.keirin,M.auto])for(const [k,n] of Object.entries(x.miss||{}))T[k]=(T[k]||0)+n;const L=Object.entries(T).sort((a,b)=>b[1]-a[1]);return L.length?['外れの中身',L.map(([k,n])=>k+' '+n+'回').join('、')]:null}
+function missed(M){const T={};for(const x of [M.keirin,M.auto,M.fune].filter(Boolean))for(const [k,n] of Object.entries(x.miss||{}))T[k]=(T[k]||0)+n;const L=Object.entries(T).sort((a,b)=>b[1]-a[1]);return L.length?['外れの中身',L.map(([k,n])=>k+' '+n+'回').join('、')]:null}
 const cash=v=>el('span',v>=0?'plus':'minus',signed(v));
 
 // お金の流れ：買ったレースごとに、収支を積み上げた線。期間を切り替えると、その期間の始まりを0円にする

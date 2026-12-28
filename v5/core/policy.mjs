@@ -239,7 +239,8 @@ export function aimClass(aim,are,histAim,histAre,field,pol,min){
 export const ownAre=(q,pol)=>{const line=1/(pol.ownAna??policyDefaults.ownAna);let z=0;for(const p of q)if(p<=line)z+=p;return z};
 //  払戻の目安（円）で言いかえた境目。rate＝売上のうち払い戻される割合（競輪75％・オート70％）
 export const ownCuts=(pol,rate=.75)=>{const ana=100*rate*(pol.ownAna??policyDefaults.ownAna);return {ana,big:100*rate*(pol.ownBig??policyDefaults.ownBig),cuts:[ana/2,ana]}};
-export const ownType=(are,hist,field,pol,min)=>hist.length>=min?classify(are,hist,field,null,pol.typeQ,min,pol.typeWin||0):null;
+//  areAll（6.53.0、競艇）：荒れそうなレースを、全国のレースの中から先に選んである。だから、残ったレースは全部「荒れ」
+export const ownType=(are,hist,field,pol,min)=>pol.areAll?{type:'荒れ',bounds:[0,0],basis:'その日の全国のレースから、先に選んだもの'}:hist.length>=min?classify(are,hist,field,null,pol.typeQ,min,pol.typeWin||0):null;
 const bestOf=(L,v)=>L.length?[L.reduce((a,i)=>v[i]>v[a]?i:a)]:null;
 function decideOwn(ctx,q,pol){
   const line=1/pol.ownAna,all=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),own=all.filter(i=>q[i]<=line),

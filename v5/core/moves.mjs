@@ -75,14 +75,14 @@ export function policyMoves(pol,W={}){
   const edge=(id,label,arr,i,set)=>{const d=w(id);for(const [k,v] of [['+',sig(arr[i]+d)],['-',sig(arr[i]-d)]]){const a=[...arr];a[i]=v;if(a.every((x,j)=>x>0&&x<1&&(j===0||x>a[j-1])))put(id+k,label+' '+pt(arr[i])+'→'+pt(v),set(a))}};
   // 予想だけで決めるとき（6.44.0）：効く変数だけを動かす。オッズに関わる変数は、答えが変わらないので試さない
   if(p.noOdds){
-    edge('typeQ1','①「荒れ」と見る境目（穴が来る見込みを、それまでのレースと並べて、下から）',p.typeQ,1,a=>({typeQ:a}));
-    {const v0=p.typeWin||0,t=v=>v?'直近'+v+'R':'全部';for(const v of v0?[Math.round(v0/2),v0*2,0]:[100,300])if(v!==v0&&(v===0||v>=30))put('typeWin.'+v,'①境目を決める履歴 '+t(v0)+'→'+t(v),{typeWin:v})}
+    if(!p.areAll)edge('typeQ1','①「荒れ」と見る境目（穴が来る見込みを、それまでのレースと並べて、下から）',p.typeQ,1,a=>({typeQ:a}));
+    if(!p.areAll){const v0=p.typeWin||0,t=v=>v?'直近'+v+'R':'全部';for(const v of v0?[Math.round(v0/2),v0*2,0]:[100,300])if(v!==v0&&(v===0||v>=30))put('typeWin.'+v,'①境目を決める履歴 '+t(v0)+'→'+t(v),{typeWin:v})}
     for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
     {const f=1+(w('ownAna')-1)*.4;for(const [d,v] of [['+',sig(p.ownAna*f)],['-',Math.max(OWN_ANA_MIN,sig(p.ownAna/f))]])if(v!==p.ownAna)put('ownAna'+d,'穴とみなす境目 約'+r10(p.ownAna)+'→'+r10(v)+'回に1回より来にくい組',{ownAna:v})}
     if(p.ptsCap>1){const f=1+(w('ownAdd')-1)*.5;for(const [d,v] of [['+',sig(p.ownAdd*f)],['-',sig(p.ownAdd/f)]])put('ownAdd'+d,'2点目からの条件（来る見込み） '+pt(p.ownAdd)+'以上→'+pt(v)+'以上',{ownAdd:v})}
     if(p.ownEdge>0){const f=1+(w('ownEdge')-1)*.35;for(const [d,v] of [['+',sig(p.ownEdge*f)],['-',sig(p.ownEdge/f)]])put('ownEdge'+d,'みんなが選びすぎる組を外す境目 約'+sig(p.ownEdge)+'倍→約'+v+'倍',{ownEdge:v});put('ownEdge.0','みんなが選びすぎる組を外すのをやめる',{ownEdge:0})}else put('ownEdge.0.8','みんなが選びすぎる組（来る見込みが、みんなの選び方の0.8倍に届かない）を外す',{ownEdge:.8});
     if(p.ownPay>0){const f=1+(w('ownPay')-1)*.5;for(const [d,v] of [['+',sig(p.ownPay*f)],['-',sig(p.ownPay/f)]])put('ownPay'+d,'安くなりそうな組を外す境目 約'+Math.round(p.ownPay)+'円→約'+Math.round(v)+'円',{ownPay:v});put('ownPay.0','安くなりそうな組を外すのをやめる',{ownPay:0})}else put('ownPay.700','安くなりそうな組（約700円より安い）を外す',{ownPay:700});
-    for(const v of [p.minN.hist*2,Math.round(p.minN.hist/2)])if(v>=1&&v!==p.minN.hist)put('minN.hist.'+v,'区分を記録の割合で決め始める件数 '+p.minN.hist+'R→'+v+'R',{minN:{...p.minN,hist:v}});
+    if(!p.areAll)for(const v of [p.minN.hist*2,Math.round(p.minN.hist/2)])if(v>=1&&v!==p.minN.hist)put('minN.hist.'+v,'区分を記録の割合で決め始める件数 '+p.minN.hist+'R→'+v+'R',{minN:{...p.minN,hist:v}});
     return out}
   // どのレースを買うか
   swap('type','①区分の決め方','typeBasis',TYPE_BASES);

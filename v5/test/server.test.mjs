@@ -176,6 +176,16 @@ test('サーバー：止まっていた間を記録する（6.12.3）',async t=>
   const s3=await start();t.after(()=>s3.c.kill('SIGKILL'));
   S=await sum();assert.equal(S.server.stops.length,2,'すぐ起動し直したとき（3分以内）は数えない');
 });
+// 6.53.0：競艇版。押すまで何も取りに行かない。記録は別のフォルダ。合言葉の無い相手には渡さない
+test('サーバー：競艇版の受け渡し（合言葉つき・はじめは切・入れても、ほかの競技は変わらない）',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000)),c=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'600000',KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PATH:'/nonexistent'}});t.after(()=>c.kill('SIGKILL'));
+  await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない')),8000)});
+  const base='http://127.0.0.1:'+port,H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim(),'Content-Type':'application/json'},get=async u=>(await fetch(base+u,{headers:H})).json();
+  assert.equal((await fetch(base+'/api/fune/summary')).status,403);const a=await get('/api/fune/summary');assert.deepEqual([a.sport,a.fetch.cfg.enabled,a.fune,a.auto],['fune',false,true,true]);assert.equal((await get('/api/summary')).fune,true);
+  const s=await (await fetch(base+'/api/fune/fetch',{method:'POST',headers:H,body:'{"enabled":true}'})).json();assert.equal(s.fetch.cfg.enabled,true);assert.equal((await get('/api/auto/summary')).fetch.cfg.enabled,false);assert.equal((await get('/api/summary')).fetch.cfg.enabled,false);
+  assert.equal((await (await fetch(base+'/api/fune/export',{headers:H})).json()).format,'keirin-fune-pack');const bad=await fetch(base+'/api/fune/import',{method:'POST',headers:H,body:'{"format":"keirin-v5"}'});assert.equal(bad.status,400);assert.match((await bad.json()).error,/競艇の控えではありません/);
+  assert.ok(fs.existsSync(path.join(home,'fune')));assert.equal((await fetch(base+'/fune/toru.mjs')).status,404,'中の仕組みは配らない');assert.equal((await fetch(base+'/api/boat/summary',{headers:H})).status,404);
+});
 // 6.51.0：はじめての人だけ「切」から始める。前から使っている人（様子の控えがある）は、入れたままにする
 test('サーバー：前から使っている人のオートの自動取得は、新しい版にしても入ったまま',async t=>{
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));fs.mkdirSync(path.join(home,'auto'));fs.writeFileSync(path.join(home,'auto','toru.json'),JSON.stringify({on:true}));
