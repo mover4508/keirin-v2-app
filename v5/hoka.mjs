@@ -42,9 +42,14 @@ export function createHoka({home,now=()=>new Date().toISOString(),fetchImpl=glob
   function keep(kind,id,html,why){const day=jst(now());if(st.ng[kind]===day)return;st.ng[kind]=day;const s=String(html).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'').replace(/\s{2,}/g,' '),i=Math.max(0,s.search(/<table/i)-1500);sample('nk'+kind,id,s.slice(i,i+40000),why)}
   const nameMap=riders=>new Map(riders.filter(x=>x.name).map(x=>[+x.n,x.name]));
   // 次に見るレース：今日の、これから締切のレース。締切が近い順。決め直しに間に合わないものは見ない
-  function next(races,cfg){
-    if(resting()||(st.count.day===jst(now())&&st.count.n>HOKA.day-3))return null;const T=t();
-    return races.filter(x=>x.close&&!x.off&&!x.skip&&!x.updAt).map(x=>({x,left:(Date.parse(x.close)-T)/min,s:st.races[x.id]})).filter(o=>o.left>cfg.leadLast+2&&o.left<=HOKA.ahead&&!o.s?.done&&(o.s?.n||0)<HOKA.tries&&!(o.s?.next&&Date.parse(o.s.next)>T)).sort((a,b)=>a.left-b.left)[0]?.x||null;
+  //  回数の配分（6.54.0）：12/28は、108レースの日に17時で384回を使い切りかけ、夜のレースの分が残らなかった。
+  //  ・まだ1回も見ていないレースの分（3回ずつ）を先に取っておき、取り直しは余った回数だけで行う
+  //  ・それでも足りない日は、買うことになりそうなレース（buy(x)＝いまの予想が「荒れ」）だけを見る
+  function next(races,cfg,buy=null){
+    if(resting()||(st.count.day===jst(now())&&st.count.n>HOKA.day-3))return null;const T=t(),left=HOKA.day-(st.count.day===jst(now())?st.count.n:0);
+    const L=races.filter(x=>x.close&&!x.off&&!x.skip&&!x.updAt).map(x=>({x,left:(Date.parse(x.close)-T)/min,s:st.races[x.id]})).filter(o=>o.left>cfg.leadLast+2&&!o.s?.done&&(o.s?.n||0)<HOKA.tries),
+      need=3*L.filter(o=>!o.s?.n).length,ok=o=>o.s?.n?left>=need+3:left>=need||!buy||buy(o.x);
+    return L.filter(o=>o.left<=HOKA.ahead&&!(o.s?.next&&Date.parse(o.s.next)>T)&&ok(o)).sort((a,b)=>a.left-b.left)[0]?.x||null;
   }
   // 1レース分を取る。riders：出走表の選手（車番と名前。確かめるためだけに使う）
   async function take(x,riders){

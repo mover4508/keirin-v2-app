@@ -250,6 +250,7 @@ test('まず使ってみる：先に使った案が新しい結果で悪けれ�
 test('はっきり良いと言う基準：調べた案の数で割る。前半と後半の両方で良く、当たりも買うレースも減らないこと',()=>{
   const P=loopParams({}),x={z:3.5,n:60,half:[1,1],hits:[.13,.13],buys:[40,38]};assert.equal(sure(P,x,40),true);assert.equal(sure(P,{...x,z:2.9},40),false,'40通り調べたら、ばらつきの約3倍は要る');assert.equal(sure(P,{...x,z:2.9},10),true);
   assert.equal(sure(P,{...x,half:[2,-.1]},40),false);assert.equal(sure(P,{...x,hits:[.13,.12]},40),false);assert.equal(sure(P,{...x,buys:[40,15]},40),false);assert.equal(sure(P,{...x,n:20},40),false);assert.equal(sure(P,{...x,same:true},40),false);assert.equal(sure(P,{...x,own:{base:.8,cand:.79}},40),false,'買うレースで悪くなる案は使わない');
+  assert.equal(sure(P,{...x,won:[18,12,8]},40),false,'本当の当たりがはっきり減る案は、待たずには使わない（6.54.0）');assert.equal(sure(P,{...x,won:[18,16,8]},40),true);
 });
 test('ほとんど同じ案は1つにまとめ、1つ使い始めたら、残りの案は新しい値を土台に組み直す',()=>{
   const a='まとめ案（4個）：強さ 400→72.73／オッズの上 300→900／初めの値の強さ 10→2.5／合わせる 0.5→0.25',b='まとめ案（3個）：強さ 400→51.61／オッズの上 300→1,200／初めの値の強さ 10→1.818';

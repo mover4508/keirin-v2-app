@@ -14,11 +14,11 @@ import {parseB,parseK,resultK} from './yomi.mjs';
 import {Techo} from './techo.mjs';
 import {studyRace} from './hontai.mjs';
 const br=(x,q=5)=>zlib.brotliCompressSync(Buffer.from(x),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:q}}),un=b=>zlib.brotliDecompressSync(b,{maxOutputLength:200e6}).toString('utf8');
-// 取ってきたファイルの置き場所（中身は文字にして縮めたもの）。60日より古いものは消す
+// 取ってきたファイルの置き場所（中身は文字にして縮めたもの）。130日より古いものは消す（6.54.0。毎朝の1日分が、腕試しの材料としてたまっていく。1日およそ60KB）
 export function createKako(dir){
   const D=path.join(dir,'kako'),f=(k,day)=>path.join(D,k+day+'.br');fs.mkdirSync(D,{recursive:true,mode:0o700});
   return {has:(k,day)=>fs.existsSync(f(k,day)),put:(k,day,text)=>writeAtomic(f(k,day),br(text)),get:(k,day)=>un(fs.readFileSync(f(k,day))),
-    clean(day,keep=60){const lim=new Date(Date.parse(day)-keep*864e5).toISOString().slice(0,10);for(const x of fs.readdirSync(D))if(x.slice(1,11)<lim)try{fs.unlinkSync(path.join(D,x))}catch{}}};
+    list(k){return fs.readdirSync(D).filter(x=>x[0]===k&&/^\w\d{4}-\d\d-\d\d\.br$/.test(x)).map(x=>x.slice(1,11)).sort()},clean(day,keep=130){const lim=new Date(Date.parse(day)-keep*864e5).toISOString().slice(0,10);for(const x of fs.readdirSync(D))if(x.slice(1,11)<lim)try{fs.unlinkSync(path.join(D,x))}catch{}}};
 }
 // 手帳の置き場所。壊れていたら、無いものとして作り直す
 export function createTechoFile(dir){
