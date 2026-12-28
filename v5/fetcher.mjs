@@ -194,7 +194,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     else if(c.lineup)st.races[r.id].lineup='あり';
     hoka?.attach(r.id,c.riders);
     const out=await run(async()=>{const x=await getSys().autoRace(c,o,{url:K.cardURL(r),code:r.code});save();return x});
-    const x=st.races[r.id];
+    const x=st.races[r.id];{const g=getSys().races.get(r.id);if(g&&!g.fetched)x.mine=g.at}
     // 照らし合わせ（6.9.1）：貼り付けた出走表と自動取得の出走表の違い
     if(out.cross){st.cross={n:(st.cross?.n||0)+1,same:(st.cross?.same||0)+(out.cross.same?1:0)};note(out.cross.same?'照合':'失敗','照らし合わせ：'+r.venue+r.round+'R の出走表は'+(out.cross.same?'貼り付けと一致':'貼り付けと違う（'+out.cross.diffs.slice(0,3).join('、')+'）'),r.id,!out.cross.same);if(!out.cross.same)sample('card',r.id+'-cross',cardHtml.get(r.id)||'','照らし合わせで違い')}
     if(out.state==='予想'||out.state==='更新'){x[phase==='first'?'predAt':'updAt']=now();
@@ -285,7 +285,10 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       const close=Date.parse(x.close);
       if(t<close-min){
         if(x.nextOdds&&Date.parse(x.nextOdds)>t)continue;
-        if(!race&&!x.predAt&&t>=close-C.leadFirst*min)out.push({kind:'first',due:close-C.leadFirst*min,x});
+        // 手で貼ったレース（6.48.1）：一覧にあれば、60分前を待たずに、すぐ自動の出走表に引き継ぐ（締切・並び・選手コメントが入る）。1回の貼り付けにつき1回。
+        //  前は、最後の決め直し（締切の数分前）まで貼ったままで、「締切 不明」の画面がずっと変わらなかった（12/28 いわき平1Rの実物）
+        const mine=race&&!race.fetched&&!x.updAt&&x.mine!==race.at&&!(x.predFails>=3);
+        if(mine||(!race&&!x.predAt&&t>=close-C.leadFirst*min))out.push({kind:'first',due:mine?t:close-C.leadFirst*min,x});
         else if(race&&!x.updAt&&t>=close-C.leadLast*min)out.push({kind:'last',due:close-C.leadLast*min,x});
         continue;
       }

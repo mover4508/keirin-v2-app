@@ -266,6 +266,8 @@ answer=async(req,res)=>{
         const {text}=JSON.parse(await readBody(req,5e6));
         const out=await serial(async()=>{const r=await sys.paste(text);save();return r});
         for(const it of out.items||[])if(it.state==='読み取れない')log('読み取れない：'+it.label+'　'+it.error);
+        // 自動取得が「入」なら、貼ったレースをすぐ引き継ぐ（6.48.1。次の見回りを30秒待たない）
+        if(out.kind==='予想'&&fetcher.cfg()?.enabled)setTimeout(()=>fetcher.tick().catch(()=>{}),500);
         backup.run(out.kind);return send(res,200,{out,summary:summary()});
       }
       if(req.method==='POST'&&url.pathname==='/api/import'){

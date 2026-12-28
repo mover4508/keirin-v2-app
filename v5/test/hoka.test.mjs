@@ -87,3 +87,14 @@ test('自動取得とつなぐ：手のあいた時にほかのサイトを見�
     if(ok){f.set({hoka:false});assert.equal(f.status().hoka.on,false)}
   }
 });
+test('手で貼ったレース：一覧にあれば、60分前を待たずに自動の出走表へ引き継ぎ、締切が入る。1回の貼り付けにつき1回。結果まで自動で入る（6.48.1）',async()=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'hoka3-'));let clock='2026-12-28T00:03:00Z';const now=()=>clock,sys=new System(emptyState(clock),{now}),site=makeSite({day:'2026-12-28',places:['熊本'],rounds:2,first:12*60,seed:4,now,nine:0,girls:0,gone:0,lateLine:0}),R=[...site.races.values()].find(r=>r.round===1),id=R.id;
+  const f=createFetcher({home,getSys:()=>sys,run:async fn=>fn(),save:()=>{},backup:()=>{},now,fetchImpl:site.fetchImpl(0),sleep:async()=>{},notify:()=>{}});f.set({enabled:true,leadFirst:60,leadLast:3});await f.tick();assert.equal(sys.races.size,0,'まだ60分前ではない');
+  // 貼り付けた形：締切が無い
+  const c=(await import('../core/kdreams.mjs')).parseCard(await (async()=>{const r=await site.fetchImpl(0)('https://keirin.kdreams.jp/x/racedetail/'+R.code+'/');return new TextDecoder().decode(await r.arrayBuffer())})(),{code:R.code});const other=new System(emptyState(clock),{now});await other.autoRace(c,null,{code:R.code});
+  const base=structuredClone(other.races.get(id));delete base.fetched;base.close=null;sys.append('predict',{race:base});sys.rebuild();assert.equal(sys.view(sys.races.get(id)).close,null);
+  await f.tick();const r=sys.races.get(id),v=sys.view(r);assert.ok(r.fetched);assert.equal(r.close,R.close,'締切が入る（締切の3時間前でも）');assert.equal(v.closeBasis,'公式');assert.equal(r.versions.length,1,'貼った予想も残る');
+  await f.tick();await f.tick();assert.equal(sys.races.get(id).versions.length,1,'1回だけ');
+  for(let i=0;i<460;i++){await f.tick();clock=new Date(Date.parse(clock)+30e3).toISOString()}
+  assert.equal(sys.races.get(id).versions.length,2,'締切の3分前に、もう1度決め直す');assert.ok(sys.races.get(id).result,'結果も自動で入る');
+});
