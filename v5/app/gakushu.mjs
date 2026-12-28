@@ -1,5 +1,5 @@
 // 学習タブ（6.16.0）：システムが自分で何を学び、何を試し、何を直しているか。上は短くまとめ、根拠の数字は折りたたみに入れる。
-import {el,add,pct,yen,signed,num,hm,fold,section,panel,stats,facts,table,OLD,sportName} from './parts.mjs';
+import {el,add,pct,yen,signed,num,hm,md,fold,section,panel,stats,facts,table,OLD,sportName} from './parts.mjs';
 import {zu,lap,bars,columns,sides,katachi} from './charts.mjs';
 import {verdict,mostMiss} from './gaiin.mjs';
 import {ways,redoFacts,rulesNote,rulesBox,lookback} from './susumekata.mjs';
@@ -36,7 +36,14 @@ export function gakushu(m,{S}){
   // 途中で別の変更をして比べられなくなったものは出さない。説明は、何をどう変えたかだけにする
   const X=S.gaiin,L=(S.rules||[]).filter(r=>r.of===who),posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change})),wait=posts.filter(a=>!a.done).length,yv=v=>(v>=0?'+':'−')+Math.abs(Math.round(v))+'円',tried=Object.values(G.loop.board||{}).reduce((a,x)=>a+(x?.done||0),0),back=(S.postChecks||[]).filter(x=>x.first&&x.state==='悪い').length;
   const F=S.fetch?.today,M=S.matome?.[oto?'auto':'keirin'],N=S.races.filter(v=>v.result?.k&&v.next).sort((a,b)=>Date.parse(b.close||b.at)-Date.parse(a.close||a.at))[0];
-  ways(m,'g-',{
+  // 自己点検（6.51.0）：決まりと実際の数を突き合わせ、ずれを自分で見つけて直す
+  {const N=S.tenken,A=(N?.list||[]).filter(x=>x.ok!==null),B=A.filter(x=>!x.ok);if(N?.list?.length){const p=panel(section(m,'自己点検',{aside:N.at?hm(N.at):''}));
+    const L=x=>facts(x.map(x=>[x.name,add(el('span'),el('b',x.ok===false?'minus':null,x.ok===null?'まだ':x.ok?'正常':'外れ'),el('span',null,x.ok===null?'':'　'+x.now))]),'stack');
+    p.append(add(el('div','pad16'),el('p',null,!A.length?'結果がたまると、ここで点検を始めます。':B.length?B.length+'つ、決まりから外れています。':A.length+'つの決まりを点検して、すべて正常です。'),B.length?L(B):null));
+    fold(p,'g-tenken','点検の中身',{note:N.list.length+'つ',lazy:b=>b.append(L(N.list))});
+    fold(p,'g-naoshi','自分で見つけて直したこと',{note:num(N.log.length)+'件',lazy:b=>{if(!N.log.length){b.append(el('p',null,'まだありません。ずれが見つかると、ここに残ります。'));return}for(const x of [...N.log].reverse())b.append(item(el('b',null,md(x.at.slice(0,10))),x.name,x.now+' → '+x.text))}})}}
+  // はじめての人には、空の一覧を見せない（6.51.0）
+  if(!G.meta.races&&!S.races.length)m.append(el('p','note','結果が出ると、学んだことと、進め方がここに並びます。'));else ways(m,'g-',{
     pdca:['確かめ中 '+G.loop.trials.length+'件',b=>pdca(b,S)],
     ooda:[num(S.redo?.n||0)+'レース',redoFacts(S.redo,'締切の'+(S.fetch?.cfg?.leadLast||5)+'分前に、出走表をもう1度取ります。',oto?'欠車・走路・試走タイムを見て、荒れそうかと、買う組を見直します。':'欠車・並び・天気が変わっていないかを見て、荒れそうかと、買う組を見直します。')],
     // 外れの原因さがし（6.33.0）：本当の原因を出し、次に試す案の順番へつなげる

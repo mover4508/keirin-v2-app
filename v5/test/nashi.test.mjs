@@ -49,8 +49,8 @@ test('学習のループ：効く変数の案だけを試し、オッズに関�
   assert.equal(s.state.loop.scan?.buy,undefined);assert.ok(Object.keys(s.state.loop.scan.policy.rows).length>=5);assert.equal(s.pol.noOdds,true);
 });
 test('版の切り替え：オッズで選んでいたころの確かめは終える。前の記録は書き換えない',()=>{
-  const st=emptyState(T0);st.loop={applied:['6.8.4-基準','6.15.0-区分通り','6.17.0-数え直し','6.18.0-ループ','6.23.0-名前','6.24.0-当てる','6.39.0-見落とし','6.21.0-比べ方'],rounds:9,log:[],counts:{},trials:[{kind:'policy',value:{}},{kind:'buy',value:{}},{kind:'model',value:{},need:50,change:'z'}],tests:0,post:[{kind:'policy',prev:{},value:{},since:0,change:'x'},{kind:'model',prev:{},value:{},since:0,change:'y'}],scan:{policy:{rows:{}},buy:{rows:{}}}};
-  const s=new System(st,{now:()=>T0}),L=s.state.loop;assert.deepEqual(L.trials.map(t=>t.kind),['model']);assert.equal(L.post[0].state,'比べられない');assert.ok(!L.post[1].done);assert.equal(L.scan.policy,undefined);assert.ok(L.metaLog.some(e=>/予想だけで決めるようにした/.test(e.text)));
+  const st=emptyState(T0);st.loop={applied:['6.8.4-基準','6.15.0-区分通り','6.17.0-数え直し','6.18.0-ループ','6.23.0-名前','6.24.0-当てる','6.39.0-見落とし','6.21.0-比べ方'],rounds:9,log:[],counts:{},trials:[{kind:'policy',value:{}},{kind:'buy',value:{}},{kind:'model',value:{},need:50,change:'z'}],tests:0,post:[{kind:'policy',prev:{},value:{},since:0,change:'x'},{kind:'model',prev:{},value:{},since:0,change:'y'}],scan:{policy:{rows:{}},buy:{rows:{}},model:{rows:{}}}};
+  const s=new System(st,{now:()=>T0}),L=s.state.loop;assert.deepEqual(L.trials.map(t=>t.kind),[],'6.51.0で、予想の案も比べ方が変わったので調べ直す');assert.ok(L.metaLog.some(e=>/予想の案の比べ方を変えた/.test(e.text)));assert.equal(L.post[0].state,'比べられない');assert.ok(!L.post[1].done);assert.equal(L.scan.policy,undefined);assert.equal(L.scan.model,undefined);assert.ok(L.metaLog.some(e=>/予想だけで決めるようにした/.test(e.text)));
 });
 test('1日の通し（オッズなし）：レースの前にオッズのページを読まない。締切前に決め直し、荒れだけを買い、結果のあとで採点する。控えから同じ買い目に戻せる。画面も描ける',async()=>{
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-nashi-')),day='2026-12-23';let clock=day+'T00:00:00Z';const now=()=>clock,sys=new System(emptyState(clock),{now}),S=makeSite({day,places:['熊本','宇都宮'],rounds:8,every:22,seed:21,now});

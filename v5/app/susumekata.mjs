@@ -30,6 +30,8 @@ export function rulesBox(b,L){
   b.append(el('p','note','外れが出たら、予想の画面と朝のまとめで知らせます。新しい版は、同じ点検に通ったときだけ切り替えます。'));
 }
 // 決まりを外れた予想が、きのうから今日にあれば、予想の画面のいちばん上で知らせる
+// 自己点検で外れが続いているときも、短く知らせる（6.51.0）
+export function tenkenAlert(m,T){const B=(T?.list||[]).filter(x=>x.ok===false);if(B.length)m.append(el('p','msg due','自己点検で、決まりから外れた所を見つけました（'+B.map(x=>x.name).join('、')+'）。直せるものは自動で直しています。くわしくは「学習」の「自己点検」にあります。'))}
 export function rulesAlert(m,rules,of,now){
   const from=new Date(now+9*3600e3-864e5).toISOString().slice(0,10),B=(rules||[]).filter(r=>r.of===of&&r.bad.some(x=>x.date>=from));
   if(B.length)m.append(el('p','msg due','決まりを外れた予想があります（'+B.map(r=>r.name).join('、')+'）。「学習」の「決まりを守る」に、レースを出しています。'));

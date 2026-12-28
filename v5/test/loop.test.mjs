@@ -19,7 +19,8 @@ const T0='2026-12-06T00:00:00Z',make=(races,at=T0)=>{const c={now:at},s=new Syst
 const OLD={rankBasis:'割安',ptsCap:2,anaQ:2/3,addMin:0,bigMin:0},old=races=>{const s=make(races);s.append('adopt',{kind:'policy',value:{...s.pol,...OLD},change:'試験の初めの値'});s.rebuild();s.state.loop.params=loopParams({...s.state.loop.params,hitKeep:0});return s};
 const add=(s,races)=>{s.append('import',{from:'試験',races});s.rebuild();s.clock.now=races.at(-1).close};
 // 調べ終わったことにする種類（見込みの案は、only が無ければいつも済みにする）
-const skip=(s,...kinds)=>{const S=s.state.loop.scan||(s.state.loop.scan={});for(const k of new Set([...kinds,'buy']))S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}}};
+// 自己点検（6.51.0）も済んだことにする。点検そのものは tenken.test.mjs で試す
+const skip=(s,...kinds)=>{s.state.loop.tenken={n:1e9,ver:s.ver,bad:{},did:[],log:[]};const S=s.state.loop.scan||(s.state.loop.scan={});for(const k of new Set([...kinds,'buy']))S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}}};
 const drain=g=>{let x;while(!(x=g.next()).done);return x.value};
 
 // ── 案の一覧

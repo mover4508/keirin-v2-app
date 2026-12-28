@@ -27,7 +27,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.50.0';
+export const VERSION='6.51.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -176,6 +176,7 @@ export class System{
   // 記録に残さない項目を外す（競輪は全部残す）
   trim(f){return f}
   get KINDS(){return KEIRIN}
+  get ver(){return VERSION}
   constructor(state,{now=()=>new Date().toISOString(),weather=async()=>null,stash=null}={}){
     if(state?.format!==FORMAT||(state.sport||null)!==this.sport)throw Error('この記録は、'+(this.sport?'オートレース':'競輪')+'のものではありません。');
     state.loop??={rounds:0,log:[],counts:{},trials:[],tests:0};state.drafts??={};
@@ -397,7 +398,7 @@ export class System{
     const say=(better,worse,looks,last)=>worse<(a.first?P.first.back:P.postP)/looks.length?'悪い':better<P.postP/looks.length?'良い':last?'差は偶然の範囲':'確かめ中',out=(state,x)=>({state,done:state!=='確かめ中',...x});
     // 予想の変更：予想の外れ具合で比べる（全部のレースが材料になるので、件数は3倍で見る）
     if(a.kind==='model'){const looks=P.postLooks.map(x=>3*x),n=fresh.length,T=at(looks,n,'外れ具合'),x={n,next:T.next,by:'外れ具合',look:T.look,prev:a.prev};if(T.skip)return {...x,state:'確かめ中',done:false};
-      const before=yield* lossSteps(this.frozenRaces(),a.prev),s=measureModel(before,this.brain.loss,fresh);return out(s.same?'違いなし':say(s.p,s.pWorse,looks,T.last),x)}
+      const before=yield* lossSteps(this.frozenRaces(),a.prev),s=measureModel(before,this.brain.loss,fresh,!!this.pol.noOdds);return out(s.same?'違いなし':say(s.p,s.pWorse,looks,T.last),x)}
     // 買う側の見込みの変更（6.21.0）：前の変数で選び直した組と、見込みの回収率で比べる
     if(a.kind==='buy'){const ids=evalIds(this,a.since),n=ids.length,T=at(P.postEV,n,'見込み'),x={n,next:T.next,by:'見込み',look:T.look,prev:a.prev};if(T.skip||n<P.postEV[0])return {...x,state:'確かめ中',done:false};
       const E=yield* measureBuy(this,a.prev,ids);return out(E.same?'違いなし':say(E.pWorse,E.p,P.postEV,T.last),{...x,was:{stake:E.stake[1],back:E.ev[1]},now:{stake:E.stake[0],back:E.ev[0]}})}
@@ -467,6 +468,9 @@ export class System{
     if(!done.includes('6.44.0-オッズなし')&&this.pol.noOdds){done.push('6.44.0-オッズなし');const n=(L.trials||[]).filter(t=>t.kind!=='model').length;L.trials=(L.trials||[]).filter(t=>t.kind==='model');if(L.scan){delete L.scan.policy;delete L.scan.buy}if(L.wander?.by){delete L.wander.by.policy;delete L.wander.by.buy}
       for(const a of L.post||[])if(!a.done&&a.kind!=='model')Object.assign(a,{done:true,ok:true,state:'比べられない',n:a.n||0});
       if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'買うレースと組を、予想だけで決めるようにした（Ver.6.44.0・利用者の決まり）。オッズで選ぶ買い方の案'+n+'件は外し、予想だけの買い方の案を調べ直す。オッズは、結果が出たあとの採点にだけ使う'}).slice(-50)}
+    // 6.51.0 一度だけ：予想の案を、予想だけの当てる力で比べるように変えた。前の物差し（オッズに足したときの力）で調べた分は捨てて、調べ直す
+    if(!done.includes('6.51.0-物差し')&&this.pol.noOdds){done.push('6.51.0-物差し');const n=(L.trials||[]).filter(t=>t.kind==='model').length;L.trials=(L.trials||[]).filter(t=>t.kind!=='model');if(L.scan)delete L.scan.model;if(L.wander?.by)delete L.wander.by.model;
+      if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'予想の案の比べ方を変えた（Ver.6.51.0）。今は、予想だけで買い目を決めるので、予想だけの当てる力で比べる。前の比べ方で確かめていた案'+n+'件は、調べ直す'}).slice(-50)}
     // 6.21.0 一度だけ：予想の案の比べ方を変えたので、前の物差しで調べた分は捨てて、調べ直す
     if(!done.includes('6.21.0-比べ方')){done.push('6.21.0-比べ方');const old=Object.keys(L.scan?.model?.rows||{}).length;if(L.scan)delete L.scan.model;
       // 6.17.0の変更の説明に入れた見込み（76%→84%）は、代わりの値で出したもので高すぎたので、本物の値で計算し直した説明に替える
@@ -1017,7 +1021,7 @@ export class System{
     for(const d of diag){const h=d.key&&P.hyp.find(x=>x.key===d.key);if(h)d.text='【'+h.v+'】'+d.text}
     // 貼り直しどき：締切まで1レース分の間隔を切ったのに、早い時刻のオッズのままの予想
     for(const v of views)if(v.status==='結果待ち'&&v.source==='v5'&&v.close&&gap){const left=(Date.parse(v.close)-now)/60e3;v.left=Math.round(left);v.repasteNow=left>0&&left<=gap&&v.before>gap&&!v.outOfScope&&!v.fetched}
-    return {version:VERSION,...(this.sport?{sport:this.sport}:{}),now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,shobu:this.shobu(),anaCompare:this.anaCompare(),gaiin:this.gaiin(),kimari:this.kimari(),buyCompare:this.buyCompare(),reliab:this.reliab(),...(this.pol.noOdds?{tanCheck:null,flowCheck:null}:{tanCheck:this.tanCheck(),flowCheck:this.flowCheck()}),yardCheck:this.yardCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
+    return {version:VERSION,...(this.sport?{sport:this.sport}:{}),now:this.now(),integrity:this.integrity,byVersion:this.byVersion(),bySource:this.bySource(),crossChecks:this.crossChecks(),health,shobu:this.shobu(),tenken:(T=>T?{at:T.at||null,list:T.list||[],log:T.log||[]}:null)(this.state.loop.tenken),anaCompare:this.anaCompare(),gaiin:this.gaiin(),kimari:this.kimari(),buyCompare:this.buyCompare(),reliab:this.reliab(),...(this.pol.noOdds?{tanCheck:null,flowCheck:null}:{tanCheck:this.tanCheck(),flowCheck:this.flowCheck()}),yardCheck:this.yardCheck(),postChecks:this.postChecks(),vt:this.vtSummary(),counts:{races:all.length,live:live.length,pending:pending.length,events:this.state.events.length},
       races:views,recommend,pending:views.filter(v=>v.status==='結果待ち'&&v.source==='v5'),
       stats:{live:L,hitTest,byType,byStar,recalc:recAgg,recType,recStar,v4:v4Agg,curve,daily},
       learning:{loopShare:loopParams(this.state.loop.params).share,vars:this.varsList(),metaLog:this.state.loop.metaLog||[],meta,weights,groups,bands,diag,loss:{n:diffs.length,mean,p:lossP,points},memory:this.brain.mem.toJSON(),stat:this.brain.mem.stats?.[1]?.summary()||null,mio:{...this.brain.mio.summary(),with:[...this.races.values()].filter(r=>settled(r)&&r.riders?.some(x=>x.sz)).length},

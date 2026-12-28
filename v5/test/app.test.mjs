@@ -125,6 +125,14 @@ test('画面：買い目を決める時刻を選べる（自動取得が入の�
     assert.equal(phase(v,S([]),now).wait,true);assert.equal(phase(v,S([]),now).title,'まだ買わない');assert.match(phase(v,S([]),now).text,/12:00に、買い目が決まります。/);assert.equal(phase({...v,before:3,fetched:true},S([]),now).fixed,undefined,'自動のレースは、最後の決め直しが済むまで決まりにしない');assert.match(phase({...v,close:'2026-12-14T03:00:40Z'},S([]),now).title,/決め直せませんでした/);assert.equal(phase(v,S(['x']),now).fixed,true);assert.equal(phase(v,{fetch:{...S([]).fetch,undone:['x']}},now).title,'決め直せませんでした')}
   finally{globalThis.document=keep}
 });
+// 6.51.0：競輪もオートも、はじめての人には、することを1つだけ見せる。記録があれば出さない。自己点検で外れたら知らせる
+test('画面：はじめての人には「自動取得を入れる」だけを大きく見せ、貼る欄はたたむ。空の一覧は見せない',async()=>{
+  const {System,emptyState}=await import('../core/system.mjs'),T='2026-12-28T03:00:00Z',Z=new System(emptyState(T),{now:()=>T}).screen(),fetch={cfg:{enabled:false,notify:true,kiroku:true,leadFirst:20,leadLast:5},places:[],count:{n:0},errors:[],trouble:[],done:[],undone:[],events:[],today:{races:0,predicted:0,results:0}},base={...Z,fetch,server:{mode:'ターマックス'},backup:{files:[]},auto:true};
+  const a=await open({mode:'server',summary:base,read:false});try{const t=a.go('yoso');assert.match(t,/はじめに.*下のボタンを1回押す/);assert.ok(a.find('自動取得を入れる'));assert.equal([...a.main.walk()].filter(x=>x.tagName==='BUTTON'&&x.textContent==='自動取得を入れる').length,1);assert.doesNotMatch(t,/貼ってください|次の予想/);assert.match(t,/20歳から/);assert.doesNotMatch(a.go('gakushu'),/長い目の見直し/)}finally{a.close()}
+  // 自己点検の外れは、予想の画面の上と、学習の画面に出る
+  const list=[{id:'are',name:'荒れと出す割合',rule:'x',ok:false,now:'直近100レースで14％'},{id:'todoku',name:'材料が予想に届いているか',rule:'x',ok:true,now:'6種類とも、届いている'},{id:'atari',name:'買った組の当たり',rule:'x',ok:null,now:'まだ'}],b=await open({mode:'server',summary:{...base,fetch:{...fetch,cfg:{...fetch.cfg,enabled:true}},tenken:{at:T,list,log:[{at:T,id:'are',name:'荒れと出す割合',now:'直近100レースで14％',text:'比べる相手を変えた'}]}}});
+  try{const t=b.go('yoso');assert.match(t,/自己点検で、決まりから外れた所を見つけました（荒れと出す割合）/);assert.doesNotMatch(t,/下のボタンを1回押す/);const g=b.go('gakushu');assert.match(g,/1つ、決まりから外れています/);assert.match(g,/荒れと出す割合外れ　直近100レースで14％/);assert.match(g,/点検の中身3つ/);assert.match(g,/自分で見つけて直したこと1件/)}finally{b.close()}
+});
 test('画面：はじめて開いた時は使い方が開いていて、「読みました」で閉じる',async()=>{
   const a=await open({read:false});
   try{a.go('yoso');const b=a.find('読みました');assert.ok(b);b.click();assert.equal(a.store.get('keirin-guide'),'1');assert.equal(a.find('読みました'),undefined)}
