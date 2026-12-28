@@ -28,7 +28,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.52.0';
+export const VERSION='6.53.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -80,7 +80,8 @@ export const label=r=>r.date.slice(5).replace('-','/')+' '+r.venue+' '+r.round+'
 // 的中した組と払戻（同着なら2組以上）。収支はこれで数える。学習（予想の確かさ）は同着を使わない。
 export const winsOf=res=>res?.kind==='normal'?[{k:res.k,pay:res.pay}]:res?.kind==='deadheat'?res.wins:[];
 export const paid=r=>r.result?.kind==='normal'||r.result?.kind==='deadheat';
-export function payOf(res,tickets){const w=winsOf(res);let back=0,hit=false;for(const t of tickets||[]){const x=w.find(v=>v.k===t.k);if(x){hit=true;back+=x.pay}}return {hit,back}}
+//  refund（6.53.0、競艇）：フライング・出遅れ・欠場の艇。その艇が入った組は、買ったお金がそのまま戻る（当たりには数えない）
+export function payOf(res,tickets){const w=winsOf(res),rf=res?.refund;let back=0,hit=false;for(const t of tickets||[]){const x=w.find(v=>v.k===t.k);if(x){hit=true;back+=x.pay}else if(rf?.length&&w.length&&t.k.split('-').some(n=>rf.includes(+n)))back+=100}return {hit,back}}
 
 // 結果が出たら、数える予想を決める：公式締切より前に貼った予想のうち最後のもの。締切後の貼り直しは数えない（記録には残す）。
 function activate(r){
@@ -164,6 +165,7 @@ const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
 // 6.25.0：大穴の境目は、買い目の決め方と同じもの（bigQ）。前の版の予想には無いので、そのときの物差し（上位5％）で言う
 const anaOf=(pay,vt,big)=>(big??vt?.yard?.o)!=null&&pay>=(big??vt.yard.o)?'大穴':'穴';
 const freeze=o=>{if(o&&typeof o==='object'&&!Object.isFrozen(o)){Object.freeze(o);for(const v of Object.values(o))freeze(v)}return o};
+const nameOfSport=s=>({auto:'オートレース',fune:'競艇'})[s]||'競輪';
 export class System{
   // 競技（6.45.0）：競輪は null。オートレースは auto/hontai.mjs の AutoSystem が 'auto' にする。予想の部品は、この印で選ばれる（engines.mjs の SPORTS）
   get sport(){return null}
@@ -179,7 +181,7 @@ export class System{
   get KINDS(){return KEIRIN}
   get ver(){return VERSION}
   constructor(state,{now=()=>new Date().toISOString(),weather=async()=>null,stash=null}={}){
-    if(state?.format!==FORMAT||(state.sport||null)!==this.sport)throw Error('この記録は、'+(this.sport?'オートレース':'競輪')+'のものではありません。');
+    if(state?.format!==FORMAT||(state.sport||null)!==this.sport)throw Error('この記録は、'+nameOfSport(this.sport)+'のものではありません。');
     state.loop??={rounds:0,log:[],counts:{},trials:[],tests:0};state.drafts??={};
     this.state=state;this.now=now;this.weather=weather;
     this.integrity=this.verify();
@@ -1092,7 +1094,7 @@ export class System{
     const sum=this.summary();
     return {format:FORMAT,...(this.sport?{sport:this.sport}:{}),version:VERSION,exportedAt:this.now(),integrity:this.integrity,
       自己分析:this.analysis(sum),
-      説明:(this.sport?'オートレース':'競輪')+'予想Ver.5の記録。events は追記だけの出来事（取り込み・予想・結果・採用）で、各 hash は前の hash を含む。summary は書き出し時点の成績と学習の要約。',
+      説明:nameOfSport(this.sport)+'予想Ver.5の記録。events は追記だけの出来事（取り込み・予想・結果・採用）で、各 hash は前の hash を含む。summary は書き出し時点の成績と学習の要約。',
       events:this.state.events,loop:this.state.loop,drafts:this.state.drafts,
       summary:{stats:sum.stats,learning:{...sum.learning,loop:undefined},pdca:sum.pdca,counts:sum.counts,
         reviews:sum.races.filter(v=>v.review).map(v=>({id:v.id,status:v.status,review:v.review}))}};

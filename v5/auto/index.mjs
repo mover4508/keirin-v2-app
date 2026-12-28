@@ -15,20 +15,21 @@ export const pack=json=>JSON.stringify({format:PACK,説明:'オートレース�
   data:zlib.brotliCompressSync(Buffer.from(JSON.stringify(json)),{params:{[Z.BROTLI_PARAM_QUALITY]:6,[Z.BROTLI_PARAM_LGWIN]:24,[Z.BROTLI_PARAM_MODE]:Z.BROTLI_MODE_TEXT}}).toString('base64')});
 export const unpackAuto=j=>j?.format===PACK?JSON.parse(zlib.brotliDecompressSync(Buffer.from(String(j.data),'base64'),{maxOutputLength:800e6}).toString('utf8')):j;
 // 本体の記録の入れ物：出来事を1行ずつ足すだけ（auto/yosou.jsonl）。学習のループの状態は auto/loop.json、学びの写しは auto/manabi.bin（消えても困らない）
-export function createHokan(dir,{now,log=()=>{}}){
-  const FILE=path.join(dir,'yosou.jsonl'),LOOP=path.join(dir,'loop.json'),STASH=path.join(dir,'manabi.bin'),CODE=sha(codeOf(path.join(HERE,'..','core'))+codeOf(HERE));let n=0,stashed='';
+//  Kind・empty・name・src：競艇（fune/index.mjs）も、同じ入れ物を使う（6.53.0）
+export function createHokan(dir,{now,log=()=>{},Kind=AutoSystem,empty=autoState,name='オート',src=HERE}){
+  const FILE=path.join(dir,'yosou.jsonl'),LOOP=path.join(dir,'loop.json'),STASH=path.join(dir,'manabi.bin'),CODE=sha(codeOf(path.join(HERE,'..','core'))+codeOf(HERE)+(src===HERE?'':codeOf(src)));let n=0,stashed='';
   const write=events=>{writeAtomic(FILE,events.map(e=>JSON.stringify(e)+'\n').join(''));n=events.length};
   function load(){
-    const st=autoState(now());let cut=false;if(fs.existsSync(FILE))for(const l of lines(FILE)){if(!l.trim())continue;try{st.events.push(JSON.parse(l))}catch{cut=true;break}}
+    const st=empty(now());let cut=false;if(fs.existsSync(FILE))for(const l of lines(FILE)){if(!l.trim())continue;try{st.events.push(JSON.parse(l))}catch{cut=true;break}}
     try{const L=JSON.parse(fs.readFileSync(LOOP,'utf8'));if(L?.rounds>=0)st.loop=L}catch{}
     // 書き換えや途中で切れた行があれば、元のファイルを残してから、つながる所までにする（取ってきた物の記録から、結果などは戻る）
-    const chk=AutoSystem.prototype.verify.call({state:st});if(!chk.ok){st.events.length=chk.at-1;cut=true}
-    if(cut){fs.copyFileSync(FILE,FILE+'.kowareta');write(st.events);log('オート：予想の記録の終わりが切れていたので、つながる所（'+st.events.length+'件）までに直しました')}
-    n=st.events.length;return new AutoSystem(st,{now,stash:readStash(STASH,CODE)});
+    const chk=Kind.prototype.verify.call({state:st});if(!chk.ok){st.events.length=chk.at-1;cut=true}
+    if(cut){fs.copyFileSync(FILE,FILE+'.kowareta');write(st.events);log(name+'：予想の記録の終わりが切れていたので、つながる所（'+st.events.length+'件）までに直しました')}
+    n=st.events.length;return new Kind(st,{now,stash:readStash(STASH,CODE)});
   }
   return {load,rewrite:sys=>write(sys.state.events),saveLoop:sys=>writeAtomic(LOOP,JSON.stringify(sys.state.loop)),
     save(sys){const ev=sys.state.events;if(ev.length>n){fs.appendFileSync(FILE,ev.slice(n).map(e=>JSON.stringify(e)+'\n').join(''),{mode:0o600});n=ev.length}},
-    stash(sys){const x=sys.stash(sha);if(!x)return;const sum=x.sum(),id=x.key+x.n+sum;if(id===stashed)return;try{writeStash(STASH,{code:CODE,key:x.key,n:x.n,sum,brain:x.brain()});stashed=id}catch(e){log('オート：学びの写しを書けません：',e.message)}}};
+    stash(sys){const x=sys.stash(sha);if(!x)return;const sum=x.sum(),id=x.key+x.n+sum;if(id===stashed)return;try{writeStash(STASH,{code:CODE,key:x.key,n:x.n,sum,brain:x.brain()});stashed=id}catch(e){log(name+'：学びの写しを書けません：',e.message)}}};
 }
 // run：記録の書き換えを1つずつ順番にする関数。settings：競輪と共通の設定（決める時刻・記録だけ・通知）
 export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=null,notify=()=>{},settings=()=>({}),run=async fn=>fn(),fetchImpl,sleep,every=8*3600e3}){

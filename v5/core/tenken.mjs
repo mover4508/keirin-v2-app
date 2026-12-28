@@ -16,6 +16,10 @@ export const INFO=[
   ['並び',r=>!r.sport&&r.riders.some(x=>x.lineSize>1),r=>({...without(r,x=>({...x,line:'x'+x.n,lineSize:1,linePos:1})),groups:[]})],
   ['過去のレースの着順',r=>r.riders.some(x=>x.kf!=null||x.recent?.length),r=>without(r,x=>({...x,kf:null,form:null,recent:[]}))],
   ['選手コメントなど',r=>r.riders.some(x=>x.sz&&Object.keys(x.sz).some(k=>!['h','p','w','hm'].includes(k))),r=>without(r,x=>({...x,sz:x.sz&&Object.fromEntries(Object.entries(x.sz).filter(([k])=>['h','p','w','hm'].includes(k)))}))],
+  ['試走タイム',r=>r.sport==='auto'&&r.riders.some(x=>x.trial>0),r=>without(r,x=>({...x,trial:null}))],
+  ['展示タイム',r=>r.sport==='fune'&&r.riders.some(x=>x.ex>0),r=>without(r,x=>({...x,ex:null}))],
+  ['選手の手帳',r=>r.sport==='fune'&&r.riders.some(x=>x.d?.n>0),r=>without(r,x=>({...x,d:null}))],
+  ['風と波',r=>r.sport==='fune'&&r.weather?.wind!=null&&r.weather.wind!==3,r=>({...r,weather:null})],
   ['ほかのサイトの材料',r=>r.riders.some(x=>x.sz&&['h','p','w','hm'].some(k=>x.sz[k]!=null)),r=>without(r,x=>{const {h,p,w,hm,...sz}=x.sz||{};return {...x,sz}})]];
 export function reach(brain,races,n=6){
   const L=[...races].reverse(),out=[];
@@ -27,7 +31,7 @@ export function tenken(sys){
   const D=sys.brain.derived,R=[...sys.races.values()].filter(r=>r.source==='v5').sort((a,b)=>timeOf(a)-timeOf(b)),done=R.filter(settled),pol=sys.pol,out=[],put=(id,name,rule,ok,now,more={})=>out.push({id,name,rule,ok,now,...more});
   // ① 荒れと出す割合（予想だけで選ぶ、いまの決め方のとき）
   {const o=[...sys.outcome(pol)].slice(-TENKEN.back),n=o.length,s=1-pol.typeQ[1],k=o.filter(([,x])=>x.stake>0).length,z=n?(k-n*s)/Math.sqrt(n*s*(1-s)):0,win=pol.typeWin||0,to=win?Math.max(40,Math.round(win/2)):100;
-    put('are','荒れと出す割合','全体の約'+pc(s),n<TENKEN.min||!pol.noOdds?null:Math.abs(z)<TENKEN.z,n&&pol.noOdds?'直近'+n+'レースで'+pc(k/n):'まだ',pol.noOdds&&Math.abs(z)>=TENKEN.z&&to!==win?{fix:{value:{...pol,typeWin:to},say:'比べる相手を、'+(win?'直近'+win+'レース':'全部のレース')+'から直近'+to+'レースに変えた'}}:{})}
+    put('are','荒れと出す割合','全体の約'+pc(s),n<TENKEN.min||!pol.noOdds||pol.areAll?null:Math.abs(z)<TENKEN.z,n&&pol.noOdds&&!pol.areAll?'直近'+n+'レースで'+pc(k/n):'まだ',pol.noOdds&&!pol.areAll&&Math.abs(z)>=TENKEN.z&&to!==win?{fix:{value:{...pol,typeWin:to},say:'比べる相手を、'+(win?'直近'+win+'レース':'全部のレース')+'から直近'+to+'レースに変えた'}}:{})}
   // ② 材料が予想に届いているか
   {const L=reach(sys.brain,done.slice(-120)),bad=L.filter(x=>x.ok===false),have=L.filter(x=>x.ok!==null);put('todoku','材料が予想に届いているか','抜くと、予想が変わる',have.length?!bad.length:null,!have.length?'まだ':bad.length?bad.map(x=>x.name).join('・')+'が、使えていない':have.length+'種類とも、届いている')}
   // ③ 荒れの見込みは正しいか・④ 買った組の当たりは、見込みどおりか
@@ -35,7 +39,7 @@ export function tenken(sys){
   {const A=done.slice(-TENKEN.back).map(r=>{const L=D.get(r.id)?.lite;if(!L?.free)return null;const line=1/pol.ownAna,y=L.keys.indexOf(L.result.k);return y<0?null:[Math.min(1,L.q.reduce((a,q)=>a+(q<=line?q:0),0)),L.q[y]<=line]}).filter(Boolean);same('ana','穴が来る見込み','見込みと実際の回数が合う',A)}
   {const B=done.filter(r=>r.frozen?.noOdds&&r.frozen.tickets?.length).slice(-TENKEN.back).map(r=>[Math.min(1,r.frozen.tickets.reduce((a,t)=>a+(t.pc??t.q??0),0)),r.frozen.tickets.some(t=>t.k===r.result.k)]);same('atari','買った組の当たり','見込みと実際の回数が合う',B)}
   // ⑤ 材料が急に読めなくなっていないか（サイトの作りが変わったときなど）：この3日と、その前を比べる
-  {const F=R.filter(r=>r.fetched),last=F.at(-1)?.date,cut=last&&new Date(Date.parse(last+'T00:00:00Z')-(TENKEN.days-1)*864e5).toISOString().slice(0,10),W=[['並び',r=>sys.sport||r.div==='ガールズ'?null:r.riders.some(x=>x.lineSize>1)],['過去走',r=>r.riders.some(x=>x.kf!=null||x.recent?.length)],['天気',r=>r.weather?.sky!=null],['着順',r=>r.result?r.result.finish?.length>=3:null]],bad=[];let n=0;
+  {const F=R.filter(r=>r.fetched),last=F.at(-1)?.date,cut=last&&new Date(Date.parse(last+'T00:00:00Z')-(TENKEN.days-1)*864e5).toISOString().slice(0,10),W=[['並び',r=>sys.sport||r.div==='ガールズ'?null:r.riders.some(x=>x.lineSize>1)],['展示タイム',r=>sys.sport==='fune'?r.riders.some(x=>x.ex>0):null],['過去走',r=>sys.sport==='fune'?null:r.riders.some(x=>x.kf!=null||x.recent?.length)],['天気',r=>sys.sport==='auto'?null:r.weather?.sky!=null],['着順',r=>r.result?r.result.finish?.length>=3:null]],bad=[];let n=0;
     if(cut)for(const [name,f] of W){const now=F.filter(r=>r.date>=cut).map(f).filter(x=>x!=null),was=F.filter(r=>r.date<cut).slice(-200).map(f).filter(x=>x!=null);if(now.length<15||was.length<15)continue;n++;const a=avg(now.map(Number)),b=avg(was.map(Number));if(b-a>.3)bad.push(name+'（'+pc(b)+'→'+pc(a)+'）')}
     put('nuke','材料の抜け','急に減っていない',n?!bad.length:null,!n?'まだ':bad.length?bad.join('・'):'抜けなし')}
   // ⑥ 締切前の決め直しが済んでいるか

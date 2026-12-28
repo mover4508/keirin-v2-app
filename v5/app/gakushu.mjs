@@ -2,6 +2,7 @@
 import {el,add,pct,yen,signed,num,hm,md,fold,section,panel,stats,facts,table,OLD,sportName} from './parts.mjs';
 import {zu,lap,bars,columns,sides,katachi} from './charts.mjs';
 import {verdict,mostMiss} from './gaiin.mjs';
+import {kyogi} from './kyogi.mjs';
 import {ways,redoFacts,rulesNote,rulesBox,lookback} from './susumekata.mjs';
 
 const CATS=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];
@@ -19,24 +20,24 @@ const sure=z=>z>=2?'高い':z>=1?'中':z>=0?'低い':'なし';
 const gain=(kind,x,oto)=>!x?'':kind!=='model'?(oto?'回収率 ':'見込みの回収率 ')+pct(x.base)+'→'+pct(x.cand):'採点での外れ具合が '+Math.abs(x.gain).toFixed(4)+(x.gain>=0?' 小さい':' 大きい');
 
 export function gakushu(m,{S}){
-  const G=S.learning,oto=S.sport==='auto',who=sportName(S);
+  const G=S.learning,oto=!!S.sport,who=sportName(S),W=kyogi(S);
   // 予想の点数（6.22.0）：でたらめ＝0点、オッズどおり＝100点。バンク1周で、オッズに追いつく
   const K=G.loss.points;
   if(K){const q=section(m,'予想の点数');q.classList.add('hero');const d=100-K.all,rest=K.by.slice(1),avg=rest.reduce((a,x)=>a+x.v,0)/(rest.length||1);
     q.append(lap({value:K.all,unit:'点',top:'いまの予想',sub:d>=.5?'オッズまで、あと'+Math.round(d)+'点':d>-.5?'オッズと同じです':'オッズより上です',flag:'1周で100点（オッズと同じ）'}),
-      el('p','note','くじ引きで選ぶと0点、オッズどおりに選ぶと100点です。'+(oto?'オートはオッズを取らないので、来た組の払戻から逆に計算しています。':'')+(K.n<100?'まだ'+K.n+'レースなので、運で大きく動きます。':'')));
+      el('p','note','くじ引きで選ぶと0点、オッズどおりに選ぶと100点です。'+(oto?who+'はオッズを取らないので、来た組の払戻から逆に計算しています。':'')+(K.n<100?'まだ'+K.n+'レースなので、運で大きく動きます。':'')));
     if(rest.length)panel(q,'pad').append(zu('はじめの100レースは'+Math.round(K.by[0].v)+'点、そのあとは平均'+Math.round(avg)+'点',
       columns(K.by.map((x,i)=>({label:'〜'+x.to,value:Math.max(0,x.v),strong:i===K.by.length-1})),{goal:100,good:100}),
       {how:'古い順に、100レースごとの点数です。1本ごとの'+Math.round(K.sd)+'点くらいの上下は、運の範囲です。',keys:[['goal','100点（オッズと同じ）']]}))}
   const s=section(m,'自分で学び直しています');if(!K)s.classList.add('hero');
   s.append(stats([['学んだレース',num(G.meta.races)],['確かめ中の案',num(G.loop.trials.length)],['使い始めた案',num(G.adoptions.length)]]));
-  if(S.tane)s.append(el('p','note','作り手が'+num(S.tane.races)+'レースで学んだ数値から始めました（選手の名前や収支は入っていません）。上の数は、このスマホの記録で学んだ分です。'));
+  if(S.tane)s.append(el('p','note',(S.sport==='fune'?'公式の過去の成績'+num(S.tane.races)+'レースを、先に学んであります。':'作り手が'+num(S.tane.races)+'レースで学んだ数値から始めました（選手の名前や収支は入っていません）。')+'上の数は、このスマホの記録で学んだ分です。'));
   for(const t of G.loop.status||[])s.append(el('p','note',t.endsWith('。')?t:t+'。'));
   // 大事なものだけを上に残し、残りは「くわしく」の1か所にまとめる（6.34.1。利用者の指示：見やすく、わかりやすく、シンプルに）
   // 進め方（6.34.0）。名前と順番は susumekata.mjs（6.43.0で、オートと共通にした）
   // 途中で別の変更をして比べられなくなったものは出さない。説明は、何をどう変えたかだけにする
   const X=S.gaiin,L=(S.rules||[]).filter(r=>r.of===who),posts=(S.postChecks||[]).filter(x=>x.state!=='比べられない').map(x=>({...x,change:x.short||x.change})),wait=posts.filter(a=>!a.done).length,yv=v=>(v>=0?'+':'−')+Math.abs(Math.round(v))+'円',tried=Object.values(G.loop.board||{}).reduce((a,x)=>a+(x?.done||0),0),back=(S.postChecks||[]).filter(x=>x.first&&x.state==='悪い').length;
-  const F=S.fetch?.today,M=S.matome?.[oto?'auto':'keirin'],N=S.races.filter(v=>v.result?.k&&v.next).sort((a,b)=>Date.parse(b.close||b.at)-Date.parse(a.close||a.at))[0];
+  const F=S.fetch?.today,M=S.matome?.[S.sport||'keirin'],N=S.races.filter(v=>v.result?.k&&v.next).sort((a,b)=>Date.parse(b.close||b.at)-Date.parse(a.close||a.at))[0];
   // 自己点検（6.51.0）：決まりと実際の数を突き合わせ、ずれを自分で見つけて直す
   {const N=S.tenken,A=(N?.list||[]).filter(x=>x.ok!==null),B=A.filter(x=>!x.ok);if(N?.list?.length){const p=panel(section(m,'自己点検',{aside:N.at?hm(N.at):''}));
     const L=x=>facts(x.map(x=>[x.name,add(el('span'),el('b',x.ok===false?'minus':null,x.ok===null?'まだ':x.ok?'正常':'外れ'),el('span',null,x.ok===null?'':'　'+x.now))]),'stack');
@@ -46,7 +47,7 @@ export function gakushu(m,{S}){
   // はじめての人には、空の一覧を見せない（6.51.0）
   if(!G.meta.races&&!S.races.length)m.append(el('p','note','結果が出ると、学んだことと、進め方がここに並びます。'));else ways(m,'g-',{
     pdca:['確かめ中 '+G.loop.trials.length+'件',b=>pdca(b,S)],
-    ooda:[num(S.redo?.n||0)+'レース',redoFacts(S.redo,'締切の'+(S.fetch?.cfg?.leadLast||5)+'分前に、出走表をもう1度取ります。',oto?'欠車・走路・試走タイムを見て、荒れそうかと、買う組を見直します。':'欠車・並び・天気が変わっていないかを見て、荒れそうかと、買う組を見直します。')],
+    ooda:[num(S.redo?.n||0)+'レース',redoFacts(S.redo,'締切の'+(S.fetch?.cfg?.leadLast||5)+'分前に、'+W.miru,W.naoshi)],
     // 外れの原因さがし（6.33.0）：本当の原因を出し、次に試す案の順番へつなげる
     stpd:[X?.shape.n?(X.causes.length?'原因 '+X.causes.length+'つ':'かたよりなし'):'まだ',!X?.shape.n?[['観察','結果が入ると、ここに出ます。']]:
       [['観察','荒れの'+num(X.shape.n)+'レースで、当たり'+X.shape.rows[0].n+'回・外れ'+num(X.shape.n-X.shape.rows[0].n)+'回。いちばん多い外れは'+mostMiss(X).text+'の'+mostMiss(X).n+'回です。'],
@@ -82,7 +83,7 @@ export function gakushu(m,{S}){
   // 材料の学び（6.48.0）：コメント・対戦の成績・ほかのサイトの見方が、予想に効いているか
   if(G.kiki?.n&&G.pol?.noOdds){const K=G.kiki,L=K.top.filter(t=>Math.abs(t.z)>=.5);fold(p2,'g-kiki','材料の効き目',{note:'使う強さ '+Math.round(100*K.use)+'％',lazy:b=>b.append(el('p',null,K.use>=.5?'材料を足すと、予想が良くなっています。':'材料の効き目は、まだ小さく見ています。'),
     el('p','note','使う強さは10％から始めて、当たりに近づけば上がり、外せば下がります（'+num(K.n)+'レースで学習）。'),
-    facts([['材料',oto?'前に当たったときの先着（手元の記録）':'選手コメント・記者の点数・走りの評価・対戦の成績など17種類'],['ほかのサイトの材料',oto?null:num(K.site)+'レースに入りました'],['いま効いている',L.map(t=>t.name.replace(/（.*/,'')+(t.w>0?'（上げる）':'（下げる）')).join('・')||'はっきりしたものは、まだありません']],'stack'))})}
+    facts([['材料',W.zairyo],['ほかのサイトの材料',oto?null:num(K.site)+'レースに入りました'],['いま効いている',L.map(t=>t.name.replace(/（.*/,'')+(t.w>0?'（上げる）':'（下げる）')).join('・')||'はっきりしたものは、まだありません']],'stack'))})}
   // オッズが見落とした所の学び（6.39.0）：100円を超えるのに要る力が、出てきたか
   if(G.mio?.n&&!G.pol?.noOdds)fold(p2,'g-mio','オッズの見落とし',{note:'使う強さ '+Math.round(100*G.mio.use)+'％',lazy:b=>b.append(el('p',null,G.mio.use>=.5?'オッズより正確に当てられる所が、見つかってきました。':'オッズより正確に当てられる所は、まだ見つかっていません。'),
     el('p','note','使う強さは10％から始めて、オッズより良く当てれば上がり、外せば下がります（'+num(G.mio.n)+'レースで学習）。100円を超えるには、ここが上がる必要があります。'),
@@ -125,7 +126,7 @@ export function gakushu(m,{S}){
     b.append(zu('いちばん頼りにしているのは「'+A[0].group+'」（'+P(100*A[0].w)+'）',bars(A.map((g,i)=>({name:g.group,value:100*g.w,now:!i})),{slim:true,format:P}),{how:'エンジンは、出走表などから3人の組を評価する計算です。種類ごとに、どれだけ頼りにしているかを足しました。どれも市場を使いません。'}),
       zu('頼りにしている順',bars(W.slice(0,10).map(row),{slim:true,max:100*W[0].w,format:one})));
     if(W.length>10)fold(b,'g-engine-more','ほかの'+(W.length-10)+'エンジン',{cls:'plain',lazy:x=>x.append(bars(W.slice(10).map(row),{slim:true,max:100*W[0].w,format:one}),el('p','note','重み0は、ほかと重なる分を引く役のものです。'))})}});
-  if(oto&&S.runs?.n)fold(p3,'g-runs','ためた過去の走り',{note:num(S.runs.n)+'走',lazy:b=>b.append(el('p',null,num(S.runs.people)+'人の、過去'+num(S.runs.n)+'走を覚えました。試走と本番の差を、選手ごとに出すのに使います。'))});
+  if(oto&&S.runs?.n)fold(p3,'g-runs','ためた過去の走り',{note:num(S.runs.n)+'走',lazy:b=>b.append(el('p',null,num(S.runs.people)+'人の、過去'+num(S.runs.n)+'走を覚えました。'+W.hashiri))});
   if(G.stat)fold(p3,'g-stat','着順から学んだこと',{lazy:b=>{const sort=L=>[...L].sort((x,y)=>y.w-x.w),big=x=>Math.abs(x.w)>=.05,A=sort(G.stat.weights).filter(big),few=G.stat.weights.filter(x=>!big(x)),F=sort(G.stat.trio),lr={format:plusMinus,left:'来にくい',right:'来やすい'},good=A.filter(x=>x.w>0).slice(0,2),bad=A.filter(x=>x.w<0).slice(-2).reverse();
     b.append(zu((good.length?'上位に来やすいのは'+quote(good.map(x=>x.name)):'')+(good.length&&bad.length?'、':'')+(bad.length?'来にくいのは'+quote(bad.map(x=>x.name)):''),sides(A.map(w=>({name:w.name,value:w.w})),lr),{how:num(G.stat.n)+'レースの着順から学んだ、選手の項目ごとの効き目です。ほかの項目が同じなら、どちらに動くかを表します。'}));
     if(few.length)b.append(el('p','note','ほとんど関係が無いもの：'+few.map(x=>x.name).join('・')+'。'));

@@ -9,14 +9,14 @@ const pages=JSON.parse(fs.readFileSync(new URL('./fixtures/pages.json',import.me
 const TABS=['yoso','kekka','seiseki','gakushu','hozon'];
 let turn=0;
 // 画面を1つ開く。mode：'server'＝ターマックス、''＝この画面のみ
-async function open({mode='',summary=null,state=null,read=true,auto=null}={}){
-  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));if(auto)store.set('keirin-kind','auto');
+async function open({mode='',summary=null,state=null,read=true,auto=null,fune=null}={}){
+  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));if(auto)store.set('keirin-kind','auto');if(fune)store.set('keirin-kind','fune');
   const query=scr.document.querySelector;scr.document.querySelector=s=>{const m=/meta\[name="([\w-]+)"\]/.exec(s);return m?{content:m[1]==='keirin-mode'?mode:'印'}:query(s)};
   const keep={},put=(k,v)=>{keep[k]=Object.getOwnPropertyDescriptor(globalThis,k);Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true})},timers=[];
   put('document',scr.document);put('Node',scr.Node);put('window',{addEventListener(){}});put('scrollTo',()=>{});
   put('localStorage',{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)});
   put('setInterval',(f,ms)=>{timers.push({f,ms});return 0});
-  put('fetch',async u=>({ok:true,json:async()=>structuredClone(auto&&String(u).includes('/api/auto/')?auto:summary)}));
+  put('fetch',async u=>({ok:true,json:async()=>structuredClone(auto&&String(u).includes('/api/auto/')?auto:fune&&String(u).includes('/api/fune/')?fune:summary)}));
   await import('../app/app.mjs?'+(++turn));await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
   const {main,tabs,status,ver}=scr.ids;
   return {scr,main,status,ver,store,timers,
@@ -125,6 +125,19 @@ test('画面：買い目を決める時刻を選べる（自動取得が入の�
     assert.equal(phase(v,S([]),now).wait,true);assert.equal(phase(v,S([]),now).title,'まだ買わない');assert.match(phase(v,S([]),now).text,/12:00に、買い目が決まります。/);assert.equal(phase({...v,before:3,fetched:true},S([]),now).fixed,undefined,'自動のレースは、最後の決め直しが済むまで決まりにしない');assert.match(phase({...v,close:'2026-12-14T03:00:40Z'},S([]),now).title,/決め直せませんでした/);assert.equal(phase(v,S(['x']),now).fixed,true);assert.equal(phase(v,{fetch:{...S([]).fetch,undone:['x']}},now).title,'決め直せませんでした')}
   finally{globalThis.document=keep}
 });
+// 6.53.0：競艇の画面。競輪・オートと同じ5つの画面で、言葉だけが競艇のものになる
+test('画面：競艇。学び始めの様子・今日のおすすめ・選手の表（枠・勝率・モーター・展示）・返還。5つの画面が、どれも開く',async()=>{
+  const {funeWorld}=await import('./fune-world.mjs'),{createFune}=await import('../fune/index.mjs'),Y=await import('../fune/yomi.mjs'),{studyRace}=await import('../fune/hontai.mjs'),{default:fsx}=await import('node:fs'),{default:osx}=await import('node:os'),{default:px}=await import('node:path');void studyRace;
+  const home=fsx.mkdtempSync(px.join(osx.tmpdir(),'keirin-ui-')),W=funeWorld({seed:4,places:[2,12]}),D='2026-12-28';let clock='2026-12-28T01:00:00Z';const A=createFune({home,now:()=>clock,days:3}),C=Y.parseB(W.B(D),D),base={server:{mode:'ターマックス'},backup:{files:[]},auto:true,fune:true,rules:[],matome:{day:'2026-12-27',keirin:{n:1,hit:0,stake:100,back:0,left:0,miss:{}},auto:{n:0,hit:0,stake:0,back:0,left:0,miss:{}},fune:{n:4,hit:1,stake:900,back:1500,left:0,miss:{}},off:0}};
+  // 学び始めの間
+  A.set(true);{const a=await open({mode:'server',summary:{...A.summary(),...base},fune:{...A.summary(),...base}});try{const t=a.go('yoso');assert.match(t,/過去の成績を集めています0／6個/);assert.match(t,/はじめの1回だけです/);for(const k of ['kekka','seiseki','gakushu','hozon'])a.go(k);assert.match(a.go('hozon'),/競艇の自動取得番組表・展示タイム・結果を ボートレース公式サイト から取ります/)}finally{a.close()}}
+  // 予想して、1つは結果まで
+  const L=C.places.flatMap(p=>p.races.map(race=>({day:D,venue:p.venue,race}))).slice(0,5);for(const x of L)await A.sys.yosou({...x,techo:null});
+  {const x=W.at(D,2,1);clock=new Date(Date.parse(D+'T'+x.close+':00+09:00')-5*6e4).toISOString();await A.sys.yosou({...L[0],techo:null,info:{ex:Object.fromEntries(x.L.map(b=>[b.n,b.ex])),wind:x.wind,wave:x.wave}});clock=new Date(Date.parse(clock)+30*6e4).toISOString();A.sys.kekka(D+'|戸田|1',{state:'確定',k:x.k,pay:x.pay,finish:x.ord.map((b,i)=>({n:b.n,rank:i===5?'F':i+1}))})}
+  const a=await open({mode:'server',summary:{...A.summary(),...base},fune:{...A.summary(),...base}});try{const t=a.go('yoso');assert.match(a.main.textContent,/戸田 /);assert.doesNotMatch(t,/試走|車券|オート/);assert.match(t,/舟券|今日のおすすめ/);for(const f of a.main.walk())f.open=true;const all=a.go('kekka');assert.match(all,/戸田 1R/);assert.match(a.go('seiseki'),/競艇4レースで1回当たり/);const g=a.go('gakushu');for(const w of ['長い目の見直し','締切前の決め直し','外れの原因さがし','変えたことの点検','まずやって学ぶ','毎日の振り返り','1レースごとの学び','決まりを守る'])assert.ok(g.includes(w),w);assert.match(a.go('hozon'),/keirin-v5_fune\.json.*12時間に1回まで/)}finally{a.close()}
+  // 選手の表と返還
+  const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;const Nk=globalThis.Node;globalThis.Node=scr.Node;try{const {detail}=await import('../app/race.mjs'),S=A.summary(),v=S.races.find(r=>r.round===1&&r.venue==='戸田'),box=detail(v,{...S,...base},Date.parse(clock),{open:true});assert.match(box.textContent,/枠選手勝率モーター展示/);assert.match(box.textContent,/最速/);assert.match(box.textContent,/番の艇はフライングや欠場などのため.*返還です/)}finally{globalThis.document=keep;globalThis.Node=Nk}
+});
 // 6.51.0：競輪もオートも、はじめての人には、することを1つだけ見せる。記録があれば出さない。自己点検で外れたら知らせる
 test('画面：はじめての人には「自動取得を入れる」だけを大きく見せ、貼る欄はたたむ。空の一覧は見せない',async()=>{
   const {System,emptyState}=await import('../core/system.mjs'),T='2026-12-28T03:00:00Z',Z=new System(emptyState(T),{now:()=>T}).screen(),fetch={cfg:{enabled:false,notify:true,kiroku:true,leadFirst:20,leadLast:5},places:[],count:{n:0},errors:[],trouble:[],done:[],undone:[],events:[],today:{races:0,predicted:0,results:0}},base={...Z,fetch,server:{mode:'ターマックス'},backup:{files:[]},auto:true};
@@ -179,7 +192,7 @@ test('画面：オートも、競輪と同じ5つのタブと8つの進め方で
   try{assert.equal(a.scr.ids.tabs.hidden,false,'下のタブを隠さない');const T=allTabs(a);for(const t of TABS){clean(T[t].text);assert.ok(T[t].text.length>40,t);a.go(t);assert.deepEqual(a.scr.ids.tabs.children.filter(b=>b.className.includes('on')).map(b=>b.dataset.tab),[t]);assert.doesNotMatch(T[t].text,/チャリロト|KEIRIN\.JP|ライン|並び|競輪だけの決まり|手で貼/,t+'に、競輪だけの言葉')}
     assert.match(T.yoso.text,/次に買うレース.*あと\d:\d\d.*締切.*いま買えます/);assert.match(T.yoso.text,/今日のおすすめ1レース/);assert.match(T.yoso.text,/ハンデ試走.*試験1.*最速/);assert.match(T.yoso.text,/オートは売上の30％/);
     assert.match(T.kekka.text,/これまでの結果/);assert.match(T.seiseki.text,/これまでの収支/);assert.match(T.gakushu.text,/学んだレース40/);for(const [t] of Object.values(WAYS))assert.ok(T.gakushu.text.includes(t),t);assert.match(T.gakushu.text,/昨日は、4レースで1回当たりでした/);assert.match(T.gakushu.text,/時間の模型/);
-    assert.match(T.hozon.text,/オートの自動取得/);assert.match(T.hozon.text,/記録だけにする（買わない）.*競輪と共通です/);assert.match(T.hozon.text,/買い目を決める時刻/);assert.match(T.hozon.text,/keirin-v5_auto\.json/);
+    assert.match(T.hozon.text,/オートの自動取得/);assert.match(T.hozon.text,/記録だけにする（買わない）.*どの競技も共通です/);assert.match(T.hozon.text,/買い目を決める時刻/);assert.match(T.hozon.text,/keirin-v5_auto\.json/);
     // 競輪に切り替える
     a.scr.ids.kind.onclick({target:{closest:()=>({dataset:{kind:'keirin'}})}});await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(a.store.get('keirin-kind'),'keirin');a.go('hozon');assert.doesNotMatch(a.main.textContent,/オートの自動取得/);
   }finally{a.close();fs.rmSync(home,{recursive:true,force:true})}

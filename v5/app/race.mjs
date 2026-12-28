@@ -54,12 +54,12 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
   const ap=v.by==='荒れの見込み'?v.byValue:v.by==='穴の狙いやすさ'||v.noOdds?v.are:null,are=ap!=null?'（荒れる見込み '+Math.round(100*ap)+'％）':'';
   c.append(facts([
     ['締切',v.close?hm(v.close)+est(v)+(live&&closeAt(v)?'（あと'+ago(Math.max(0,Math.round((closeAt(v)-now)/6e4)))+'）':''):'まだ分かりません'],
-    ['レース',v.sport?[v.field+'車',v.distance?v.distance.toLocaleString('ja-JP')+'m':null,v.track?'走路は'+v.track:null].filter(Boolean).join('　'):[v.grade,v.div,v.field+'車'].filter(Boolean).join('　')],
+    ['レース',v.sport?[v.field+(v.sport==='fune'?'艇':'車'),v.title||null,v.distance?v.distance.toLocaleString('ja-JP')+'m':null,v.track?'走路は'+v.track:null].filter(Boolean).join('　'):[v.grade,v.div,v.field+'車'].filter(Boolean).join('　')],
     ['見立て',v.past?null:v.type==='荒れ'?add(el('span'),kubun('荒れ'),are):v.outOfScope?'荒れそうにない'+are:null],
     ['並び',v.source!=='v5'||v.sport?null:v.lines?lineup(v.lines):v.status==='結果待ち'?'まだ発表されていません':null],
     ['結果',v.resultAna&&v.type==='荒れ'?(v.resultAna==='荒れず'?'荒れませんでした（見立てと違う）':v.resultAna==='荒れる手前の穴'?'穴の組でしたが、荒れるほどではありませんでした':'荒れました：'+v.resultAna+'（見立てどおり）'):null],
     ['選び方',v.tickets.length&&v.rank?(v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':(v.rank==='両方'?'穴の組の中で、来やすくて、払戻も割安な順':'穴の組の中で、来やすい順')+(v.add?'。2点目からは、来る見込みが約'+Math.round(1/v.add)+'回に1回より高い組だけ':'')+(v.add&&v.tickets.some(t=>t.kind==='大穴')?'。見込みの良い大穴も1点':'')):null],
-    ['天気',v.weather?.sky?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+'（予報）':null],
+    ['天気',v.weather?.sky&&v.sport!=='fune'?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+'（予報）':null],
     ['欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
     [v.noOdds?'決めた時刻':'オッズ',v.noOdds?(v.before>=0?'締切の'+v.before+'分前':'締切のあと（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):v.source==='v5'&&v.before!=null?(v.before>=0?'締切の'+v.before+'分前の値':'締切のあとの値（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):null]]));
   if(v.riders)riders(c,v);
@@ -69,8 +69,16 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
   fold(c,'more|'+v.id,'決め方とくわしい数字',{open,cls:'plain',lazy:box=>moreOf(box,v)});
   return c;
 }
+// 競艇の選手の表：枠・級・モーター・展示タイム（6.53.0）
+function boats(c,v){
+  const top=new Map((v.finish||[]).slice(0,3).map((n,i)=>[n,i+1])),fast=Math.min(...v.riders.map(r=>r.ex??99));
+  c.append(el('h4',null,'選手'),table(['枠','選手','勝率','モーター','展示'],v.riders.map(r=>[caps([r.n],'small'),(r.name||'—')+(r.cls?' '+r.cls:'')+(top.has(r.n)?'（'+top.get(r.n)+'着）':''),r.win?r.win.toFixed(2):'—',r.m2?Math.round(r.m2)+'％':'—',r.ex?r.ex.toFixed(2)+(r.ex===fast?' 最速':''):'—']),{num:[2,3,4]}));
+  if(v.wind!=null||v.wave!=null)c.append(el('p','note',[v.wind!=null?'風'+v.wind+'m':'',v.wave!=null?'波'+v.wave+'cm':''].filter(Boolean).join('・')));
+  if(!v.tenji)c.append(el('p','note','展示タイムが出る前の予想です。'));
+  if(v.refund?.length)c.append(el('p','note',v.refund.join('・')+'番の艇はフライングや欠場などのため、この艇が入った組は返還です（買ったお金が戻ります）。'))}
 // オートの選手の表：ハンデと試走が、いちばんの手がかり
 function riders(c,v){
+  if(v.sport==='fune')return boats(c,v);
   const top=new Map((v.finish||[]).slice(0,3).map((n,i)=>[n,i+1])),fast=Math.min(...v.riders.map(r=>r.trial??9));
   c.append(el('h4',null,'選手'),table(['車','選手','ハンデ','試走'],v.riders.map(r=>[caps([r.n],'small'),(r.name||'—')+(top.has(r.n)?'（'+top.get(r.n)+'着）':''),r.hande==null?'—':r.hande+'m',r.trial?r.trial.toFixed(2)+(r.trial===fast?' 最速':''):'—']),{num:[2,3]}));
   if(!v.trial)c.append(el('p','note','試走タイムが出る前の予想です。'))}
@@ -82,7 +90,7 @@ function moreOf(box,v){
   const more=[],r=x=>yen(Math.round(x)),p=x=>Math.round(100*x)+'％',A=v.anaFrom;
   if(v.past)more.push('前の版（6.44.0まで）の予想です。どのレースも見送らずに買っていました。');
   if(v.noOdds&&v.type==='荒れ'){
-    if(v.are!=null&&v.bounds)more.push('穴の組のどれかが来る見込みは'+p(v.are)+'。これまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。');
+    if(v.are!=null&&v.bounds)more.push('穴の組のどれかが来る見込みは'+p(v.are)+'。'+(v.sport==='fune'?'その日の全国のレースを並べた上位に入ったので、選びました。':'これまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。'));
     if(v.tickets.length)more.push('オッズは見ずに、予想だけで選んでいます。どれか当たる見込み '+pct(v.pAny)+'。'+(v.stars?'自信度 ★'+v.stars+'（5がいちばん当たりやすい）。':''));
     if(v.cut)more.push('みんなが選びすぎる組・来ても安くなりそうな組を、'+v.cut+'組外しました。');
     more.push('「当たると」の金額は、予想どおりに売れた場合の目安です。本当の払戻は、結果が出るまで分かりません。')}

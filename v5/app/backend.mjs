@@ -39,8 +39,9 @@ export async function connect(){
       fetchRun:()=>call('/api/fetch/run',{}),
       // オートレース版（6.27.0）
       //  6.45.0から、競輪と同じ画面を使うので、同じ名前の操作をそろえる
-      auto:{mode:'server',summary:()=>call('/api/auto/summary'),fetchSet:patch=>call('/api/auto/fetch',patch),fetchRun:()=>call('/api/auto/run',{}),backup:()=>call('/api/auto/backup',{}),importJSON:j=>call('/api/auto/import',j),
-        drive:url=>call('/api/drive',{url}),update:()=>call('/api/update',{}),updateCheck:()=>call('/api/update-check',{}),updateAuto:on=>call('/api/update-auto',{on}),exportURL:()=>file('/api/auto/export')},
+      //  6.53.0で、競艇も同じ形で足した
+      ...Object.fromEntries(['auto','fune'].map(k=>[k,{mode:'server',summary:()=>call('/api/'+k+'/summary'),fetchSet:patch=>call('/api/'+k+'/fetch',patch),fetchRun:()=>call('/api/'+k+'/run',{}),backup:()=>call('/api/'+k+'/backup',{}),importJSON:j=>call('/api/'+k+'/import',j),
+        drive:url=>call('/api/drive',{url}),update:()=>call('/api/update',{}),updateCheck:()=>call('/api/update-check',{}),updateAuto:on=>call('/api/update-auto',{on}),exportURL:()=>file('/api/'+k+'/export')}])),
       // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
       exportURL:()=>file('/api/export')};
   }

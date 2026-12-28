@@ -25,6 +25,8 @@ import {createBackup} from './backup.mjs';
 import {join,isRecord,SET} from './core/hikae.mjs';
 // オートレース版（6.27.0）。読み込みや起動に失敗しても、競輪は止めない
 const autoLib=await import('./auto/index.mjs').catch(e=>{console.log('オート：読み込めません：',e.message);return null});
+// 競艇版（6.53.0）。オートと同じ形の受け渡し。失敗しても、ほかの競技は止めない
+const funeLib=await import('./fune/index.mjs').catch(e=>{console.log('競艇：読み込めません：',e.message);return null});
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
@@ -126,9 +128,9 @@ const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
 
 // 学習のループ：上限なく回し続ける。1周にかかった計算の時間を、計算の割合（変数・初め5%）で割った間隔で回す。記録が増えて1周が重くなっても、電池を使い切らない。
 // 6.18.0：1周を細かく区切り、合間に画面や自動取得の仕事を通す（前は1周の間、画面が止まっていた）。することが無ければ1分休む
-let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0,rest:false},autoLoop={every:LOOP_MS,last:0,rest:false,saved:0},breath=()=>new Promise(r=>setImmediate(r));
+let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0,rest:false},autoLoop={every:LOOP_MS,last:0,rest:false,saved:0},funeLoop={every:LOOP_MS,last:0,rest:false,saved:0},breath=()=>new Promise(r=>setImmediate(r));
 // 計算の割合（初めは5％）は、競輪とオートを合わせた分（6.46.0）。両方が動いているときは、半分ずつ使う
-const shareOf=x=>Math.max(.001,(x.state.loop.params?.share??.05)/(auto?2:1));
+const shareOf=x=>Math.max(.001,(x.state.loop.params?.share??.05)/(1+(auto?1:0)+(fune&&!fune.sys.blank?1:0)));
 async function loopTick(){
   const cur=sys;
   try{const e=await cur.explore(breath);if(sys!==cur)return;
@@ -140,13 +142,14 @@ async function loopTick(){
 }
 setTimeout(loopTick,LOOP_MS);
 // オートの学習のループ（6.45.0）：競輪と同じもの。競輪の番と重ならないように、同じ順番待ちには入れず、少しずつ計算して合間をあける
-async function autoTick(){
-  try{if(auto){const cur=auto.sys,e=await cur.explore(breath);if(cur===auto.sys){const I=autoLoop;I.last=e.busy||0;I.rest=!!e.rest&&!e.wander;I.every=Math.max(I.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,I.last/shareOf(cur));
-    if(e.adopt){await serial(()=>{auto.save();auto.saveLoop()});log('オートの学習のループ：',e.text)}else if((!e.rest||e.wander)&&Date.now()-I.saved>(e.wander?600e3:60e3)){auto.saveLoop();I.saved=Date.now()}}}}
-  catch(e){log('オートの学習のループ：',e.message);autoLoop.every=Math.max(LOOP_MS,60e3)}
-  finally{setTimeout(autoTick,autoLoop.every)}
+async function subTick(name,sub,I,again){
+  try{const auto=sub();if(auto&&!auto.sys.blank){const cur=auto.sys,e=await cur.explore(breath);if(cur===auto.sys){I.last=e.busy||0;I.rest=!!e.rest&&!e.wander;I.every=Math.max(I.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,I.last/shareOf(cur));
+    if(e.adopt){await serial(()=>{auto.save();auto.saveLoop()});log(name+'の学習のループ：',e.text)}else if((!e.rest||e.wander)&&Date.now()-I.saved>(e.wander?600e3:60e3)){auto.saveLoop();I.saved=Date.now()}}}}
+  catch(e){log(name+'の学習のループ：',e.message);I.every=Math.max(LOOP_MS,60e3)}
+  finally{setTimeout(again,I.every)}
 }
-setTimeout(autoTick,LOOP_MS*1.5);
+const autoTick=()=>subTick('オート',()=>auto,autoLoop,autoTick),funeTick=()=>subTick('競艇',()=>fune,funeLoop,funeTick);
+setTimeout(autoTick,LOOP_MS*1.5);setTimeout(funeTick,LOOP_MS*1.8);
 
 const TYPES={'.gs':'text/plain; charset=utf-8','.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8'};
 const allowedHost=h=>h==='127.0.0.1:'+PORT||h==='localhost:'+PORT;
@@ -221,7 +224,7 @@ async function doUpdate(how='手動'){
 }
 // 自動の更新：1分ごとに、切り替えてよいかを見る
 async function autoUpdate(){
-  if(!upd.auto||!update.available||update.hold||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest||!fetcher.quiet()||(auto&&!auto.quiet()))return;
+  if(!upd.auto||!update.available||update.hold||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest||!fetcher.quiet()||(auto&&!auto.quiet())||(fune&&!fune.quiet()))return;
   log('合流した新しい版（Ver.'+update.latest+'）に、自動で切り替えます');
   try{await serial(()=>doUpdate('自動'))}catch(e){update.error=e.message;log('自動の更新：',e.message)}
 }
@@ -235,24 +238,28 @@ if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
 //  はじめての人（競輪もオートも記録が無く、オートの様子の控えも無い）は、「自動取得を入れる」を押すまで、オートのサイトへも取りに行かない（6.51.0）。前から使っている人の入・切は変えない
 const autoFirst=!fs.existsSync(path.join(HOME,'auto','toru.json'))&&!sys.races.size&&!fetcher.cfg()?.enabled;
 let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&autoFirst&&!auto.sys.races.size)auto.set(false);if(auto?.begin(newest('auto')))log('オート：はじめの学び（'+auto.sys.tane.races+'レース分）から始めます');if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start();if(auto){setTimeout(()=>serial(auto.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+5e3).unref();setInterval(()=>serial(auto.saveStash),30*60e3).unref()}}catch(e){log('オート：起動できません：',e.message)}
+// 競艇版（6.53.0）：記録は fune フォルダに分ける。はじめは「切」。押した人だけ、学び始める
+let fune=null;try{fune=funeLib?.createFune({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(fune&&!process.env.KEIRIN_NO_FETCH)fune.start();if(fune){setTimeout(()=>serial(fune.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+9e3).unref();setInterval(()=>serial(fune.saveStash),30*60e3).unref()}}catch(e){log('競艇：起動できません：',e.message)}
 // 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
 const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
 const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();
-const makeMatome=day=>{let A=[];try{A=auto?.sys.summary().races||[]}catch{}return matome({day,keirin:sys.summary().races,auto:A,stops,broken:rules().reduce((a,r)=>a+r.bad.filter(b=>b.date===day).length,0)})};
+const makeMatome=day=>{let A=[],U=[];try{A=auto?.sys.summary().races||[]}catch{}try{U=fune?.sys.summary().races||[]}catch{}return matome({day,keirin:sys.summary().races,auto:A,fune:U,stops,broken:rules().reduce((a,r)=>a+r.bad.filter(b=>b.date===day).length,0)})};
 // 決まりの点検（6.34.0）：予想の決まりと、サイトへの取りに行き方の決まり（間隔と1日の回数）をまとめる
-const rules=()=>{const L=sys.kimari().map(r=>({...r,of:'競輪'}));try{for(const r of auto?.sys.kimari()||[])L.push({...r,of:'オート'})}catch{}
+const rules=()=>{const L=sys.kimari().map(r=>({...r,of:'競輪'}));try{for(const r of auto?.sys.kimari()||[])L.push({...r,of:'オート'})}catch{}try{if(fune&&!fune.sys.blank)for(const r of fune.sys.kimari())L.push({...r,of:'競艇'})}catch{}
   const today=jst().slice(0,10),F=fetcher.status(),A=auto?.T.status(),lim=(of,name,n,ok)=>L.push({of,name,n,bad:ok?[]:[{label:'今日',date:today}]});
-  lim('競輪','取りに行くのは、3秒以上あけて1日1500回まで',F.count?.n||0,F.cfg.gapMs>=3000&&F.cfg.dailyMax<=1500&&(F.count?.n||0)<=1500);if(A)lim('オート','取りに行くのは、1日400回まで',A.count||0,A.max<=400&&(A.count||0)<=400);return L};
+  lim('競輪','取りに行くのは、3秒以上あけて1日1500回まで',F.count?.n||0,F.cfg.gapMs>=3000&&F.cfg.dailyMax<=1500&&(F.count?.n||0)<=1500);if(A)lim('オート','取りに行くのは、1日400回まで',A.count||0,A.max<=400&&(A.count||0)<=400);
+  {const U=fune?.T.status();if(U?.on)lim('競艇','取りに行くのは、5秒以上あけて1日300回まで',U.count||0,U.max<=300&&(U.count||0)<=300)}return L};
 function morning(){const t=jst(),day=t.slice(0,10),h=+t.slice(11,13);if(h<7||h>=12||mat.told===day)return;
   try{const M=makeMatome(dayBefore(day));mat.told=day;mat.last=M||mat.last||null;writeAtomic(MATOME,JSON.stringify(mat));if(M){log(M.title+' '+M.text);if(fetcher.status().cfg?.notify!==false)defaultNotify(M.title,M.text)}}catch(e){log('昨日のまとめ：',e.message)}}
 setInterval(morning,+(process.env.KEIRIN_MATOME_MS||5*60e3)).unref();
 // 競輪とオートの画面に、共通で渡すもの
-const common=()=>({matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,rules:rules(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
+const common=()=>({matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,fune:!!fune,rules:rules(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
   // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている
   watch:COMMAND?{on:fs.existsSync(path.join(HOME,'mimawari')),can:fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler'))}:null}});
 const summary=()=>({...sys.screen(),...common(),fetch:fetcher.status()});
 // オート（6.45.0）：競輪と同じ形で渡す。保存の様子だけは、オートの控えのもの
-const autoSummary=()=>{const {store,...A}=auto.summary(),C=common();return {...A,...C,backup:{...C.backup,local:store.local?{at:store.local}:null,drive:store.drive?{at:store.drive}:null,error:store.error,size:store.size?{full:store.size}:null,files:[],skipped:null},server:{...C.server,loopRest:autoLoop.rest}}};
+const autoSummary=(sub=auto,loop=autoLoop)=>{const {store,...A}=sub.summary(),C=common();return {...A,...C,backup:{...C.backup,local:store.local?{at:store.local}:null,drive:store.drive?{at:store.drive}:null,error:store.error,size:store.size?{full:store.size}:null,files:[],skipped:null},server:{...C.server,loopRest:loop.rest}}};
+const SUBS={auto:{name:'オート',of:()=>auto,loop:autoLoop},fune:{name:'競艇',of:()=>fune,loop:funeLoop}};
 
 answer=async(req,res)=>{
   try{
@@ -294,16 +301,16 @@ answer=async(req,res)=>{
         log('ドライブ保存：設定しました（'+r.folder+'）');backup.run('設定');
         return send(res,200,{folder:r.folder,summary:summary()});
       }
-      if(url.pathname.startsWith('/api/auto/')){
-        if(!auto)return send(res,400,{error:'オートレース版を起動できていません'});
-        const what=url.pathname.slice(10);
-        if(req.method==='GET'&&what==='summary'){checkSoon();return send(res,200,autoSummary())}
+      const SUB=/^\/api\/(auto|fune)\/(\w+)$/.exec(url.pathname);if(SUB){
+        const X=SUBS[SUB[1]],auto=X.of(),autoSummary_=()=>autoSummary(auto,X.loop);if(!auto)return send(res,400,{error:X.name+'を起動できていません'});
+        const what=SUB[2];
+        if(req.method==='GET'&&what==='summary'){checkSoon();return send(res,200,autoSummary_())}
         // 入・切はオートだけ。決める時刻・記録だけ・通知は、競輪と共通の設定
-        if(req.method==='POST'&&what==='fetch'){const {enabled,...rest}=JSON.parse(await readBody(req,1e4));if(typeof enabled==='boolean')auto.set(enabled);if(Object.keys(rest).length)fetcher.set(rest);const s=autoSummary();return send(res,200,{fetch:s.fetch,summary:s})}
-        if(req.method==='POST'&&what==='run'){await auto.tick();const s=autoSummary();return send(res,200,{fetch:s.fetch,summary:s})}
+        if(req.method==='POST'&&what==='fetch'){const {enabled,...rest}=JSON.parse(await readBody(req,1e4));if(typeof enabled==='boolean')auto.set(enabled);if(Object.keys(rest).length)fetcher.set(rest);const s=autoSummary_();return send(res,200,{fetch:s.fetch,summary:s})}
+        if(req.method==='POST'&&what==='run'){await auto.tick();const s=autoSummary_();return send(res,200,{fetch:s.fetch,summary:s})}
         if(req.method==='POST'&&what==='backup'){await auto.backup(true);return send(res,200,{ok:true})}
         if(req.method==='GET'&&what==='export')return send(res,200,auto.exportText());
-        if(req.method==='POST'&&what==='import'){const body=JSON.parse(await readBody(req,150e6)),n=await serial(()=>auto.import(body));log('オート：控えから'+n+'件に戻しました');return send(res,200,{out:{restored:n},summary:autoSummary()})}
+        if(req.method==='POST'&&what==='import'){const body=JSON.parse(await readBody(req,150e6)),n=await serial(()=>auto.import(body));log(X.name+'：控えから'+n+'件に戻しました');return send(res,200,{out:{restored:n},summary:autoSummary_()})}
         return send(res,404,{error:'ありません'});
       }
       if(req.method==='GET'&&url.pathname==='/api/fetch')return send(res,200,fetcher.status());
