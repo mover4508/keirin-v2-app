@@ -4,8 +4,7 @@
 import {SPORTS,defaults,learnedRider,selfCal,baseOf,statQ} from '../core/engines.mjs';
 import {normalize,trioFromTop3} from '../core/combos.mjs';
 import {addKind} from '../core/utsushi.mjs';
-import {solve} from '../core/stat.mjs';
-import {trio} from '../fune/enjin.mjs';
+import {trio,manabu} from '../fune/enjin.mjs';
 
 // 項目（1頭ごと）。レースの中の平均との差で見る。分からない値は0＝ふつう。右は、初めの重み（結果で直る）
 const SPEC=[['内の馬番',.03],['芝で内',.06],['ダートで外',.08],['負担重量',.05],['若さ',.08],['牡馬',.08],['馬体重',.05],['馬体重の変わり方',.06],['前走の着順',.22],['前走の着差',.18],['近走の着順',.35],['いちばん良い走り',.18],['時計の速さ',.3],['上がりの速さ',.2],['先行力',.2],
@@ -29,14 +28,7 @@ export class KeibaStat{
   probs(c){return {q:trio(force(c.X,this.mu),c.combos,c.ix,this.o.g2,this.o.g3)}}
   update(c,k,finish){
     let O=(finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank).map(f=>c.ix.get(+f.n)).filter(i=>i!=null);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
-    const X=c.X,w=this.mu.slice(),G=[1,this.o.g2,this.o.g3];let H;
-    for(let it=0;it<2;it++){const g=zero(D);H=Array.from({length:D},()=>zero(D));const s=force(X,w),left=new Set(X.keys());
-      O.forEach((y,t)=>{const f=G[Math.min(t,2)],L=[...left];let m=-Infinity,z=0;for(const i of L)if(f*s[i]>m)m=f*s[i];const e=L.map(i=>{const v=Math.exp(f*s[i]-m);z+=v;return v}),E=zero(D);L.forEach((i,q)=>{e[q]/=z;for(let j=0;j<D;j++)E[j]+=e[q]*X[i][j]});
-        for(let j=0;j<D;j++)g[j]+=f*(X[y][j]-E[j]);L.forEach((i,q)=>{const p=f*f*e[q];for(let a=0;a<D;a++){const d=p*(X[i][a]-E[a]);if(d)for(let b=0;b<=a;b++)H[a][b]+=d*(X[i][b]-E[b])}});left.delete(y)});
-      for(let a=0;a<D;a++)for(let b=0;b<a;b++)H[b][a]=H[a][b];
-      for(let a=0;a<D;a++){let v=0;for(let b=0;b<D;b++)v+=this.P[a][b]*(w[b]-this.mu[b]);g[a]-=v}
-      const d=solve(H.map((r,a)=>r.map((x,b)=>x+this.P[a][b])),g);for(let a=0;a<D;a++)w[a]+=Math.max(-1,Math.min(1,d[a]))}
-    for(let a=0;a<D;a++)for(let b=0;b<D;b++)this.P[a][b]+=H[a][b];this.mu=w;this.n++;
+    this.mu=manabu(c.X,O,this.mu,this.P,[1,this.o.g2,this.o.g3]);this.n++;
   }
   summary(){return {n:this.n,weights:ITEMS.map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
 }

@@ -1,6 +1,6 @@
 // 選手の手帳（6.53.0）：競走成績から、登録番号ごとに「枠・進入・着・スタート」だけを覚え、次のレースの材料にする。名前は持たない。
 //  場ごとの1コースの強さ（場によって、内がどれだけ有利かが大きく違う）も覚える。どちらも、その日より前の成績だけで出す
-export const KEEP=60;
+export const KEEP=60,WIN1=.55; // WIN1：1コースの艇が勝つ割合の目安
 const BASE=[0,.80,.62,.58,.52,.42,.31]; // 枠ごとの、3着までに入る割合の目安（手帳が少ないうちの、寄せ先。結果で直る）
 export class Techo{
   constructor(){this.who=new Map();this.place=new Map();this.base=[0,0,0,0,0,0,0].map(()=>[0,0]);this.days=[]}
@@ -15,10 +15,11 @@ export class Techo{
   }
   rate(n){const [c,h]=this.base[n]||[0,0];return (h+BASE[n]*60)/(c+60)}
   // その人の材料：平均スタート（秒）・同じ枠での3着内・全体の3着内（枠のちがいを引いた良さ）・近ごろの着
-  of(code,n){
-    const a=this.who.get(code)||[],m=a.length/5;let sn=0,ss=0,cn=0,ch=0,dn=0,ds=0;const f=[];
-    for(let i=0;i<a.length;i+=5){const [,w,,k,s]=a.slice(i,i+5),hit=k<=3?1:0;if(s>=0){sn++;ss+=s/100}if(w===n){cn++;ch+=hit}dn++;ds+=hit-this.rate(w);if(i>=a.length-5*8)f.push(k)}
-    const b=this.rate(n);return {n:m,st:sn?+((ss+.165*6)/(sn+6)).toFixed(4):null,c3:+((ch+b*6)/(cn+6)).toFixed(4),up:+(ds/(dn+12)).toFixed(4),form:f.length>=3?+(f.reduce((x,y)=>x+y,0)/f.length).toFixed(2):null};
+  //  6.57.0：枠番ではなく、走ったコースでそろえる（co：進入が変わったとき）。w1：1コースから勝った割合
+  of(code,n,co=n){
+    const a=this.who.get(code)||[],m=a.length/5;let sn=0,ss=0,cn=0,ch=0,dn=0,ds=0,c1=0,h1=0;const f=[];
+    for(let i=0;i<a.length;i+=5){const [,w,c,k,s]=a.slice(i,i+5),hit=k<=3?1:0;if(s>=0){sn++;ss+=s/100}if(c===co){cn++;ch+=hit}if(c===1){c1++;h1+=k===1?1:0}dn++;ds+=hit-this.rate(w);if(i>=a.length-5*8)f.push(k)}
+    const b=this.rate(co);return {n:m,...(c1?{w1:+((h1+WIN1*8)/(c1+8)).toFixed(4)}:{}),st:sn?+((ss+.165*6)/(sn+6)).toFixed(4):null,c3:+((ch+b*6)/(cn+6)).toFixed(4),up:+(ds/(dn+12)).toFixed(4),form:f.length>=3?+(f.reduce((x,y)=>x+y,0)/f.length).toFixed(2):null};
   }
   inOf(venue){const [n,w]=this.place.get(venue)||[0,0];let N=0,W=0;for(const [a,b] of this.place.values()){N+=a;W+=b}const all=(W+.55*50)/(N+50);return +(((w+all*40)/(n+40))-all).toFixed(4)}
   toJSON(){return {format:'fune-techo',days:this.days,base:this.base,place:[...this.place],who:[...this.who]}}

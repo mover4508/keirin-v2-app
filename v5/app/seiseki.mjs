@@ -84,6 +84,7 @@ function kako(m,S){
   const N=K.now,y=Math.round(N.rate);
   add(b,add(el('p','told'),el('b',null,'100円が約'+y+'円に'),el('span',null,num(N.n)+'レースで'+num(N.hit)+'回当たり（'+oneIn(N.hit/N.n)+'）')),
     el('p','note','今の買い方を、過去'+K.days+'日のレースに当てはめて、本当の払戻で計算しました。予想に使ったのは、そのレースより前の成績だけです。実際に買った成績ではありません。'),
+    K.mae?.rate>=0?el('p','note','前回の計算では、約'+Math.round(K.mae.rate)+'円でした。'):null,
     K.good?el('p','note','はっきり良い買い方が見つかったので、使い始めました：'+K.good):null);
   fold(p,'s-kako1','来やすさごとの戻り',{lazy:x=>add(x,zu(best(ANA(K)),bars(ANA(K).map(q=>({name:q.to?q.from+'〜'+q.to+'回に1回':q.from+'回に1回より来にくい',sub:'当たり'+num(q.hit)+'（見込み'+num(Math.round(q.hope))+'）',value:q.rate})),{goal:100}),
     {how:'穴と大穴の組を、予想の来やすさで分けて、100円ずつ全部買ったらいくら戻ったか。',keys:[['s1','100円あたりの戻り'],['goal','100円（元どおり）']]}))});

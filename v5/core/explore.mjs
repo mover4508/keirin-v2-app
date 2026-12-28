@@ -9,10 +9,11 @@ export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a
 
 // 買い方だけを変えたときの、各レースの的中と収支（予想の確率は同じものを使う）。
 //  start：荒れの見込みを並べて比べる、初めの相手（はじめの学びから始めた人だけ。6.52.0）
-export function policyOutcome(derived,pol,ids,start=null){
+//  turn（6.56.0）：学び直しの切り替え。from＝切り替えたあとの最初のレース、hist＝そこから使う「それまでのレース」
+export function policyOutcome(derived,pol,ids,start=null,turn=null){
   // 予想だけで決めるとき（6.44.0）：荒れる見込みを、それまでのレースと並べて決め直す。オッズは見ない
-  if(freeOf(pol)){const out=new Map(),want=new Set(ids),H=start||new Hist(),min=(pol.minN||policyDefaults.minN).hist;
-    for(const [id,d] of derived){const L=d?.lite;if(d?.error||!L){if(d&&!d.error&&d.oP&&d.lite===undefined)H.add(d.oP[2],d.field);continue}
+  if(freeOf(pol)){const out=new Map(),want=new Set(ids),min=(pol.minN||policyDefaults.minN).hist;let H=start||new Hist();
+    for(const [id,d] of derived){if(id===turn?.from&&turn.hist?.all.length)H=turn.hist;const L=d?.lite;if(d?.error||!L){if(d&&!d.error&&d.oP&&d.lite===undefined)H.add(d.oP[2],d.field);continue}
       const are=ownAre(L.q,pol),type=(ownType(are,H,d.field,pol,min)||classify(L.h,H,d.field,SEED,pol.typeQ,1e9)).type;
       if(want.has(id)){const dec=applyScope(decide(L,L.q,type,pol),type,pol),hit=dec.tickets.some(t=>t.k===L.result.k);out.set(id,{hit,profit:(hit?+L.result.pay:0)-dec.stake,stake:dec.stake,agree:(type==='荒れ')===(+L.result.pay>=ownCuts(pol,L.rate).ana),tk:dec.tickets.map(t=>t.k).join(' '),exp:dec.tickets.reduce((a,t)=>a+100*t.q*t.odds,0)})}
       H.add(are,d.field)}

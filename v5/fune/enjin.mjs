@@ -5,18 +5,25 @@ import {SPORTS,defaults,learnedRider,selfCal,baseOf,statQ} from '../core/engines
 import {normalize,trioFromTop3} from '../core/combos.mjs';
 import {addKind} from '../core/utsushi.mjs';
 import {solve} from '../core/stat.mjs';
+import {WIN1} from './techo.mjs';
 
 // 項目（1艇ごと）。レースの中の平均との差で見る。分からない値は0＝ふつう
-export const ITEMS=['2枠','3枠','4枠','5枠','6枠','全国勝率','当地勝率','全国2連対率','級','モーター','ボート','平均スタート','同じ枠での成績','枠のわりの良さ','近ごろの着順','今節の着順','展示タイム','体重','年齢','1枠の人の強さ','1枠と風','1枠と波','場の1コースの強さ','外枠のスタート'];
+export const ITEMS=['2枠','3枠','4枠','5枠','6枠','全国勝率','当地勝率','全国2連対率','級','モーター','ボート','平均スタート','同じ枠での成績','枠のわりの良さ','近ごろの着順','今節の着順','展示タイム','体重','年齢','1枠の人の強さ','1枠と風','1枠と波','場の1コースの強さ','外枠のスタート','内へ動いた','外へ動いた','準優勝戦と優勝戦の1枠','1枠と、レースの番号','1コースで勝つ割合','すぐ内の艇より早いスタート'];
+//  進入コース（6.56.0）：枠の有利・不利は、実際に走るコースで決まる。スタート展示で並びが変わったら、2枠〜6枠の項目も、枠番ではなくコースで見る。
+//  動いた艇は、助走が短くなるなどの損得があるので、別の項目で学ぶ（初めは0）
+export const pos=r=>r.co||r.n;
 const D=ITEMS.length,J=Object.fromEntries(ITEMS.map((n,i)=>[n,i]));
 // 初めの重み（結果で直る）と、それをどれだけ信じるか
-const PRIOR=[-1.2,-1.35,-1.5,-2,-2.6,.35,.05,0,.15,.12,0,.15,.3,.2,.1,.1,.25,.05,0,.1,-.05,-.03,3,.05],LAM=PRIOR.map((_,j)=>j<5?4:20);
+//  6.57.0で足した4つは、初めの重みを0にして、結果だけで決める（効かなければ0のまま）
+const PRIOR=[-1.2,-1.35,-1.5,-2,-2.6,.35,.05,0,.15,.12,0,.15,.3,.2,.1,.1,.25,.05,0,.1,-.05,-.03,3,.05,0,0,0,0,0,0],LAM=PRIOR.map((_,j)=>j<5?4:20);
 const CLS={A1:3,A2:2,B1:1,B2:0},zero=n=>new Float64Array(n);
 const mid=(v,s)=>{const k=v.filter(x=>x!=null&&Number.isFinite(x));if(k.length<2)return v.map(()=>0);const m=k.reduce((a,b)=>a+b,0)/k.length;return v.map(x=>x==null||!Number.isFinite(x)?0:Math.max(-3,Math.min(3,(x-m)*s)))};
 export function table(race){
-  const R=race.riders,col=f=>R.map(f),P=n=>r=>r.n===n?1:0,wind=race.weather?.wind,wave=race.weather?.wave,win=mid(col(r=>r.win||null),1),st=mid(col(r=>r.d?.st),-33);
+  const R=race.riders,col=f=>R.map(f),P=n=>r=>pos(r)===n?1:0,wind=race.weather?.wind,wave=race.weather?.wave,win=mid(col(r=>r.win||null),1),st=mid(col(r=>r.d?.st),-33);
+  const last=/優勝/.test(race.title||'')&&!/優勝者|進出/.test(race.title||'')?1:0,no=race.round?(race.round-6.5)/5.5:0,inner=R.map(r=>R.findIndex(x=>pos(x)===pos(r)-1));
   const C=[...[2,3,4,5,6].map(n=>col(P(n))),win,mid(col(r=>r.lwin||null),1),mid(col(r=>r.q2||null),.1),mid(col(r=>CLS[r.cls]),1),mid(col(r=>r.m2||null),.1),mid(col(r=>r.b2||null),.1),st,mid(col(r=>r.d?.c3),5),mid(col(r=>r.d?.up),6),mid(col(r=>r.d?.form),-1),
-    mid(col(r=>r.ks?.length?r.ks.reduce((a,b)=>a+b,0)/r.ks.length:null),-.7),mid(col(r=>r.ex),-20),mid(col(r=>r.w),-.3),mid(col(r=>r.age),-.08),R.map((r,i)=>r.n===1?win[i]:0),R.map(r=>r.n===1&&wind!=null?(wind-3)/3:0),R.map(r=>r.n===1&&wave!=null?(wave-3)/3:0),R.map(r=>r.n===1?race.in||0:0),R.map((r,i)=>r.n>=4?st[i]:0)];
+    mid(col(r=>r.ks?.length?r.ks.reduce((a,b)=>a+b,0)/r.ks.length:null),-.7),mid(col(r=>r.ex),-20),mid(col(r=>r.w),-.3),mid(col(r=>r.age),-.08),R.map((r,i)=>pos(r)===1?win[i]:0),R.map(r=>pos(r)===1&&wind!=null?(wind-3)/3:0),R.map(r=>pos(r)===1&&wave!=null?(wave-3)/3:0),R.map(r=>pos(r)===1?race.in||0:0),R.map((r,i)=>pos(r)>=4?st[i]:0),R.map(r=>r.co?Math.max(0,r.n-r.co):0),R.map(r=>r.co?Math.max(0,r.co-r.n):0),
+    R.map(r=>pos(r)===1?last:0),R.map(r=>pos(r)===1?no:0),R.map(r=>pos(r)===1&&r.d?.w1!=null?5*(r.d.w1-WIN1):0),R.map((r,i)=>inner[i]>=0&&r.d?.st!=null&&R[inner[i]].d?.st!=null?Math.max(-2,Math.min(2,33*(R[inner[i]].d.st-r.d.st))):0)];
   return R.map((_,i)=>Float64Array.from(C,c=>c[i]));
 }
 // 順番に決まる模型：1着・2着・3着を、強さの割合で順に選ぶ。2着・3着は差がつきにくいので、強さを g2・g3 倍に弱める
@@ -27,20 +34,47 @@ export function trio(s,combos,at,g2,g3){
   const top=Math.max(...s),a=s.map(v=>Math.exp(v-top)),b=s.map(v=>Math.exp(g2*(v-top))),c=s.map(v=>Math.exp(g3*(v-top))),A=a.reduce((x,y)=>x+y,0),B=b.reduce((x,y)=>x+y,0),C=c.reduce((x,y)=>x+y,0);
   return normalize(combos.map(k=>{const t=k.map(n=>at.get(n));let p=0;for(const [i,j,l] of PERM){const x=t[i],y=t[j],z=t[l],d=B-b[x],e=C-c[x]-c[y];if(d>1e-12&&e>1e-12)p+=a[x]/A*b[y]/d*c[z]/e}return p}));
 }
+// まとめて来るゆれ（6.57.0）：1コースが崩れると、外の艇がまとめて来る。3つの着順がばらばらに決まると考える計算では、これが出ない。
+//  本物の6,876レースで、「4・5・6の組」は、見込み36回に対して91回来ていた（1を外して外が2艇の組は482→643回、1と2と3の中の2艇は1154→1314回）。
+//  そこで、レースごとに「内寄り・ふつう・外寄り」の3通り（1:4:1）を考え、それぞれの確率を足し合わせる。sway＝ゆれの大きさ。.5 で、上のくせと合う（学習のループが直す）
+export const SWAY=.5,LANE6=[-2.5,-1.5,-.5,.5,1.5,2.5].map(x=>x/Math.sqrt(35/12));
+const YURE=[[0,2/3],[Math.sqrt(3),1/6],[-Math.sqrt(3),1/6]];
+export function yure(s,lane,sway,combos,at,g2,g3){
+  if(!(sway>0))return trio(s,combos,at,g2,g3);const q=new Float64Array(combos.length);for(const [z,p] of YURE){const t=trio(s.map((v,i)=>v+sway*z*lane[i]),combos,at,g2,g3);for(let i=0;i<q.length;i++)q[i]+=p*t[i]}return q;
+}
+// 着順（O：1着から）で、重み mu と、その確かさ P を1レース分直す。P はその場で書き換え、新しい mu を返す。競馬も同じものを使う
+//  ゆれが無いとき：2回くり返して合わせる。ゆれがあるとき（lane・sway）：来た着順から、どちらへゆれたかの見込みを出し、その割合で1回合わせる
+//  6.57.0：計算の中身は同じまま、速くした（予想の案を、過去の全レースで1つずつ試すため）
+export function manabu(X,O,mu,P,G,lane=null,sway=0){
+  const D=mu.length,n=X.length,w=mu.slice(),s0=new Float64Array(n),s=new Float64Array(n),e=new Float64Array(n),E=new Float64Array(D),g=new Float64Array(D),H=new Float64Array(D*D),out=new Uint8Array(n);
+  const base=()=>{for(let i=0;i<n;i++){let v=0;const x=X[i];for(let j=0;j<D;j++)v+=w[j]*x[j];s0[i]=v}},shift=z=>{for(let i=0;i<n;i++)s[i]=s0[i]+(z?sway*z*lane[i]:0)};
+  // 1人ずつ選ばれる確率（まだ残っている中で）。返す値は、来た人の確率の対数
+  const choose=(f,y)=>{let m=-Infinity,z=0;for(let i=0;i<n;i++)if(!out[i]&&f*s[i]>m)m=f*s[i];for(let i=0;i<n;i++)if(!out[i]){e[i]=Math.exp(f*s[i]-m);z+=e[i]}for(let i=0;i<n;i++)if(!out[i])e[i]/=z;return Math.log(e[y])};
+  const pass=k=>{out.fill(0);for(let t=0;t<O.length;t++){const f=G[t<2?t:2],y=O[t];choose(f,y);
+      E.fill(0);for(let i=0;i<n;i++)if(!out[i]){const x=X[i],p=e[i];for(let j=0;j<D;j++)E[j]+=p*x[j]}
+      const Y=X[y],kf=k*f,ff=kf*f;for(let j=0;j<D;j++)g[j]+=kf*(Y[j]-E[j]);
+      for(let i=0;i<n;i++)if(!out[i]){const x=X[i],p=ff*e[i];for(let a=0;a<D;a++){const d=p*x[a];if(d!==0)for(let b=0,q=a*D;b<=a;b++)H[q+b]+=d*x[b]}}
+      for(let a=0;a<D;a++){const d=ff*E[a];if(d!==0)for(let b=0,q=a*D;b<=a;b++)H[q+b]-=d*E[b]}
+      out[y]=1}};
+  const step=()=>{for(let a=0;a<D;a++)for(let b=0;b<a;b++)H[b*D+a]=H[a*D+b];
+    for(let a=0;a<D;a++){let v=0;const r=P[a];for(let b=0;b<D;b++)v+=r[b]*(w[b]-mu[b]);g[a]-=v}
+    const d=solve(P.map((r,a)=>Array.from(r,(x,b)=>x+H[a*D+b])),g);for(let a=0;a<D;a++)w[a]+=Math.max(-1,Math.min(1,d[a]))};
+  if(sway>0){
+    base();const l=YURE.map(([z,p])=>{shift(z);out.fill(0);let v=Math.log(p);for(let t=0;t<O.length;t++){v+=choose(G[t<2?t:2],O[t]);out[O[t]]=1}return v}),m=Math.max(...l),k=l.map(v=>Math.exp(v-m)),K=k.reduce((a,b)=>a+b,0);
+    g.fill(0);H.fill(0);YURE.forEach(([z],i)=>{const p=k[i]/K;if(p>1e-4){shift(z);pass(p)}});step();
+  }else for(let it=0;it<2;it++){g.fill(0);H.fill(0);base();shift(0);pass(1);step()}
+  for(let a=0;a<D;a++)for(let b=0,r=P[a];b<D;b++)r[b]+=H[a*D+b];return w;
+}
 export class FuneStat{
   constructor(o={}){this.o={...START,...o};const on=j=>!this.o.off.includes(j);this.mu=Float64Array.from(PRIOR,(v,j)=>on(j)?v*(j<5?1:this.o.scale):0);this.P=Array.from({length:D},(_,j)=>{const r=zero(D);r[j]=on(j)?LAM[j]*(this.o.lam??1):1e9;return r});this.n=0}
+  // 項目が増えた版で、前の版が学んだ数値を続けて使う：足りない項目は、初めの重みから
+  grow(){const k=this.mu.length;if(k>=D)return;const f=new FuneStat(this.o),mu=f.mu,P=f.P;for(let i=0;i<k;i++){mu[i]=this.mu[i];for(let j=0;j<k;j++)P[i][j]=this.P[i][j]}this.mu=mu;this.P=P}
   copy(){return Object.assign(Object.create(FuneStat.prototype),this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice())})}
-  probs(c){return {q:trio(force(c.X,this.mu),c.combos,c.ix,this.o.g2,this.o.g3)}}
+  get sway(){return this.o.sway??SWAY}
+  probs(c){return {q:yure(force(c.X,this.mu),c.lane,this.sway,c.combos,c.ix,this.o.g2,this.o.g3)}}
   update(c,k,finish){
     let O=(finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank).map(f=>c.ix.get(+f.n)).filter(i=>i!=null);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
-    const X=c.X,n=X.length,w=this.mu.slice(),G=[1,this.o.g2,this.o.g3];let H;
-    for(let it=0;it<2;it++){const g=zero(D);H=Array.from({length:D},()=>zero(D));const s=force(X,w),left=new Set(X.keys());
-      O.forEach((y,t)=>{const f=G[Math.min(t,2)],L=[...left];let m=-Infinity,z=0;for(const i of L)if(f*s[i]>m)m=f*s[i];const e=L.map(i=>{const v=Math.exp(f*s[i]-m);z+=v;return v}),E=zero(D);L.forEach((i,q)=>{e[q]/=z;for(let j=0;j<D;j++)E[j]+=e[q]*X[i][j]});
-        for(let j=0;j<D;j++)g[j]+=f*(X[y][j]-E[j]);L.forEach((i,q)=>{const p=f*f*e[q];for(let a=0;a<D;a++){const d=p*(X[i][a]-E[a]);if(d)for(let b=0;b<=a;b++)H[a][b]+=d*(X[i][b]-E[b])}});left.delete(y)});
-      for(let a=0;a<D;a++)for(let b=0;b<a;b++)H[b][a]=H[a][b];
-      for(let a=0;a<D;a++){let v=0;for(let b=0;b<D;b++)v+=this.P[a][b]*(w[b]-this.mu[b]);g[a]-=v}
-      const d=solve(H.map((r,a)=>r.map((x,b)=>x+this.P[a][b])),g);for(let a=0;a<D;a++)w[a]+=Math.max(-1,Math.min(1,d[a]))}
-    for(let a=0;a<D;a++)for(let b=0;b<D;b++)this.P[a][b]+=H[a][b];this.mu=w;this.n++;void n;
+    this.mu=manabu(c.X,O,this.mu,this.P,[1,this.o.g2,this.o.g3],c.lane,this.sway);this.n++;
   }
   summary(){return {n:this.n,weights:ITEMS.map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
 }
@@ -51,16 +85,16 @@ const order=(R,v)=>{const s=R.map((r,i)=>[v[i],r.n]).sort((a,b)=>b[0]-a[0]||a[1]
 const windCls=w=>w==null?'不明':w<=2?'弱':w<=4?'中':'強',motorCls=m=>!m?'不明':m>=42?'良':m>=33?'中':'悪',ksCls=k=>{if(!k?.length)return 'なし';const m=k.reduce((a,b)=>a+b,0)/k.length;return m<=2.5?'良い':m<=3.5?'ふつう上':m<=4.5?'ふつう下':'悪い'};
 const pick=(X,j)=>X.map(x=>x[j]);
 function prepare(c){
-  const R=c.riders,X=table(c.race);c.X=X;c.ix=new Map(R.map((r,i)=>[r.n,i]));c.byN=new Map(R.map(r=>[r.n,r]));
+  const R=c.riders,X=table(c.race);c.X=X;c.ix=new Map(R.map((r,i)=>[r.n,i]));c.byN=new Map(R.map(r=>[r.n,r]));c.atPos=new Map(R.map(r=>[pos(r),r.n]));c.lane=R.map(r=>LANE6[pos(r)-1]??0);
   c.exR=order(R,pick(X,J.展示タイム));c.stR=order(R,pick(X,J.平均スタート));c.winR=order(R,pick(X,J.全国勝率));c.seen=R.some(r=>r.ex!=null);
   // 展示の断層：速い順に並べて、いちばん差の大きい所で上と下に分ける
   {const v=R.map((r,i)=>[r.n,X[i][J.展示タイム]]).sort((a,b)=>b[1]-a[1]);let at=1,best=-1;for(let i=1;i<v.length;i++){const d=v[i-1][1]-v[i][1];if(d>best){best=d;at=i}}c.gap=new Map(v.map(([n],i)=>[n,c.seen?(i<at?'上':'下')+'|'+at:'不明']))}
 }
-const shapesOf=c=>c.fshapes||(c.fshapes=c.combos.map(x=>(x.includes(1)?'1':'0')+'|'+x.filter(n=>n>=4).length));
+const shapesOf=c=>c.fshapes||(c.fshapes=c.combos.map(x=>(x.some(n=>pos(c.byN.get(n))===1)?'1':'0')+'|'+x.filter(n=>pos(c.byN.get(n))>=4).length));
 const L=(key,prior)=>(c,m,cfg)=>learnedRider(c,m,cfg,r=>key(c,r),undefined,prior?r=>m.ratio(prior(c,r),cfg.smooth):()=>1);
 const P=(name,id)=>(c,m,cfg)=>trio(c.X.map(x=>{let v=0;for(let j=0;j<5;j++)v+=PRIOR[j]*x[j];return v+cfg.beta[id]*x[J[name]]}),c.combos,c.ix,cfg.stat.g2,cfg.stat.g3);
 const ex=(c,r)=>c.seen?String(c.exR.get(r.n)):'不明';
-const K={枠:(c,r)=>'23|'+r.n,級:(c,r)=>'22|'+r.cls,勝率順:(c,r)=>'21|'+c.winR.get(r.n),場枠:(c,r)=>'19|'+c.race.venue+'|'+r.n,枠級:(c,r)=>'20|'+r.n+'|'+r.cls,枠風:(c,r)=>'24|'+r.n+'|'+windCls(c.race.weather?.wind),展示順:(c,r)=>'25|'+ex(c,r),枠展示:(c,r)=>'26|'+r.n+'|'+ex(c,r),今節:(c,r)=>'27|'+r.n+'|'+ksCls(r.ks),モーター:(c,r)=>'28|'+r.n+'|'+motorCls(r.m2),ST順:(c,r)=>'29|'+r.n+'|'+c.stR.get(r.n),展開:(c,r)=>'D|'+r.n+'|'+c.stR.get(r.n)+'|'+(r.n>1?Number(c.stR.get(r.n)<c.stR.get(r.n-1)):''),断層:(c,r)=>'G|'+r.n+'|'+c.gap.get(r.n)};
+const K={枠:(c,r)=>'23|'+pos(r),級:(c,r)=>'22|'+r.cls,勝率順:(c,r)=>'21|'+c.winR.get(r.n),場枠:(c,r)=>'19|'+c.race.venue+'|'+pos(r),枠級:(c,r)=>'20|'+pos(r)+'|'+r.cls,枠風:(c,r)=>'24|'+pos(r)+'|'+windCls(c.race.weather?.wind),展示順:(c,r)=>'25|'+ex(c,r),枠展示:(c,r)=>'26|'+pos(r)+'|'+ex(c,r),今節:(c,r)=>'27|'+pos(r)+'|'+ksCls(r.ks),モーター:(c,r)=>'28|'+pos(r)+'|'+motorCls(r.m2),ST順:(c,r)=>'29|'+pos(r)+'|'+c.stR.get(r.n),展開:(c,r)=>'D|'+pos(r)+'|'+c.stR.get(r.n)+'|'+(pos(r)>1?Number(c.stR.get(r.n)<c.stR.get(c.atPos.get(pos(r)-1))):''),断層:(c,r)=>'G|'+pos(r)+'|'+c.gap.get(r.n)};
 const AGREE=new Set([7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,32]);
 export const funeEngines=[
   {id:1,group:'較正',name:'予想の自己較正（全体）',run:(c,m,cfg)=>selfCal(c,m,cfg,(i,d)=>'C1|'+d)},
@@ -115,8 +149,10 @@ SPORTS.set('fune',{name:'競艇',rate:.75,engines:funeEngines,defaults:funeDefau
   moves(c,{put,scale}){
     const S=c.stat,st=(k,label,ok)=>scale('stat.'+k,'統計の模型の'+label,S[k],(x,v)=>{x.stat[k]=v},ok);
     st('g2','2着の決まり方',v=>v>.2&&v<1.6);st('g3','3着の決まり方',v=>v>.2&&v<1.6);st('scale','初めの重みの強さ');
+    // まとめて来るゆれ（6.57.0）。0＝使わない
+    {const v=S.sway??SWAY,w=(d,x)=>put('stat.sway'+d,'外の艇がまとめて来るゆれの大きさ '+v+'→'+x,y=>{y.stat.sway=x});if(v>0){w('+',+(v*1.3).toPrecision(3));w('-',+(v/1.3).toPrecision(3));w('.0',0)}else w('+',.3)}
     for(const v of [S.depth-1,S.depth+1])if(v>=3&&v<=5)put('stat.depth.'+v,'統計の模型が学ぶ着順 '+S.depth+'着まで→'+v+'着まで',x=>{x.stat.depth=v});
     for(let j=5;j<D;j++){const off=S.off.includes(j);put('stat.off.'+j,'統計の模型で「'+ITEMS[j]+'」を'+(off?'使う':'使わない'),x=>{x.stat.off=off?S.off.filter(i=>i!==j):[...S.off,j].sort((a,b)=>a-b)})}},
-  vars(c){const S=c.stat;return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／'+S.depth+'着まで学ぶ／使わない項目 '+(S.off.map(j=>ITEMS[j]).join('・')||'なし'),how:'学習のループ'}]},
+  vars(c){const S=c.stat;return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／外の艇がまとめて来るゆれ'+(S.sway??SWAY)+'／'+S.depth+'着まで学ぶ／使わない項目 '+(S.off.map(j=>ITEMS[j]).join('・')||'なし'),how:'学習のループ'}]},
   riderX:c=>c.X,prepare,shapes:shapesOf,
   remember(c,top,add){for(const r of c.riders){const hit=top.has(r.n)?1:0;for(const f of Object.values(K))add(f(c,r),hit)}}});

@@ -12,14 +12,17 @@ export const idOf=(day,venue,no)=>[day,venue,no].join('|');
 // 番組の強さ：全国勝率の平均で3つに分ける
 const gradeOf=R=>{const w=R.map(r=>r.win).filter(x=>x>0),m=w.length?w.reduce((a,b)=>a+b,0)/w.length:0;return !m?'不明':m>=6.2?'強い番組':m>=4.9?'ふつうの番組':'やさしい番組'};
 // 番組表の1レース（yomi.mjs の parseB）と、手帳（techo.mjs）と、直前情報（あれば）→ 本体のレース。手帳は、その日より前の成績だけのもの
+//  進入コース（6.56.0）：競艇は、枠番のとおりに並ぶとは限らない。スタート展示で分かった並び（学ぶときは、成績に書いてある並び）を co に入れる。
+//  全員分がそろい、1つずつちがう数のときだけ使う。枠番のとおりなら、入れない（co が無い＝枠番のとおり、または、まだ分からない）
+export const coursesOf=(riders,c)=>{const L=riders.map(r=>c?.[r.n]);return L.length>=4&&L.every(x=>x>=1&&x<=6)&&new Set(L).size===L.length&&riders.some(r=>c[r.n]!==r.n)?c:null};
 export function toRace({day,venue,race,techo,info=null,at}){
-  const riders=race.riders.map(({from,bo,...r})=>({...r,...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),d:techo?techo.of(r.code,r.n):null}));
+  const co=coursesOf(race.riders,info?.course),riders=race.riders.map(({from,bo,...r})=>({...r,...(co?{co:co[r.n]}:{}),...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),d:techo?techo.of(r.code,r.n,co?.[r.n]):null}));
   return {id:idOf(day,venue,race.no),sport:'fune',source:'v5',venue,date:day,round:race.no,grade:gradeOf(riders),div:'',title:race.title||null,riders,odds:[],at,close:closeISO(day,race.close),groups:[],scratched:[],
     in:techo?techo.inOf(venue):0,weather:info&&(info.wind!=null||info.wave!=null)?{sky:info.sky||null,wind:info.wind,wave:info.wave,source:SITE}:null,fetched:{site:SITE}};
 }
 // 競走成績の1レースから、学びに使うレース（結果つき）。展示タイム・風・波は、成績に書いてある、そのレースの本当の値
 export function studyRace({day,venue,race,k,res,techo}){
-  const info={ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,info,at:closeISO(day,race.close)});
+  const info={ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),course:Object.fromEntries(k.boats.map(b=>[b.n,b.course])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,info,at:closeISO(day,race.close)});
   if(r.riders.length<5||res.state!=='確定'||!hasCombo(r,res.k)||!(res.pay>=100)||res.wins)return null;
   return {...r,result:{kind:'normal',k:res.k,pay:res.pay,finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
 }
@@ -58,7 +61,7 @@ export class FuneSystem extends AutoSystem{
   }
   view(r){
     const v=super.view(r);v.sport='fune';v.title=r.title||null;delete v.track;delete v.distance;
-    v.riders=r.riders.map(x=>({n:x.n,name:x.name||null,cls:x.cls||null,win:x.win??null,m2:x.m2??null,ex:x.ex??null,st:x.d?.st??null}));v.tenji=r.riders.some(x=>x.ex!=null);v.wind=r.weather?.wind??null;v.wave=r.weather?.wave??null;
+    v.riders=r.riders.map(x=>({n:x.n,name:x.name||null,cls:x.cls||null,win:x.win??null,m2:x.m2??null,ex:x.ex??null,st:x.d?.st??null}));v.tenji=r.riders.some(x=>x.ex!=null);if(r.riders.some(x=>x.co))v.co=[...r.riders].sort((a,b)=>(a.co||a.n)-(b.co||b.n)).map(x=>x.n);v.wind=r.weather?.wind??null;v.wave=r.weather?.wave??null;
     if(r.result?.refund?.length)v.refund=r.result.refund;return v;
   }
   get sources(){return '番組表・展示タイム・風と波・これまでの成績'}

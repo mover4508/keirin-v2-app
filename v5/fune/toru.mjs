@@ -23,9 +23,10 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   if(st.rev!==REV)st={...st,rev:REV,rest:null,row:0,errors:[],ng:{},bn:0,bNext:null,kNext:null};
   const persist=()=>{try{writeAtomic(FILE,JSON.stringify(st))}catch(e){log('競艇：',e.message)}};
   const note=(text,key=null)=>{st.errors=[{at:now(),text,key},...st.errors.filter(e=>!key||e.key!==key)].slice(0,12);log('競艇：'+text)},clear=key=>{st.errors=st.errors.filter(e=>e.key!==key)};
-  // 見本：読めなかった物だけ、種類ごとにいちばん新しい1つを残す（次の版で直すため）
+  // 見本：読めなかった物を、種類ごとにいちばん新しい1つ残す（次の版で直すため）。直前情報は、読めた物も1つだけ残す（風向きなど、まだ使っていない材料を、次の版で使えるようにするため。6.57.0）
   function sample(kind,text,bad){const name='ng-'+kind+'.json';try{fs.mkdirSync(SAMPLES,{recursive:true,mode:0o700});fs.writeFileSync(path.join(SAMPLES,name),JSON.stringify({at:now(),bad,text:String(text).slice(0,120e3)}),{mode:0o600})}catch{}}
-  const samples=()=>{try{const lim=Date.parse(now())-3*864e5;return fs.readdirSync(SAMPLES).filter(f=>/^ng-[a-zA-Z]+\.json$/.test(f)&&fs.statSync(path.join(SAMPLES,f)).mtimeMs>lim).map(f=>({name:f,text:fs.readFileSync(path.join(SAMPLES,f),'utf8')}))}catch{return []}};
+  function good(kind,text){const f=path.join(SAMPLES,'ok-'+kind+'.json');try{if(fs.existsSync(f))return;fs.mkdirSync(SAMPLES,{recursive:true,mode:0o700});fs.writeFileSync(f,JSON.stringify({at:now(),text:String(text).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g,'').slice(0,120e3)}),{mode:0o600})}catch{}}
+  const samples=()=>{try{const lim=Date.parse(now())-3*864e5;return fs.readdirSync(SAMPLES).filter(f=>/^(ng|ok)-[a-zA-Z]+\.json$/.test(f)&&(f.startsWith('ok-')||fs.statSync(path.join(SAMPLES,f)).mtimeMs>lim)).map(f=>({name:f,text:fs.readFileSync(path.join(SAMPLES,f),'utf8')}))}catch{return []}};
   async function get(url,type){
     const day=dayOf(now());if(st.count.day!==day)st.count={day,n:0};
     if(st.count.n>=CFG.dailyMax)throw Object.assign(Error('今日の上限（'+CFG.dailyMax+'回）に達したので、あすまで休みます'),{stop:true});
@@ -71,6 +72,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   async function finalize(x){
     let info=null;const race=raceOf(x);if(!race){x.last=now();x.lastNg=true;return}
     const url=pageURL('beforeinfo',x.code,x.date,x.no);await may(url);const html=await get(url);try{info=parseInfo(html)}catch(e){sample('info',html,e.message);throw e}
+    if(info.ready&&info.wind!=null)good('info',html);
     if(!info.ready){x.wait=(x.wait||0)+1;if(x.wait<2&&Date.parse(x.close)-Date.parse(now())>2.5*min){x.next=new Date(Date.parse(now())+min).toISOString();return}info=null;x.noEx=true}
     if(Date.parse(now())>=Date.parse(x.close)){x.last=now();x.lastNg=true;return}
     const out=await rec.yosou({day:x.date,venue:x.venue,race,info}),v=out?.race,T=v?.tickets||[];x.last=now();x.next=null;

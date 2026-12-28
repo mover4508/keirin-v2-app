@@ -9,7 +9,7 @@ import {sourceText,SITE} from './kdreams.mjs';
 import {fromV4} from './import.mjs';
 import {replay,predict,settled,timeOf,relTable,newBrain,copyBrain,learnOne,sortRaces,lossSteps} from './brain.mjs';
 import {foldBrain,unfoldBrain} from './utsushi.mjs';
-import {TANE,taneFor,plant,startHist} from './tane.mjs';
+import {TANE,taneFor,againFor,plant,startHist} from './tane.mjs';
 import {hashiriNew,datedRuns,runForm} from './kinsou.mjs';
 import {KIKIME} from './kikime.mjs';
 import {VT_SETTINGS,YARDSTICK,CAL_BINS,poolFor,cutsOf,labelOf,vtSettle,LABELS,aucOf} from './anaband.mjs';
@@ -19,7 +19,7 @@ import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults,OWN_ANA_MIN,ownCut
 import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,binomUpper} from './stats.mjs';
 import {policyOutcome,wealthMax} from './explore.mjs';
-import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,widen,KIND,LOOP_DEFAULTS} from './loop.mjs';
+import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,widen,KIND,LOOP_DEFAULTS,tryModel} from './loop.mjs';
 import {brief,RANK_NAME} from './moves.mjs';
 import {Yard,checkYard} from './yard.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
@@ -28,7 +28,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.55.0';
+export const VERSION='6.57.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -195,11 +195,15 @@ export class System{
   }
   stashKey(){return VERSION+this.stepKey()}
   // 途中の状態を使い回してよいかの印：予想の値・買い方の値・はじめの学び（使っている人だけ）
-  stepKey(list=[...this.races.values()]){const T=taneFor(this.taneEv,this.sport,list);return canonical(this.cfg)+canonical(this.pol)+(T?T.id:'')}
+  stepKey(list=[...this.races.values()]){const T=taneFor(this.taneEv,this.sport,list),A=againFor(this.againEv,this.sport);return canonical(this.cfg)+canonical(this.pol)+(T?T.id:'')+(A?'>'+A.id:'')}
   // 記録が空か（はじめの学びの印だけなら、空）。空のうちは控えを作らない・送らない（入れ直した直後に、良い控えを上書きしない）
   get blank(){return !this.state.events.some(e=>e.type!=='tane')}
   // はじめの学び（6.52.0、tane.mjs）：記録がまだ何も無いときだけ、最初の出来事として残す。使えたら true
   begin(id){const T=TANE.get(id);if(!T||this.state.events.length||(T.sport||null)!==this.sport)return false;this.append('tane',{id,sum:T.sum,races:T.races});this.rebuild();return true}
+  // 学び直し（6.56.0、競艇・中央競馬）：買わなかったレースもふくめて全部で学んだ、新しい数値に切り替える。
+  //  その日までのレースの分析（derived）は、前のまま残す。そこから先のレースは、新しい数値だけから始める（その日までのレースは、もう入っているので、2回は学ばない）。
+  //  買い目と結果の記録（frozen・result）は、1つも変わらない
+  again(id){const T=TANE.get(id);if(!T||(T.sport||null)!==this.sport||!T.until||this.againEv?.id===id)return false;this.append('tane',{id,sum:T.sum,races:T.races,until:T.until,again:true});this.rebuild();return true}
   wake({key,n,sum,brain,digest=sha256}){
     const list=sortRaces(this.races.values());if(key!==this.stashKey()||!(n>0)||n>list.length||digest(JSON.stringify(list.slice(0,n)))!==sum)return false;
     this._steps={key:this.stepKey(list),sigs:list.slice(0,n).map(sigOf),at:new Map([[n,unfoldBrain(brain)]])};this.woke=n;return true;
@@ -406,8 +410,11 @@ export class System{
     const at=(looks,n,by)=>{const look=[...looks].reverse().find(x=>n>=x)||0,seen=a.lookBy===by?a.look||0:0;return {look,next:looks.find(x=>x>n)||null,last:look===looks.at(-1),skip:peek||look<=seen}};
     const say=(better,worse,looks,last)=>worse<(a.first?P.first.back:P.postP)/looks.length?'悪い':better<P.postP/looks.length?'良い':last?'差は偶然の範囲':'確かめ中',out=(state,x)=>({state,done:state!=='確かめ中',...x});
     // 予想の変更：予想の外れ具合で比べる（全部のレースが材料になるので、件数は3倍で見る）
+    //  6.57.0：過去の全レースで比べられる競技では、使い始めたあとの日の全レースで、前の値と比べる
+    if(a.kind==='model'&&this.zen){const ids=a.until?this.zen.races.filter(r=>r.date>a.until).map(r=>r.id):[],looks=[300,1000,3000],n=ids.length,T=at(looks,n,'全レース'),x={n,next:T.next,by:'全レース',look:T.look,prev:a.prev};if(T.skip)return {...x,state:'確かめ中',done:false};
+      const s=yield* tryModel(this,a.prev,ids,false);return out(s.same?'違いなし':say(s.pWorse,s.p,looks,T.last),{...x,gain:s.gain})}
     if(a.kind==='model'){const looks=P.postLooks.map(x=>3*x),n=fresh.length,T=at(looks,n,'外れ具合'),x={n,next:T.next,by:'外れ具合',look:T.look,prev:a.prev};if(T.skip)return {...x,state:'確かめ中',done:false};
-      const before=yield* lossSteps(this.frozenRaces(),a.prev,4,this.start),s=measureModel(before,this.brain.loss,fresh,!!this.pol.noOdds);return out(s.same?'違いなし':say(s.p,s.pWorse,looks,T.last),x)}
+      const before=yield* lossSteps(this.frozenRaces(),a.prev,4,this.start,this.turn),s=measureModel(before,this.brain.loss,fresh,!!this.pol.noOdds);return out(s.same?'違いなし':say(s.p,s.pWorse,looks,T.last),x)}
     // 買う側の見込みの変更（6.21.0）：前の変数で選び直した組と、見込みの回収率で比べる
     if(a.kind==='buy'){const ids=evalIds(this,a.since),n=ids.length,T=at(P.postEV,n,'見込み'),x={n,next:T.next,by:'見込み',look:T.look,prev:a.prev};if(T.skip||n<P.postEV[0])return {...x,state:'確かめ中',done:false};
       const E=yield* measureBuy(this,a.prev,ids);return out(E.same?'違いなし':say(E.pWorse,E.p,P.postEV,T.last),{...x,was:{stake:E.stake[1],back:E.ev[1]},now:{stake:E.stake[0],back:E.ev[0]}})}
@@ -522,7 +529,7 @@ export class System{
     return {ok:true,count:this.state.events.length,head:prev.slice(0,12)};
   }
   materialize(){
-    this.races=new Map();this.hashiri=new Map();this.cfg=withDefaults(this.sport?{sport:this.sport}:defaults);this.pol=withPolicyDefaults(sportOf(this)?.pol);this.adoptions=[];this.resultSeq=new Map();this.closingSeq=new Map();this.learnSeq=0;this.taneEv=null;
+    this.races=new Map();this.hashiri=new Map();this.cfg=withDefaults(this.sport?{sport:this.sport}:defaults);this.pol=withPolicyDefaults(sportOf(this)?.pol);this.adoptions=[];this.resultSeq=new Map();this.closingSeq=new Map();this.learnSeq=0;this.taneEv=null;this.againEv=null;
     for(const ev of this.state.events)this.apply(ev);
   }
   // 出来事からレースを組み立てる。中身は写さず、出来事と同じものを指す（6.20.0。前は写しを作り、同じものを2つずつ持っていた）。
@@ -531,7 +538,7 @@ export class System{
   apply(ev){
     const d=ev.data;if(System.guard)freeze(d);
     if(['import','result','result-fix','fill','adopt'].includes(ev.type)){this.learnSeq=ev.seq;if(d.result?.closing||d.closing)this.closingSeq.set(d.id,ev.seq)}
-    if(ev.type==='tane'&&ev.seq===1)this.taneEv=d;
+    if(ev.type==='tane')if(d.again)this.againEv=d;else if(ev.seq===1)this.taneEv=d;
     if(ev.type==='import')for(const r of d.races){if(!this.races.has(r.id))this.races.set(r.id,{...r,...(r.result?{result:{...r.result}}:{})})}
     if(d.race?.runs)for(const [k,L] of Object.entries(d.race.runs)){let m=this.hashiri.get(k);if(!m)this.hashiri.set(k,m=new Set());for(const x of L)m.add(x[0]+x[1])}
     if(ev.type==='predict'&&!this.races.has(d.race.id))this.races.set(d.race.id,{...d.race});
@@ -559,7 +566,7 @@ export class System{
   get yard(){const Y=this._yard||(this._yard={y:this.newYard(),n:0});while(Y.n<this.closed.length)Y.y.add(this.races.get(this.closed[Y.n++]));return Y.y}
   // 結果のあるレースを、ある買い方で買っていたら（policyOutcome）。同じ買い方は作り置きを使う
   outcome(pol){const c=this._out?.gen===this.gen?this._out:(this._out={gen:this.gen,by:new Map()}),k=canonical(pol);let o=c.by.get(k);
-    if(!o){if(c.by.size>30)c.by.clear();o=policyOutcome(this.brain.derived,pol,[...this.races.values()].filter(settled).map(r=>r.id),this.tane?startHist(this.tane,pol):null);c.by.set(k,o)}return o}
+    if(!o){if(c.by.size>30)c.by.clear();o=policyOutcome(this.brain.derived,pol,[...this.races.values()].filter(settled).map(r=>r.id),this.start?startHist(this.tane0,pol):null,this.turn&&{from:this.turnId,hist:startHist(this.turn.T,pol)});c.by.set(k,o)}return o}
   // 計算の間に中身が変わらないように、結果のあるレースの写しを渡す
   frozenRaces(){return [...this.races.values()].filter(settled).map(r=>({...r}))}
   // 学習の作り直し（6.18.0で、変わった所から後ろだけにした）。
@@ -567,7 +574,9 @@ export class System{
   //  今は、途中の状態の写しをいくつか取っておき、変わったレースより前の写しから続きだけを計算する。答えは、初めから全部を計算したときと同じになる（試験で確かめている）。
   //  どこが変わったかは、レースの中身（結果・並び・オッズなど）を1つ前と比べて自動で見つける。予想の方式や買い方の値が変わったときは、初めから作り直す
   rebuild(){
-    const list=sortRaces(this.races.values()),key=this.stepKey(list),sigs=list.map(sigOf),T=taneFor(this.taneEv,this.sport,list);this.tane=T;this.start=T?B=>plant(B,T):null;
+    const list=sortRaces(this.races.values()),key=this.stepKey(list),T=taneFor(this.taneEv,this.sport,list),A=againFor(this.againEv,this.sport),sigs=list.map(sigOf);this.tane0=T;this.tane=A||T;this.start=T?B=>plant(B,T):null;
+    // 学び直し（6.56.0）：turn＝切り替える所。mk＝そこから先の最初のレースの番号
+    this.turn=A?{T:A,until:A.until,go:B=>plant(B,A)}:null;const mk=A?list.findIndex(r=>r.date>A.until):-1;this.turnId=mk<0?null:list[mk].id;
     let S=this._steps;if(!S||S.key!==key)S={key,sigs:[],at:new Map()};
     let same=0;while(same<sigs.length&&same<S.sigs.length&&sigs[same].every((x,i)=>x===S.sigs[same][i]))same++;
     this.gapCache=undefined;
@@ -578,7 +587,8 @@ export class System{
     if(!this.brain||!S.sigs.length||list.slice(same).some(settled))this.gen=(this.gen||0)+1; // 作り置き（見比べ・試算）を作り直す目印：結果のあるレースの計算が変わったとき
     let from=0;for(const n of S.at.keys()){if(n>same)S.at.delete(n);else if(n>from)from=n}
     const B=from?copyBrain(S.at.get(from)):newBrain({cfg:this.cfg,pol:this.pol,start:this.start}),keep=stepsFor(list.length);
-    for(let i=from;i<list.length;i++){if(keep.has(i)&&!S.at.has(i))S.at.set(i,copyBrain(B));learnOne(B,list[i])}
+    for(let i=from;i<list.length;i++){if(keep.has(i)&&!S.at.has(i))S.at.set(i,copyBrain(B));if(i===mk)this.turn.go(B);learnOne(B,list[i])}
+    if(A&&mk<0)this.turn.go(B); // まだ、そこから先のレースが無い
     for(const n of S.at.keys())if(!keep.has(n))S.at.delete(n);
     S.sigs=sigs;this._steps=S;this.brain=B;this.rebuilt={races:list.length,from,ran:list.length-from};
   }
