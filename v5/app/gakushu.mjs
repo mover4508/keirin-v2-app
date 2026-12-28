@@ -81,7 +81,7 @@ export function gakushu(m,{S}){
     facts([['新しい材料','選手コメント・総評・走り評・好気合・今場所の上がり・同じ周長の成績・この競輪場の成績・大きいレースの成績・ふだんのレースの成績・レース評'],['材料が入った',num(G.mio.with)+'レース']],'stack'))});
   fold(p2,'g-loss','市場との比べ',{lazy:b=>{b.append(el('p',null,G.loss.n?'確定した'+G.loss.n+'レースで、予想の外れ具合は市場より1レースあたり'+Math.abs(G.loss.mean).toFixed(3)+(G.loss.mean<0?'小さい（良い）です。':'大きい（悪い）です。'):'確定したレースがまだありません。'));
     const why=S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check;if(why)b.append(el('p','note',why));
-    if(G.pol?.noOdds)b.append(el('p','note',oto?'市場＝みんなの見方です。オッズは取らず、来た組の払戻から逆に計算して、ここでの採点にだけ使います。':'市場＝みんなの見方（オッズ）です。ここでの採点にだけ使い、予想にも、買うレースと組にも使っていません。'));
+    if(G.pol?.noOdds)b.append(el('p','note',oto?'市場＝みんなの見方です。オッズは取らず、来た組の払戻から逆に計算して、ここでの採点にだけ使います。':'市場＝みんなの見方（オッズ）です。終わったレースのものを、採点に使っています。買うレースのオッズは見ていません。'));
     else if(G.kau){const K=G.kau.tan,T=[['3連単のオッズ',Math.max(0,K.c)],['3連複のオッズ',Math.max(0,K.b-K.c)],['自分の予想',Math.max(0,K.a)]],all=T.reduce((a,x)=>a+x[1],0)||1,top=T.reduce((a,x)=>x[1]>a[1]?x:a);
       b.append(el('h4',null,'買う組を選ぶときに、何をどれだけ信じるか'),zu('いちばん信じるのは、'+top[0]+'（'+P(100*top[1]/all)+'）',bars(T.map(x=>({name:x[0],value:100*x[1]/all,now:x===top})),{max:100,format:P})),
         el('p','note','予想そのものには、オッズも人気も票数も入れていません。買う組を選ぶときは、票がいちばん多い3連単のオッズをもとにします。予想の重みは0から始め、オッズに無いことを言い当てた分だけ自動で増やします（'+K.n+'レースで計算）。'))}}});

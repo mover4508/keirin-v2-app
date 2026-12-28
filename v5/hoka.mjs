@@ -8,7 +8,7 @@ import {NK,NK_READ,nkId,nkURL} from './core/netkeirin.mjs';
 import {decode} from './core/kdreams.mjs';
 
 export const HOKA=Object.freeze({gap:4000,day:400,limit:12e3,bad:6,rest:180,ahead:240,tries:2,max:4e6});
-export const REV=1; // 読み取りを変えたら上げる（前の版で読めなかったレースを、取り直す）
+export const REV=2; // 読み取りを変えたら上げる（前の版で読めなかったレースを、取り直す）
 const NAME={taisen:'対戦表',shutsuba:'記者の順位',data:'位置ごとの勝率'};
 const min=60e3,jst=iso=>new Date(Date.parse(iso)+9*36e5).toISOString().slice(0,10);
 const HOST_OK=u=>{try{const x=new URL(u);return x.protocol==='https:'&&x.hostname==='keirin.netkeiba.com'}catch{return false}};
@@ -48,13 +48,13 @@ export function createHoka({home,now=()=>new Date().toISOString(),fetchImpl=glob
   }
   // 1レース分を取る。riders：出走表の選手（車番と名前。確かめるためだけに使う）
   async function take(x,riders){
-    const names=nameMap(riders),d=decode(x.code),id=d&&nkId(x.date,d.jcd,x.round),s=st.races[x.id]||(st.races[x.id]={n:0,date:x.date});s.n++;st.last=now();
+    const names=nameMap(riders),girls=riders.length>0&&riders.every(r=>/^L/.test(r.cls||'')),d=decode(x.code),id=d&&nkId(x.date,d.jcd,x.round),s=st.races[x.id]||(st.races[x.id]={n:0,date:x.date});s.n++;st.last=now();
     if(!id||names.size<4){s.done=true;persist();return null}
     const v=s.v||{},ng=[];let net=false;
-    try{for(const [kind,[key,read]] of Object.entries(NK_READ)){
-      if(s.got?.includes(kind))continue;
+    try{for(const [kind,read] of Object.entries(NK_READ)){
+      if(s.got?.includes(kind)||(kind==='data'&&girls))continue; // ガールズは並びが無いので、位置ごとの勝率も無い
       let html;try{html=await get(nkURL(kind,id))}catch(e){if(e.stop||resting())throw e;net=true;ng.push(NAME[kind]+'：'+(e.name==='AbortError'?'時間切れ':e instanceof TypeError?'つながりません':e.message));continue}
-      try{for(const [n,val] of read(html,names))(v[n]||(v[n]={}))[key]=val;s.got=[...(s.got||[]),kind]}catch(e){ng.push(NAME[kind]+'：'+e.message);if(!/まだ出ていない/.test(e.message))keep(kind,x.id,html,e.message)}
+      try{const {map,wait}=read(html,names);for(const [n,o] of map)Object.assign(v[n]||(v[n]={}),o);if(wait)ng.push(NAME[kind]+'：'+wait);else s.got=[...(s.got||[]),kind]}catch(e){ng.push(NAME[kind]+'：'+e.message);keep(kind,x.id,html,e.message)}
     }}catch(e){net=true;ng.push(e.message)}
     s.v=v;s.ng=ng.length?ng:null;s.at=now();s.done=!ng.length||(!net&&s.n>=HOKA.tries);if(!s.done)s.next=new Date(t()+20*min).toISOString();
     persist();return v;

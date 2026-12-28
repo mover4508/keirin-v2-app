@@ -14,6 +14,7 @@ import {Kau,closingShares} from './closing.mjs';
 import {Mio,mioFeatures,tilted} from './miotoshi.mjs';
 import {Naoshi} from './naoshi.mjs';
 import {Taisen} from './taisen.mjs';
+import {Minna} from './minna.mjs';
 import {newKikime,kikimeFeatures} from './kikime.mjs';
 import {Harai} from './harai.mjs';
 import {voteClass} from './extras.mjs';
@@ -51,7 +52,7 @@ function step(r,B){
   const ZF=free?kikimeFeatures(r,ctx.combos,B.tai):null,q=ZF?B.kiki.mix(trace.q,ZF):trace.q;
   // 買う側の見込み（6.21.0、closing.mjs の Kau）：今の3連単（p3）・締切のオッズの見込み（oc）・来やすさ（qc）。区分・帯・見込み・選び方は、この値で決める。
   //  3連単が無いレースでは、予想と3連複を合わせた来やすさ（5.17.0）。どちらで買うかは変数 buyProb
-  if(free){ownOdds(ctx,q,B.pol);ctx.yen=B.harai.yen(ctx,q)}
+  if(free){ownOdds(ctx,q,B.pol);ctx.yen=B.harai.yen(ctx,q);const w=B.minna.look(ctx,q);ctx.edge=w&&Float32Array.from(q,(p,i)=>p/Math.max(w[i],1e-9))}
   const K=free?{qc:q,qc0:q,p3:null,oc:null,honest:1}:B.kau.look(r,ctx.keys,ctx.odds,q,ctx.pm),{qc0,p3}=K,
     // オッズが見落とした所の学び（6.39.0、miotoshi.mjs）で、来やすさを直す。使う強さは、結果で当てた分だけ
     MF=r.sport?null:mioFeatures(r,ctx.combos,weatherOf(r)),qc=free?q:B.mio.mix(K.qc,MF),tilt=Float64Array.from(qc,(x,i)=>x/K.qc[i]),qb=B.pol.buyProb==='予想'?q:qc;ctx.p3=p3;ctx.oc=K.oc;ctx.honest=K.honest;ctx.tv=free?null:r.tan?.votes??null;
@@ -91,13 +92,13 @@ export const sortRaces=races=>[...races].map(r=>({r,t:timeOf(r)})).sort((a,b)=>a
 // 学習の状態の初め（何も学んでいない）
 export function newBrain({cfg=defaults,pol=policyDefaults,seed=SEED}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
-  return {mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),nao:new Naoshi(),harai:new Harai(),kiki:newKikime(),tai:new Taisen(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
+  return {mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),nao:new Naoshi(),harai:new Harai(),kiki:newKikime(),tai:new Taisen(),minna:new Minna(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
 }
 // 学習の状態の写し（6.18.0）：途中の状態を取っておき、後ろのレースだけを作り直すため。1レース分の答え（derived）は、できた後は変わらないので同じものを指す
 export function copyBrain(B){
   const pools=new Map();for(const [k,v] of B.pools)pools.set(k,v.copy());
   const rel={};for(const [k,v] of Object.entries(B.rel))rel[k]={n:v.n,c:[...v.c],pays:v.pays.copy()};
-  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),mio:B.mio.copy(),nao:B.nao.copy(),harai:B.harai.copy(),kiki:B.kiki.copy(),tai:B.tai.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
+  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),mio:B.mio.copy(),nao:B.nao.copy(),harai:B.harai.copy(),kiki:B.kiki.copy(),tai:B.tai.copy(),minna:B.minna.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
     vt:{hist:B.vt.hist.copy(),keys:new Map(B.vt.keys),cal:{pts:B.vt.cal.pts.slice()}}};
 }
 // 1レース分：その時点までの学習で予想し、結果があれば学ぶ
@@ -124,6 +125,7 @@ export function learnOne(B,r,keep=true){
       if(ctx.free)B.harai.learn(ctx,y,+r.result.pay);
       if(s.ZF)B.kiki.learn(trace.q,s.ZF,y);
       B.tai.learn(r,r.result.finish);
+      if(ctx.free)B.minna.learn(ctx,mk?.pm);
       if(!ctx.free)B.kau.learn(r,ctx.keys,q,ctx.pm,ctx.p3,y);
       remember(B.mem,ctx,r.result.k,r.result.finish);
       // 区分の荒れ具合の学習：払戻の3等分の材料と、人気薄の過大評価の補正（γ ごとの当てはまり）
@@ -142,7 +144,7 @@ export function learnOne(B,r,keep=true){
   learnHaba(B.haba,d,ctx.dmed);
   if(keep)d.top=topOf(ctx,q);
   // 買い方の検証用に、全組の予想と市場の値を残す（学習のループが同じ予想で買い方だけを比べる）
-  if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,qc:s.qc,tilt:s.tilt,rev:d.rev||null,tv:ctx.tv,p3:ctx.p3?true:null,...(ctx.free?{free:true,yen:ctx.yen,cumM:d.cumM,h:ctx.h,rate:ctx.rate??.75}:{}),oc:ctx.oc,honest:ctx.honest,qc0:ctx.p3?s.qc0:undefined,result:r.result,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,dmed:ctx.dmed,gamma:ctx.gamma};
+  if(settled(r))d.lite={keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,cum:ctx.cum,q,qc:s.qc,tilt:s.tilt,rev:d.rev||null,tv:ctx.tv,p3:ctx.p3?true:null,...(ctx.free?{free:true,yen:ctx.yen,edge:ctx.edge,cumM:d.cumM,h:ctx.h,rate:ctx.rate??.75}:{}),oc:ctx.oc,honest:ctx.honest,qc0:ctx.p3?s.qc0:undefined,result:r.result,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,dmed:ctx.dmed,gamma:ctx.gamma};
   // 並行記録：設定ごとの予想目と、結果の物差しの区分（そのときの物差しで決め、あとで分け直さない）
   d.vt=s.vt;
   if(r.result?.kind==='normal'&&r.result.pay){const st=vtSettle(s.vt,r.result);if(st){d.vtRes=st;calAdd(B.vt.cal,s.vt.raw,st.are)}

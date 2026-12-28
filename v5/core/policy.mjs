@@ -18,8 +18,9 @@ export const policyDefaults=Object.freeze({
   // 予想だけで決めるときの変数（学習のループが直す）
   ownAna:12,       // 穴とみなす境目：予想で、約何回に1回より来にくい組か（12＝払戻の目安が約9倍）。穴専用なので10回に1回より来やすい組へは広げない
   ownBig:60,       // 大穴とみなす境目：約何回に1回より来にくい組か（払戻の目安が約45倍）
-  ownAdd:.055,     // 2点目からの条件：来る見込みがこの割合以上の穴だけを足す
-  ownPay:700,      // 買う組から外す、払戻の見込みの下の限り（円。過去の結果の払戻から学ぶ。harai.mjs、6.47.0）。0＝外さない
+  ownAdd:.045,     // 2点目からの条件：来る見込みがこの割合以上の穴だけを足す（6.50.0で5.5％→4.5％。当たりを増やすため）
+  ownEdge:.8,      // うまみの下の限り（来る見込み÷みんなの選び方の先読み。minna.mjs、6.50.0）。これより小さい＝みんなが選びすぎる組は、買う組から外す。0＝外さない
+  ownPay:0,        // 6.50.0で700→0（当たりを増やすため。みんなが選びすぎる組は ownEdge で外す）。 買う組から外す、払戻の見込みの下の限り（円。過去の結果の払戻から学ぶ。harai.mjs、6.47.0）。0＝外さない
   bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
   tau:1,           // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
   bandBasis:'市場', // 3等分に使う確率：「市場」（オッズ）か「予想」（実際の結果で補正された確率）。並び順はどちらも人気順
@@ -102,7 +103,7 @@ export const policyDefaults=Object.freeze({
   typeQ:[1/3,2/3],
   // 6.14.0 区分の境目を決める履歴の長さ（直近のR数。0＝全部）。12/20〜21の自動取得では堅めが約半分・荒れが約2割と偏ったが、
   //  再現（411R・各レースより前の結果だけ）で 全部 回収率104% ／ 直近60R 90% ／ 100R 96% ／ 150R 98% ／ 200R 100%。全部のまま。学習のループが回収率で確かめる
-  typeWin:0,
+  typeWin:100, // 6.50.0で「全部」→直近100レース。予想は、学ぶほどはっきりしていき、荒れの見込みの数字が全体に小さくなる。昔のレースとも比べていたため、上位3分の1のはずが14％しか荒れにならず、買える機会を逃していた
   payQ:[1/3,2/3],        // 結果（払戻）の境目の割合。区分の割合（typeQ）といつも同じ（withPolicyDefaults でそろえる）
   starQ:[.2,.4,.6,.8],   // ②自信度★の境目：これまでの★の元の値（期待値など）を並べた時の割合
   starInit:[.9,1,1.15,1.3], // 記録が少ない間の★の境目（★の元が有利さ＝予想÷市場のとき。ほかの元では★3）
@@ -239,11 +240,14 @@ export const ownAre=(q,pol)=>{const line=1/(pol.ownAna??policyDefaults.ownAna);l
 //  払戻の目安（円）で言いかえた境目。rate＝売上のうち払い戻される割合（競輪75％・オート70％）
 export const ownCuts=(pol,rate=.75)=>{const ana=100*rate*(pol.ownAna??policyDefaults.ownAna);return {ana,big:100*rate*(pol.ownBig??policyDefaults.ownBig),cuts:[ana/2,ana]}};
 export const ownType=(are,hist,field,pol,min)=>hist.length>=min?classify(are,hist,field,null,pol.typeQ,min,pol.typeWin||0):null;
+const bestOf=(L,v)=>L.length?[L.reduce((a,i)=>v[i]>v[a]?i:a)]:null;
 function decideOwn(ctx,q,pol){
   const line=1/pol.ownAna,all=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),own=all.filter(i=>q[i]<=line),
     // 予想では穴でも、来たら安くなりそうな組は外す（6.47.0）。全部が外れるときは、外さない（見送らないため）
-    dear=ctx.yen&&pol.ownPay>0?own.filter(i=>ctx.yen[i]>=pol.ownPay):own,list=dear.length?dear:own,L=list.length?list:all.slice(-1),pick=L.slice(0,Math.max(1,toPts(pol.ptsCap,3))).filter((i,j)=>j===0||q[i]>=pol.ownAdd),P=pick.reduce((s,i)=>s+q[i],0);
-  return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:q[i],...(ctx.yen?{yen:Math.round(ctx.yen[i])}:{})})),P,cut:own.length-list.length,edge:1,skip:false,expected:Math.round(pick.reduce((s,i)=>s+100*q[i]*ctx.odds[i],0)),stake:100*pick.length,candidates:L.length,drift:null,band:'荒れ',mode:'予想だけ',rank:'来やすい',add:pol.ownAdd};
+    dear0=ctx.yen&&pol.ownPay>0?own.filter(i=>ctx.yen[i]>=pol.ownPay):own,dear=dear0.length?dear0:own,
+    // みんなが選びすぎる組も外す（6.50.0）。全部が外れるときは、来にくすぎない組（60回に1回まで）の中で、うまみのいちばん大きい1組にする（見送らないため）
+    nice=ctx.edge&&pol.ownEdge>0?dear.filter(i=>ctx.edge[i]>=pol.ownEdge&&q[i]>=1/pol.ownBig):dear,list=nice.length?nice:bestOf(dear.filter(i=>q[i]>=1/pol.ownBig),ctx.edge)||dear,L=list.length?list:all.slice(-1),pick=L.slice(0,Math.max(1,toPts(pol.ptsCap,3))).filter((i,j)=>j===0||q[i]>=pol.ownAdd),P=pick.reduce((s,i)=>s+q[i],0);
+  return {tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:q[i],...(ctx.yen?{yen:Math.round(ctx.yen[i])}:{}),...(ctx.edge?{edge:Math.round(100*ctx.edge[i])/100}:{})})),P,cut:own.length-list.length,edge:1,skip:false,expected:Math.round(pick.reduce((s,i)=>s+100*q[i]*ctx.odds[i],0)),stake:100*pick.length,candidates:L.length,drift:null,band:'荒れ',mode:'予想だけ',rank:'来やすい',add:pol.ownAdd};
 }
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   if(freeOf(pol))return decideOwn(ctx,q,pol);

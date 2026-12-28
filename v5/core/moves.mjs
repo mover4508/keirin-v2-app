@@ -80,6 +80,7 @@ export function policyMoves(pol,W={}){
     for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
     {const f=1+(w('ownAna')-1)*.4;for(const [d,v] of [['+',sig(p.ownAna*f)],['-',Math.max(OWN_ANA_MIN,sig(p.ownAna/f))]])if(v!==p.ownAna)put('ownAna'+d,'穴とみなす境目 約'+r10(p.ownAna)+'→'+r10(v)+'回に1回より来にくい組',{ownAna:v})}
     if(p.ptsCap>1){const f=1+(w('ownAdd')-1)*.5;for(const [d,v] of [['+',sig(p.ownAdd*f)],['-',sig(p.ownAdd/f)]])put('ownAdd'+d,'2点目からの条件（来る見込み） '+pt(p.ownAdd)+'以上→'+pt(v)+'以上',{ownAdd:v})}
+    if(p.ownEdge>0){const f=1+(w('ownEdge')-1)*.35;for(const [d,v] of [['+',sig(p.ownEdge*f)],['-',sig(p.ownEdge/f)]])put('ownEdge'+d,'みんなが選びすぎる組を外す境目 約'+sig(p.ownEdge)+'倍→約'+v+'倍',{ownEdge:v});put('ownEdge.0','みんなが選びすぎる組を外すのをやめる',{ownEdge:0})}else put('ownEdge.0.8','みんなが選びすぎる組（来る見込みが、みんなの選び方の0.8倍に届かない）を外す',{ownEdge:.8});
     if(p.ownPay>0){const f=1+(w('ownPay')-1)*.5;for(const [d,v] of [['+',sig(p.ownPay*f)],['-',sig(p.ownPay/f)]])put('ownPay'+d,'安くなりそうな組を外す境目 約'+Math.round(p.ownPay)+'円→約'+Math.round(v)+'円',{ownPay:v});put('ownPay.0','安くなりそうな組を外すのをやめる',{ownPay:0})}else put('ownPay.700','安くなりそうな組（約700円より安い）を外す',{ownPay:700});
     for(const v of [p.minN.hist*2,Math.round(p.minN.hist/2)])if(v>=1&&v!==p.minN.hist)put('minN.hist.'+v,'区分を記録の割合で決め始める件数 '+p.minN.hist+'R→'+v+'R',{minN:{...p.minN,hist:v}});
     return out}
