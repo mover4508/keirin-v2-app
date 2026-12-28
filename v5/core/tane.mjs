@@ -30,7 +30,7 @@ export function makeTane(B,{id,sport=null,races,until}){
 export function plant(B,T,only=null){
   if(!T)return B;const P=back(T.parts),S=signs(B),got=[],put=(k,f)=>{if(only&&!only.includes(k))return;f();got.push(k)};
   put('mem',()=>{const stats=B.mem.stats;B.mem=unfold(P.mem);if(stats)B.mem.stats=stats});
-  if(S.stat===T.signs.stat){const now=newStats(B.cfg),L=P.stats.map(unfold);if(L.length===now.length&&L.every((x,i)=>shape(x)===shape(now[i])))put('stats',()=>{B.mem.stats=L})}
+  if(S.stat===T.signs.stat){const now=newStats(B.cfg),L=P.stats.map(unfold);for(const x of L)x?.grow?.();if(L.length===now.length&&L.every((x,i)=>shape(x)===shape(now[i])))put('stats',()=>{B.mem.stats=L})}
   if(S.meta===T.signs.meta)put('meta',()=>{B.meta=unfold(P.meta)});
   if(B.kiki){const x=unfold(P.kiki);if(shape(x.L)===shape(B.kiki.L))put('kiki',()=>{B.kiki=x});
     put('harai',()=>{B.harai=unfold(P.harai)});put('minna',()=>{B.minna=unfold(P.minna)});if(S.pol===T.signs.pol)put('hist',()=>{B.hist.are=unfold(P.histA)})}
@@ -39,6 +39,8 @@ export function plant(B,T,only=null){
 // 買い方の試算（explore.mjs の policyOutcome）も、本番と同じ所から始める
 export const startHist=(T,pol)=>T&&polSign(pol)===T.signs.pol?unfold(back(T.parts.histA)):new Hist();
 // この記録で使ってよいか：最初の出来事に番号と指紋があり、作り手の記録と重なる古いレースが OLD 未満
+// 学び直しの数値（6.56.0）：同じレースを2回学ばないための日付（until）があるものだけ
+export const againFor=(ev,sport)=>{const T=ev?.again&&TANE.get(ev.id);return T&&T.sum===ev.sum&&(T.sport||null)===(sport||null)&&T.until?T:null};
 export function taneFor(ev,sport,list){
   const T=ev&&TANE.get(ev.id);if(!T||T.sum!==ev.sum||(T.sport||null)!==(sport||null))return null;
   const end=Date.parse(T.until+'T15:00:00Z');let n=0;for(const r of list)if(settled(r)&&timeOf(r)<=end&&++n>=OLD)return null;return T;

@@ -17,7 +17,7 @@ const br=(x,q=5)=>zlib.brotliCompressSync(Buffer.from(x),{params:{[zlib.constant
 // 取ってきたファイルの置き場所（中身は文字にして縮めたもの）。130日より古いものは消す（6.54.0。毎朝の1日分が、腕試しの材料としてたまっていく。1日およそ60KB）
 export function createKako(dir){
   const D=path.join(dir,'kako'),f=(k,day)=>path.join(D,k+day+'.br');fs.mkdirSync(D,{recursive:true,mode:0o700});
-  return {has:(k,day)=>fs.existsSync(f(k,day)),put:(k,day,text)=>writeAtomic(f(k,day),br(text)),get:(k,day)=>un(fs.readFileSync(f(k,day))),
+  return {has:(k,day)=>fs.existsSync(f(k,day)),put:(k,day,text)=>writeAtomic(f(k,day),br(text)),get:(k,day)=>un(fs.readFileSync(f(k,day))),raw:(k,day)=>fs.readFileSync(f(k,day)),putRaw(k,day,b){un(b);writeAtomic(f(k,day),b)},
     list(k){return fs.readdirSync(D).filter(x=>x[0]===k&&/^\w\d{4}-\d\d-\d\d\.br$/.test(x)).map(x=>x.slice(1,11)).sort()},clean(day,keep=130){const lim=new Date(Date.parse(day)-keep*864e5).toISOString().slice(0,10);for(const x of fs.readdirSync(D))if(x.slice(1,11)<lim)try{fs.unlinkSync(path.join(D,x))}catch{}}};
 }
 // 手帳の置き場所。壊れていたら、無いものとして作り直す
@@ -27,7 +27,7 @@ export function createTechoFile(dir,Kind=Techo){
 }
 // 競技ごとの読み方（6.55.0。競馬は keiba/index.mjs が渡す）。read：その日の成績 K と、番組 C（無ければ null）
 const hit=f=>{try{return f()}catch{return null}};
-export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null}:null}};
+export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,rev:2,marks:{進入が変わったレース:r=>r.riders.some(x=>x.co)},read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null}:null}};
 // days：古い順。cfg・pol：今の版の初めの値。only：手帳だけを作り直すとき
 export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setImmediate(r)),say=()=>{},only=false,X=FUNE_X}){
   const {Techo,studyRace,resultK}=X,T=new Techo(),B=newBrain({cfg,pol});let n=0,done=0,used=0,last=null;

@@ -103,7 +103,7 @@ function hero(m,v){
   // オート：開催の無い日と、調べる前
   if(S.sport&&F.pausedUntil){say('自動取得は',hm(F.pausedUntil)+'まで休み','サイトから読み取れなかったため');return}
   if(S.sport&&F.known&&!F.places?.length){say('今日の開催は','ありません',F.nextDay?'次は'+md(F.nextDay)+'。自動で始めます':'次の開催日に、自動で始めます');return}
-  if(F.study){const X=F.study,k=X.now;say('過去の成績を',k?'学んでいます':'集めています',k?num(k.races)+'レースまで学びました':X.got+'／'+X.of+'個');s.append(el('p','note center','はじめの1回だけです。終わるまで'+(S.sport==='keiba'?'40':'20')+'分ほどかかります。このまま置いておいて大丈夫です。'));return}
+  if(F.study){const X=F.study,k=X.now;say('過去の成績を',k?'学んでいます':'集めています',k?num(k.races)+'レースまで学びました':X.got+'／'+X.of+'個');s.append(el('p','note center','はじめの1回だけです。'+(S.sport==='keiba'&&!k&&X.of-X.got+F.count.n>380?'1日400回までなので、2日ほどかかります。':'終わるまで'+(S.sport==='keiba'?'40':'20')+'分ほどかかります。')+'このまま置いておいて大丈夫です。'));return}
   if(S.sport&&!F.known){say('今日の開催を','調べています',kyogi(S).yoasa);return}
   if(F.off?.all){const V=F.off.venues;say('今日のレースは','すべて中止',V.length?V.length+'場・'+F.off.n+'レースとも開催なし':'どの場も開催なし');s.append(el('p','note center','次に開催がある日は、自動で予想を始めます。'));return}
   if(N)say('次の予想は',hm(N.at),N.race+'から（残り'+N.left+'レース）');
@@ -130,7 +130,7 @@ function today(m){
 const newcomer=()=>!!S.fetch&&!auto()&&!S.races.length&&!S.drafts.length;
 function hajime(m){
   const s=section(m,'はじめに'),ol=el('ol','steps');s.classList.add('hero');
-  for(const [t,x] of [['下のボタンを1回押す',kyogi(S).hajime+'、このスマホが自動で取ります。'],['そのまま待つ','「荒れ」そうなレースが見つかると、買い目の候補がここに出ます。はじめは「記録だけ」なので、お金は使いません。'],['記録がたまるのを見る',(S.tane?'作り手が'+S.tane.races+'レースで学んだ数値から始めます。':'')+'結果が出るたびに学びます。'+(S.tane?'':S.sport==='fune'?'初めに、公式の過去の成績45日分で学びます（1回だけ、20分ほど）。':S.sport==='keiba'?'初めに、JRA公式に載っている直近1か月あまりの結果で学びます（1回だけ、40分ほど）。':'はじめの数百レースは、まだ当たりにくいです。')]])ol.append(add(el('li'),el('b',null,t),el('span',null,x)));
+  for(const [t,x] of [['下のボタンを1回押す',kyogi(S).hajime+'、このスマホが自動で取ります。'],['そのまま待つ','「荒れ」そうなレースが見つかると、買い目の候補がここに出ます。はじめは「記録だけ」なので、お金は使いません。'],['記録がたまるのを見る',(S.tane?'作り手が'+S.tane.races+'レースで学んだ数値から始めます。':'')+'結果が出るたびに学びます。'+(S.tane?'':S.sport==='fune'?'初めに、公式の過去の成績45日分で学びます（1回だけ、20分ほど）。':S.sport==='keiba'?'初めに、JRA公式に載っている直近2か月ほどの結果で学びます（1回だけ、2日ほど）。':'はじめの数百レースは、まだ当たりにくいです。')]])ol.append(add(el('li'),el('b',null,t),el('span',null,x)));
   s.append(ol,button('自動取得を入れる',b=>work(b,'入れています…',async()=>{const r=await api.fetchSet({enabled:true});take(r.summary);render();toast('自動取得を入れました')}),'main wide'),el('p','note','もうかることを約束するアプリではありません。'+kyogi(S).ken+'を買えるのは20歳からです。'));
 }
 function yoso(m){

@@ -1,7 +1,7 @@
 // 中央競馬の自動取得（6.55.0）：JRA公式ホームページだけ。入口の一覧から、書いてあるリンクだけをたどる（住所を自分で作らない）。
 //  ・開催の無い日：朝に、出馬表の一覧を1回見るだけ
 //  ・開催の日：朝に全レースの出馬表（36ページほど）→ 荒れそうな上位（3分の1、多くて18）を選ぶ → 締切の5分前に、馬体重・馬場・取消を見て決め直す → 発走のあとに結果（全レース。次の日からの手帳に使う）
-//  ・はじめの1回だけ：結果の一覧に載っている分（1か月あまり）を読んで、学び始める。それより前へは、さかのぼらない
+//  ・はじめの1回だけ：結果の一覧に載っている分（直近2か月ほど）を読んで、学び始める。それより前へは、さかのぼらない
 //  ・1回ごとに5秒以上あけ、1日400回まで。断られたら3時間休む。robots.txt を毎日見て、従う。オッズのページには行かない
 import fs from 'node:fs';
 import path from 'node:path';
@@ -86,8 +86,8 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   // 学び始めたあと：古い日から順に、手帳へ
   async function toTecho(){for(const day of [...new Set((st.S?.list||[]).map(m=>m.day))].sort()){if(day<=(rec.lastDay()||''))continue;if(!kako.has('K',day)){if(wholeDay(day))finishDay(day);else break}await rec.seiseki(readK(kako.get('K',day),day))}}
   async function seeD(){
-    const day=dayOf(now()),L=await index('D');st.nextDay=[...new Set(L.map(m=>m.day))].filter(d=>d>day).sort()[0]||null;
-    st.D={day,known:true,M:L.filter(m=>m.day===day).map(m=>({code:m.code,venue:m.venue,day,kai:m.kai,nichi:m.nichi,link:small(m),L:null,R:{},ng:{}}))};if(!st.D.M.length)log('中央競馬：今日の開催はありません');
+    const day=dayOf(now()),L=await index('D');st.nextDay=[...new Set(L.map(m=>m.day))].filter(d=>d>day).sort()[0]||null;const nx=L.find(m=>m.day===st.nextDay);
+    st.D={day,known:true,next:nx?{...small(nx),day:nx.day,code:nx.code}:null,M:L.filter(m=>m.day===day).map(m=>({code:m.code,venue:m.venue,day,kai:m.kai,nichi:m.nichi,link:small(m),L:null,R:{},ng:{}}))};if(!st.D.M.length)log('中央競馬：今日の開催はありません');
   }
   async function seeCard(m,no){
     const html=await open(m.L[no]);let C;try{C=parseCard(html);if(!C.closed&&(C.day!==m.day||C.code!==m.code))throw Error('別のレースのページです')}catch(e){m.ng[no]=(m.ng[no]||0)+1;sample('ng-card',{bad:e.message,text:slim(html).slice(0,250e3)});throw e}
@@ -107,6 +107,13 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     good('last',html);x.noEx=!C.riders.some(r=>r.bw>0);if(C.start)x.close=closeOf(x.date,C.start);if(t()>=Date.parse(x.close)){x.last=now();x.lastNg=true;return}
     const out=await rec.yosou({day:x.date,venue:x.venue,race,info:C}),v=out?.race,T=v?.tickets||[];x.last=now();x.next=null;
     if(T.length&&!v.result&&!x.told){notify('いま買えます：中央競馬 '+x.venue+x.no+'R','締切'+hmOf(x.close)+'・'+T.length+'点'+100*T.length+'円　'+T.map(p=>p.k).join('　'));x.told=true}
+  }
+  // 下見（6.56.0）：次の開催の出馬表がのったら、1レースだけ先に読んでみる。読めない所があれば、開催の日より前に分かる（はじめて読めるまで。1日1回・3日まで）
+  const tested=()=>fs.existsSync(path.join(SAMPLES,'ok-card.json'));
+  async function shitami(){
+    const l=st.D.next;st.mae={day:dayOf(now()),n:(st.mae?.n||0)+1};let L=racesOf(await open(l),'dde',l);if(!L.length)return;const x=L.find(r=>r.no===8)||L.at(-1),html=await open(x);
+    try{const C=parseCard(html);if(C.closed)return;if(C.day!==l.day)throw Error('別のレースのページです');good('card',html);log('中央競馬：次の開催（'+l.day.slice(5).replace('-','/')+'）の出馬表を1つ読めました（'+C.riders.length+'頭）')}
+    catch(e){sample('ng-card',{bad:e.message,text:slim(html).slice(0,250e3)});throw Error('次の開催の出馬表を試しに読むと、'+e.message)}
   }
   async function pdf(){
     const m=(st.S?.list||[]).filter(m=>Date.parse(dayOf(now()))-Date.parse(m.day)>=14*864e5).sort((a,b)=>b.day.localeCompare(a.day))[st.pdf++];if(!m){st.pdf=9;return}
@@ -129,10 +136,11 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     for(const m of want){const now_=m.day===day;if(kako.has('K',m.day))continue;if(!now_&&(!room||m.bad>=3))continue;
       if(now_){const E=ended(m).filter(no=>lackOf(m).includes(no)&&due(m.w?.[no]));if(!E.length)continue;const have=E.filter(no=>m.L?.[no]);if(have.length<E.length&&(!m.at||t()-Date.parse(m.at)>=8*min))out.push({kind:'smeet',rank:3,due:1,m});for(const no of have)out.push({kind:'race',rank:st.races[idOf(day,m.venue,no)]?3:4,due:no,m,no})}
       else if(!m.L){if(due(m.next))out.push({kind:'smeet',rank:5,due:-Date.parse(m.day),m})}else for(const no of lackOf(m))out.push({kind:'race',rank:5,due:-Date.parse(m.day)+no,m,no})}
+    if(ready&&D?.next&&!tested()&&st.mae?.day!==day&&(st.mae?.n||0)<3)out.push({kind:'mae',rank:3,due:9});
     if(ready&&rec.lastDay()&&st.pdf<2&&room&&S.length)out.push({kind:'pdf',rank:6,due:0});
     return out.sort((a,b)=>a.rank-b.rank||a.due-b.due);
   }
-  const NAME={S:'結果の一覧',D:'出馬表の一覧',dmeet:'出馬表のレースの一覧',smeet:'結果のレースの一覧',card:'出馬表',last:'締切前の出馬表',race:'結果',pdf:'過去の成績の見本'};
+  const NAME={S:'結果の一覧',D:'出馬表の一覧',dmeet:'出馬表のレースの一覧',smeet:'結果のレースの一覧',card:'出馬表',last:'締切前の出馬表',race:'結果',mae:'出馬表の下見',pdf:'過去の成績の見本'};
   const label=j=>(j.x?j.x.venue+j.x.no+'R の':j.m?j.m.day.slice(5).replace('-','/')+' '+j.m.venue+(j.no?j.no+'R':'')+' の':'')+NAME[j.kind];
   async function tick(){
     if(!st.on||busy||!due(st.rest)||!due(st.netRest))return;busy=true;
@@ -140,7 +148,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
       const day=dayOf(now());if(st.day!==day){st.day=day;st.ban=false;st.dNext=st.sNext=null;card=null;if(st.D?.day!==day)st.D=null;kako.clean(day,CFG.keep);const old=new Date(Date.parse(day)-3*864e5).toISOString().slice(0,10);for(const [id,x] of Object.entries(st.races))if(x.date<old)delete st.races[id];for(const k of Object.keys(st.ng))if(k<new Date(Date.parse(day)-60*864e5).toISOString().slice(0,10))delete st.ng[k];if(rec.ready())for(const k of Object.keys(part))if(k.slice(0,10)<=(rec.lastDay()||''))delete part[k]}
       let n=0;for(const j of jobs()){if(n++>=CFG.perTick)break;const {x,m,no}=j;if(m&&no&&!m.L?.[no])continue;
         try{
-          if(j.kind==='D')await seeD();else if(j.kind==='S')await seeS();else if(j.kind==='dmeet')await seeMeet(m,'dde');else if(j.kind==='smeet')await seeMeet(m,'sde');else if(j.kind==='card')await seeCard(m,no);else if(j.kind==='last')await finalize(x);else if(j.kind==='pdf')await pdf();else await seeRace(m,no);
+          if(j.kind==='D')await seeD();else if(j.kind==='S')await seeS();else if(j.kind==='dmeet')await seeMeet(m,'dde');else if(j.kind==='smeet')await seeMeet(m,'sde');else if(j.kind==='card')await seeCard(m,no);else if(j.kind==='last')await finalize(x);else if(j.kind==='pdf')await pdf();else if(j.kind==='mae')await shitami();else await seeRace(m,no);
           clear(j.kind);clear('net');st.row=0;st.netN=0;st.netRest=null;if(['D','S','smeet','dmeet'].includes(j.kind))break}
         catch(e){if(e.stop)throw e;
           if(e.ban){st.ban=true;note(e.message,'ban');break}

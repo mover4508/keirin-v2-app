@@ -74,6 +74,8 @@ function boats(c,v){
   const top=new Map((v.finish||[]).slice(0,3).map((n,i)=>[n,i+1])),fast=Math.min(...v.riders.map(r=>r.ex??99));
   c.append(el('h4',null,'選手'),table(['枠','選手','勝率','モーター','展示'],v.riders.map(r=>[caps([r.n],'small'),(r.name||'—')+(r.cls?' '+r.cls:'')+(top.has(r.n)?'（'+top.get(r.n)+'着）':''),r.win?r.win.toFixed(2):'—',r.m2?Math.round(r.m2)+'％':'—',r.ex?r.ex.toFixed(2)+(r.ex===fast?' 最速':''):'—']),{num:[2,3,4]}));
   if(v.wind!=null||v.wave!=null)c.append(el('p','note',[v.wind!=null?'風'+v.wind+'m':'',v.wave!=null?'波'+v.wave+'cm':''].filter(Boolean).join('・')));
+  // 進入コース（6.56.0）：スタート展示で並びが変わったレースだけ、内側から順に出す
+  if(v.co)c.append(add(el('p','note'),el('span',null,'進入が変わりました。内側から '),caps(v.co,'small'),el('span',null,' の順で予想しています。')));
   if(!v.tenji)c.append(el('p','note','展示タイムが出る前の予想です。'));
   if(v.refund?.length)c.append(el('p','note',v.refund.join('・')+'番の艇はフライングや欠場などのため、この艇が入った組は返還です（買ったお金が戻ります）。'))}
 // 中央競馬の馬の表：馬・騎手・馬体重・これまでの着順（6.55.0）。狭い画面でも読めるように、名前の下に騎手と重さを入れる

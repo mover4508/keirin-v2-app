@@ -36,7 +36,7 @@ export class KeibaSystem extends FuneSystem{
     const out=list.length<5?[]:[{src:'自動取得',n:list.length,rows,ng:rows.filter(x=>x.ng).map(x=>x.name)}];return {list:out,left:0,ng:out[0]?.ng||[]};
   }
   view(r){
-    const v=super.view(r);v.sport='keiba';for(const k of ['tenji','wind','wave'])delete v[k];v.surf=r.surf;v.dist=r.dist;v.going=r.going;v.sky=r.weather?.sky||null;v.bwSeen=r.riders.some(x=>x.bw>0);
+    const v=super.view(r);v.sport='keiba';for(const k of ['tenji','wind','wave','co'])delete v[k];v.surf=r.surf;v.dist=r.dist;v.going=r.going;v.sky=r.weather?.sky||null;v.bwSeen=r.riders.some(x=>x.bw>0);
     v.riders=r.riders.map(x=>({n:x.n,w:x.w||null,name:x.name||null,jn:x.jn||null,kg:x.kg,bw:x.bw,bd:x.bd,last:x.last||[]}));return v;
   }
   get sources(){return '出馬表・前4走・馬体重・馬場・これまでの成績'}

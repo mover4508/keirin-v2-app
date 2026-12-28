@@ -129,7 +129,7 @@ function* wander(sys){
     // 理由が見つかっている間は、半分は、それに近い変数から選ぶ（6.46.0。前は、決まった案を調べる順番にだけ使っていた）
     const N=why.length&&r()<.5?nearBy(M,why):[],Q=N.length?N:M,m=Q[Math.floor(r()*Q.length)];value=m.value;used.push(stem(m.id));changes.push(m.change)}
   if(!changes.length)return {rest:true,wander:true};w.n++;
-  let x;if(kind==='model'){const c=yield* lossSteps(sys.frozenRaces(),value,4,sys.start);x=measureModel(sys.brain.loss,c,null,!!sys.pol.noOdds)}else{const s=kind==='buy'?yield* measureBuy(sys,value,ids):measurePolicy(sys,value,ids);x={...s,buys:[s.buysBase,s.buysCand]}}
+  let x;if(kind==='model'){const c=yield* lossSteps(sys.frozenRaces(),value,4,sys.start,sys.turn);x=measureModel(sys.brain.loss,c,null,!!sys.pol.noOdds)}else{const s=kind==='buy'?yield* measureBuy(sys,value,ids):measurePolicy(sys,value,ids);x={...s,buys:[s.buysBase,s.buysCand]}}
   if(scanKey(sys,kind)!==key||!L.wander)return null;
   const change=(changes.length>1?'まとめ案（'+changes.length+'個）：':'')+changes.join('／'),tried=w.n+Object.keys(L.scan?.[kind]?.rows||{}).length;w.elite=w.elite.filter(e=>e!==old);
   if(sure(P,x,tried)&&!watching(sys,kind)){delete W.by[kind];return useFirst(sys,kind,value,change,x)}
@@ -206,7 +206,7 @@ function* judgeTrials(sys){
     const cost=judgeCost(P);
     if(P.wealth+1e-9<cost){if(!t.wait){t.wait=true;metaNote(sys,'判定を待つ：'+t.change+'（採用の余裕 '+P.wealth.toFixed(3)+'、判定には'+cost.toFixed(3)+'必要。新しい結果約'+Math.ceil((cost-P.wealth)*P.refill/P.alpha)+'Rで戻る）')}continue}
     t.wait=false;
-    if(t.kind==='model'){const base=sys.brain.loss,cand=yield* lossSteps(sys.frozenRaces(),t.value,4,sys.start);s=measureModel(base,cand,ids,!!sys.pol.noOdds)}
+    if(t.kind==='model'){const base=sys.brain.loss,cand=yield* lossSteps(sys.frozenRaces(),t.value,4,sys.start,sys.turn);s=measureModel(base,cand,ids,!!sys.pol.noOdds)}
     if(t.kind==='buy')s=yield* measureBuy(sys,t.value,ids);
     if(!L.trials.includes(t))return null; // 計算している間に外れた案
     L.tests++;L.trials=L.trials.filter(x=>x!==t);const W0=P.wealth;if(s.p<=P.free)P.wealth=+Math.max(0,W0-cost).toFixed(6);
@@ -234,7 +234,7 @@ function* scan(sys,kind){
   if(!B||B.key!==key||B.step==='待ち'||again){if(again)tuneWidth(sys,B);B=T[kind]={key,n:size,step:'調べる',rows:{},at:sys.now(),...(why?{cause:why}:{})};if(found)metaNote(sys,(kind==='model'?'外れの原因':'計画と実績のはっきりした差')+'が見つかったので、近い案から調べ直す：'+causes.map(say).join('／'))}
   if(B.step==='済み')return null;
   const moves=v=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](v,P.width);
-  const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);const base=sys.brain.loss;return measureModel(base,yield* lossSteps(sys.frozenRaces(),value,4,sys.start),null,!!sys.pol.noOdds)};
+  const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);const base=sys.brain.loss;return measureModel(base,yield* lossSteps(sys.frozenRaces(),value,4,sys.start,sys.turn),null,!!sys.pol.noOdds)};
   const row=s=>({z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),mean:s.mean,sd:s.sd,n:s.n,half:s.half.map(x=>+x.toFixed(4)),...(s.same?{same:true}:{}),...(EV?{base:s.base,cand:s.cand,buys:[s.buysBase,s.buysCand],hits:s.hits.map(x=>+x.toFixed(4)),won:s.won,...(s.own?{own:s.own}:{}),...(s.wide?{wide:true}:{}),...(!s.same&&s.n<P.yardMin?{few:true}:{})}:{})});
   if(B.step==='調べる'){
     const M=byCause(moves(now()),causes);B.total=M.length;
@@ -261,7 +261,7 @@ function* scan(sys,kind){
   const change=(D.changes.length>1?'まとめ案（'+D.changes.length+'個）：':'')+D.changes.join('／'),tried=R.length-inert;
   if(sure(P,D,tried)&&!watching(sys,kind)){B.result='使い始めた';return useFirst(sys,kind,D.value,change,D)}
   const need=Math.max(EV?P.yardMin:20,racesNeeded(-D.mean*Math.max(0,1-1/D.z**2),D.sd,P.alpha,P.power)),max=horizon(sys,!EV||D.wide);
-  if(need>max){B.result='差が小さい';return log(sys,'meta',kind,head+'いちばん良い案でも'+gainText(kind,D,sys)+'だけで、偶然と見分けるのに約'+need.toLocaleString('ja-JP')+'R要る（待てるのは'+max.toLocaleString('ja-JP')+'Rまで）。今のやり方のまま、'+next)}
+  if(need>max){B.result='差が小さい';return log(sys,'meta',kind,head+'いちばん良い案でも'+gainText(kind,D,sys)+'だけで、'+(Number.isFinite(need)?'偶然と見分けるのに約'+need.toLocaleString('ja-JP')+'R要る（待てるのは'+max.toLocaleString('ja-JP')+'Rまで）':'試した案の数を考えると、偶然と見分けられない')+'。今のやり方のまま、'+next)}
   if(L.trials.some(t=>t.kind===kind&&(same(kind,t.value,D.value)||alike(t.change,change)))){B.result='確かめ中';return log(sys,'meta',kind,head+'いちばん良い案は、すでに確かめ中')}
   // 確かめ中の案は、新しい案が見つかっても最後まで確かめる（途中で入れ替えると、いつまでも判定にたどり着かないため）
   if(L.trials.filter(t=>t.kind===kind).length>=P.trialMax){B.result='順番待ち';return log(sys,'meta',kind,head+'良い案（'+change+'）があるが、確かめ中の案が'+P.trialMax+'つあるので、終わってから')}
