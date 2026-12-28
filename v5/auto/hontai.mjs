@@ -2,8 +2,8 @@
 //  ちがうのは、予想の材料（auto/enjin.mjs）と、結果の受け取り方と、採点の物差しだけ。オッズは、取りに行かず、どこにも使わない
 import './enjin.mjs';
 import {System,emptyState,hasCombo,label} from '../core/system.mjs';
-import {settled} from '../core/brain.mjs';
-import {ownCuts,withPolicyDefaults} from '../core/policy.mjs';
+import {settled,look} from '../core/brain.mjs';
+import {ownCuts,withPolicyDefaults,ownAre,decide} from '../core/policy.mjs';
 import {AUTO,autoKinds} from '../core/gaiin.mjs';
 import {SPORTS} from '../core/engines.mjs';
 import {kindOf} from './yosoku.mjs';
@@ -38,7 +38,8 @@ export class AutoSystem extends System{
   // 検証用の並行記録は使わないので、記録に残さない（控えを軽くする）
   trim({vt,...f}){return f}
   // 版の更新で変えた既定のうち、オートにも入るもの（both）だけを、変えたことの点検に載せる
-  defaultChanges(){this.state.loop.applied??=[];if(this.state.events.length)this.watchChanges(c=>c.both)}
+  //  はじめの学びから始めた人は、変える前の版を使っていないので、載せずに済みにする（6.52.0）
+  defaultChanges(){this.state.loop.applied??=[];if(!this.blank||this.taneEv)this.watchChanges(c=>c.both)}
   // 100円あたりの見込みは出せないので、当たりの数だけで比べる
   redo(){const {ev,...o}=super.redo();return o}
   async paste(){throw Error('オートは、貼り付けでは予想できません。自動取得を入れてください。')}
@@ -50,6 +51,12 @@ export class AutoSystem extends System{
     if(Date.parse(now)>=Date.parse(race.close))return {id:race.id,state:'締切後',race:old?this.view(old):null};
     if(race.riders.length<5)return {id:race.id,state:'対象外',reason:'欠車で'+race.riders.length+'車'};
     return this.fix({...race,at:now},old,now);
+  }
+  // 下見（6.52.0）：試走タイムが出る前に、荒れそうかと、いまの候補の組だけを出す。記録・成績・学習には入れない
+  shitami(r){
+    const race=toRace({...r,close:r.close});if(race.riders.length<5||this.races.has(race.id))return null;
+    const {ctx,q}=look(this.brain,{...race,at:this.now()}),D=decide(ctx,q,'荒れ',this.pol);
+    return D.tickets.length?{are:+ownAre(q,this.pol).toFixed(4),t:D.tickets.map(t=>t.k)}:null;
   }
   // 結果：着順と3連複の払戻で照合する。同着・中止・締切後に取り込んだものの数え方は、競輪と同じ
   autoResult(id,res){

@@ -151,6 +151,7 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .row{flex:1;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;min-width:0}
 .rt{width:52px;line-height:1.25}.rt b{display:block;font-size:1.1rem}.rt small{font-size:.72rem;color:var(--usu)}
 .rt.past b{color:var(--usu)}
+.shita{padding:14px 16px;border-bottom:1px solid var(--keisen)}.shita:last-child{border-bottom:0}.shita .rr{text-align:right;line-height:1.25;color:var(--usu)}.shita .rr b,.shita .rr small{display:block}.shita .rr small{font-size:.72rem}
 .rm{min-width:0;line-height:1.4}.rn{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.rk{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px}
 .rs{display:block;font-size:.8rem;color:var(--usu)}
 .rr{font-size:.86rem;color:var(--usu);text-align:right;white-space:nowrap}.rr.strong{font-size:1rem;font-weight:700;color:inherit}

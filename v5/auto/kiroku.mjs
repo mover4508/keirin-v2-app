@@ -29,6 +29,12 @@ export class Kiroku{
     for(const e of events)this.apply(e);
   }
   append(type,data){const last=this.events.at(-1),e={seq:this.events.length+1,at:this.now(),type,data,prev:last?.hash||''};e.hash=hashOf(e);fs.appendFileSync(this.file,JSON.stringify(e)+'\n',{mode:0o600});this.apply(e);return e}
+  // 下見（6.52.0）：試走タイムが出る前の出走表を、予想できる形にするだけ。記録には残さない
+  shitami(d){
+    const gaps=this.gaps.get(),kind=kindOf(d.track);
+    return {...d,gaps,cardAt:this.now(),riders:d.riders.map(({runs,x,...r})=>{const m=new Map(this.runs.get(r.code)||[]);for(const y of runs||[])if(!m.has(runKey(y)))m.set(runKey(y),y);
+      return {...r,dev:r.dev??(x?.raceDev>0?x.raceDev/1000:null),d:r.code?derive(r,[...m.values()].filter(y=>y[0]<d.date),kind,gaps,d.date):null}})};
+  }
   apply(e){
     this.events.push(e);const d=e.data;
     if(e.type==='hashiri'){for(const [code,L] of Object.entries(d.runs)){let m=this.runs.get(code);if(!m)this.runs.set(code,m=new Map());for(const x of L){const k=runKey(x);if(!m.has(k)){m.set(k,x);this.gaps.add(x,code)}}}}

@@ -20,6 +20,7 @@ import {lookNew,viaMerge,HOME_REPO} from './miharu.mjs';
 import {matome,dayBefore} from './matome.mjs';
 import {packEvents,unpack} from './pack.mjs';
 import {readState,writeState,writeAtomic,addJournal,readStash,writeStash,codeOf,sha} from './store.mjs';
+import {loadTane,newest} from './tane.mjs';
 import {createBackup} from './backup.mjs';
 import {join,isRecord,SET} from './core/hikae.mjs';
 // オートレース版（6.27.0）。読み込みや起動に失敗しても、競輪は止めない
@@ -63,6 +64,7 @@ function loadState(){const st=readState(STATE),n=addJournal(st,JOURNAL);if(n)log
 // 学びの写し（6.23.0）：途中まで学んだ状態。起動のたびに全部のレースを学び直さず、続きから計算する。使えなければ、初めから計算する（答えは同じ）
 const STASH=path.join(HOME,'manabi.bin'),CODE=codeOf(path.join(ROOT,'core')),stash=readStash(STASH,CODE);
 installCommand();
+loadTane(undefined,log); // はじめの学び（6.52.0、tane.mjs）
 let sys;
 const DRIVE_FILE=path.join(HOME,'drive.json');
 const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))}catch{return null}};
@@ -78,6 +80,8 @@ catch(e){log('記録を読めません：',e.message,'→ 元のファイルは 
   for(const f of backup.files()){try{const st=backup.read(f.where,f.name),k=addJournal(st,JOURNAL),x=System.restore(st,{weather:forecast,now});
     if(x.integrity.ok){sys=x;log('控え '+f.name+' と追記の控え'+k+'件から、記録を戻しました（'+x.state.events.length+'件）');break}}catch(e){log('控え '+f.name+' は使えません：',e.message)}}
   sys||=new System(emptyState(now()),{weather:forecast,now})}
+// はじめて使う人だけ（記録がまだ1つも無い）：作り手の記録で学んだ数値から始める。前から使っている人には、何もしない
+if(sys.begin(newest(null)))log('はじめの学び（'+sys.tane.races+'レース分）から始めます');
 // 学習のループの状態は別のファイル（loop.json）に小さく保存している。新しい方を使う。
 try{if(fs.existsSync(LOOP)){const L=JSON.parse(fs.readFileSync(LOOP,'utf8'));if(L&&(L.rounds||0)>=(sys.state.loop?.rounds||0))sys.state.loop=L}}catch(e){log('学習のループの記録を読めません：',e.message)}
 // 学習のループの記録を読み直した後にも、版の更新で変えた既定の後検証を登録する（6.7.1：前は読み直しで消えていた）
@@ -109,7 +113,7 @@ setTimeout(()=>serial(saveStash),+(process.env.KEIRIN_STASH_MS||60e3)).unref();s
 if(sys.rebuilt)log('起動の計算：'+sys.rebuilt.races+'レースのうち'+sys.rebuilt.ran+'レースを計算しました'+(sys.woke?'（'+sys.woke+'レース目までは、前に学んだ状態の続き）':''));
 // 復元：記録が空なら控えをそのまま使い、記録があれば今の記録を脇に残してから、控えに今の記録を足し合わせる（System.merge）
 function restoreFrom(json){
-  if(!sys.state.events.length){sys=System.restore(json,{weather:forecast,now});save(true);return {restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}
+  if(sys.blank){sys=System.restore(json,{weather:forecast,now});save(true);return {restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}
   const aside=path.join(HOME,'state.before-restore-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
   writeState(aside,sys.state);
   const r=System.merge(json,sys.state,{weather:forecast,now});sys=r.sys;save(true);
@@ -230,7 +234,7 @@ if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
 // オートレース版（6.27.0）：記録は auto フォルダに分ける。受け口は、受け取るたびに「いちばん新しい控え」を上書きするので、オートの控えを送ったら、競輪の控えを送り直す
 //  はじめての人（競輪もオートも記録が無く、オートの様子の控えも無い）は、「自動取得を入れる」を押すまで、オートのサイトへも取りに行かない（6.51.0）。前から使っている人の入・切は変えない
 const autoFirst=!fs.existsSync(path.join(HOME,'auto','toru.json'))&&!sys.races.size&&!fetcher.cfg()?.enabled;
-let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&autoFirst&&!auto.sys.races.size)auto.set(false);if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start();if(auto){setTimeout(()=>serial(auto.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+5e3).unref();setInterval(()=>serial(auto.saveStash),30*60e3).unref()}}catch(e){log('オート：起動できません：',e.message)}
+let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&autoFirst&&!auto.sys.races.size)auto.set(false);if(auto?.begin(newest('auto')))log('オート：はじめの学び（'+auto.sys.tane.races+'レース分）から始めます');if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start();if(auto){setTimeout(()=>serial(auto.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+5e3).unref();setInterval(()=>serial(auto.saveStash),30*60e3).unref()}}catch(e){log('オート：起動できません：',e.message)}
 // 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
 const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
 const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();

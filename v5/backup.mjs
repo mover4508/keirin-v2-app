@@ -26,7 +26,7 @@ export function createBackup({home,shared,getSys,extra=()=>({}),top=()=>({}),dri
     const sys=getSys(),ev=sys.state.events,n=ev.length,made=new Map();
     st.shared=fs.existsSync(path.dirname(shared));
     // 記録が空のときは保存しない（入れ直した直後などに、空の記録で控えを上書きしない）
-    if(!n){st.skipped='記録が空のため、保存していません';return}
+    if(!n||sys.blank){st.skipped='記録が空のため、保存していません';return}
     st.skipped=null;const chain=sys.chain,hash=ev[n-1].hash,at=()=>new Date().toISOString(),now={chain,n,hash};let head=null,tail=null;
     const make=from=>{if(!made.has(from)){head||={version:VERSION,exportedAt:sys.now(),integrity:sys.integrity,自己分析:sys.analysis(),...top()};tail||={loop:sys.state.loop,drafts:sys.state.drafts,...extra()};made.set(from,packEvents(ev,{from,to:n,head,tail}))}return made.get(from)};
     // 差分が1つに収まらないほど大きければ、全部を作り直す

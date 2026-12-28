@@ -106,6 +106,11 @@ function moreOf(box,v){
   if(v.ooda){box.append(el('h4',null,'決めるまでの流れ'));
     box.append(facts([...Object.entries(v.ooda).filter(([,t])=>!OLD.test(t)),['よく効いた手がかり',v.lead?.length?v.lead.filter(x=>!OLD.test(x.name)).map(x=>x.name+' '+pct(x.w)).join('・'):null]],'stack'))}
 }
+// 下見の1行（オート。6.52.0）：まだ決まっていないので、押しても開かない
+export function preRow(parent,x,now){
+  const k=el('span','rk');for(const t of x.t)k.append(caps(t,'small'));
+  parent.append(add(el('div','row shita'),add(el('time','rt'),el('b',null,hm(x.close)),el('small',null,'締切')),add(el('span','rm'),add(el('span','rn'),el('b',null,nameOf(x)),el('span','ana','下見')),k),Date.parse(x.at)>now?add(el('span','rr'),el('b',null,hm(x.at)),el('small',null,'に予想')):el('span','rr','まもなく')));
+}
 // 1行：左に締切（結果が出たら当たり外れ）、まん中にレースと買い目、右に残り時間か収支。押すと、その場で中身が開く
 export function raceRow(parent,v,S,now){
   const s=el('span','row'),c=closeAt(v),done=v.status!=='結果待ち',mid=el('span','rm'),head=el('span','rn');

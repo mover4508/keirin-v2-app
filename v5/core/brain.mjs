@@ -90,9 +90,11 @@ export class Kb{
 export const midDrift=(pools,min)=>{const a=pools.get('all');return a&&a.length>=min?a.s[Math.floor(a.length/2)]:1};
 export const sortRaces=races=>[...races].map(r=>({r,t:timeOf(r)})).sort((a,b)=>a.t-b.t||a.r.id.localeCompare(b.r.id)).map(x=>x.r);
 // 学習の状態の初め（何も学んでいない）
-export function newBrain({cfg=defaults,pol=policyDefaults,seed=SEED}={}){
+//  start（6.52.0）：はじめの学び（tane.mjs）を植える働き。はじめて使う人だけが使う
+export function newBrain({cfg=defaults,pol=policyDefaults,seed=SEED,start=null}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
-  return {mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),nao:new Naoshi(),harai:new Harai(),kiki:newKikime(),tai:new Taisen(),minna:new Minna(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
+  const B={mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),nao:new Naoshi(),harai:new Harai(),kiki:newKikime(),tai:new Taisen(),minna:new Minna(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
+  start?.(B);return B;
 }
 // 学習の状態の写し（6.18.0）：途中の状態を取っておき、後ろのレースだけを作り直すため。1レース分の答え（derived）は、できた後は変わらないので同じものを指す
 export function copyBrain(B){
@@ -167,8 +169,9 @@ export function beatOf(q,p,y){
 }
 // 予想の案の確かめ用（6.18.0）：結果のあるレースを順にたどり、予想の外れ具合だけを計算する（区分・買い目・買う側の見込みは、予想の学習に使わないので省く）。
 //  途中で何度も手を止められる形（ジェネレーター）にし、計算の間も、画面や自動取得が待たされないようにする
-export function* lossSteps(races,cfg,every=4){
-  cfg=withDefaults(cfg);const mem=new Memory(),meta=new Meta(cfg.meta,useMask(cfg)),loss=[];let n=0;
+//  start：はじめの学びから始めた人では、案も同じ所から始めて比べる（6.52.0）
+export function* lossSteps(races,cfg,every=4,start=null){
+  cfg=withDefaults(cfg);const S={cfg,mem:new Memory(),meta:new Meta(cfg.meta,useMask(cfg))};start?.(S);const {mem,meta}=S,loss=[];let n=0;
   for(const r of sortRaces(races)){
     if(!settled(r))continue;
     let ctx,logs;try{ctx=context(r,weatherOf(r));logs=runEngines(ctx,mem,cfg)}catch{continue}
@@ -193,6 +196,7 @@ export function* kauSteps(derived,races,comb,every=25){
 // 新しいレースの予想（学習はしない）。返す値はそのまま「予想時の記録（凍結）」になる。
 // 予想（組ごとの来る見込み）だけを出す。自己点検で、材料を抜いたときと比べるため（6.51.0）
 export const forecast=(B,race)=>step(race,B).q;
+export const look=(B,race)=>{const {ctx,q}=step(race,B);return {ctx,q}};
 export function predict(B,race){
   const {ctx,logs,q,qc,cls,tags,decision,star,oP,sv,basis,vt}=step(race,B);
   const weights=B.meta.engineWeights(race,tags);

@@ -30,6 +30,7 @@ export function gakushu(m,{S}){
       {how:'古い順に、100レースごとの点数です。1本ごとの'+Math.round(K.sd)+'点くらいの上下は、運の範囲です。',keys:[['goal','100点（オッズと同じ）']]}))}
   const s=section(m,'自分で学び直しています');if(!K)s.classList.add('hero');
   s.append(stats([['学んだレース',num(G.meta.races)],['確かめ中の案',num(G.loop.trials.length)],['使い始めた案',num(G.adoptions.length)]]));
+  if(S.tane)s.append(el('p','note','作り手が'+num(S.tane.races)+'レースで学んだ数値から始めました（選手の名前や収支は入っていません）。上の数は、このスマホの記録で学んだ分です。'));
   for(const t of G.loop.status||[])s.append(el('p','note',t.endsWith('。')?t:t+'。'));
   // 大事なものだけを上に残し、残りは「くわしく」の1か所にまとめる（6.34.1。利用者の指示：見やすく、わかりやすく、シンプルに）
   // 進め方（6.34.0）。名前と順番は susumekata.mjs（6.43.0で、オートと共通にした）

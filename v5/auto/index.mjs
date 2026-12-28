@@ -38,8 +38,9 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
   // 取ってきた物を、まず記録（kiroku.jsonl）に残してから、本体で予想・照合する
   const rec={card:d=>run(async()=>{K.card(d);const r=await sys.autoRace(K.races.get(d.id));H.save(sys);return r}),
     result:(id,R)=>run(()=>{K.result(id,R);if(!sys.races.has(id))sys.follow(K);else sys.autoResult(id,R);H.save(sys)}),
-    chaku:(id,f)=>run(()=>{K.chaku(id,f);sys.autoFill(id,f);H.save(sys)})};
-  const T=createToru({dir,K,rec,settings,now,log,notify,fetchImpl,sleep}),size=()=>K.events.length+sys.state.events.length;
+    chaku:(id,f)=>run(()=>{K.chaku(id,f);sys.autoFill(id,f);H.save(sys)}),
+    pre:d=>run(()=>sys.shitami(K.shitami(d)))};
+  const T=createToru({dir,K,rec,settings,now,log,notify,fetchImpl,sleep}),size=()=>K.events.length+(sys.blank?0:sys.state.events.length);
   // ひと目で分かる要約（控えの頭に、縮めずに付ける）
   const digest=()=>{const S=sys.summary(),L=S.stats.live;return {版:S.version,レース:S.counts.races,成績:{レース:L.n,当たり:L.hit,使った円:L.stake,戻った円:L.back},予想の点数:S.learning.loss.points&&Math.round(S.learning.loss.points.all),学習のループ:{周:S.learning.loop.rounds,様子:S.learning.loop.status,使い始めた案:S.learning.adoptions.length}}};
   // 控え：ドライブへは8時間に1回まで（6.45.0。前は6時間）。予想の記録が増えて1レースおよそ2.4→3.1KBになったので、回数を減らして、1日にゴミ箱へ行く量を前と同じくらいにした（1000レースで1回3.1MB×3回＝1日9MBほど）
@@ -62,7 +63,7 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
   // 控えから戻す：取ってきた物の記録を戻し、本体の記録は、多い方に少ない方のレースを足し合わせる。6.44.0までの控え（本体の記録が無い）なら、取ってきた物から作り直す
   function restore(j){
     const json=unpackAuto(j),n=K.import(json),P=json.予想;
-    if(P?.events?.length){const like={format:sys.state.format,sport:'auto',events:P.events,loop:P.loop};sys=sys.state.events.length?AutoSystem.merge(like,sys.state,{now}).sys:AutoSystem.restore(like,{now})}
+    if(P?.events?.length){const like={format:sys.state.format,sport:'auto',events:P.events,loop:P.loop};sys=!sys.blank?AutoSystem.merge(like,sys.state,{now}).sys:AutoSystem.restore(like,{now})}
     sys.follow(K);H.rewrite(sys);H.saveLoop(sys);return n;
   }
   // 画面に出す取得の様子。競輪（fetcher.mjs の status）と同じ形にして、同じ画面で見せる
@@ -74,7 +75,9 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
   }
   const timers=[];
   return {K,T,rec,backup,quiet:T.quiet,get sys(){return sys},
-    summary:()=>({...sys.screen(),fetch:fetchView(),runs:{people:K.runs.size,n:[...K.runs.values()].reduce((a,m)=>a+m.size,0)},store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    summary:()=>({...sys.screen(),fetch:fetchView(),osusume:T.osusume(1-sys.pol.typeQ[1]),runs:{people:K.runs.size,n:[...K.runs.values()].reduce((a,m)=>a+m.size,0)},store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    // はじめて使う人だけ：作り手の記録で学んだ数値から始める（6.52.0）
+    begin:id=>{if(K.races.size||!sys.begin(id))return false;H.save(sys);return true},
     set:on=>T.set(on),tick:()=>T.tick(),import:restore,exportText:()=>pack(K.export({要約:digest(),予想:{events:sys.state.events,loop:sys.state.loop}})),
     save:()=>H.save(sys),saveLoop:()=>H.saveLoop(sys),saveStash:()=>H.stash(sys),
     start(){T.start();const b=setInterval(()=>backup(),10*60e3);b.unref?.();timers.push(b)},
