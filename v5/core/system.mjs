@@ -28,7 +28,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.53.0';
+export const VERSION='6.55.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -165,7 +165,7 @@ const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
 // 6.25.0：大穴の境目は、買い目の決め方と同じもの（bigQ）。前の版の予想には無いので、そのときの物差し（上位5％）で言う
 const anaOf=(pay,vt,big)=>(big??vt?.yard?.o)!=null&&pay>=(big??vt.yard.o)?'大穴':'穴';
 const freeze=o=>{if(o&&typeof o==='object'&&!Object.isFrozen(o)){Object.freeze(o);for(const v of Object.values(o))freeze(v)}return o};
-const nameOfSport=s=>({auto:'オートレース',fune:'競艇'})[s]||'競輪';
+const nameOfSport=s=>({auto:'オートレース',fune:'競艇',keiba:'中央競馬'})[s]||'競輪';
 export class System{
   // 競技（6.45.0）：競輪は null。オートレースは auto/hontai.mjs の AutoSystem が 'auto' にする。予想の部品は、この印で選ばれる（engines.mjs の SPORTS）
   get sport(){return null}

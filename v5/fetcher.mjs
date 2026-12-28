@@ -258,7 +258,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   // ほかのサイトを見る（6.48.0）：手のあいた見回りで、1レースだけ。90秒以内に決め直しが始まるときは行かない
   async function other(day){
-    if(!hoka||st.cfg.hoka===false||!quiet(90,true))return;const card=x=>cards.get(x.id)||getSys().races.get(x.id),x=hoka.next(Object.values(st.races).filter(x=>x.date===day&&(!x.hokaCard||card(x))),st.cfg);if(!x)return;
+    if(!hoka||st.cfg.hoka===false||!quiet(90,true))return;const card=x=>cards.get(x.id)||getSys().races.get(x.id),x=hoka.next(Object.values(st.races).filter(x=>x.date===day&&(!x.hokaCard||card(x))),st.cfg,x=>getSys().races.get(x.id)?.frozen?.type==='荒れ');if(!x)return;
     // 名前を確かめるための出走表が、起動し直しで無くなっていれば、1回だけ取り直す
     const c=card(x);if(!c?.riders){x.hokaCard=true;try{await readCardOf(x)}catch(e){if(e.stop)throw e}return}
     await hoka.take(x,c.riders);

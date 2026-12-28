@@ -184,7 +184,9 @@ test('サーバー：競艇版の受け渡し（合言葉つき・はじめは�
   assert.equal((await fetch(base+'/api/fune/summary')).status,403);const a=await get('/api/fune/summary');assert.deepEqual([a.sport,a.fetch.cfg.enabled,a.fune,a.auto],['fune',false,true,true]);assert.equal((await get('/api/summary')).fune,true);
   const s=await (await fetch(base+'/api/fune/fetch',{method:'POST',headers:H,body:'{"enabled":true}'})).json();assert.equal(s.fetch.cfg.enabled,true);assert.equal((await get('/api/auto/summary')).fetch.cfg.enabled,false);assert.equal((await get('/api/summary')).fetch.cfg.enabled,false);
   assert.equal((await (await fetch(base+'/api/fune/export',{headers:H})).json()).format,'keirin-fune-pack');const bad=await fetch(base+'/api/fune/import',{method:'POST',headers:H,body:'{"format":"keirin-v5"}'});assert.equal(bad.status,400);assert.match((await bad.json()).error,/競艇の控えではありません/);
-  assert.ok(fs.existsSync(path.join(home,'fune')));assert.equal((await fetch(base+'/fune/toru.mjs')).status,404,'中の仕組みは配らない');assert.equal((await fetch(base+'/api/boat/summary',{headers:H})).status,404);
+  // 中央競馬（6.55.0）も、同じ形の入口。はじめは切
+  assert.equal((await fetch(base+'/api/keiba/summary')).status,403);{const k=await get('/api/keiba/summary');assert.deepEqual([k.sport,k.fetch.cfg.enabled,k.keiba,k.fune],['keiba',false,true,true]);assert.equal((await fetch(base+'/keiba/toru.mjs')).status,404)}
+  assert.ok(fs.existsSync(path.join(home,'fune'))&&fs.existsSync(path.join(home,'keiba')));assert.equal((await fetch(base+'/fune/toru.mjs')).status,404,'中の仕組みは配らない');assert.equal((await fetch(base+'/api/boat/summary',{headers:H})).status,404);
 });
 // 6.51.0：はじめての人だけ「切」から始める。前から使っている人（様子の控えがある）は、入れたままにする
 test('サーバー：前から使っている人のオートの自動取得は、新しい版にしても入ったまま',async t=>{

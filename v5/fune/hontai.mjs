@@ -25,6 +25,10 @@ export function studyRace({day,venue,race,k,res,techo}){
 }
 export class FuneSystem extends AutoSystem{
   get sport(){return 'fune'}
+  // 競馬（keiba/hontai.mjs）も、この本体を継ぐ：レースの形の作り方・数え方の言葉・サイトの名前だけを入れ替える（6.55.0）
+  raceOf(d){return toRace(d)}
+  get tate(){return '艇立て'}
+  get site(){return SITE}
   kindsOf(r){return funeKinds(r)}
   get KINDS(){return FUNE}
   // 版の更新で変えた既定の点検：競艇は6.53.0から始めたので、それより前の変更は載せない
@@ -35,17 +39,17 @@ export class FuneSystem extends AutoSystem{
   async autoRace(){throw Error('競艇では使いません')}
   follow(){return 0}
   // 予想する：info が無ければ、展示タイムが出る前の予想。あれば、締切前の決め直し
-  async yosou({day,venue,race,techo,info=null}){
+  async yosou(d){
     if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
-    const now=this.now(),r=toRace({day,venue,race,techo,info,at:now}),old=this.races.get(r.id);
+    const now=this.now(),r=this.raceOf({info:null,...d,at:now}),old=this.races.get(r.id);
     if(old?.result)return {id:r.id,state:'記録済み',race:this.view(old)};
     if(Date.parse(now)>=Date.parse(r.close))return {id:r.id,state:'締切後',race:old?this.view(old):null};
-    if(r.riders.length<5)return {id:r.id,state:'対象外',reason:r.riders.length+'艇立て'};
+    if(r.riders.length<5)return {id:r.id,state:'対象外',reason:r.riders.length+this.tate};
     return this.fix(r,old,now);
   }
   kekka(id,res){
     const race=this.races.get(id);if(!race)return {id,state:'記録なし'};if(race.result)return {id,state:'照合済み',race:this.view(race)};if(res.state==='待ち')return {id,state:'待ち'};
-    this.append('result',{id,result:resultOf(race,res,this.now())});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
+    this.append('result',{id,result:resultOf(race,res,this.now(),this.site)});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
   }
   inputHealth(n=40){
     const has=f=>r=>r.riders.filter(f).length>=r.riders.length*.6,list=[...this.races.values()].filter(r=>r.frozen&&(r.result||Date.parse(r.close)<Date.parse(this.now()))).sort((a,b)=>Date.parse(b.close)-Date.parse(a.close)).slice(0,n);
@@ -60,10 +64,10 @@ export class FuneSystem extends AutoSystem{
   get sources(){return '番組表・展示タイム・風と波・これまでの成績'}
   get core(){return '統計の模型'}
 }
-export function resultOf(race,res,at){
-  const refund=(res.finish||[]).filter(f=>/^[FLK欠]/.test(String(f.rank))).map(f=>f.n),wins=(res.wins||[]).filter(w=>hasCombo(race,w.k)&&w.pay>=100),first=race.versions?.length?race.versions[0].at:race.at,late=race.frozen?Date.parse(first)>=Date.parse(race.close):false,ok=res.state==='確定'&&res.k&&hasCombo(race,res.k)&&res.pay>=100;
+export function resultOf(race,res,at,source=SITE){
+  const refund=(res.finish||[]).filter(f=>/^([FLK欠]|取消|除外)/.test(String(f.rank))).map(f=>f.n),wins=(res.wins||[]).filter(w=>hasCombo(race,w.k)&&w.pay>=100),first=race.versions?.length?race.versions[0].at:race.at,late=race.frozen?Date.parse(first)>=Date.parse(race.close):false,ok=res.state==='確定'&&res.k&&hasCombo(race,res.k)&&res.pay>=100;
   const kind=late?'excluded':wins.length>1?'deadheat':ok?'normal':'excluded';
-  return {at,officialClose:race.close,finish:(res.finish||[]).map(f=>({rank:String(f.rank),n:+f.n})).filter(f=>race.riders.some(r=>r.n===f.n)),source:SITE,kind,reason:late?'締切後の取込':kind==='deadheat'?'同着':kind==='normal'?null:res.state==='中止'?'中止・不成立':'払戻を読み取れない',
+  return {at,officialClose:race.close,finish:(res.finish||[]).map(f=>({rank:String(f.rank),n:+f.n})).filter(f=>race.riders.some(r=>r.n===f.n)),source,kind,reason:late?'締切後の取込':kind==='deadheat'?'同着':kind==='normal'?null:res.state==='中止'?'中止・不成立':'払戻を読み取れない',
     ...(refund.length?{refund}:{}),...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{})};
 }
 export const funeState=now=>emptyState(now,'fune');

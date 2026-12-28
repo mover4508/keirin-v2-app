@@ -14,9 +14,9 @@ const daysAgo=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')-n*864e5).toISOString().
 export function seiseki(m,{S,render}){
   // 昨日のまとめ（6.32.0）：朝の知らせと同じ中身
   const M=S.matome;if(M){const row=(k,x)=>x.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
-    panel(section(m,'昨日のまとめ',{note:md(M.day)})).append(add(el('div','pad16'),facts([row('競輪',M.keirin),row('オート',M.auto),M.fune?row('競艇',M.fune):null,missed(M),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean))))}
+    panel(section(m,'昨日のまとめ',{note:md(M.day)})).append(add(el('div','pad16'),facts([row('競輪',M.keirin),row('オート',M.auto),M.fune?row('競艇',M.fune):null,M.keiba?row('中央競馬',M.keiba):null,missed(M),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean))))}
   const L=S.stats.live,s=section(m,'これまでの収支');s.classList.add('hero');
-  if(!L.n){s.append(el('p','note','まだありません。買ったレースの結果が入ると、ここに出ます。'));return}
+  if(!L.n){s.append(el('p','note','まだありません。買ったレースの結果が入ると、ここに出ます。'));kako(m,S);return}
   s.append(el('p','bigno '+(L.net>=0?'plus':'minus'),signed(L.net)),
     el('p','lead',num(L.n)+'レースで'+yen(L.stake)+'分を買い、'+yen(L.back)+'が戻りました。'),
     lap({value:per100(L),top:'100円あたり',sub:'戻っています',flag:'1周で100円（元どおり）'}));
@@ -26,6 +26,7 @@ export function seiseki(m,{S,render}){
   // 前の買い方（人気の組も買っていた）の当たりも入っているので、今の買い方の目安を添える（6.23.0）
   const hope=S.anaCompare?.hope;if(hope?.n>=10&&hope.p>0)s.append(el('p','note','いまは穴と大穴だけを買うので、当たるのは'+oneIn(hope.p)+'くらいが目安です（締切後のオッズから計算）。'));
 
+  kako(m,S);
   // オッズとの勝負（6.49.0）：プラスにするには、予想がオッズより当たることが要る。その目標までの今の位置
   const X=S.shobu;if(X?.sets.length){const now=X.sets.at(-1),was=X.sets.length>1?X.sets[0]:null,rate=x=>100*x.win/x.n,up=rate(now)>50;
     panel(section(m,'オッズとの勝負',{aside:'目標は勝ち越し'})).append(add(el('div','pad16'),zu('直近'+now.n+'レースは、'+now.win+'勝'+(now.n-now.win)+'敗'+(up?'。オッズに勝ち越し':rate(now)===50?'。互角':'。まだ負け越し'),
@@ -76,7 +77,22 @@ export function seiseki(m,{S,render}){
   fold(more,'s-compare','今の方式で予想し直すと',{lazy:b=>compare(b,S)});
 }
 // 昨日の外れの形（競輪とオートの合計）
-function missed(M){const T={};for(const x of [M.keirin,M.auto,M.fune].filter(Boolean))for(const [k,n] of Object.entries(x.miss||{}))T[k]=(T[k]||0)+n;const L=Object.entries(T).sort((a,b)=>b[1]-a[1]);return L.length?['外れの中身',L.map(([k,n])=>k+' '+n+'回').join('、')]:null}
+// 過去のレースで腕試し（6.54.0、fune/renshu.mjs）：今の買い方なら、いくら戻っていたか。答えを先に、くわしい表は折りたたみに
+function kako(m,S){
+  const K=S.renshu;if(!K)return;const p=panel(section(m,'過去のレースで腕試し',{note:K.now?.n?short(K.from)+'〜'+short(K.to):''})),b=el('div','pad16');p.append(b);
+  if(!K.at){b.append(el('p','note','いま計算しています（'+K.now.done+'／'+(K.now.of||'—')+'日）。終わると、ここに出ます。'));return}
+  const N=K.now,y=Math.round(N.rate);
+  add(b,add(el('p','told'),el('b',null,'100円が約'+y+'円に'),el('span',null,num(N.n)+'レースで'+num(N.hit)+'回当たり（'+oneIn(N.hit/N.n)+'）')),
+    el('p','note','今の買い方を、過去'+K.days+'日のレースに当てはめて、本当の払戻で計算しました。予想に使ったのは、そのレースより前の成績だけです。実際に買った成績ではありません。'),
+    K.good?el('p','note','はっきり良い買い方が見つかったので、使い始めました：'+K.good):null);
+  fold(p,'s-kako1','来やすさごとの戻り',{lazy:x=>add(x,zu(best(ANA(K)),bars(ANA(K).map(q=>({name:q.to?q.from+'〜'+q.to+'回に1回':q.from+'回に1回より来にくい',sub:'当たり'+num(q.hit)+'（見込み'+num(Math.round(q.hope))+'）',value:q.rate})),{goal:100}),
+    {how:'穴と大穴の組を、予想の来やすさで分けて、100円ずつ全部買ったらいくら戻ったか。',keys:[['s1','100円あたりの戻り'],['goal','100円（元どおり）']]}))});
+  if(K.plans.length)fold(p,'s-kako2','ほかの買い方と比べる',{lazy:x=>x.append(table(['買い方','当たり','100円が'],[['今の買い方',N],...K.plans.map(q=>[q.change,q])].map(([k,q])=>[k,q.hit+'／'+num(q.n),Math.round(q.rate)+'円']),{num:[1,2]}),
+    el('p','note',num(K.tried)+'通りを、同じレースで比べました。運だけでも±'+Math.round(2*(N.se||0))+'円くらいは動くので、前半でも後半でも、はっきり良い買い方だけを使い始めます。'))});
+}
+const ANA=K=>K.bands.filter(q=>q.from>=(K.ana||12)&&q.n>=100); // 穴と大穴専用なので、来やすい組は出さない
+const best=B=>{const t=[...B].sort((a,b)=>b.rate-a.rate)[0];return t?'いちばん戻ったのは、'+(t.to?t.from+'〜'+t.to+'回に1回の組':t.from+'回に1回より来にくい組')+'の'+Math.round(t.rate)+'円':'まだ比べられません'};
+function missed(M){const T={};for(const x of [M.keirin,M.auto,M.fune,M.keiba].filter(Boolean))for(const [k,n] of Object.entries(x.miss||{}))T[k]=(T[k]||0)+n;const L=Object.entries(T).sort((a,b)=>b[1]-a[1]);return L.length?['外れの中身',L.map(([k,n])=>k+' '+n+'回').join('、')]:null}
 const cash=v=>el('span',v>=0?'plus':'minus',signed(v));
 
 // お金の流れ：買ったレースごとに、収支を積み上げた線。期間を切り替えると、その期間の始まりを0円にする

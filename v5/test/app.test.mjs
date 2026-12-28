@@ -9,14 +9,14 @@ const pages=JSON.parse(fs.readFileSync(new URL('./fixtures/pages.json',import.me
 const TABS=['yoso','kekka','seiseki','gakushu','hozon'];
 let turn=0;
 // 画面を1つ開く。mode：'server'＝ターマックス、''＝この画面のみ
-async function open({mode='',summary=null,state=null,read=true,auto=null,fune=null}={}){
-  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));if(auto)store.set('keirin-kind','auto');if(fune)store.set('keirin-kind','fune');
+async function open({mode='',summary=null,state=null,read=true,auto=null,fune=null,keiba=null}={}){
+  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));if(auto)store.set('keirin-kind','auto');if(fune)store.set('keirin-kind','fune');if(keiba)store.set('keirin-kind','keiba');
   const query=scr.document.querySelector;scr.document.querySelector=s=>{const m=/meta\[name="([\w-]+)"\]/.exec(s);return m?{content:m[1]==='keirin-mode'?mode:'印'}:query(s)};
   const keep={},put=(k,v)=>{keep[k]=Object.getOwnPropertyDescriptor(globalThis,k);Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true})},timers=[];
   put('document',scr.document);put('Node',scr.Node);put('window',{addEventListener(){}});put('scrollTo',()=>{});
   put('localStorage',{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)});
   put('setInterval',(f,ms)=>{timers.push({f,ms});return 0});
-  put('fetch',async u=>({ok:true,json:async()=>structuredClone(auto&&String(u).includes('/api/auto/')?auto:fune&&String(u).includes('/api/fune/')?fune:summary)}));
+  put('fetch',async u=>({ok:true,json:async()=>structuredClone(auto&&String(u).includes('/api/auto/')?auto:fune&&String(u).includes('/api/fune/')?fune:keiba&&String(u).includes('/api/keiba/')?keiba:summary)}));
   await import('../app/app.mjs?'+(++turn));await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
   const {main,tabs,status,ver}=scr.ids;
   return {scr,main,status,ver,store,timers,
@@ -135,8 +135,22 @@ test('画面：競艇。学び始めの様子・今日のおすすめ・選手�
   const L=C.places.flatMap(p=>p.races.map(race=>({day:D,venue:p.venue,race}))).slice(0,5);for(const x of L)await A.sys.yosou({...x,techo:null});
   {const x=W.at(D,2,1);clock=new Date(Date.parse(D+'T'+x.close+':00+09:00')-5*6e4).toISOString();await A.sys.yosou({...L[0],techo:null,info:{ex:Object.fromEntries(x.L.map(b=>[b.n,b.ex])),wind:x.wind,wave:x.wave}});clock=new Date(Date.parse(clock)+30*6e4).toISOString();A.sys.kekka(D+'|戸田|1',{state:'確定',k:x.k,pay:x.pay,finish:x.ord.map((b,i)=>({n:b.n,rank:i===5?'F':i+1}))})}
   const a=await open({mode:'server',summary:{...A.summary(),...base},fune:{...A.summary(),...base}});try{const t=a.go('yoso');assert.match(a.main.textContent,/戸田 /);assert.doesNotMatch(t,/試走|車券|オート/);assert.match(t,/舟券|今日のおすすめ/);for(const f of a.main.walk())f.open=true;const all=a.go('kekka');assert.match(all,/戸田 1R/);assert.match(a.go('seiseki'),/競艇4レースで1回当たり/);const g=a.go('gakushu');for(const w of ['長い目の見直し','締切前の決め直し','外れの原因さがし','変えたことの点検','まずやって学ぶ','毎日の振り返り','1レースごとの学び','決まりを守る'])assert.ok(g.includes(w),w);assert.match(a.go('hozon'),/keirin-v5_fune\.json.*12時間に1回まで/)}finally{a.close()}
+  // 過去のレースで腕試し（6.54.0）
+  {const s0={...A.summary(),...base},row={n:1260,pts:2900,hit:150,hope:151.2,stake:290000,back:223000,rate:76.9,se:9.1},K={at:clock,from:'2026-11-23',to:'2026-12-27',days:35,now:row,halves:[row,row],bands:[{from:1,to:4,n:900,hope:300,hit:310,rate:78},{from:12,to:20,n:2000,hope:130,hit:128,rate:81.4},{from:120,to:null,n:9000,hope:40,hit:30,rate:55}],plans:[{change:'1レースの点数の上限 3点→1点',n:1260,hit:80,pts:1260,rate:82.1,se:12,z:.6}],tried:21,good:null};
+    for(const [k,re] of [[K,/100円が約77円に1,260レースで150回当たり（約8回に1回）/],[{now:{done:3,of:45}},/いま計算しています（3／45日）/]]){const b=await open({mode:'server',summary:{...s0,renshu:k},fune:{...s0,renshu:k}});try{const t=b.go('seiseki');assert.match(t,/過去のレースで腕試し/);assert.match(t,re);if(k.at){for(const f of b.main.walk())if(f.tag==='details'||f.tagName==='DETAILS'){f.open=true;f.ontoggle?.()}}}finally{b.close()}}}
   // 選手の表と返還
   const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;const Nk=globalThis.Node;globalThis.Node=scr.Node;try{const {detail}=await import('../app/race.mjs'),S=A.summary(),v=S.races.find(r=>r.round===1&&r.venue==='戸田'),box=detail(v,{...S,...base},Date.parse(clock),{open:true});assert.match(box.textContent,/枠選手勝率モーター展示/);assert.match(box.textContent,/最速/);assert.match(box.textContent,/番の艇はフライングや欠場などのため.*返還です/)}finally{globalThis.document=keep;globalThis.Node=Nk}
+});
+// 6.55.0：中央競馬の5つの画面。学び始め・開催の無い日・おすすめ・馬の表・言葉のちがい
+test('画面：中央競馬。学び始めの様子・開催の無い日・今日のおすすめ・馬の表（騎手・馬体重・前走）。5つの画面が、どれも開く',async()=>{
+  const {keibaWorld}=await import('./keiba-world.mjs'),{keibaSite}=await import('./keiba-site.mjs'),{createKeiba}=await import('../keiba/index.mjs'),{default:fsx}=await import('node:fs'),{default:osx}=await import('node:os'),{default:px}=await import('node:path');
+  const home=fsx.mkdtempSync(px.join(osx.tmpdir(),'keirin-ui-')),W=keibaWorld({seed:5,places:[6,9]}),Z=keibaSite(W),A=createKeiba({home,now:Z.now,fetchImpl:Z.f,sleep:async()=>{},settings:()=>({leadLast:5})}),base={server:{mode:'ターマックス'},backup:{files:[]},auto:true,fune:true,keiba:true,rules:[],matome:{day:'2026-12-27',keirin:{n:1,hit:0,stake:100,back:0,left:0,miss:{}},auto:{n:0,hit:0,stake:0,back:0,left:0,miss:{}},keiba:{n:3,hit:1,stake:700,back:2400,left:0,miss:{}},off:0}},go=async(n,s=30)=>{for(let i=0;i<n;i++){await A.tick();Z.step(s)}},see=async f=>{const S={...A.summary(),...base},a=await open({mode:'server',summary:S,keiba:S});try{await f(a)}finally{a.close()}};
+  await see(a=>{const t=a.go('yoso');assert.match(t,/JRAの出馬表と結果を、このスマホが自動で取ります/);assert.match(t,/馬券を買えるのは20歳からです/)});A.set(true);await go(5);
+  await see(a=>{const t=a.go('yoso');assert.match(t,/過去の成績を集めています\d+／2\d\d個/);assert.match(t,/40分ほど/);for(const k of ['kekka','seiseki','gakushu'])a.go(k);assert.match(a.go('hozon'),/中央競馬の自動取得出馬表・馬体重・結果を JRA公式 から取ります/)});
+  await go(90);Z.at('2026-12-29T21:30:00Z');await go(120);await see(a=>assert.match(a.go('yoso'),/今日の開催はありません次は1月2日/));
+  Z.at('2027-01-01T21:30:00Z');await go(2*60*4);
+  await see(a=>{const t=a.go('yoso');assert.match(a.main.textContent,/(中山|阪神) ?\d+R/);assert.doesNotMatch(t,/舟券|車券|展示|試走|艇/);for(const f of a.main.walk())f.open=true;assert.match(a.go('kekka'),/(中山|阪神) ?1?\dR/);assert.match(a.go('seiseki'),/中央競馬3レースで1回当たり/);const g=a.go('gakushu');for(const w of ['長い目の見直し','締切前の決め直し','外れの原因さがし','変えたことの点検','まずやって学ぶ','毎日の振り返り','1レースごとの学び','決まりを守る'])assert.ok(g.includes(w),w);assert.match(g,/公式の過去の成績2\d\dレースを、先に学んであります/);assert.match(a.go('hozon'),/keirin-v5_keiba\.json.*12時間に1回まで/)});
+  const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;const Nk=globalThis.Node;globalThis.Node=scr.Node;try{const {detail}=await import('../app/race.mjs'),S=A.summary(),v=S.races.find(r=>r.versions||r.status!=='結果待ち')||S.races[0],box=detail(v,{...S,...base},Date.parse(Z.now()),{open:true}),t=box.textContent;assert.match(t,/番馬・騎手・前走からの着順馬体重/);assert.match(t,/\d+着・\d+着/);assert.match(t,/\d+頭.*(芝|ダート)[\d,]+m馬場は|\d+頭.*(芝|ダート)[\d,]+m/);assert.doesNotMatch(t,/人気\d|倍/)}finally{globalThis.document=keep;globalThis.Node=Nk}
 });
 // 6.51.0：競輪もオートも、はじめての人には、することを1つだけ見せる。記録があれば出さない。自己点検で外れたら知らせる
 test('画面：はじめての人には「自動取得を入れる」だけを大きく見せ、貼る欄はたたむ。空の一覧は見せない',async()=>{

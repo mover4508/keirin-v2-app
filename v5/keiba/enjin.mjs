@@ -1,0 +1,120 @@
+// 中央競馬の36エンジン（6.55.0）：競輪・オート・競艇と同じ本体（core/）で動かすための部品。番号の役割も、ほかの3つとそろえてある。
+//  どのエンジンも、オッズ・人気・票数を使わない。材料は、出馬表（前4走・斤量・馬体重・馬場）と、これまでの成績（techo.mjs の手帳）だけ。
+//  競馬は頭数が多い（最大18頭＝816組）。1頭ずつの強さから、1着・2着・3着の順に選ばれる確率を計算して、組にまとめる
+import {SPORTS,defaults,learnedRider,selfCal,baseOf,statQ} from '../core/engines.mjs';
+import {normalize,trioFromTop3} from '../core/combos.mjs';
+import {addKind} from '../core/utsushi.mjs';
+import {solve} from '../core/stat.mjs';
+import {trio} from '../fune/enjin.mjs';
+
+// 項目（1頭ごと）。レースの中の平均との差で見る。分からない値は0＝ふつう。右は、初めの重み（結果で直る）
+const SPEC=[['内の馬番',.03],['芝で内',.06],['ダートで外',.08],['負担重量',.05],['若さ',.08],['牡馬',.08],['馬体重',.05],['馬体重の変わり方',.06],['前走の着順',.22],['前走の着差',.18],['近走の着順',.35],['いちばん良い走り',.18],['時計の速さ',.3],['上がりの速さ',.2],['先行力',.2],
+  ['近い距離での成績',.15],['同じ芝・ダートでの成績',.15],['同じ競馬場での成績',.05],['悪い馬場での成績',.08],['距離の変わり方',.05],['間隔のあき方',.1],['騎手の強さ',.3],['調教師の強さ',.15],['同じ騎手',.05],['相手の強さの変化',.25],['走ったことがない',-.1]];
+export const ITEMS=SPEC.map(x=>x[0]);
+const PRIOR=SPEC.map(x=>x[1]),D=ITEMS.length,J=Object.fromEntries(ITEMS.map((n,i)=>[n,i])),LAM=20,zero=n=>new Float64Array(n);
+const mid=(v,s)=>{const k=v.filter(x=>x!=null&&Number.isFinite(x));if(k.length<2)return v.map(()=>0);const m=k.reduce((a,b)=>a+b,0)/k.length;return v.map(x=>x==null||!Number.isFinite(x)?0:Math.max(-3,Math.min(3,(x-m)*s)))};
+export function table(race){
+  const R=race.riders,col=f=>R.map(f),d=k=>r=>r.d?.[k],turf=race.surf==='芝',dirt=race.surf==='ダ',wet=/重|不良/.test(race.going||''),hi=Math.max(...R.map(r=>r.n)),pos=r=>hi>1?2*(r.n-1)/(hi-1)-1:0,neg=f=>r=>{const v=f(r);return v==null?null:-v};
+  const C=[mid(col(r=>-pos(r)),1),mid(col(r=>turf?-pos(r):0),1),mid(col(r=>dirt?pos(r):0),1),mid(col(r=>r.kg),.4),mid(col(r=>r.age?-Math.min(r.age,9):null),.4),mid(col(r=>r.sex?(r.sex==='牝'?-1:0):null),1),mid(col(r=>r.bw||null),.03),mid(col(r=>r.bd==null?null:-Math.min(Math.abs(r.bd),24)),.08),
+    mid(col(d('lr')),1.2),mid(col(neg(d('lx'))),1),mid(col(d('ar')),1.5),mid(col(neg(d('bx'))),1.2),mid(col(d('sp')),1.2),mid(col(d('ag')),.8),mid(col(d('fr')),1.2),mid(col(d('sd')),1.2),mid(col(d('ss')),1.2),mid(col(d('sv')),1.2),mid(col(r=>wet?r.d?.wet:0),1.2),
+    mid(col(r=>r.d?.dd==null?null:-Math.min(Math.abs(r.d.dd),800)/400),1),mid(col(r=>r.d?.iv==null?null:-Math.min(Math.max(0,r.d.iv-70),200)/100),1),mid(col(d('jk')),6),mid(col(d('tk')),6),mid(col(d('sj')),1),mid(col(d('up')),.6),mid(col(r=>r.d?.n?0:1),1)];
+  return R.map((_,i)=>Float64Array.from(C,c=>c[i]));
+}
+// 順番に決まる模型：1着・2着・3着…を、強さの割合で順に選ぶ。下の着順ほど差がつきにくいので、強さを弱めて見る（6.53.0の競艇と同じ考え方）
+const START={g2:.85,g3:.75,depth:5,scale:1,off:[]};
+const force=(X,w)=>X.map(x=>{let v=0;for(let j=0;j<D;j++)v+=w[j]*x[j];return v});
+export class KeibaStat{
+  constructor(o={}){this.o={...START,...o};const on=j=>!this.o.off.includes(j);this.mu=Float64Array.from(PRIOR,(v,j)=>on(j)?v*this.o.scale:0);this.P=Array.from({length:D},(_,j)=>{const r=zero(D);r[j]=on(j)?LAM*(this.o.lam??1):1e9;return r});this.n=0}
+  copy(){return Object.assign(Object.create(KeibaStat.prototype),this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice())})}
+  probs(c){return {q:trio(force(c.X,this.mu),c.combos,c.ix,this.o.g2,this.o.g3)}}
+  update(c,k,finish){
+    let O=(finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank).map(f=>c.ix.get(+f.n)).filter(i=>i!=null);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
+    const X=c.X,w=this.mu.slice(),G=[1,this.o.g2,this.o.g3];let H;
+    for(let it=0;it<2;it++){const g=zero(D);H=Array.from({length:D},()=>zero(D));const s=force(X,w),left=new Set(X.keys());
+      O.forEach((y,t)=>{const f=G[Math.min(t,2)],L=[...left];let m=-Infinity,z=0;for(const i of L)if(f*s[i]>m)m=f*s[i];const e=L.map(i=>{const v=Math.exp(f*s[i]-m);z+=v;return v}),E=zero(D);L.forEach((i,q)=>{e[q]/=z;for(let j=0;j<D;j++)E[j]+=e[q]*X[i][j]});
+        for(let j=0;j<D;j++)g[j]+=f*(X[y][j]-E[j]);L.forEach((i,q)=>{const p=f*f*e[q];for(let a=0;a<D;a++){const d=p*(X[i][a]-E[a]);if(d)for(let b=0;b<=a;b++)H[a][b]+=d*(X[i][b]-E[b])}});left.delete(y)});
+      for(let a=0;a<D;a++)for(let b=0;b<a;b++)H[b][a]=H[a][b];
+      for(let a=0;a<D;a++){let v=0;for(let b=0;b<D;b++)v+=this.P[a][b]*(w[b]-this.mu[b]);g[a]-=v}
+      const d=solve(H.map((r,a)=>r.map((x,b)=>x+this.P[a][b])),g);for(let a=0;a<D;a++)w[a]+=Math.max(-1,Math.min(1,d[a]))}
+    for(let a=0;a<D;a++)for(let b=0;b<D;b++)this.P[a][b]+=H[a][b];this.mu=w;this.n++;
+  }
+  summary(){return {n:this.n,weights:ITEMS.map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
+}
+addKind('KeibaStat',KeibaStat);
+
+// ── 材料（レースの中で1回だけ作る）
+const order=(R,v)=>{const s=R.map((r,i)=>[v[i],r.n]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]);return new Map(s.map((x,i)=>[x[1],i+1]))},pick=(X,j)=>X.map(x=>x[j]);
+const band=k=>k<=1?'1':k<=2?'2':k<=3?'3':k<=5?'4〜5':k<=8?'6〜8':k<=12?'9〜12':'13〜',third=(n,f)=>n<=f/3?'内':n<=2*f/3?'中':'外',distOf=m=>m==null?'不明':m<=1400?'短':m<=1800?'中':m<=2200?'中長':'長',lvOf=v=>v==null?'不明':v>=1.5?'高':v>=.5?'やや高':v>-.5?'中':v>-1.5?'やや低':'低';
+const BASE=[[J.近走の着順,.45],[J.騎手の強さ,.3],[J.時計の速さ,.25]];
+function prepare(c){
+  const R=c.riders,X=table(c.race);c.X=X;c.ix=new Map(R.map((r,i)=>[r.n,i]));c.hi=Math.max(...R.map(r=>r.n));c.arR=order(R,pick(X,J.近走の着順));c.spR=order(R,pick(X,J.時計の速さ));c.frR=order(R,pick(X,J.先行力));c.jkR=order(R,pick(X,J.騎手の強さ));
+  c.course=(c.race.surf||'不明')+'|'+distOf(c.race.dist);c.baseX=X.map(x=>BASE.reduce((a,[j,w])=>a+w*x[j],0));
+  // 力の断層：見立ての高い順に並べて、いちばん差の大きい所（上から8番目まで）で上と下に分ける
+  {const v=R.map((r,i)=>[r.n,c.baseX[i]]).sort((a,b)=>b[1]-a[1]);let at=1,best=-1;for(let i=1;i<Math.min(v.length,9);i++){const d=v[i-1][1]-v[i][1];if(d>best){best=d;at=i}}c.gap=new Map(v.map(([n],i)=>[n,(i<at?'上':'下')+'|'+(at<=2?'1〜2':at<=4?'3〜4':'5〜')]))}
+}
+const shapesOf=c=>c.kshapes||(c.kshapes=c.combos.map(x=>x.filter(n=>c.frR.get(n)<=4).length+'|'+x.filter(n=>c.arR.get(n)<=4).length));
+const L=(key,prior)=>(c,m,cfg)=>learnedRider(c,m,cfg,r=>key(c,r),undefined,prior?r=>m.ratio(prior(c,r),cfg.smooth):()=>1);
+const P=(name,id)=>(c,m,cfg)=>trio(c.X.map((x,i)=>c.baseX[i]+cfg.beta[id]*x[J[name]]),c.combos,c.ix,cfg.stat.g2,cfg.stat.g3);
+const ivOf=d=>d?.iv==null?'不明':d.iv<=14?'つめて':d.iv<=35?'ふつう':d.iv<=70?'少しあき':d.iv<=180?'休み明け':'長い休み明け',upOf=d=>d?.up==null?'不明':d.up>0?'相手が楽':d.up<0?'相手が強い':'同じ';
+const K={馬番:(c,r)=>'23|'+third(r.n,c.hi),クラス:(c,r)=>'22|'+upOf(r.d),近走順:(c,r)=>'21|'+band(c.arR.get(r.n)),場番:(c,r)=>'19|'+c.race.venue+'|'+(c.race.surf||'')+'|'+third(r.n,c.hi),番コース:(c,r)=>'20|'+c.course+'|'+third(r.n,c.hi),馬場脚:(c,r)=>'24|'+(/重|不良/.test(c.race.going||'')?'悪':'良')+'|'+(c.race.surf||'')+'|'+band(c.frR.get(r.n)),時計順:(c,r)=>'25|'+band(c.spR.get(r.n)),近走騎手:(c,r)=>'26|'+band(c.arR.get(r.n))+'|'+lvOf(c.X[c.ix.get(r.n)][J.騎手の強さ]),間隔:(c,r)=>'27|'+ivOf(r.d),騎手順:(c,r)=>'28|'+band(c.jkR.get(r.n)),
+  性齢:(c,r)=>'29|'+(r.sex||'')+'|'+(r.age>=7?'7〜':r.age),展開:(c,r)=>'D|'+c.course+'|'+band(c.frR.get(r.n)),断層:(c,r)=>'G|'+c.gap.get(r.n)};
+const AGREE=new Set([7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,32]);
+export const keibaEngines=[
+  {id:1,group:'較正',name:'予想の自己較正（全体）',run:(c,m,cfg)=>selfCal(c,m,cfg,(i,d)=>'C1|'+d)},
+  {id:2,group:'較正',name:'予想の自己較正（競馬場ごと）',run:(c,m,cfg)=>selfCal(c,m,cfg,(i,d)=>'C2|'+c.race.venue+'|'+d,d=>m.ratio('C1|'+d,cfg.smooth))},
+  {id:3,group:'較正',name:'予想の自己較正（クラスごと）',run:(c,m,cfg)=>selfCal(c,m,cfg,(i,d)=>'C3|'+c.race.grade+'|'+c.field+'|'+d,d=>m.ratio('C1|'+d,cfg.smooth))},
+  {id:4,group:'展開',name:'展開の読み（コースと先行力）',run:L(K.展開)},
+  {id:5,group:'展開',name:'組の形（前へ行く馬と、近走の良い馬の数）',run:(c,m,cfg)=>{const b=baseOf(c,m,cfg),S=shapesOf(c);return normalize(Array.from(b.q,(p,i)=>p*m.ratio('K|'+S[i],cfg.smooth)))}},
+  {id:6,group:'馬',name:'力の断層',run:L(K.断層)},
+  {id:7,group:'馬',name:'近走の着順',run:P('近走の着順',7)},
+  {id:8,group:'馬',name:'近い距離での成績',run:P('近い距離での成績',8)},
+  {id:9,group:'馬',name:'騎手の強さ',run:P('騎手の強さ',9)},
+  {id:10,group:'馬',name:'3着までに入る割合',run:c=>trioFromTop3(new Map(c.riders.map(r=>[r.n,Math.max(.02,Math.min(.9,3/c.field*(1+.8*(r.d?.ar??0)+2*(r.d?.jk??0))))])),c.combos)},
+  {id:11,group:'馬',name:'相手の強さの変化',run:P('相手の強さの変化',11)},
+  {id:12,group:'馬',name:'先行力',run:P('先行力',12)},
+  {id:13,group:'派生',name:'時計の速さ',run:P('時計の速さ',13)},
+  {id:14,group:'派生',name:'調教師の強さ',run:P('調教師の強さ',14)},
+  {id:15,group:'派生',name:'上がりの速さ',run:P('上がりの速さ',15)},
+  {id:16,group:'派生',name:'同じ芝・ダートでの成績',run:P('同じ芝・ダートでの成績',16)},
+  {id:17,group:'派生',name:'前走の着順',run:P('前走の着順',17)},
+  {id:18,group:'派生',name:'いちばん良い走り',run:P('いちばん良い走り',18)},
+  {id:19,group:'学習',name:'競馬場と馬番',run:L(K.場番,K.馬番)},
+  {id:20,group:'学習',name:'コースと馬番',run:L(K.番コース,K.馬番)},
+  {id:21,group:'学習',name:'近走の順位',run:L(K.近走順)},
+  {id:22,group:'学習',name:'相手の強さの変化の組',run:L(K.クラス)},
+  {id:23,group:'学習',name:'馬番',run:L(K.馬番)},
+  {id:24,group:'学習',name:'馬場と先行力',run:L(K.馬場脚)},
+  {id:25,group:'学習',name:'時計の順位',run:L(K.時計順)},
+  {id:26,group:'学習',name:'近走の順位と騎手',run:L(K.近走騎手,K.近走順)},
+  {id:27,group:'学習',name:'間隔',run:L(K.間隔)},
+  {id:28,group:'学習',name:'騎手の順位',run:L(K.騎手順)},
+  {id:29,group:'独自',name:'性別と年齢',run:L(K.性齢)},
+  {id:30,group:'統計',name:'統計の模型（細かめ）',run:(c,m,cfg)=>statQ(c,m,cfg,0)},
+  {id:31,group:'統計',name:'統計の模型（中くらい）',run:(c,m,cfg)=>statQ(c,m,cfg,1)},
+  {id:32,group:'独自',name:'同じ競馬場での成績',run:P('同じ競馬場での成績',32)},
+  {id:33,group:'統計',name:'統計の模型（上位2着まで重く見る）',run:(c,m,cfg)=>statQ(c,m,cfg,3)},
+  {id:34,group:'独自',name:'全組均等',run:c=>normalize(new Float64Array(c.combos.length).fill(1))},
+  {id:35,group:'統計',name:'統計の模型（控えめ）',run:(c,m,cfg)=>statQ(c,m,cfg,2)},
+  {id:36,group:'独自',name:'エンジンの合意',run:(c,m,cfg,done)=>{const n=new Float64Array(c.combos.length),T=Math.max(1,Math.round(cfg.k.consTop36));for(const [id,p] of done)if(AGREE.has(id))for(const i of [...p.keys()].sort((a,b)=>p[b]-p[a]).slice(0,T))n[i]++;return normalize(Array.from(n,x=>1+x**cfg.k.consPow36))}}
+];
+export const keibaDefaults=Object.freeze({
+  sport:'keiba',
+  beta:{7:.3,8:.4,9:.3,11:.5,12:.4,13:.3,14:.3,15:.4,16:.3,17:.4,18:.4,32:.3},
+  smooth:20,sharpen:{},gamma:defaults.gamma,comb:defaults.comb,use:null,engineSet:defaults.engineSet,
+  meta:{first:{30:.25,31:.35,35:.15,33:.15,7:.1},stack:[10,100,1000]},
+  stat:{lams:[.5,1,4],...START},
+  k:{floor:.01,capTop3:.95,consTop36:25,consPow36:2,selfBands:10}
+});
+SPORTS.set('keiba',{name:'中央競馬',rate:.75,engines:keibaEngines,defaults:keibaDefaults,scopes:['全体','グレード'],scopeName:{グレード:'クラス'},
+  // 荒れそうなレースは、朝に、その日の全部のレースの中から先に選ぶ。頭数が多く、いちばん来やすい組でも十数回に1回なので、穴の境目を30回に1回（払戻の目安 約2,250円）、大穴を200回に1回にする
+  //  ownEdge 0：みんなの選び方の先読み（6.50.0、競輪のもの）は、組が多い競馬では当てにならないほど来にくい組へ寄ってしまうので、初めは使わない。腕試しと学習のループが、良ければ使い始める
+  pol:{areAll:true,ownAna:30,ownBig:200,ownAdd:.015,ownEdge:0},
+  stats:cfg=>{const {lams,...o}=cfg.stat;return [...lams.map(lam=>new KeibaStat({...o,lam})),new KeibaStat({...o,lam:1,depth:2})]},
+  moves(c,{put,scale}){
+    const S=c.stat,st=(k,label,ok)=>scale('stat.'+k,'統計の模型の'+label,S[k],(x,v)=>{x.stat[k]=v},ok);
+    st('g2','2着の決まり方',v=>v>.2&&v<1.6);st('g3','3着の決まり方',v=>v>.2&&v<1.6);st('scale','初めの重みの強さ');
+    for(const v of [S.depth-1,S.depth+1])if(v>=3&&v<=8)put('stat.depth.'+v,'統計の模型が学ぶ着順 '+S.depth+'着まで→'+v+'着まで',x=>{x.stat.depth=v});
+    for(let j=0;j<D;j++){const off=S.off.includes(j);put('stat.off.'+j,'統計の模型で「'+ITEMS[j]+'」を'+(off?'使う':'使わない'),x=>{x.stat.off=off?S.off.filter(i=>i!==j):[...S.off,j].sort((a,b)=>a-b)})}},
+  vars(c){const S=c.stat;return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／'+S.depth+'着まで学ぶ／使わない項目 '+(S.off.map(j=>ITEMS[j]).join('・')||'なし'),how:'学習のループ'}]},
+  riderX:c=>c.X,prepare,shapes:shapesOf,
+  remember(c,top,add){for(const r of c.riders){const hit=top.has(r.n)?1:0;for(const f of Object.values(K))add(f(c,r),hit)}}});

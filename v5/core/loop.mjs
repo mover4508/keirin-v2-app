@@ -55,7 +55,7 @@ const movesOf=(sys,kind)=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[k
 // 調べた結果の目印：今の値が変わったら、その種類を調べ直す（予想の目印には、買う側の変数を入れない）
 export const scanKey=(sys,kind)=>sha256(canonical(kind==='model'?{...sys.cfg,comb:null,by:sys.pol.noOdds?'予想だけ':'見落とし'}:valueOf(sys,kind))).slice(0,16);
 const r1=x=>Math.round(1000*x)/10,same=(kind,a,b)=>canonical(fullOf(kind,a))===canonical(fullOf(kind,b));
-export const gainText=(kind,s,sys)=>kind==='model'?(s.beat===false||sys?.sport?'予想の外れ具合が、1レースあたり':'オッズに足したときの外れ具合が、1レースあたり')+Math.abs(s.gain).toFixed(4)+(s.gain>=0?'小さい':'大きい'):(s.real||sys?.sport?'回収率 ':'見込みの回収率 ')+r1(s.base)+'％→'+r1(s.cand)+'％';
+export const gainText=(kind,s,sys)=>kind==='model'?(s.beat===false||sys?.sport?'予想の外れ具合が、1レースあたり':'オッズに足したときの外れ具合が、1レースあたり')+Math.abs(s.gain).toFixed(4)+(s.gain>=0?'小さい':'大きい'):(s.real||sys?.sport?'回収率 ':'見込みの回収率 ')+r1(s.base)+'％→'+r1(s.cand)+'％'+(s.won?'（実際の当たり '+s.won[0]+'→'+s.won[1]+'回）':'');
 
 function log(sys,cat,kind,text,extra={}){const L=sys.state.loop,e={round:L.rounds,at:sys.now(),kind:kind?KIND[kind]:'ループ',category:CAT[cat],text,...extra};L.log.push(e);if(L.log.length>300)L.log.splice(0,L.log.length-300);L.counts[e.category]=(L.counts[e.category]||0)+1;return e}
 export function metaNote(sys,text){const L=sys.state.loop;L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,at:sys.now(),text}).slice(-50)}
@@ -75,7 +75,7 @@ export function measureModel(baseLoss,candLoss,ids=null,own=false){
 //   「どのレースを買うか」が変わる案は、実際に買う区分のレースだけで比べる
 const WHICH=['ownAre','typeBasis','aimPow','aimNao','aimFav','aimVote','aimGate','typeSpread','typeSpreadN','typeTan','typeQ','payQ','typeWin','minN','buyTypes','buyBand'];
 export const widen=p=>{const own=p.buyBand?.荒れ||'荒れ';return {...p,buyTypes:['堅め','標準','荒れ'],buyBand:{堅め:own,標準:own,荒れ:own}}};
-const versus=(sys,A,B,ids,wide)=>{const s=compareEV(sys.yard,A,B,ids);let same=true;for(const [id,x] of A)if(x.tk!==B.get(id)?.tk){same=false;break}return {...s,gain:s.cand-s.base,wide,same}};
+const versus=(sys,A,B,ids,wide)=>{const s=compareEV(sys.yard,A,B,ids);let same=true;for(const [id,x] of A)if(x.tk!==B.get(id)?.tk){same=false;break}return {...s,won:sys.pol.noOdds?s.won:null,gain:s.cand-s.base,wide,same}};
 export function comparePolicies(sys,a,b,ids){
   const wide=!WHICH.some(k=>canonical(a[k]??null)!==canonical(b[k]??null));if(!wide)return versus(sys,sys.outcome(a),sys.outcome(b),ids,false);
   return bought(sys,versus(sys,sys.outcome(widen(a)),sys.outcome(widen(b)),ids,true),sys.outcome(a),sys.outcome(b),ids);
@@ -164,13 +164,21 @@ export function rebase(v,old,neu){
   const out={};for(const k of new Set([...Object.keys(neu),...Object.keys(v)]))if(k in v||k in neu)out[k]=k in v?rebase(v[k],old[k],neu[k]):structuredClone(neu[k]);return out;
 }
 // まず使ってみてよいか（6.35.0）：調べた案の数で割り引いても偶然とは言いにくく、前半でも後半でも良く、当たりの見込みも買うレースも減らない
-export const sure=(P,x,m)=>!x.same&&!(x.own&&x.own.cand<x.own.base)&&x.n>=P.yardMin&&x.z>0&&upperTail(x.z)<P.first.level/Math.max(1,m)&&x.half.every(h=>h>0)&&!fewerHits(P,x)&&!(x.buys&&x.buys[1]<x.buys[0]/2);
+//  6.54.0：これまでの本当の結果で、はっきり当たりが減っている案も、待たずには使わない（won＝[今の当たり, 案の当たり, 片方だけ当たったレース]。物差しは締切後のオッズから出すので、本当の当たりとも突き合わせる）
+export const sure=(P,x,m)=>!x.same&&!(x.won&&x.won[0]-x.won[1]>Math.sqrt(x.won[2]))&&!(x.own&&x.own.cand<x.own.base)&&x.n>=P.yardMin&&x.z>0&&upperTail(x.z)<P.first.level/Math.max(1,m)&&x.half.every(h=>h>0)&&!fewerHits(P,x)&&!(x.buys&&x.buys[1]<x.buys[0]/2);
 // 前に使い始めた案の、新しい結果がまだ少ない間は、同じ種類の次の案を使い始めない（1つずつ確かめるため）
 const watching=(sys,kind)=>(sys.state.loop.post||[]).some(a=>!a.done&&a.kind===kind&&a.first&&(kind==='model'?[...sys.races.values()].filter(r=>settled(r)&&(sys.resultSeq.get(r.id)||0)>a.since).length:evalIds(sys,a.since).length)<sys.state.loop.params.first.rest);
 function useFirst(sys,kind,value,change,x){
   const L=sys.state.loop;L.trials=L.trials.filter(t=>!(t.kind===kind&&(alike(t.change,change)||same(kind,t.value,value))));
   adopt(sys,kind,value,change,{n:x.n,gain:x.gain,...(kind==='model'?{}:{base:x.base,cand:x.cand}),z:+x.z.toFixed(2),first:true},true,{first:true});
   return log(sys,'tune',kind,'まず使い始めた：'+change+'（これまでの'+x.n+'Rで'+gainText(kind,x,sys)+'。はっきり良いので待たずに使い、新しい結果で悪ければ戻す）',{adopt:true});
+}
+// 過去のレースでの腕試し（6.54.0、fune/renshu.mjs）で、はっきり良かった買い方を使い始める。確かめ方は、ループが見つけた案と同じ（新しい結果で悪ければ戻す）
+export function useKako(sys,value,change,x){
+  sys.state.loop.params=loopParams(sys.state.loop.params);
+  if(watching(sys,'policy')||same('policy',value,sys.pol))return null;const L=sys.state.loop;L.trials=L.trials.filter(t=>!(t.kind==='policy'&&(alike(t.change,change)||same('policy',t.value,value))));
+  adopt(sys,'policy',value,change,{n:x.n,base:x.base,cand:x.cand,gain:+(x.cand-x.base).toFixed(4),z:x.z,first:true,kako:true},true,{first:true});
+  return log(sys,'tune','policy','まず使い始めた：'+change+'（過去の'+x.n.toLocaleString('ja-JP')+'レースの本当の払戻で、回収率 '+r1(x.base)+'％→'+r1(x.cand)+'％。前半でも後半でも良かったので使い、新しい結果で悪ければ戻す）',{adopt:true});
 }
 function adopt(sys,kind,value,change,evidence,watch=true,mark={}){
   const L=sys.state.loop,prev=structuredClone(valueOf(sys,kind)),old=fullOf(kind,prev);
@@ -227,7 +235,7 @@ function* scan(sys,kind){
   if(B.step==='済み')return null;
   const moves=v=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](v,P.width);
   const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);const base=sys.brain.loss;return measureModel(base,yield* lossSteps(sys.frozenRaces(),value,4,sys.start),null,!!sys.pol.noOdds)};
-  const row=s=>({z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),mean:s.mean,sd:s.sd,n:s.n,half:s.half.map(x=>+x.toFixed(4)),...(s.same?{same:true}:{}),...(EV?{base:s.base,cand:s.cand,buys:[s.buysBase,s.buysCand],hits:s.hits.map(x=>+x.toFixed(4)),...(s.own?{own:s.own}:{}),...(s.wide?{wide:true}:{}),...(!s.same&&s.n<P.yardMin?{few:true}:{})}:{})});
+  const row=s=>({z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),mean:s.mean,sd:s.sd,n:s.n,half:s.half.map(x=>+x.toFixed(4)),...(s.same?{same:true}:{}),...(EV?{base:s.base,cand:s.cand,buys:[s.buysBase,s.buysCand],hits:s.hits.map(x=>+x.toFixed(4)),won:s.won,...(s.own?{own:s.own}:{}),...(s.wide?{wide:true}:{}),...(!s.same&&s.n<P.yardMin?{few:true}:{})}:{})});
   if(B.step==='調べる'){
     const M=byCause(moves(now()),causes);B.total=M.length;
     for(const m of M){if(B.rows[m.id])continue;

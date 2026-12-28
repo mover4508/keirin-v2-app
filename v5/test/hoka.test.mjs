@@ -106,3 +106,10 @@ test('手で貼ったレース：一覧にあれば、60分前を待たずに自
   for(let i=0;i<460;i++){await f.tick();clock=new Date(Date.parse(clock)+30e3).toISOString()}
   assert.equal(sys.races.get(id).versions.length,2,'締切の3分前に、もう1度決め直す');assert.ok(sys.races.get(id).result,'結果も自動で入る');
 });
+test('ほかのサイトの回数の配分（6.54.0）：まだ見ていないレースの分を先に取っておく。足りない日は、「荒れ」のレースだけを見る',async()=>{
+  const S=setup(good),cfg={leadLast:5},at=i=>new Date(Date.parse('2026-12-28T00:30:00Z')+i*10*60e3).toISOString(),L=Array.from({length:12},(_,i)=>race(i+1,at(i))),set=n=>{S.h._state().count={day:'2026-12-28',n}};
+  set(HOKA.day-36);assert.equal(S.h.next(L,cfg,()=>false).round,1,'足りていれば、締切が近い順に全部見る');
+  set(HOKA.day-30);assert.equal(S.h.next(L,cfg,()=>false),null,'足りなければ、見ない');assert.equal(S.h.next(L,cfg,x=>x.round===7).round,7,'荒れのレースは、足りなくても見る');assert.equal(S.h.next(L,cfg).round,1);
+  // 取り直しは、余った回数だけで
+  S.h._state().races[L[0].id]={n:1,date:'2026-12-28'};set(HOKA.day-35);assert.equal(S.h.next(L,cfg,()=>true).round,2,'取り直しより、まだ見ていないレース');set(HOKA.day-36);assert.equal(S.h.next(L,cfg,()=>true).round,1);
+});

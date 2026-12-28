@@ -1,0 +1,169 @@
+// 中央競馬の自動取得（6.55.0）：JRA公式ホームページだけ。入口の一覧から、書いてあるリンクだけをたどる（住所を自分で作らない）。
+//  ・開催の無い日：朝に、出馬表の一覧を1回見るだけ
+//  ・開催の日：朝に全レースの出馬表（36ページほど）→ 荒れそうな上位（3分の1、多くて18）を選ぶ → 締切の5分前に、馬体重・馬場・取消を見て決め直す → 発走のあとに結果（全レース。次の日からの手帳に使う）
+//  ・はじめの1回だけ：結果の一覧に載っている分（1か月あまり）を読んで、学び始める。それより前へは、さかのぼらない
+//  ・1回ごとに5秒以上あけ、1日400回まで。断られたら3時間休む。robots.txt を毎日見て、従う。オッズのページには行かない
+import fs from 'node:fs';
+import path from 'node:path';
+import {writeAtomic} from '../store.mjs';
+import {SITE,HOST,START,links,request,meetsOf,racesOf,parseCard,parseResult,resultOfK,readB,readK,packB,packK,allowed,isError} from './yomi.mjs';
+import {closeOf,idOf} from './hontai.mjs';
+export const REV=1;
+export const CFG={gap:5000,dailyMax:400,keep:130,last:5,after:14,perTick:5,share:1/3,cap:18,min:8,studyDays:3,tries:2,from:'07:00'};
+const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
+const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString(),dayOf=iso=>jst(iso).slice(0,10),hmOf=iso=>jst(iso).slice(11,16),keyOf=m=>m.day+'|'+m.code;
+const ROMA={1:'sapporo',2:'hakodate',3:'fukushima',4:'niigata',5:'tokyo',6:'nakayama',7:'chukyo',8:'kyoto',9:'hanshin',10:'kokura'};
+// 1年分の成績のPDF（公式が配っているもの）。いまは、読み取りを作るための見本を1つだけ取る
+export const pdfURL=m=>'https://'+HOST+'/datafile/seiseki/report/'+m.day.slice(0,4)+'/'+m.day.slice(0,4)+'-'+m.kai+ROMA[m.code]+m.nichi+'.pdf';
+const slim=h=>String(h).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'').replace(/\s{2,}/g,' ');
+export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),notify=()=>{},erabu=(L,n)=>[...L].sort((a,b)=>b.are-a.are).slice(0,n)}){
+  const FILE=path.join(dir,'toru.json'),TF=path.join(dir,'tochu.json'),SAMPLES=path.join(dir,'mihon');
+  // S：結果の一覧にある開催（日付・場ごと。L＝各レースのリンク、n＝読めた数）。D：今日の出馬表。races：選んだレース。ng：読めなかった数
+  const fresh=()=>({rev:REV,on:false,day:null,count:{day:null,n:0},errors:[],rest:null,row:0,netN:0,netRest:null,robots:{},ng:{},S:null,D:null,races:{},nextDay:null,pdf:0});
+  let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),part=(()=>{try{return JSON.parse(fs.readFileSync(TF,'utf8'))}catch{return {}}})(),busy=false,last=0,timer=null,card=null,wrote='';
+  if(st.rev!==REV)st={...st,rev:REV,rest:null,row:0,errors:[],ng:{},S:null};
+  const persist=()=>{try{const s=JSON.stringify(st);if(s!==wrote){writeAtomic(FILE,s);wrote=s}}catch(e){log('中央競馬：',e.message)}},savePart=()=>{try{writeAtomic(TF,JSON.stringify(part))}catch{}};
+  const note=(text,key=null)=>{st.errors=[{at:now(),text,key},...st.errors.filter(e=>!key||e.key!==key)].slice(0,12);log('中央競馬：'+text)},clear=key=>{st.errors=st.errors.filter(e=>e.key!==key)};
+  const t=()=>Date.parse(now()),later=m=>new Date(t()+m*min).toISOString(),due=x=>!x||Date.parse(x)<=t();
+  // 見本：読めなかったページ（ng）と、はじめて読めたページ（ok。読み違いが無いかを作り手が確かめるため）。種類ごとに1つ。スマホと、本人の控えの中だけに置く
+  function sample(name,data){try{fs.mkdirSync(SAMPLES,{recursive:true,mode:0o700});fs.writeFileSync(path.join(SAMPLES,name+'.json'),JSON.stringify({at:now(),...data}),{mode:0o600})}catch{}}
+  const good=(kind,html)=>{if(!fs.existsSync(path.join(SAMPLES,'ok-'+kind+'.json')))sample('ok-'+kind,{text:slim(html).slice(0,250e3)})};
+  const samples=()=>{try{const lim=t()-3*864e5;return fs.readdirSync(SAMPLES).filter(f=>/^(ng|ok)-[a-zA-Z]+\.json$/.test(f)&&fs.statSync(path.join(SAMPLES,f)).mtimeMs>lim).map(f=>({name:f,text:fs.readFileSync(path.join(SAMPLES,f),'utf8')}))}catch{return []}};
+  const used=()=>st.count.day===dayOf(now())?st.count.n:0;
+  async function get(url,{body=null,bin=false}={}){
+    const day=dayOf(now());if(st.count.day!==day)st.count={day,n:0};
+    if(st.count.n>=CFG.dailyMax)throw Object.assign(Error('今日の上限（'+CFG.dailyMax+'回）に達したので、あすまで休みます'),{stop:true});
+    const wait=last+CFG.gap-Date.now();if(wait>0)await sleep(wait);last=Date.now();st.count.n++;
+    const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),30e3);
+    try{const res=await fetchImpl(url,{method:body?'POST':'GET',...(body?{body}:{}),redirect:'follow',signal:ctl.signal,headers:{'User-Agent':UA,'Accept-Language':'ja',...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})}});
+      if(res.url&&!res.url.startsWith('https://'+HOST+'/'))throw Error('別のサイトへ移されました');
+      if(res.status===429||res.status===403)throw Object.assign(Error('サイトに断られました（'+res.status+'）'),{stop:true,refused:true});
+      if(!res.ok)throw Object.assign(Error('サイトの返事が '+res.status+' でした'),{http:res.status});
+      const b=new Uint8Array(await res.arrayBuffer());if(b.length>5e6)throw Error('ページが大きすぎます');if(bin)return b;
+      const cs=/charset=["']?([\w-]+)/i.exec(res.headers?.get?.('content-type')||'')?.[1]||/<meta[^>]+charset=["']?([\w-]+)/i.exec(new TextDecoder('latin1').decode(b.subarray(0,4096)))?.[1]||'shift_jis';
+      try{return new TextDecoder(cs.toLowerCase()).decode(b)}catch{return new TextDecoder('shift_jis').decode(b)}}
+    catch(e){if(e.name==='AbortError')throw Object.assign(Error('時間切れ'),{net:true});if(e.cause||/fetch failed|network/i.test(e.message))throw Object.assign(Error('つながりませんでした'),{net:true});throw e}finally{clearTimeout(to)}
+  }
+  async function may(url){
+    const u=new URL(url),day=dayOf(now());let R=st.robots;
+    if(R?.day!==day){let text='';try{text=await get('https://'+HOST+'/robots.txt')}catch(e){if(!e.http)throw e}if(/^\s*</.test(text))text='';R=st.robots={day,text:text.slice(0,20e3)}}
+    if(!allowed(R.text,u.pathname+u.search))throw Object.assign(Error('サイトの決まり（robots.txt）で、機械で読まないように書いてある所なので、行きません'),{ban:true});
+  }
+  const open=async l=>{const r=request(l);await may(r.url);return get(r.url,{body:r.body})};
+  const list=()=>Object.values(st.races),lastMin=()=>{const n=+settings().leadLast;return n>=2&&n<=10?n:CFG.last};
+  function loadCard(day){if(card?.day===day)return card;if(!kako.has('B',day))return null;try{return card=readB(kako.get('B',day),day)}catch{return null}}
+  const raceOf=x=>loadCard(x.date)?.places.find(p=>p.code===x.code)?.races.find(r=>r.no===x.no);
+  // 一覧（S＝結果、D＝出馬表）。ボタンの値が変わっていたら、トップページから拾い直す
+  // 同じ開催は1つに。開催日のページへのリンクが無く、レースのページへ直に行く形なら、その1つから入る
+  const uniq=L=>{const m=new Map();for(const l of L)if(!m.has(keyOf(l)))m.set(keyOf(l),l);return [...m.values()]},small=l=>({page:l.page,cname:l.cname,...(l.post?{post:true}:{})});
+  async function index(kind){
+    const meets=(h,to)=>{const L=meetsOf(h,to);return uniq(L.length?L:meetsOf(h,kind==='S'?'sde':'dde'))};
+    const k=kind==='S'?'sli':'dli',to=kind==='S'?'srl':'drl';let html=await open(st['go'+kind]||START[k]),L=meets(html,to);
+    if(!L.length&&(isError(html)||kind==='S')){await may('https://'+HOST+'/');const l=links(await get('https://'+HOST+'/')).find(x=>x.kind===k);if(l&&l.cname!==(st['go'+kind]||START[k]).cname){st['go'+kind]=l;html=await open(l);L=meets(html,to)}}
+    if(!L.length&&isError(html)){sample('ng-'+kind,{bad:'一覧が開けません',text:slim(html).slice(0,120e3)});throw Error('一覧が開けません')}
+    if(L.length)good(kind,html);else if(!/開催|出馬表|レース結果/.test(html)){sample('ng-'+kind,{bad:'一覧の形がちがいます',text:slim(html).slice(0,120e3)});throw Error('一覧の形がちがいます')}
+    return L;
+  }
+  async function seeS(){
+    const L=await index('S'),day=dayOf(now()),old=new Map((st.S?.list||[]).map(m=>[keyOf(m),m]));st.S={at:now(),list:L.filter(m=>m.day<=day).map(m=>{const o=old.get(keyOf(m));return {code:m.code,venue:m.venue,day:m.day,kai:m.kai,nichi:m.nichi,link:small(m),L:o?.L||null,at:null}})};st.sNext=later(20);
+  }
+  // 開催1つ分の、レースごとのリンク
+  async function seeMeet(m,kind){const html=await open(m.link),L=racesOf(html,kind,m);m.at=now();if(!L.length){if(m.day<dayOf(now())||kind==='dde'){sample('ng-M'+kind,{bad:'レースのリンクが見つかりません',text:slim(html).slice(0,120e3)});throw Error('レースのリンクが見つかりません')}m.L=m.L||{};return}m.L=Object.fromEntries(L.map(l=>[l.no,small(l)]))}
+  const partOf=m=>part[keyOf(m)]||(part[keyOf(m)]={}),tried=(m,no)=>st.ng[keyOf(m)+'|'+no]||0;
+  // その開催の、まだ読んでいないレース（読めなかったものは2回まで）。今日の開催は、出馬表にある全レースが終わるまで「まだ」
+  const lackOf=m=>{const P=partOf(m),n=m.day===dayOf(now())?(loadCard(m.day)?.places.find(p=>p.code===m.code)?.races||[]).map(r=>r.no):Object.keys(m.L||{}).map(Number);return n.filter(no=>!P[no]&&tried(m,no)<CFG.tries*(m.day===dayOf(now())?3:1))};
+  const wholeDay=day=>{const M=(st.S?.list||[]).filter(m=>m.day===day);return M.length>0&&(day!==dayOf(now())||M.length>=(loadCard(day)?.places.length||1))&&M.every(m=>m.L&&Object.keys(m.L).length&&!lackOf(m).length)};
+  async function seeRace(m,no){
+    const l=m.L[no],html=await open(l);let R;try{R=parseResult(html);if(R.day!==m.day||R.code!==m.code)throw Error('別のレースのページです')}catch(e){sample('ng-result',{bad:e.message,text:slim(html).slice(0,200e3)});throw e}
+    if(R.wait){const k=keyOf(m)+'|'+no;st.ng[k]=(st.ng[k]||0)+1;(m.w||(m.w={}))[no]=later(8);return}
+    good('result',html);R.no=no;partOf(m)[no]=R;savePart();const id=idOf(m.day,m.venue,no),x=st.races[id];if(x){x.done=true;await rec.kekka(id,resultOfK(R))}
+    if(wholeDay(m.day))finishDay(m.day);
+  }
+  // 1日分がそろったら、まとめて置く（名前は入れない）。
+  function finishDay(day){
+    const M=st.S.list.filter(m=>m.day===day);kako.put('K',day,packK(day,M.map(m=>({code:m.code,venue:m.venue,kai:m.kai,nichi:m.nichi,races:Object.values(partOf(m)).filter(r=>r.boats?.length||r.void).sort((a,b)=>a.no-b.no)}))));for(const m of M){m.k=Object.keys(m.L||{}).length;m.L=null;delete part[keyOf(m)]}savePart();
+  }
+  // 学び始めたあと：古い日から順に、手帳へ
+  async function toTecho(){for(const day of [...new Set((st.S?.list||[]).map(m=>m.day))].sort()){if(day<=(rec.lastDay()||''))continue;if(!kako.has('K',day)){if(wholeDay(day))finishDay(day);else break}await rec.seiseki(readK(kako.get('K',day),day))}}
+  async function seeD(){
+    const day=dayOf(now()),L=await index('D');st.nextDay=[...new Set(L.map(m=>m.day))].filter(d=>d>day).sort()[0]||null;
+    st.D={day,known:true,M:L.filter(m=>m.day===day).map(m=>({code:m.code,venue:m.venue,day,kai:m.kai,nichi:m.nichi,link:small(m),L:null,R:{},ng:{}}))};if(!st.D.M.length)log('中央競馬：今日の開催はありません');
+  }
+  async function seeCard(m,no){
+    const html=await open(m.L[no]);let C;try{C=parseCard(html);if(!C.closed&&(C.day!==m.day||C.code!==m.code))throw Error('別のレースのページです')}catch(e){m.ng[no]=(m.ng[no]||0)+1;sample('ng-card',{bad:e.message,text:slim(html).slice(0,250e3)});throw e}
+    if(!C.closed)good('card',html);C.no=no;m.R[no]=C;
+    if(st.D.M.every(cardsDone)){kako.put('B',m.day,packB(m.day,st.D.M.map(x=>({code:x.code,venue:x.venue,kai:x.kai,nichi:x.nichi,races:Object.values(x.R).filter(r=>!r.closed).sort((a,b)=>a.no-b.no)}))));for(const x of st.D.M)x.R={};st.D.ready=true;card=null}
+  }
+  const cardLack=m=>m.L?Object.keys(m.L).map(Number).filter(no=>!m.R[no]&&(m.ng[no]||0)<CFG.tries):[],cardsDone=m=>!!m.L&&!cardLack(m).length;
+  async function pickToday(day){
+    const C=loadCard(day);if(!C||st.picked===day)return;const L=await rec.cards(day,C),top=erabu(L,Math.min(CFG.cap,Math.ceil(L.length*CFG.share)));let n=0;
+    for(const x of top.sort((a,b)=>a.close.localeCompare(b.close))){if(Date.parse(x.close)-t()<CFG.min*min)continue;const out=await rec.yosou({day,venue:x.venue,race:x.race});if(out?.state!=='予想'&&out?.state!=='更新')continue;
+      st.races[x.id]={id:x.id,code:x.code,venue:x.venue,no:x.race.no,date:day,close:x.close,first:now()};n++}
+    st.picked=day;st.all={day,n:C.places.reduce((a,p)=>a+p.races.length,0),venues:C.places.map(p=>p.venue)};log('中央競馬：'+st.all.n+'レースから、荒れそうな'+n+'レースを予想しました');
+  }
+  async function finalize(x){
+    const race=raceOf(x),m=st.D?.day===x.date&&st.D.M.find(m=>m.code===x.code),l=m?.L?.[x.no];if(!race||!l){x.last=now();x.lastNg=true;return}
+    const html=await open(l);let C;try{C=parseCard(html);if(C.closed)throw Error('出馬表の掲載が終わっています')}catch(e){sample('ng-last',{bad:e.message,text:slim(html).slice(0,250e3)});throw e}
+    good('last',html);x.noEx=!C.riders.some(r=>r.bw>0);if(C.start)x.close=closeOf(x.date,C.start);if(t()>=Date.parse(x.close)){x.last=now();x.lastNg=true;return}
+    const out=await rec.yosou({day:x.date,venue:x.venue,race,info:C}),v=out?.race,T=v?.tickets||[];x.last=now();x.next=null;
+    if(T.length&&!v.result&&!x.told){notify('いま買えます：中央競馬 '+x.venue+x.no+'R','締切'+hmOf(x.close)+'・'+T.length+'点'+100*T.length+'円　'+T.map(p=>p.k).join('　'));x.told=true}
+  }
+  async function pdf(){
+    const m=(st.S?.list||[]).filter(m=>Date.parse(dayOf(now()))-Date.parse(m.day)>=14*864e5).sort((a,b)=>b.day.localeCompare(a.day))[st.pdf++];if(!m){st.pdf=9;return}
+    const url=pdfURL(m);await may(url);const b=await get(url,{bin:true});if(b.length>1.2e6||Buffer.from(b.subarray(0,5)).toString('latin1')!=='%PDF-')throw Error('PDFではありません');sample('ok-pdf',{url,b64:Buffer.from(b).toString('base64')});st.pdf=9;
+  }
+  function jobs(){
+    const day=dayOf(now()),h=hmOf(now()),ready=rec.ready(),out=[],D=st.D?.day===day?st.D:null,S=st.S?.list||[],busyDay=!!D?.M.length;
+    if(h>=CFG.from&&h<'17:30'&&!D&&due(st.dNext))out.push({kind:'D',rank:2,due:0});
+    if(ready&&D&&!D.ready&&!st.ban)for(const m of D.M){if(!m.L){if(due(m.next)&&(m.bad||0)<4)out.push({kind:'dmeet',rank:2,due:1,m})}else for(const no of cardLack(m))out.push({kind:'card',rank:2,due:2+no,m,no})}
+    for(const x of list()){if(x.done||x.last||x.date!==day)continue;const c=Date.parse(x.close);if(t()<c-min&&t()>=c-lastMin()*min&&due(x.next)&&!st.ban)out.push({kind:'last',rank:0,due:c,x})}
+    if(st.ban)return out;
+    // 結果：今日の終わったレースと、まだ手帳に無い日。買ったレースを先に
+    const C=loadCard(day),ended=m=>(C?.places.find(p=>p.code===m.code)?.races||[]).filter(r=>r.start&&t()>=Date.parse(closeOf(day,r.start))+(CFG.after+2)*min).map(r=>r.no),want=ready&&rec.lastDay()?S.filter(m=>m.day>rec.lastDay()):S;
+    const today=S.filter(m=>m.day===day),any=C?.places.some(p=>ended(p).length);
+    // 一覧を見る：学び始め・今日の結果が出始めた・前の開催日の結果がまだ
+    const older=ready&&kako.list('B').filter(d=>d<day&&d>(rec.lastDay()||'')&&!S.some(m=>m.day===d)).length;
+    if((!S.length&&(!ready||!rec.lastDay())||any&&today.length<C.places.length||older)&&due(st.sNext))out.push({kind:'S',rank:3,due:0});
+    // 学び始めは、今日のレースの分（150回）を残して進める
+    const room=used()<CFG.dailyMax-(busyDay&&h<'17:30'?150:0);
+    for(const m of want){const now_=m.day===day;if(kako.has('K',m.day))continue;if(!now_&&(!room||m.bad>=3))continue;
+      if(now_){const E=ended(m).filter(no=>lackOf(m).includes(no)&&due(m.w?.[no]));if(!E.length)continue;const have=E.filter(no=>m.L?.[no]);if(have.length<E.length&&(!m.at||t()-Date.parse(m.at)>=8*min))out.push({kind:'smeet',rank:3,due:1,m});for(const no of have)out.push({kind:'race',rank:st.races[idOf(day,m.venue,no)]?3:4,due:no,m,no})}
+      else if(!m.L){if(due(m.next))out.push({kind:'smeet',rank:5,due:-Date.parse(m.day),m})}else for(const no of lackOf(m))out.push({kind:'race',rank:5,due:-Date.parse(m.day)+no,m,no})}
+    if(ready&&rec.lastDay()&&st.pdf<2&&room&&S.length)out.push({kind:'pdf',rank:6,due:0});
+    return out.sort((a,b)=>a.rank-b.rank||a.due-b.due);
+  }
+  const NAME={S:'結果の一覧',D:'出馬表の一覧',dmeet:'出馬表のレースの一覧',smeet:'結果のレースの一覧',card:'出馬表',last:'締切前の出馬表',race:'結果',pdf:'過去の成績の見本'};
+  const label=j=>(j.x?j.x.venue+j.x.no+'R の':j.m?j.m.day.slice(5).replace('-','/')+' '+j.m.venue+(j.no?j.no+'R':'')+' の':'')+NAME[j.kind];
+  async function tick(){
+    if(!st.on||busy||!due(st.rest)||!due(st.netRest))return;busy=true;
+    try{
+      const day=dayOf(now());if(st.day!==day){st.day=day;st.ban=false;st.dNext=st.sNext=null;card=null;if(st.D?.day!==day)st.D=null;kako.clean(day,CFG.keep);const old=new Date(Date.parse(day)-3*864e5).toISOString().slice(0,10);for(const [id,x] of Object.entries(st.races))if(x.date<old)delete st.races[id];for(const k of Object.keys(st.ng))if(k<new Date(Date.parse(day)-60*864e5).toISOString().slice(0,10))delete st.ng[k];if(rec.ready())for(const k of Object.keys(part))if(k.slice(0,10)<=(rec.lastDay()||''))delete part[k]}
+      let n=0;for(const j of jobs()){if(n++>=CFG.perTick)break;const {x,m,no}=j;if(m&&no&&!m.L?.[no])continue;
+        try{
+          if(j.kind==='D')await seeD();else if(j.kind==='S')await seeS();else if(j.kind==='dmeet')await seeMeet(m,'dde');else if(j.kind==='smeet')await seeMeet(m,'sde');else if(j.kind==='card')await seeCard(m,no);else if(j.kind==='last')await finalize(x);else if(j.kind==='pdf')await pdf();else await seeRace(m,no);
+          clear(j.kind);clear('net');st.row=0;st.netN=0;st.netRest=null;if(['D','S','smeet','dmeet'].includes(j.kind))break}
+        catch(e){if(e.stop)throw e;
+          if(e.ban){st.ban=true;note(e.message,'ban');break}
+          if(e.net){st.netRest=later(Math.min(8,2**st.netN++));note('サイトにつながりません。'+hmOf(st.netRest)+'に、もう一度試します','net');if(x&&Date.parse(x.close)-t()<2.5*min){x.last=now();x.lastNg=true}break}
+          if(j.kind==='pdf'){log('中央競馬：'+e.message);continue}
+          if(j.kind==='D')st.dNext=later(30);else if(j.kind==='S')st.sNext=later(30);else if(m&&!no){m.bad=(m.bad||0)+1;m.next=later(20)}
+          else if(j.kind==='last'){x.fails=(x.fails||0)+1;if(x.fails>=2||Date.parse(x.close)-t()<2.5*min){x.last=now();x.lastNg=true}else x.next=later(1)}
+          else if(j.kind==='race'){const k=keyOf(m)+'|'+no;st.ng[k]=(st.ng[k]||0)+1;(m.w||(m.w={}))[no]=later(8)}
+          note(label(j)+'：'+e.message,j.kind);if(++st.row>=6){st.row=0;st.rest=later(180);note('続けて読み取れないので、3時間休みます（見本を残しました）','stop');break}}}
+      if(!st.rest||due(st.rest)){
+        // 学び始め：一覧にある過去の日が、そろったら計算する
+        if((!rec.ready()||!rec.lastDay())&&st.S){const past=[...new Set(st.S.list.filter(m=>m.day<day).map(m=>m.day))].sort(),open_=past.filter(d=>!kako.has('K',d)&&!st.S.list.filter(m=>m.day===d).every(m=>m.bad>=3||m.L&&!lackOf(m).length));
+          for(const d of past)if(!kako.has('K',d)&&!open_.includes(d))finishDay(d);
+          if(past.length&&!open_.length){const days=kako.list('K').filter(d=>d<day);if(days.length<CFG.studyDays||!await rec.study(days))throw Object.assign(Error('過去の成績が足りず、学び始められませんでした'),{refused:true})}}
+        else if(rec.ready())await toTecho();
+        if(rec.ready())await pickToday(day)}
+    }catch(e){if(e.refused){st.rest=later(180);note(e.message+'。3時間休みます','stop')}else note(e.message,'stop')}
+    finally{busy=false;persist()}
+  }
+  function status(){
+    const day=dayOf(now()),L=list().filter(x=>x.date===day),live=L.filter(x=>Date.parse(x.close)>t()),D=st.D?.day===day?st.D:null,next=live.filter(x=>!x.last).sort((a,b)=>a.close.localeCompare(b.close))[0],P=(st.S?.list||[]).filter(m=>m.day<day),of=P.reduce((a,m)=>a+(m.k||(m.L?Object.keys(m.L).length:12)),0),got=P.reduce((a,m)=>a+(kako.has('K',m.day)?m.k||12:Object.keys(part[keyOf(m)]||{}).length),0);
+    return {on:st.on,site:SITE,leadLast:lastMin(),unsure:live.filter(x=>x.lastNg).map(x=>x.id),sure:live.filter(x=>x.last&&!x.lastNg).map(x=>x.id),noEx:live.filter(x=>x.noEx).map(x=>x.id),known:!!D,places:st.all?.day===day?st.all.venues:D?D.M.map(m=>m.venue):null,all:st.all?.day===day?st.all.n:null,races:L.length,left:live.length,next:next?{at:new Date(Math.max(t(),Date.parse(next.close)-lastMin()*min)).toISOString(),race:next.venue+next.no+'R'}:null,nextDay:st.nextDay&&st.nextDay>day?st.nextDay:null,
+      study:rec.ready()&&rec.lastDay()?null:{got,of,days:new Set(P.map(m=>m.day)).size},count:used(),max:CFG.dailyMax,errors:st.errors.filter(e=>t()-Date.parse(e.at)<2*864e5),rest:st.rest&&Date.parse(st.rest)>t()?st.rest:null,ban:!!st.ban}}
+  const quiet=(sec=120)=>{if(!st.on)return true;if(busy)return false;return !list().some(x=>!x.done&&!x.last&&Date.parse(x.close)-min>t()&&Date.parse(x.close)-lastMin()*min-t()<sec*1e3)};
+  return {tick,status,quiet,samples,set(on){st.on=!!on;st.rest=null;persist();return status()},start(every=30e3){timer=setInterval(()=>tick().catch(e=>log('中央競馬：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),25e3).unref?.()},stop(){clearInterval(timer)},_st:()=>st,_jobs:jobs,idOf};
+}
