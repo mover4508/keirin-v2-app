@@ -131,7 +131,11 @@ const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
 // 6.18.0：1周を細かく区切り、合間に画面や自動取得の仕事を通す（前は1周の間、画面が止まっていた）。することが無ければ1分休む
 let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0,rest:false},autoLoop={every:LOOP_MS,last:0,rest:false,saved:0},funeLoop={every:LOOP_MS,last:0,rest:false,saved:0},keibaLoop={every:LOOP_MS,last:0,rest:false,saved:0},breath=()=>new Promise(r=>setImmediate(r));
 // 計算の割合（初めは5％）は、競輪とオートを合わせた分（6.46.0）。両方が動いているときは、半分ずつ使う
-const shareOf=x=>Math.max(.001,(x.state.loop.params?.share??.05)/(1+(auto?1:0)+(fune&&!fune.sys.blank?1:0)+(keiba&&!keiba.sys.blank?1:0)));
+//  6.57.0：夜中（0〜5時）は、レースも画面の操作もほとんど無いので、20％まで使って、まとめて調べる。電池で動いていると分かったときは、昼と同じ5％のまま。
+//  過去の全レースで予想の案を調べている競技（競艇・中央競馬）は、1つに時間がかかるので、3倍の番を回す
+const onBattery=()=>{try{return /discharging/i.test(fs.readFileSync('/sys/class/power_supply/battery/status','utf8'))}catch{return false}},night=()=>+jst().slice(11,13)<5&&!onBattery();
+const heavy=x=>x.zen&&x.state.loop.scan?.model?.step!=='済み'?3:1;
+const shareOf=x=>{const P=x.state.loop.params,all=[sys,auto?.sys,fune?.sys.blank?null:fune?.sys,keiba?.sys.blank?null:keiba?.sys].filter(Boolean);return Math.max(.001,(night()?P?.shareNight??.2:P?.share??.05)*heavy(x)/all.reduce((a,q)=>a+heavy(q),0))};
 async function loopTick(){
   const cur=sys;
   try{const e=await cur.explore(breath);if(sys!==cur)return;

@@ -170,7 +170,8 @@ export function beatOf(q,p,y){
 // 予想の案の確かめ用（6.18.0）：結果のあるレースを順にたどり、予想の外れ具合だけを計算する（区分・買い目・買う側の見込みは、予想の学習に使わないので省く）。
 //  途中で何度も手を止められる形（ジェネレーター）にし、計算の間も、画面や自動取得が待たされないようにする
 //  start：はじめの学びから始めた人では、案も同じ所から始めて比べる（6.52.0）。turn：途中で学び直していれば、案も同じ所で切り替える（6.56.0）
-export function* lossSteps(races,cfg,every=4,start=null,turn=null){
+//  quit（6.57.0）：ここまでの外れ具合を見て、はっきり悪い案なら途中でやめる
+export function* lossSteps(races,cfg,every=4,start=null,turn=null,quit=null){
   cfg=withDefaults(cfg);const S={cfg,mem:new Memory(),meta:new Meta(cfg.meta,useMask(cfg))};start?.(S);let {mem,meta}=S,done=!turn;const loss=[];let n=0;
   for(const r of sortRaces(races)){
     if(!settled(r))continue;if(!done&&r.date>turn.until){turn.go(S);({mem,meta}=S);done=true}
@@ -178,7 +179,7 @@ export function* lossSteps(races,cfg,every=4,start=null,turn=null){
     const y=ctx.keys.indexOf(r.result.k);if(y<0)continue;
     const t=meta.predict(logs,r,ctx.tagsBase);loss.push({id:r.id,model:-Math.log(t.q[y]),raw:-Math.log(Math.max(t.q[y],1e-12)),market:-Math.log(ctx.pm[y]),beat:beatOf(t.q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
     meta.update(t,logs,y,ctx.pm[y]);remember(mem,ctx,r.result.k,r.result.finish);
-    if(++n%every===0)yield n;
+    if(++n%every===0)yield n;if(quit&&n%200===0&&quit(loss))break;
   }
   return loss;
 }

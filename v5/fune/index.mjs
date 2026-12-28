@@ -8,14 +8,16 @@ import {writeAtomic} from '../store.mjs';
 import {createHokan} from '../auto/index.mjs';
 import {look} from '../core/brain.mjs';
 import {ownAre,decide} from '../core/policy.mjs';
-import {TANE} from '../core/tane.mjs';
+import {TANE,fits} from '../core/tane.mjs';
 import {sumOf} from '../tane.mjs';
 import {FuneSystem,funeState,idOf} from './hontai.mjs';
 import {createKako,createTechoFile,study,FUNE_X} from './manabi.mjs';
 import {createToru,CFG} from './toru.mjs';
 import {renshu,REN} from './renshu.mjs';
 import {canonical} from '../core/sha256.mjs';
-import {useKako} from '../core/loop.mjs';
+import {withDefaults} from '../core/engines.mjs';
+import {useKako,takeNext,dropNext} from '../core/loop.mjs';
+import {createZenbu} from './zenbu.mjs';
 import {SITE} from './yomi.mjs';
 export const DRIVE_NAME='keirin-v5_fune.json',PACK='keirin-fune-pack',FORMAT='keirin-fune';
 const HERE=path.dirname(fileURLToPath(import.meta.url)),Z=zlib.constants;
@@ -60,21 +62,35 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   const kakoDays=()=>kako.list('K').slice(-REN.days),ago=at=>Date.parse(now())-Date.parse(at);
   //  すぐ行うとき：予想の材料が増えた版になった（X.rev）・学んだ数値が見つからない
   const evNow=()=>sys.againEv||sys.taneEv,lost=()=>!!evNow()&&!TANE.has(evNow().id);
-  const renDue=()=>{if(sys.blank&&!evNow()||renNow||Date.parse(now())-renTry<REN.again*3600e3)return false;const L=kakoDays();if(L.length<(ren.warm??REN.warm)+3)return false;
-    return !R||R.x!==X.rev||lost()||ago(R.at)>=REN.every*864e5||(R.pol!==canonical(sys.pol)&&ago(R.at)>=864e5)||(R.few&&ago(R.at)>=864e5)};
+  //   次に使う作り方が決まった（loop.next）・学んだ数値が、今の作り方と合わない（6.57.0）
+  const next=()=>sys.state.loop.next||null,misfit=()=>{const T=evNow()&&TANE.get(evNow().id);return !!T&&!fits(T,sys.brain)},enough=()=>kakoDays().length>=(ren.warm??REN.warm)+3;
+  const renDue=()=>{if(sys.blank&&!evNow()||renNow||Date.parse(now())-renTry<(next()?.5:REN.again)*3600e3||!enough())return false;
+    return !R||!!next()||misfit()||R.x!==X.rev||lost()||ago(R.at)>=REN.every*864e5||(R.pol!==canonical(sys.pol)&&ago(R.at)>=864e5)||(R.few&&ago(R.at)>=864e5)};
   // 学び直し（6.56.0）：腕試しで学び終えた数値に入れ替える。数値のファイルを先に置き、そのあとで記録に印を残す
   function naosu(tane,book){
     tane.sum=sumOf(tane);if(!keepTane(tane)||!sys.again(tane.id))return;H.save(sys);const use=[sys.taneEv?.id,sys.againEv.id].map(i=>'tane-'+i+'.json');for(const f of taneFiles())if(f!=='tane.json'&&!use.includes(f))fs.rmSync(path.join(dir,f),{force:true});
     if(book&&(book.days.at(-1)||'')>=(techo?.days.at(-1)||'')){techo=book;TFile.save(techo)}
     log(name+'：学び直しました（'+tane.races+'レース、'+tane.until+'まで）');
   }
+  // 予想の作り方を、過去の全レースで比べる用意（6.57.0、zenbu.mjs）。使う日は、前の腕試しと同じ日まで
+  //  zenNo：数えられるレースがまだ少ない日。そのときは、これまでどおり、このスマホの記録で比べる
+  let zen=null,zenNow=false,zenNo=null;const putZen=()=>{sys.zen=zen;sys.zenWait=enough()&&!R?.few&&!(R&&zenNo===R.to)};
+  async function zenTick(){
+    putZen();if(zenNow||renNow||!R||R.few||R.x!==X.rev||!enough()||zen?.until===R.to||zenNo===R.to||!T.quiet(300))return zen;zenNow=true;let t0=Date.now();
+    try{const Z=await createZenbu({kako,days:kakoDays().filter(d=>d<=R.to),X,warm:ren.warm??REN.warm,breath:async()=>{const used=Date.now()-t0;await(ren.breath?ren.breath():new Promise(r=>setTimeout(r,Math.min(500,used))));t0=Date.now()}});zen=Z;zenNo=Z?null:R.to;putZen();if(Z)log(name+'：予想の作り方は、過去の'+Z.n+'レースで比べます')}
+    catch(e){log(name+'：過去のレースの用意：'+e.message)}finally{zenNow=false}return zen;
+  }
   async function renshuTick(){
-    if(!renDue()||!T.quiet(300))return null;renTry=Date.parse(now());renNow={done:0,of:0};const pol=sys.pol,was=canonical(pol);let t0=Date.now();
+    if(!renDue()||zenNow||!T.quiet(300))return null;renTry=Date.parse(now());renNow={done:0,of:0};const pol=sys.pol,was=canonical(pol),same=!!next()&&!!R&&!R.few&&R.x===X.rev&&ago(R.at)<REN.every*864e5&&!lost()&&!misfit(),nx=same?next():null,cfg=nx?withDefaults({...nx.value,comb:sys.cfg.comb}):sys.cfg;let t0=Date.now();
     const rest=async()=>{const used=Date.now()-t0;await(ren.breath?ren.breath():new Promise(r=>setTimeout(r,Math.min(500,used))));t0=Date.now()};
-    try{const D=kakoDays(),id=key+'-'+(D.at(-1)||'').replace(/-/g,'')+'-'+now().slice(0,16).replace(/\D/g,''),mae=R&&!R.few?{at:R.at,x:R.x||null,from:R.from,to:R.to,n:R.n,loss:R.loss,rate:R.now.rate,hit:R.now.hit,races:R.now.n}:R?.mae||null,{tane,techo:book,...x}=await renshu({id,kako,days:D,cfg:sys.cfg,pol,now,breath:rest,say:p=>{renNow=p},warm:ren.warm,min:ren.min,X});R={...x,pol:was,x:X.rev,mae};writeAtomic(RF,JSON.stringify(R));
+    try{const D=same?kakoDays().filter(d=>d<=R.to):kakoDays(),old=R,id=key+'-'+(D.at(-1)||'').replace(/-/g,'')+'-'+now().slice(0,16).replace(/\D/g,''),mae=R&&!R.few?{at:R.at,x:R.x||null,from:R.from,to:R.to,n:R.n,loss:R.loss,rate:R.now.rate,hit:R.now.hit,races:R.now.n}:R?.mae||null,{tane,techo:book,...x}=await renshu({id,kako,days:D,cfg,pol,now,breath:rest,say:p=>{renNow=p},warm:ren.warm,min:ren.min,X});
+      // 次に使う作り方（前の腕試しから7日たっていたら、先に今の作り方で腕試しをし直し、次の回で比べる）：同じレースで、本番と同じ通しの予想でも良くなったときだけ、学び直した数値と一緒に入れ替える
+      if(nx&&!nx.back&&(x.few||x.loss.own>=old.loss.own)){await run(()=>{const e=dropNext(sys,'通しで予想し直すと、外れ具合が'+old.loss.own+'→'+x.loss?.own+'で、良くならなかった');H.saveLoop(sys);if(e)log(name+'：'+e.text)});return R}
+      if(nx){let ok=false;await run(()=>{if(next()?.at!==nx.at)return;const e=takeNext(sys,D.at(-1));ok=true;if(tane)naosu(tane,book);H.save(sys);H.saveLoop(sys);if(e)log(name+'：'+e.text)});if(!ok)return null}
+      R={...x,pol:was,x:X.rev,mae};writeAtomic(RF,JSON.stringify(R));
       log(name+'：腕試し：'+(R.few?'過去のレースがまだ足りません':'過去'+R.days+'日・'+R.now.n+'レースで、100円あたり'+Math.round(R.now.rate)+'円'));
       if(R.good&&canonical(sys.pol)===was)await run(()=>{const g=R.plans.find(p=>p.id===R.good.id),e=useKako(sys,R.good.value,R.good.change,{n:R.now.n,base:R.now.rate/100,cand:g.rate/100,z:g.z});if(e){H.save(sys);H.saveLoop(sys);log(name+'：'+e.text)}});
-      if(tane)await run(()=>naosu(tane,book));
+      if(tane&&!nx)await run(()=>naosu(tane,book));
       return R}
     catch(e){log(name+'：腕試し：'+e.message);return null}finally{renNow=null}
   }
@@ -109,7 +125,7 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
     const json=unpack(j);if(json?.format!==FORMAT||!Array.isArray(json.予想?.events))throw Error(name+'の控えではありません');
     for(const T of [json.hajime,json.tane])if(T)keepTane(T);
     const like={format:sys.state.format,sport:key,events:json.予想.events,loop:json.予想.loop};sys=sys.blank?Kind.restore(like,{now}):Kind.merge(like,sys.state,{now}).sys;
-    if(!sys.integrity.ok)throw Error('控えの記録が書き換えられています（'+sys.integrity.message+'）');H.rewrite(sys);H.saveLoop(sys);return sys.state.events.length;
+    putZen();if(!sys.integrity.ok)throw Error('控えの記録が書き換えられています（'+sys.integrity.message+'）');H.rewrite(sys);H.saveLoop(sys);return sys.state.events.length;
   }
   function fetchView(){
     const F=T.status(),c=settings(),day=new Date(Date.parse(now())+9*3600e3).toISOString().slice(0,10),L=[...sys.races.values()].filter(r=>r.date===day),cfg={enabled:F.on,notify:c.notify!==false,kiroku:c.kiroku!==false,leadFirst:60,leadLast:F.leadLast,gapMs:CFG.gap,dailyMax:CFG.dailyMax};
@@ -119,10 +135,10 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   // 画面に渡す腕試し：案は、100円あたりの戻りが大きい順に6つまで（点数や組が今と同じになる案は省く）
   const renView=()=>{if(renNow&&!R)return {now:renNow};if(!R||R.few)return null;const seen=new Set([[R.now.pts,R.now.back].join()]);return {at:R.at,from:R.from,to:R.to,days:R.days,now:R.now,halves:R.halves,bands:R.bands,ana:Math.max(12,...R.bands.map(b=>b.from).filter(f=>f<=sys.pol.ownAna)),loss:R.loss,good:R.good?.change||null,mae:R.mae?{rate:R.mae.rate,loss:R.mae.loss,x:R.mae.x!==R.x}:null,again:!!sys.turn,until:sys.turn?.until||null,
     plans:[...R.plans].sort((a,b)=>b.rate-a.rate).filter(p=>{const k=[p.pts,p.back].join();return !seen.has(k)&&seen.add(k)}).slice(0,6).map(({change,n,hit,pts,rate,se,z})=>({change,n,hit,pts,rate,se,z})),tried:R.plans.length}};
-  const timers=[];
+  const timers=[];putZen();
   return {T,rec,backup,quiet:T.quiet,get sys(){return sys},get techo(){return techo},
-    renshu:renshuTick,zairyo,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),runs:techo?{people:techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/5,0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    renshu:renshuTick,zairyo,zenbu:zenTick,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),runs:techo?{people:techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/5,0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
     set:on=>T.set(on),tick:()=>T.tick(),import:restore,exportText:()=>whole({}),save:()=>H.save(sys),saveLoop:()=>H.saveLoop(sys),saveStash:()=>H.stash(sys),
-    start(){T.start();const b=setInterval(()=>backup().then(()=>zairyo()),10*60e3),r=setInterval(()=>renshuTick(),10*60e3);for(const x of [b,r]){x.unref?.();timers.push(x)}},stop(){T.stop();timers.forEach(clearInterval)}};
+    start(){T.start();const b=setInterval(()=>backup().then(()=>zairyo()),10*60e3),r=setInterval(()=>renshuTick().then(()=>zenTick()),10*60e3),z=setTimeout(()=>zenTick(),90e3);z.unref?.();timers.push(z);for(const x of [b,r]){x.unref?.();timers.push(x)}},stop(){T.stop();timers.forEach(clearInterval)}};
 }
 export {idOf};

@@ -36,6 +36,8 @@ export function plant(B,T,only=null){
     put('harai',()=>{B.harai=unfold(P.harai)});put('minna',()=>{B.minna=unfold(P.minna)});if(S.pol===T.signs.pol)put('hist',()=>{B.hist.are=unfold(P.histA)})}
   B.planted={id:T.id,got};return B;
 }
+// 学んだ数値が、今の作り方と合っているか（6.57.0）。合わなければ、学び直しがいる
+export const fits=(T,B)=>{const S=signs(B);return S.stat===T.signs.stat&&S.meta===T.signs.meta};
 // 買い方の試算（explore.mjs の policyOutcome）も、本番と同じ所から始める
 export const startHist=(T,pol)=>T&&polSign(pol)===T.signs.pol?unfold(back(T.parts.histA)):new Hist();
 // この記録で使ってよいか：最初の出来事に番号と指紋があり、作り手の記録と重なる古いレースが OLD 未満

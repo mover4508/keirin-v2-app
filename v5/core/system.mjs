@@ -19,7 +19,7 @@ import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults,OWN_ANA_MIN,ownCut
 import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,binomUpper} from './stats.mjs';
 import {policyOutcome,wealthMax} from './explore.mjs';
-import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,widen,KIND,LOOP_DEFAULTS} from './loop.mjs';
+import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,widen,KIND,LOOP_DEFAULTS,tryModel} from './loop.mjs';
 import {brief,RANK_NAME} from './moves.mjs';
 import {Yard,checkYard} from './yard.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
@@ -28,7 +28,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.56.0';
+export const VERSION='6.57.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -410,6 +410,9 @@ export class System{
     const at=(looks,n,by)=>{const look=[...looks].reverse().find(x=>n>=x)||0,seen=a.lookBy===by?a.look||0:0;return {look,next:looks.find(x=>x>n)||null,last:look===looks.at(-1),skip:peek||look<=seen}};
     const say=(better,worse,looks,last)=>worse<(a.first?P.first.back:P.postP)/looks.length?'悪い':better<P.postP/looks.length?'良い':last?'差は偶然の範囲':'確かめ中',out=(state,x)=>({state,done:state!=='確かめ中',...x});
     // 予想の変更：予想の外れ具合で比べる（全部のレースが材料になるので、件数は3倍で見る）
+    //  6.57.0：過去の全レースで比べられる競技では、使い始めたあとの日の全レースで、前の値と比べる
+    if(a.kind==='model'&&this.zen){const ids=a.until?this.zen.races.filter(r=>r.date>a.until).map(r=>r.id):[],looks=[300,1000,3000],n=ids.length,T=at(looks,n,'全レース'),x={n,next:T.next,by:'全レース',look:T.look,prev:a.prev};if(T.skip)return {...x,state:'確かめ中',done:false};
+      const s=yield* tryModel(this,a.prev,ids,false);return out(s.same?'違いなし':say(s.pWorse,s.p,looks,T.last),{...x,gain:s.gain})}
     if(a.kind==='model'){const looks=P.postLooks.map(x=>3*x),n=fresh.length,T=at(looks,n,'外れ具合'),x={n,next:T.next,by:'外れ具合',look:T.look,prev:a.prev};if(T.skip)return {...x,state:'確かめ中',done:false};
       const before=yield* lossSteps(this.frozenRaces(),a.prev,4,this.start,this.turn),s=measureModel(before,this.brain.loss,fresh,!!this.pol.noOdds);return out(s.same?'違いなし':say(s.p,s.pWorse,looks,T.last),x)}
     // 買う側の見込みの変更（6.21.0）：前の変数で選び直した組と、見込みの回収率で比べる
