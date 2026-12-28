@@ -102,14 +102,14 @@ function hero(m,v){
   const N=F.nextFirst;
   // オート：開催の無い日と、調べる前
   if(S.sport&&F.pausedUntil){say('自動取得は',hm(F.pausedUntil)+'まで休み','サイトから読み取れなかったため');return}
-  if(S.sport&&F.known&&!F.places?.length){say('今日の開催は','ありません','次の開催日に、自動で始めます');return}
-  if(F.study){const X=F.study,k=X.now;say('過去の成績を',k?'学んでいます':'集めています',k?num(k.races)+'レースまで学びました':X.got+'／'+X.of+'個');s.append(el('p','note center','はじめの1回だけです。終わるまで20分ほどかかります。このまま置いておいて大丈夫です。'));return}
+  if(S.sport&&F.known&&!F.places?.length){say('今日の開催は','ありません',F.nextDay?'次は'+md(F.nextDay)+'。自動で始めます':'次の開催日に、自動で始めます');return}
+  if(F.study){const X=F.study,k=X.now;say('過去の成績を',k?'学んでいます':'集めています',k?num(k.races)+'レースまで学びました':X.got+'／'+X.of+'個');s.append(el('p','note center','はじめの1回だけです。終わるまで'+(S.sport==='keiba'?'40':'20')+'分ほどかかります。このまま置いておいて大丈夫です。'));return}
   if(S.sport&&!F.known){say('今日の開催を','調べています',kyogi(S).yoasa);return}
   if(F.off?.all){const V=F.off.venues;say('今日のレースは','すべて中止',V.length?V.length+'場・'+F.off.n+'レースとも開催なし':'どの場も開催なし');s.append(el('p','note center','次に開催がある日は、自動で予想を始めます。'));return}
   if(N)say('次の予想は',hm(N.at),N.race+'から（残り'+N.left+'レース）');
   else if(F.today?.races)say('今日の予想は','終わりました','あすも自動で始まります');
   else say('今日のレースを','調べています','しばらくお待ちください');
-  s.append(el('p','note center',S.sport&&(N||S.sport==='fune')?kyogi(S).saki:KYOGI.keirin.saki));
+  s.append(el('p','note center',S.sport&&(N||S.sport==='fune'||S.sport==='keiba')?kyogi(S).saki:KYOGI.keirin.saki));
 }
 // 残り時間を1秒ごとに進める。締切になったら、次のレースに切り替える
 function tick(){
@@ -124,13 +124,13 @@ function today(m){
   const buy=list.filter(v=>v.tickets.length).length;
   s.append(stats([['荒れのレース',buy+'R'],['当たり',T.n?T.hit+'／'+T.n:'—'],['収支',T.n?signed(T.net):'—',T.n?(T.net>=0?'plus':'minus'):'']]));
   // 穴・大穴専用（6.23.0）：荒れそうにないレースは画面に出さず、調べた数だけを添える
-  {const L=list.filter(v=>!v.past),k=L.filter(v=>v.tickets.length).length;if(L.length&&S.fetch?.all)s.append(el('p','note','全国の'+S.fetch.all+'レースから、荒れそうな'+k+'レースを選びました。'));else if(L.length)s.append(el('p','note',L.length+'レースを調べて、荒れそうなのは'+(k?k+'レースでした。':'まだありません。')))}
+  {const L=list.filter(v=>!v.past),k=L.filter(v=>v.tickets.length).length;if(L.length&&S.fetch?.all)s.append(el('p','note',(S.sport==='keiba'?'今日の':'全国の')+S.fetch.all+'レースから、荒れそうな'+k+'レースを選びました。'));else if(L.length)s.append(el('p','note',L.length+'レースを調べて、荒れそうなのは'+(k?k+'レースでした。':'まだありません。')))}
 }
 // はじめての人（6.51.0）：記録が無く、自動取得もまだなら、することを1つだけ見せる。表を貼る欄は、下にたたむ
 const newcomer=()=>!!S.fetch&&!auto()&&!S.races.length&&!S.drafts.length;
 function hajime(m){
   const s=section(m,'はじめに'),ol=el('ol','steps');s.classList.add('hero');
-  for(const [t,x] of [['下のボタンを1回押す',kyogi(S).hajime+'、このスマホが自動で取ります。'],['そのまま待つ','「荒れ」そうなレースが見つかると、買い目の候補がここに出ます。はじめは「記録だけ」なので、お金は使いません。'],['記録がたまるのを見る',(S.tane?'作り手が'+S.tane.races+'レースで学んだ数値から始めます。':'')+'結果が出るたびに学びます。'+(S.tane?'':S.sport==='fune'?'初めに、公式の過去の成績45日分で学びます（1回だけ、20分ほど）。':'はじめの数百レースは、まだ当たりにくいです。')]])ol.append(add(el('li'),el('b',null,t),el('span',null,x)));
+  for(const [t,x] of [['下のボタンを1回押す',kyogi(S).hajime+'、このスマホが自動で取ります。'],['そのまま待つ','「荒れ」そうなレースが見つかると、買い目の候補がここに出ます。はじめは「記録だけ」なので、お金は使いません。'],['記録がたまるのを見る',(S.tane?'作り手が'+S.tane.races+'レースで学んだ数値から始めます。':'')+'結果が出るたびに学びます。'+(S.tane?'':S.sport==='fune'?'初めに、公式の過去の成績45日分で学びます（1回だけ、20分ほど）。':S.sport==='keiba'?'初めに、JRA公式に載っている直近1か月あまりの結果で学びます（1回だけ、40分ほど）。':'はじめの数百レースは、まだ当たりにくいです。')]])ol.append(add(el('li'),el('b',null,t),el('span',null,x)));
   s.append(ol,button('自動取得を入れる',b=>work(b,'入れています…',async()=>{const r=await api.fetchSet({enabled:true});take(r.summary);render();toast('自動取得を入れました')}),'main wide'),el('p','note','もうかることを約束するアプリではありません。'+kyogi(S).ken+'を買えるのは20歳からです。'));
 }
 function yoso(m){
@@ -179,7 +179,7 @@ function render(){
   st.className='status'+(ok?(on?' on':''):' ng');st.textContent=!ok?'記録に異常があります':auto()?'自動で動いています':'自動取得は切れています';
   $('#ver').textContent='Ver.'+S.version;
   for(const b of $('#tabs').children){const x=b.dataset.tab===tab;b.classList.toggle('on',x);x?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
-  const kd=$('#kind');if(kd){const on=k=>k==='keirin'||!!S[k]&&!!root[k];kd.hidden=!KINDS.some(k=>k!=='keirin'&&on(k));for(const b of kd.children){b.hidden=!on(b.dataset.kind);b.setAttribute('aria-pressed',String(b.dataset.kind===(S.sport||'keirin')))}}
+  $('#main').classList.toggle('uma',S.sport==='keiba');const kd=$('#kind');if(kd){const on=k=>k==='keirin'||!!S[k]&&!!root[k];kd.hidden=!KINDS.some(k=>k!=='keirin'&&on(k));for(const b of kd.children){b.hidden=!on(b.dataset.kind);b.setAttribute('aria-pressed',String(b.dataset.kind===(S.sport||'keirin')))}}
   {const h=$('#title');if(h)h.textContent=sportName(S)+'予想'}
   const m=el('div');dial=null;
   notices(m);({yoso,kekka,seiseki:m=>seiseki(m,ctx()),gakushu:m=>gakushu(m,ctx()),hozon:m=>settei(m,ctx())})[tab](m);

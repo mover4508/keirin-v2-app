@@ -43,6 +43,7 @@ export function keirinKinds(race){
 // 計画：原因が見つかった種類と関係の深い変数。学習のループは、ここに当たる案から先に試す
 const LINE=/^(line|k\.(lineSize13|notNige14|jiriki16|prior16|prior17)|stat\.lam2)/,SHARP=/^(meta\.(sharp|stack|eta)|stat\.lamT|k\.capTop3)/,LOW=/^(smooth|k\.(floor|top3Floor10)|meta\.floor|stat\.lams)/,FORM=/^(stat\.(lams|depth)|smooth|meta\.eta)/;
 const HANDE=/^((use|beta|sharpen)\.(4|5|15|20|24)(?!\d)|stat\.off\.2$)/,SHISO=/^((use|beta|sharpen)\.(6|7|13|19|21)(?!\d)|stat\.(off\.10$|scale)|time\.)/,KAKU=/^((use|beta|sharpen)\.(11|23|25)(?!\d)|stat\.off\.(5|18)$)/,KURUMA=/^((use|sharpen)\.26(?!\d)|stat\.off\.3$)/,CHIKA=/^((use|beta|sharpen)\.(18|27|32)(?!\d)|stat\.off\.(6|15)$)/;
+const BAN=/^((use|sharpen)\.(19|20|23)(?!\d)|stat\.off\.[012]$)/,KINSO=/^((use|beta|sharpen)\.(6|7|10|17|18|21|26)(?!\d)|stat\.off\.(8|9|10|11)$)/,ASHI=/^((use|beta|sharpen)\.(4|5|12|15|24)(?!\d)|stat\.off\.(13|14)$)/,KISHU=/^((use|beta|sharpen)\.(9|14|26|28)(?!\d)|stat\.off\.(21|22|23)$)/,KANKAKU=/^((use|sharpen)\.27(?!\d)|stat\.off\.20$)/;
 const WAKU=/^((use|beta|sharpen)\.(5|15|19|20|23|24)(?!\d)|stat\.(g2|g3|off\.(19|22)$))/,JITSU=/^((use|beta|sharpen)\.(7|8|11|17|21|22)(?!\d)|stat\.off\.(5|6|7|8)$)/,TENJI=/^((use|beta|sharpen)\.(6|13|25|26)(?!\d)|stat\.off\.16$)/,MOTOR=/^((use|beta|sharpen)\.(9|14|28)(?!\d)|stat\.off\.(9|10)$)/;
 // 計画と実績の差（system.mjs の aims）に近い、買い方の変数
 const DORE=/^(ownAdd|ownAna|ownEdge|ownPay|ptsCap)/,DONO=/^(typeQ|typeWin|minN)/;
@@ -50,7 +51,9 @@ export const RELATED={当たりが計画より少ない:DORE,穴の組が見込�
   // オート（6.45.0）：番号は auto/enjin.mjs のエンジンと、統計の模型の項目
   ハンデ0m:HANDE,いちばん重いハンデ:HANDE,試走がいちばん速い:SHISO,試走が遅い半分:SHISO,S級:KAKU,B級:KAKU,'内の車番（1〜3）':KURUMA,'外の車番（7・8）':KURUMA,近ごろ良い:CHIKA,近ごろ悪い:CHIKA,
   // 競艇（6.53.0）
-  '1枠':WAKU,'2枠・3枠':WAKU,'外枠（4〜6）':WAKU,A1級の人:JITSU,B級の人:JITSU,展示タイムがいちばん速い:TENJI,展示タイムが遅い半分:TENJI,モーターが良い:MOTOR,モーターが悪い:MOTOR,スタートがいちばん早い:/^((use|beta|sharpen)\.(4|12|29)(?!\d)|stat\.off\.(11|23)$)/};
+  '1枠':WAKU,'2枠・3枠':WAKU,'外枠（4〜6）':WAKU,A1級の人:JITSU,B級の人:JITSU,展示タイムがいちばん速い:TENJI,展示タイムが遅い半分:TENJI,モーターが良い:MOTOR,モーターが悪い:MOTOR,スタートがいちばん早い:/^((use|beta|sharpen)\.(4|12|29)(?!\d)|stat\.off\.(11|23)$)/,
+  // 中央競馬（6.55.0）：番号は keiba/enjin.mjs のエンジンと、統計の模型の項目
+  内の馬番の馬:BAN,外の馬番の馬:BAN,前走3着までの馬:KINSO,前走10着より下の馬:KINSO,近走が良い馬:KINSO,近走が悪い馬:KINSO,前へ行く馬:ASHI,うしろから行く馬:ASHI,騎手が強い馬:KISHU,休み明けの馬:KANKAKU,馬体重が大きく変わった馬:/^stat\.off\.(6|7)$/,走った数が少ない馬:/^(smooth|stat\.(lams|off\.25$)|k\.floor)/};
 // 案を、原因に近い順に並べ替える（同じ順位の中は、もとの順のまま）
 export function byCause(moves,causes){if(!causes.length)return moves;const at=id=>{const i=causes.findIndex(c=>RELATED[c.name]?.test(id));return i<0?causes.length:i};return moves.map((m,i)=>[at(m.id),i,m]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2])}
 export const nearBy=(moves,causes)=>causes.length?moves.filter(m=>causes.some(c=>RELATED[c.name]?.test(m.id))):[];
@@ -70,6 +73,14 @@ export function funeKinds(race){
   const R=race.riders,E=R.filter(x=>x.ex>0).map(x=>x.ex).sort((a,b)=>a-b),mid=E[Math.floor(E.length/2)],S=Math.min(...R.map(x=>x.d?.st??9)),pick=f=>R.filter(f).map(x=>x.n);
   return {'1枠':pick(x=>x.n===1),'2枠・3枠':pick(x=>x.n===2||x.n===3),'外枠（4〜6）':pick(x=>x.n>=4),A1級の人:pick(x=>x.cls==='A1'),B級の人:pick(x=>/^B/.test(x.cls||'')),展示タイムがいちばん速い:pick(x=>x.ex>0&&x.ex===E[0]),展示タイムが遅い半分:pick(x=>x.ex>0&&x.ex>mid),
     モーターが良い:pick(x=>x.m2>=42),モーターが悪い:pick(x=>x.m2>0&&x.m2<28),スタートがいちばん早い:pick(x=>S<9&&x.d?.st===S),近ごろ良い:pick(x=>x.d?.form!=null&&x.d.form<=2.6),近ごろ悪い:pick(x=>x.d?.form!=null&&x.d.form>=4.4)};
+}
+
+// ── 中央競馬の馬の種類（6.55.0）
+export const KEIBA=['内の馬番の馬','外の馬番の馬','前走3着までの馬','前走10着より下の馬','近走が良い馬','近走が悪い馬','前へ行く馬','うしろから行く馬','騎手が強い馬','休み明けの馬','馬体重が大きく変わった馬','走った数が少ない馬'];
+export function keibaKinds(race){
+  const R=race.riders,hi=Math.max(...R.map(x=>x.n)),J=R.map(x=>x.d?.jk).filter(x=>x!=null).sort((a,b)=>b-a)[2],pick=f=>R.filter(f).map(x=>x.n);
+  return {内の馬番の馬:pick(x=>x.n<=hi/4),外の馬番の馬:pick(x=>x.n>hi*3/4),前走3着までの馬:pick(x=>x.last?.[0]>0&&x.last[0]<=3),前走10着より下の馬:pick(x=>x.last?.[0]>=10),近走が良い馬:pick(x=>x.d?.ar>=.5),近走が悪い馬:pick(x=>x.d?.ar!=null&&x.d.ar<=-.4),前へ行く馬:pick(x=>x.d?.fr>=.5),うしろから行く馬:pick(x=>x.d?.fr!=null&&x.d.fr<=-.4),
+    騎手が強い馬:pick(x=>J!=null&&x.d?.jk>=J),休み明けの馬:pick(x=>x.d?.iv>=90),馬体重が大きく変わった馬:pick(x=>x.bd!=null&&Math.abs(x.bd)>=12),走った数が少ない馬:pick(x=>!(x.d?.n>=2))};
 }
 
 // どこまで伸ばせるか（6.38.0）：締切のオッズを先に全部知っていて、いちばん良い穴の組と、いちばん良いレースを選べたときの見込み（100円あたり）。

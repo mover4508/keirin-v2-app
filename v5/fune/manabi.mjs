@@ -12,7 +12,7 @@ import {writeAtomic} from '../store.mjs';
 import {sumOf} from '../tane.mjs';
 import {parseB,parseK,resultK} from './yomi.mjs';
 import {Techo} from './techo.mjs';
-import {studyRace} from './hontai.mjs';
+import {studyRace,toRace} from './hontai.mjs';
 const br=(x,q=5)=>zlib.brotliCompressSync(Buffer.from(x),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:q}}),un=b=>zlib.brotliDecompressSync(b,{maxOutputLength:200e6}).toString('utf8');
 // 取ってきたファイルの置き場所（中身は文字にして縮めたもの）。130日より古いものは消す（6.54.0。毎朝の1日分が、腕試しの材料としてたまっていく。1日およそ60KB）
 export function createKako(dir){
@@ -21,23 +21,26 @@ export function createKako(dir){
     list(k){return fs.readdirSync(D).filter(x=>x[0]===k&&/^\w\d{4}-\d\d-\d\d\.br$/.test(x)).map(x=>x.slice(1,11)).sort()},clean(day,keep=130){const lim=new Date(Date.parse(day)-keep*864e5).toISOString().slice(0,10);for(const x of fs.readdirSync(D))if(x.slice(1,11)<lim)try{fs.unlinkSync(path.join(D,x))}catch{}}};
 }
 // 手帳の置き場所。壊れていたら、無いものとして作り直す
-export function createTechoFile(dir){
+export function createTechoFile(dir,Kind=Techo){
   const F=path.join(dir,'techo.br');
-  return {load(){try{return Techo.from(JSON.parse(un(fs.readFileSync(F))))}catch{return null}},save(t){writeAtomic(F,br(JSON.stringify(t)))}};
+  return {load(){try{return Kind.from(JSON.parse(un(fs.readFileSync(F))))}catch{return null}},save(t){writeAtomic(F,br(JSON.stringify(t)))}};
 }
+// 競技ごとの読み方（6.55.0。競馬は keiba/index.mjs が渡す）。read：その日の成績 K と、番組 C（無ければ null）
+const hit=f=>{try{return f()}catch{return null}};
+export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null}:null}};
 // days：古い順。cfg・pol：今の版の初めの値。only：手帳だけを作り直すとき
-export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setImmediate(r)),say=()=>{},only=false}){
-  const T=new Techo(),B=newBrain({cfg,pol});let n=0,done=0,used=0,last=null;
+export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setImmediate(r)),say=()=>{},only=false,X=FUNE_X}){
+  const {Techo,studyRace,resultK}=X,T=new Techo(),B=newBrain({cfg,pol});let n=0,done=0,used=0,last=null;
   for(const day of days){
-    let K;try{K=parseK(kako.get('K',day),day)}catch{done++;continue}
-    if(!only&&kako.has('B',day)){let C=null;try{C=parseB(kako.get('B',day),day)}catch{}
-      for(const p of C?.places||[])for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length)continue;
+    const G=X.read(kako,day),K=G?.K;if(!K){done++;continue}
+    if(!only&&G.C){const C=G.C;
+      for(const p of C.places)for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length)continue;
         const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
       used++}
     T.add(K);last=day;done++;say({done,of:days.length,races:n});await breath();
   }
   if(only)return {techo:T,races:n,days:T.days.length};
-  if(n<200)return {techo:T,races:n,days:used,tane:null};
-  B.tai=new Taisen();const tane=JSON.parse(JSON.stringify(makeTane(B,{id,sport:'fune',races:n,until:last})));tane.sum=sumOf(tane);
+  if(n<(X.least||200))return {techo:T,races:n,days:used,tane:null};
+  B.tai=new Taisen();const tane=JSON.parse(JSON.stringify(makeTane(B,{id,sport:X.key,races:n,until:last})));tane.sum=sumOf(tane);
   return {techo:T,races:n,days:used,tane};
 }
