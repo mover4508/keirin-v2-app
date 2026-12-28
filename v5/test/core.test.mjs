@@ -878,12 +878,12 @@ test('自動取得の後は、貼り直しを勧めない（6.12.2）',()=>{
 });
 // 6.13.0：回収率を最重視。収支で比べるときは的中率を条件にせず、回収率と収支の両方が上回ること。点数が少ないだけで勝たないよう、収支の差の大きさでも確かめる
 // 6.14.0：区分の境目を決める履歴の長さ（直近のR数。0＝全部）も変数。学習のループが動かす
-test('区分の境目を決める履歴の長さ（6.14.0）：直近だけで境目を決められ、既定は全部。学習のループの案にもなる',()=>{
+test('区分の境目を決める履歴の長さ（6.14.0）：直近だけで境目を決められ、既定は直近100レース（6.50.0）。学習のループの案にもなる',()=>{
   const hist=[...Array.from({length:60},(_,i)=>({field:7,h:i})),...Array.from({length:30},(_,i)=>({field:7,h:100+i}))];
   const all=classify(105,hist,7,null,[1/3,2/3],9),rec=classify(105,hist,7,null,[1/3,2/3],9,30);
   assert.equal(all.type,'荒れ');assert.equal(rec.type,'堅め','直近30Rだけなら、105は低い方');assert.match(rec.basis,/直近30R/);
-  assert.equal(policyDefaults.typeWin,0);
-  assert.ok(policyMoves(policyDefaults).filter(m=>/^typeWin/.test(m.id)).every(m=>m.value.typeWin>=30));
+  assert.equal(policyDefaults.typeWin,100);assert.ok(policyMoves(policyDefaults).some(m=>m.value.typeWin===0),'全部に戻す案も試す');
+  assert.ok(policyMoves(policyDefaults).filter(m=>/^typeWin/.test(m.id)).every(m=>m.value.typeWin===0||m.value.typeWin>=30));
 });
 
 // ── 6.17.0 変えたことの確かめ：買ったレースだけを数え、偶然と区別できるときだけ良い・悪いと言う

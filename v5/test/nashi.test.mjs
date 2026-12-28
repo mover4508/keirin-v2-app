@@ -23,7 +23,7 @@ System.guard=true;
 const T0='2026-12-23T00:00:00Z',made=(n,o={})=>{const s=new System(emptyState(T0),{now:()=>T0});s.append('import',{from:'試験',races:world(n,o)});s.rebuild();return s};
 
 test('決め方：予想で約12回に1回より来にくい組から、来やすい順に1〜3点。オッズ・人気・票数は、何を渡しても答えに関わらない',()=>{
-  const keys=['1-2-3','1-2-4','1-2-5','1-3-4','2-3-4','3-4-5'],q=[.5,.2,.08,.06,.05,.004],pol=withPolicyDefaults({}),pick=(odds,ch={})=>decide({keys,odds,pm:odds.map(o=>1/o),votes:9},q,'荒れ',{...pol,...ch}).tickets.map(t=>t.k);
+  const keys=['1-2-3','1-2-4','1-2-5','1-3-4','2-3-4','3-4-5'],q=[.5,.2,.08,.06,.05,.004],pol=withPolicyDefaults({ownAdd:.055}),pick=(odds,ch={})=>decide({keys,odds,pm:odds.map(o=>1/o),votes:9},q,'荒れ',{...pol,...ch}).tickets.map(t=>t.k);
   assert.equal(pol.noOdds,true);const a=pick([2,4,9,14,16,200]);assert.deepEqual(a,['1-2-5','1-3-4'],'3つ目は来る見込み5.5％に届かない');assert.deepEqual(pick([200,16,14,9,4,2]),a);
   assert.deepEqual(pick([2,4,9,14,16,200],{ownAdd:.04}),['1-2-5','1-3-4','2-3-4']);assert.deepEqual(pick([2,4,9,14,16,200],{ptsCap:1}),['1-2-5']);
   assert.ok(Math.abs(ownAre(q,pol)-.194)<1e-9,'荒れる見込み＝穴の組のどれかが来る見込み');assert.equal(Math.round(ownCuts(pol).ana),900,'払戻の目安で約9倍');
@@ -33,8 +33,10 @@ test('決め方：予想で約12回に1回より来にくい組から、来や�
 test('通し：荒れそうな3分の1ほどを、どれも穴だけで買う。本番と試算は同じ答え。オッズを逆さまにしても、選ぶ答えは変わらない',()=>{
   const s=made(160,{seed:3}),o=s.outcome(s.pol);let n=0;for(const [id,x] of o){const d=s.brain.derived.get(id);assert.equal(x.tk,d.decision.tickets.map(t=>t.k).join(' '),id);if(x.stake){n++;for(const t of d.decision.tickets)assert.ok(t.q<=1/s.pol.ownAna)}}
   assert.ok(n/160>.2&&n/160<.5,'買った割合 '+n/160);
-  const turned=world(160,{seed:3}).map(r=>({...r,odds:r.odds.map((x,i)=>({...x,odds:r.odds[r.odds.length-1-i].odds})),tan:null})),B=replay(turned,{});for(const [id,d] of s.brain.derived)assert.deepEqual(B.derived.get(id).decision.tickets.map(t=>t.k),d.decision.tickets.map(t=>t.k),id);
-  const none=world(160,{seed:3}).map(r=>({...r,odds:[],tan:null})),N=replay(none,{});for(const [id,d] of s.brain.derived)assert.deepEqual(N.derived.get(id).decision.tickets.map(t=>t.k),d.decision.tickets.map(t=>t.k),'レースの前のオッズが無くても同じ');
+  const turned=world(160,{seed:3}).map(r=>({...r,odds:r.odds.map((x,i)=>({...x,odds:r.odds[r.odds.length-1-i].odds})),tan:null})),off={ownEdge:0},A=replay(world(160,{seed:3}),{pol:off}),B=replay(turned,{pol:off});for(const [id,d] of A.derived)assert.deepEqual(B.derived.get(id).decision.tickets.map(t=>t.k),d.decision.tickets.map(t=>t.k),id);
+  // 終わったレースのオッズで練習するのは、組を外す所だけ（6.50.0）。予想（来る見込み）は、過去のオッズを逆さまにしても変わらない
+  {const T=replay(turned,{});for(const [id,d] of s.brain.derived)assert.deepEqual([...T.derived.get(id).lite.q],[...d.lite.q],id)}
+  const none=world(160,{seed:3}).map(r=>({...r,odds:[],tan:null})),N=replay(none,{pol:off});for(const [id,d] of A.derived)assert.deepEqual(N.derived.get(id).decision.tickets.map(t=>t.k),d.decision.tickets.map(t=>t.k),'レースの前のオッズが無くても同じ');
   const L=s.kimari(true);assert.equal(L.reduce((a,r)=>a+r.bad.length,0),0,JSON.stringify(L.filter(r=>r.bad.length)));assert.equal(s.marketFree().ok,true);
 });
 test('点検：買う組の選び方にオッズが混じれば、すぐ見つける',()=>{
@@ -105,11 +107,32 @@ test('払戻の見込み：結果の払戻だけから学ぶ。みんなも買�
   const n=H.n;H.yen(last,q);H.learn(last,3,50);H.learn({},3,900);assert.equal(H.n,n,'読めない払戻では学ばない');
 });
 test('買う組：安くなりそうな組を外し、次に来やすい穴に替える。全部が外れるときは外さない（見送らない）。学習のループが、外さない形も試す',()=>{
-  const keys=['1-2-3','1-2-4','1-2-5','1-3-4','2-3-4','3-4-5'],q=[.5,.2,.08,.07,.06,.004],pol=withPolicyDefaults({}),d=(yen,ch={})=>decide({keys,odds:q.map(p=>.75/p),yen},q,'荒れ',{...pol,...ch});
-  assert.equal(pol.ownPay,700);const a=d([200,500,600,1500,900,9000]);assert.deepEqual([a.tickets.map(t=>t.k),a.cut],[['1-3-4','2-3-4'],1]);assert.equal(a.tickets[0].yen,1500);assert.deepEqual(d([200,500,600,1500,900,9000],{ownPay:0}).tickets.map(t=>t.k),['1-2-5','1-3-4','2-3-4']);
+  const keys=['1-2-3','1-2-4','1-2-5','1-3-4','2-3-4','3-4-5'],q=[.5,.2,.08,.07,.06,.004],pol=withPolicyDefaults({ownPay:700}),d=(yen,ch={})=>decide({keys,odds:q.map(p=>.75/p),yen},q,'荒れ',{...pol,...ch});
+  assert.equal(policyDefaults.ownPay,0,'6.50.0から、初めは外さない');const a=d([200,500,600,1500,900,9000]);assert.deepEqual([a.tickets.map(t=>t.k),a.cut],[['1-3-4','2-3-4'],1]);assert.equal(a.tickets[0].yen,1500);assert.deepEqual(d([200,500,600,1500,900,9000],{ownPay:0}).tickets.map(t=>t.k),['1-2-5','1-3-4','2-3-4']);
   const none=d([200,300,300,300,300,300]);assert.equal(none.cut,0);assert.equal(none.tickets.length,3);
   const M=policyMoves(pol).filter(m=>m.id.startsWith('ownPay'));assert.deepEqual(M.map(m=>m.value.ownPay).sort((a,b)=>a-b),[0,560,875]);assert.deepEqual(policyMoves({...pol,ownPay:0}).filter(m=>m.id.startsWith('ownPay')).map(m=>m.value.ownPay),[700]);
   // 通し：本番と試算が同じ答え。変えたことの点検に載る（競輪もオートも）
-  const s=made(220,{seed:33}),o=s.outcome(s.pol),D=s.brain.derived;let cut=0;for(const [id,x] of o){const c=D.get(id).decision;assert.equal(x.tk,c.tickets.map(t=>t.k).join(' '));cut+=c.cut||0;for(const t of c.tickets)assert.ok(t.yen>=700||!c.cut,'外した後に残るのは、700円以上')}
-  assert.ok(cut>0,'外した組がある');assert.ok(s.brain.harai.n>=200);const again=new System({...s.state,loop:undefined},{now:()=>T0});assert.ok(again.state.loop.post.some(p=>p.byVersion==='6.47.0'&&p.prev.ownPay===0&&!p.done));assert.match(again.postChecks()[0].short,/安くなりそうな組/);
+  const s=made(220,{seed:33}),o=s.outcome(s.pol),D=s.brain.derived;let cut=0;for(const [id,x] of o){const c=D.get(id).decision;assert.equal(x.tk,c.tickets.map(t=>t.k).join(' '));cut+=c.cut||0;}
+  assert.ok(cut>0,'外した組がある');assert.ok(s.brain.harai.n>=200);const again=new System({...s.state,loop:undefined},{now:()=>T0});for(const [id,k,v] of [['6.50.0','ownEdge',0],['6.50.0-物差し','typeWin',0],['6.50.0-点数','ownAdd',.055],['6.50.0-安い組','ownPay',700]])assert.ok(again.state.loop.post.some(p=>p.byVersion===id&&p.prev[k]===v&&!p.done),id);assert.ok(!again.state.loop.post.some(p=>p.byVersion==='6.47.0'),'同じ変数の古い変更は、重ねて点検しない');
+});
+
+test('みんなの選び方の先読み（6.50.0）：出走表だけから言い当て、選びすぎの組を外す。買うレースのオッズは見ない。写し・書き出しでも同じ。学ぶ前は何もしない',async()=>{
+  const {Minna}=await import('../core/minna.mjs'),{decide,policyDefaults}=await import('../core/policy.mjs'),combos=[];for(let a=1;a<=7;a++)for(let b=a+1;b<=7;b++)for(let c=b+1;c<=7;c++)combos.push([a,b,c]);
+  const r=rng(8),norm=v=>{const z=v.reduce((a,b)=>a+b,0);return v.map(x=>x/z)},race=()=>({combos,weather:null,race:{venue:'熊本',riders:Array.from({length:7},(_,i)=>({n:i+1,score:80+20*r(),mark:0,win:50*r(),line:i+1,lineSize:1,linePos:1})).map((x,i,R)=>(x.mark=[...R].sort((p,q)=>q.score-p.score).indexOf(x)<1?5:Math.floor(4*r()),x))}});
+  const crowd=c=>norm(combos.map(x=>Math.exp(x.reduce((a,n)=>a+.9*(c.race.riders[n-1].mark===5?1:0)+.05*(c.race.riders[n-1].score-90),0)))),own=c=>norm(combos.map(x=>Math.exp(x.reduce((a,n)=>a+.05*(c.race.riders[n-1].score-90),0))));
+  const M=new Minna();for(let i=0;i<120;i++){const c=race(),v=M.look(c,own(c));if(i<40)assert.equal(v,null,'練習が足りないうちは、何もしない');M.learn(c,crowd(c))}
+  let e=0;for(let i=0;i<20;i++){const c=race(),v=M.look(c,own(c)),w=crowd(c);assert.ok(Math.abs(v.reduce((a,b)=>a+b,0)-1)<1e-9);e+=v.reduce((a,x,k)=>a+Math.abs(x-w[k]),0)/20}assert.ok(e<.1,'先読みのずれ '+e);
+  const c=race(),q=own(c),C=M.copy(),v0=[...M.look(c,q)];C.look(c,q);C.learn(c,crowd(c));assert.deepEqual([...M.look(c,q)],v0,'写しで学んでも、元は変わらない');const n=M.n;M.learn(c,null);M.learn(c,[1]);M.learn({},q);assert.equal(M.n,n);assert.equal(M.look({race:{sport:'auto',riders:[]}},[]),null,'オートでは何もしない');
+  // 外し方：決めた倍率に届かない組を外す。どれも届かなければ、60回に1回までの組の中で、うまみのいちばん大きい1組
+  const pol={...policyDefaults,noOdds:true},ks=['a','b','c','d','e'],Q=[.5,.08,.075,.07,.004],d=edge=>decide({keys:ks,odds:Q.map(x=>.75/x),edge},Q,'荒れ',{...pol,ownPay:0,ownEdge:1.2}).tickets.map(t=>t.k);
+  assert.deepEqual(d(undefined),['b','c','d']);assert.deepEqual(d([1,1,1.3,1.25,9]),['c','d'],'来にくすぎる組は、うまみが大きくても買わない');assert.deepEqual(d([1,1,.8,1.1,9]),['d']);assert.deepEqual(d([1,1.3,1.3,1.3,1.3]),['b','c','d']);
+  // 本体：買うレースのオッズを逆さまにしても、買い目は同じ。終わったレースのオッズでは練習している。戻しても同じ
+  const s=made(160,{seed:41});assert.ok(s.brain.minna.n>=120);assert.ok(s.marketFree().ok);const again=new System(structuredClone(s.state),{now:()=>T0});assert.deepEqual([...again.brain.minna.g],[...s.brain.minna.g]);
+  const o=s.outcome(s.pol),off=s.outcome({...s.pol,ownEdge:0});let diff=0;for(const [id,x] of o){assert.ok(!x.stake||x.tk,'見送らない');if(x.tk!==off.get(id).tk)diff++}assert.ok(diff>0,'外した組がある');
+});
+
+test('6.50.0より前に学習が決めた買い方：物差しと2点目の条件は、前の初めの値のままなら新しい値にそろえる。学習が変えた値は残す。荒れは、直近のレースと比べて3分の1ほど',()=>{
+  const s=made(60,{seed:12}),old={...s.pol,ownAna:10,ownAdd:.055,typeWin:0};delete old.ownEdge;s.append('adopt',{kind:'policy',value:old,change:'試験',evidence:{}});s.rebuild();assert.deepEqual([s.pol.ownAna,s.pol.ownAdd,s.pol.typeWin,s.pol.ownEdge],[10,.045,100,.8]);
+  s.append('adopt',{kind:'policy',value:{...old,ownAdd:.07,typeWin:200},change:'試験',evidence:{}});s.rebuild();assert.deepEqual([s.pol.ownAdd,s.pol.typeWin],[.07,200],'学習が自分で変えた値は残す');
+  s.append('adopt',{kind:'policy',value:{...s.pol,typeWin:0,ownAdd:.055,ownEdge:0},change:'試験',evidence:{}});s.rebuild();assert.deepEqual([s.pol.ownAdd,s.pol.typeWin,s.pol.ownEdge],[.055,0,0],'6.50.0より後に学習が決めた値は、そのまま');
 });

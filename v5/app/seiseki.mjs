@@ -30,7 +30,7 @@ export function seiseki(m,{S,render}){
   const X=S.shobu;if(X?.sets.length){const now=X.sets.at(-1),was=X.sets.length>1?X.sets[0]:null,rate=x=>100*x.win/x.n,up=rate(now)>50;
     panel(section(m,'オッズとの勝負',{aside:'目標は勝ち越し'})).append(add(el('div','pad16'),zu('直近'+now.n+'レースは、'+now.win+'勝'+(now.n-now.win)+'敗'+(up?'。オッズに勝ち越し':rate(now)===50?'。互角':'。まだ負け越し'),
       columns(X.sets.map((x,i)=>({label:short(x.to),strong:i===X.sets.length-1,value:rate(x),detail:md(x.from)+'〜'+md(x.to)+'　'+x.n+'レースで'+x.win+'勝'+(x.n-x.win)+'敗'})),{goal:50,good:50.01,format:v=>String(Math.round(v))}),
-      {how:'来た組を、予想とオッズのどちらが高く見ていたか。100レースごとの勝った割合（％）です。オッズは、結果のあとの採点にだけ使います。',keys:[['goal','50％（互角）'],['up','勝ち越し']]})))}
+      {how:'来た組を、予想とオッズのどちらが高く見ていたか。100レースごとの勝った割合（％）です。オッズは、結果が出たあとに見ています。',keys:[['goal','50％（互角）'],['up','勝ち越し']]})))}
 
   // なぜ減ったか（6.33.0）：100円の行き先と、外れの中身。結果の数字だけでなく、本当の原因を見せる
   const G=S.gaiin;
