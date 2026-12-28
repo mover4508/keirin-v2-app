@@ -4,7 +4,7 @@ import {lzh} from './lzh-tsukuru.mjs';
 const mul=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const Z=s=>String(s).replace(/[0-9A-Z]/g,c=>String.fromCharCode(c.charCodeAt(0)+0xFEE0)),pad=(s,n)=>String(s).padStart(n),F=(x,n,d=2)=>x.toFixed(d).padStart(n),SEI='赤青黄緑白黒金銀',MEI='一二三四五六七八九十';
 const two=n=>String(n).padStart(2,'0');
-export function funeWorld({seed=1,places=[2,12,24],people=260,races=12,start=10*60+30,step=28,ugoku=0}={}){ // ugoku：外の艇が内のコースへ動くレースの割合（6.56.0）
+export function funeWorld({seed=1,places=[2,12,24],people=260,races=12,start=10*60+30,step=28,ugoku=0,yure=0}={}){ // yure：レースごとに、内か外の艇がまとめて来るゆれの大きさ（6.57.0）。 ugoku：外の艇が内のコースへ動くレースの割合（6.56.0）
   const r=mul(seed),g=()=>Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(6.283185*r());
   const P=Array.from({length:people},(_,i)=>{const s=g();return {code:String(3000+i*2),name:'試'+SEI[i%8]+MEI[i%10]+MEI[Math.floor(i/10)%10],age:20+Math.floor(r()*35),from:['東京','大阪','福岡','滋賀'][i%4],w:50+Math.floor(r()*8),s,st:.17-.012*s+.012*g(),cls:s>1?'A1':s>.3?'A2':s>-.8?'B1':'B2'}});
   const IN=Object.fromEntries(PLACES.map((v,i)=>[i,.35*Math.sin(i*2.1)])),motor=(c,m)=>.35*Math.sin(c*31+m*17),LANE=[0,1.55,.35,.2,.05,-.35,-.85],memo=new Map();
@@ -12,7 +12,7 @@ export function funeWorld({seed=1,places=[2,12,24],people=260,races=12,start=10*
     const out=places.map((code,pi)=>{const pool=[...P].map((p,i)=>[q(),i]).sort((a,b)=>a[0]-b[0]).slice(0,Math.min(people,races*6)).map(x=>P[x[1]]),wind=Math.floor(q()*7);
       return {code,venue:PLACES[code],races:Array.from({length:races},(_,k)=>{const R=pool.slice(k*6,k*6+6);while(R.length<6)R.push(P[Math.floor(q()*people)]);
         const co=[0,1,2,3,4,5,6];if(ugoku&&q()<ugoku){const m=4+Math.floor(q()*3),to=1+Math.floor(q()*(m-1));for(let n=1;n<=6;n++)co[n]=n===m?to:n<m&&n>=to?n+1:n}
-        const L=R.map((p,i)=>{const n=i+1,c=co[n],mo=1+Math.floor(q()*60),ex=6.8-.02*p.s-.05*motor(code,mo)+.035*h(),u=LANE[c]+(c===1?IN[code]-.06*wind:0)-(c<n?.12*(n-c):0)+.75*p.s+.9*motor(code,mo)-14*(ex-6.8)-9*(p.st-.17);return {...p,n,co:c,mo,ex:+ex.toFixed(2),u,m2:Math.max(5,33+30*motor(code,mo)+2*h()),win:Math.max(1,Math.min(9.5,5.3+1.2*p.s+.15*h())),race:0}});
+        const zz=yure?h()*yure:0;const L=R.map((p,i)=>{const n=i+1,c=co[n],mo=1+Math.floor(q()*60),ex=6.8-.02*p.s-.05*motor(code,mo)+.035*h(),u=LANE[c]+(c===1?IN[code]-.06*wind:0)-(c<n?.12*(n-c):0)+.75*p.s+.9*motor(code,mo)-14*(ex-6.8)-9*(p.st-.17)+(zz?zz*(c-3.5)/1.708:0);return {...p,n,co:c,mo,ex:+ex.toFixed(2),u,m2:Math.max(5,33+30*motor(code,mo)+2*h()),win:Math.max(1,Math.min(9.5,5.3+1.2*p.s+.15*h())),race:0}});
         let left=[...L];const ord=[];while(left.length){const w=left.map(x=>Math.exp(x.u)),t=w.reduce((a,b)=>a+b,0);let z=q()*t,i=0;while((z-=w[i])>0&&i<left.length-1)i++;ord.push(left.splice(i,1)[0])}
         const m=start+pi*7+k*step,ks=ord.slice(0,3).map(x=>x.n).sort((a,b)=>a-b).join('-'),pr=ord.slice(0,3).reduce((a,x)=>a*Math.exp(x.u)/L.reduce((b,y)=>b+Math.exp(y.u),0),6);
         return {no:k+1,close:two(Math.floor(m/60))+':'+two(m%60),L,ord,k:ks,pay:Math.max(100,Math.round(75/Math.min(.7,pr)*(.8+.4*q()))*10/10*1)-0|0,wind,wave:Math.floor(wind/2)+1,off:false}})}});

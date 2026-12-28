@@ -9,7 +9,7 @@ import {createFune} from '../fune/index.mjs';
 import {createKako,FUNE_X} from '../fune/manabi.mjs';
 import {createZenbu} from '../fune/zenbu.mjs';
 import {parseB} from '../fune/yomi.mjs';
-import {ITEMS,table,FuneStat,manabu} from '../fune/enjin.mjs';
+import {ITEMS,table,FuneStat,manabu,yure,trio,SWAY,LANE6} from '../fune/enjin.mjs';
 import {Techo} from '../fune/techo.mjs';
 import {back} from '../fune/toru.mjs';
 import {roundSteps,tryModel,takeNext,dropNext,scanKey,loopStatus} from '../core/loop.mjs';
@@ -17,6 +17,7 @@ import {modelMoves} from '../core/moves.mjs';
 import {withDefaults} from '../core/engines.mjs';
 import {canonical} from '../core/sha256.mjs';
 import {fits} from '../core/tane.mjs';
+import {lossSteps} from '../core/brain.mjs';
 const T0='2026-12-28T00:00:00Z',tmp=t=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-zen-'));t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return d},W=funeWorld({seed:77,places:[2,12,24],people:300}),DAYS=Array.from({length:16},(_,i)=>back('2026-12-28',16-i));
 const fill=(dir,days)=>{const K=createKako(dir);for(const d of days){K.put('B',d,W.B(d));K.put('K',d,W.K(d))}return K};
 const go=g=>{let x;while(!(x=g.next()).done);return x.value};
@@ -25,6 +26,13 @@ test('学ぶ計算：速くしても、答えは定義どおり（傾きが0に�
   const X=[[1,.5],[0,-.2],[-.5,.3],[.2,1]].map(x=>Float64Array.from(x)),P=()=>[Float64Array.from([4,0]),Float64Array.from([0,4])],mu=new Float64Array(2),p1=P(),p2=P(),a=manabu(X,[0,3,1],mu,p1,[1,.8,.65]),b=manabu(X,[0,3,1],mu,p2,[1,.8,.65]);assert.deepEqual([...a],[...b]);assert.deepEqual(p1,p2);assert.deepEqual([...mu],[0,0]);assert.ok(p1[0][0]>4&&Math.abs(p1[0][1]-p1[1][0])<1e-12);
   // 傾き（確率の対数を足したもの−寄せる力）が、ほぼ0
   const f=w=>{let v=-(4*w[0]*w[0]+4*w[1]*w[1])/2;const left=new Set([0,1,2,3]);[0,3,1].forEach((y,t)=>{const g=[1,.8,.65][t],s=i=>g*(w[0]*X[i][0]+w[1]*X[i][1]);let z=0;for(const i of left)z+=Math.exp(s(i));v+=s(y)-Math.log(z);left.delete(y)});return v},h=1e-5;for(const j of [0,1]){const u=[...a],d=[...a];u[j]+=h;d[j]-=h;assert.ok(Math.abs((f(u)-f(d))/(2*h))<2e-3)}
+});
+test('まとめて来るゆれ：足して1。0なら今までと同じ。1を外した外の艇の組が増える。ゆれのある世界では、使うほうが外れが小さい。前の版で学んだ数値にも効く',async t=>{
+  const C=[];for(let a=1;a<=6;a++)for(let b=a+1;b<=6;b++)for(let c=b+1;c<=6;c++)C.push([a,b,c]);const at=new Map([1,2,3,4,5,6].map((n,i)=>[n,i])),s=[0,-1,-1.2,-1.4,-1.7,-2.2],i=k=>C.findIndex(c=>c.join('')===k);
+  const a=trio(s,C,at,.8,.65),b=yure(s,LANE6,.5,C,at,.8,.65);assert.ok(Math.abs(b.reduce((x,y)=>x+y,0)-1)<1e-9);assert.deepEqual([...yure(s,LANE6,0,C,at,.8,.65)],[...a]);assert.ok(b[i('456')]>1.5*a[i('456')]&&b[i('123')]>a[i('123')]&&b[i('134')]<a[i('134')]);
+  const o=new FuneStat({lam:1});delete o.o.sway;assert.equal(o.sway,SWAY);assert.equal(new FuneStat({sway:0}).sway,0);const M=modelMoves(withDefaults({sport:'fune'})).filter(m=>/^stat\.sway/.test(m.id));assert.deepEqual(M.map(m=>m.value.stat.sway),[.65,.385,0]);
+  // ゆれの大きい世界：確率の足し算も、学びも、ゆれ入りのほうが当たる
+  const Y=funeWorld({seed:12,places:[2,5,12,24],people:300,yure:.8}),K=createKako(tmp(t));for(const d of DAYS){K.put('B',d,Y.B(d));K.put('K',d,Y.K(d))}const Z=await createZenbu({kako:K,days:DAYS,X:FUNE_X,warm:5}),loss=sway=>{const c=withDefaults({sport:'fune',use:[31]});c.stat.sway=sway;const L=go(lossSteps(Z.races,c)).filter(x=>x.id.slice(0,10)>=Z.from);return L.reduce((q,x)=>q+x.raw,0)/L.length};assert.ok(loss(.8)<loss(0)-.005,loss(0)+' '+loss(.8));
 });
 test('材料：準優勝戦と優勝戦の1枠・レースの番号・1コースで勝つ割合・すぐ内の艇より早いスタート。手帳は、枠番ではなくコースで数える',()=>{
   const R=[1,2,3,4,5,6].map(n=>({n,cls:'A1',win:5,d:{st:.16-(n===3?.03:0),w1:n===1?.75:.55}})),at=(X,n,k)=>X[n-1][ITEMS.indexOf(k)],X=table({riders:R,title:'準優勝戦',round:12});
