@@ -67,3 +67,7 @@ test('学習のループ：予想の案を過去の全レースで比べ、良�
   A.sys.zen={...Z,races:Z.races.map(r=>r),from:Z.from};const good=structuredClone(A.sys.cfg);A.sys.append('adopt',{kind:'model',value:bad(A.sys.cfg),change:'試験：悪い作り方',evidence:{}});A.sys.rebuild();L.post=[{kind:'model',prev:good,value:structuredClone(A.sys.cfg),change:'試験：悪い作り方',since:A.sys.state.events.length,done:false,first:true,until:DAYS[6]}];
   for(let i=0;i<3&&!L.next;i++)go(roundSteps(A.sys));assert.ok(L.next?.back);assert.match(L.next.change,/^戻した/);takeNext(A.sys,Z.until);assert.equal(canonical(A.sys.cfg),canonical(good));assert.equal(dropNext(A.sys,''),null);
 });
+test('組の形のずれの直し（6.58.0）：初めは使わず、予想は変わらない。使うと、足して1のまま、ずれのある形が実際の数へ近づく。案として見張る',async t=>{
+  const Y=funeWorld({seed:12,places:[2,5,12,24],people:300,yure:1}),K=createKako(tmp(t));for(const d of DAYS){K.put('B',d,Y.B(d));K.put('K',d,Y.K(d))}const Z=await createZenbu({kako:K,days:DAYS,X:FUNE_X,warm:5}),base=withDefaults({sport:'fune',use:[31],stat:{sway:0}}),S=c=>go(lossSteps(Z.races,c)).filter(x=>x.id.slice(0,10)>=Z.from),avg=L=>L.reduce((q,x)=>q+x.raw,0)/L.length,a=S(base);
+  assert.deepEqual(S({...base,shapeK:0}),a);assert.ok(avg(S({...base,shapeK:40}))<avg(a)-.003);const M=modelMoves(base).filter(m=>/^shapeK/.test(m.id));assert.deepEqual(M.map(m=>m.value.shapeK),[40]);assert.equal(modelMoves(M[0].value).filter(m=>/^shapeK/.test(m.id)).length,3);
+});

@@ -1,6 +1,6 @@
 // 予想の頭脳：記録をレース順に「予想→結果で学習」とたどり直して（再現）、今の状態を作る。
 // 同じ記録からは必ず同じ状態になる。予想の時点より後の結果は、その予想に使わない。
-import {context,runEngines,Memory,defaults,remember,withDefaults,useMask} from './engines.mjs';
+import {context,runEngines,Memory,defaults,remember,withDefaults,useMask,shapeFix,shapeLearn} from './engines.mjs';
 import {Meta} from './meta.mjs';
 import {calProbs} from './money.mjs';
 import {entropyRatio} from './combos.mjs';
@@ -47,9 +47,9 @@ function step(r,B){
   const cuts=payCuts(B.kb.pays,ctx.field,B.pol.typeQ,N.pay),gamma=B.kb.best();
   ctx.cuts=cuts;ctx.ana=anaCut(B.kb.pays,ctx.field,B.pol.anaQ,N.pay);ctx.big=anaCut(B.kb.pays,ctx.field,B.pol.bigQ,N.pay);ctx.dmed=med;ctx.gamma=gamma;
   // 予想（市場なし）。区分は予想の材料に使わない
-  const trace=B.meta.predict(logs,r,ctx.tagsBase),free=freeOf(B.pol);
+  const trace=B.meta.predict(logs,r,ctx.tagsBase),free=freeOf(B.pol),tq=shapeFix(ctx,trace.q,B.mem,B.cfg)||trace.q;
   // 材料の学び（6.48.0、kikime.mjs）：コメント・対戦の成績・ほかのサイトの見方で、予想を直す。使う強さは、結果で当てた分だけ
-  const ZF=free?kikimeFeatures(r,ctx.combos,B.tai):null,q=ZF?B.kiki.mix(trace.q,ZF):trace.q;
+  const ZF=free?kikimeFeatures(r,ctx.combos,B.tai):null,q=ZF?B.kiki.mix(tq,ZF):tq;
   // 買う側の見込み（6.21.0、closing.mjs の Kau）：今の3連単（p3）・締切のオッズの見込み（oc）・来やすさ（qc）。区分・帯・見込み・選び方は、この値で決める。
   //  3連単が無いレースでは、予想と3連複を合わせた来やすさ（5.17.0）。どちらで買うかは変数 buyProb
   if(free){ownOdds(ctx,q,B.pol);ctx.yen=B.harai.yen(ctx,q);const w=B.minna.look(ctx,q);ctx.edge=w&&Float32Array.from(q,(p,i)=>p/Math.max(w[i],1e-9))}
@@ -76,7 +76,7 @@ function step(r,B){
   const decision=applyScope(decide(ctx,qb,cls.type,B.pol,drift,star),cls.type,B.pol);
   // 区分→人気帯の並行記録（検証用・6.8.0）：購入候補とは別に、区分ごとの人気帯から選んだ予想目と荒れ見込みを記録する（そのレースより前の結果だけ）
   let vt=null;try{vt=vtFor({keys:ctx.keys,odds:ctx.odds,pm:ctx.pm,gamma:free?1:gamma,dmed:free?1:med},qb,cls.type,groupKey(r.div,ctx.field),ctx.field,B.vt.hist,B.vt.cal)}catch(e){vt={state:'未判定',why:e.message}}
-  return {ctx,logs,trace,q,qc,qc0,MF,ZF,tilt,pick,cls,aim,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts:free?ctx.cuts:cuts,gamma:free?1:gamma,vt};
+  return {ctx,logs,trace,tq,q,qc,qc0,MF,ZF,tilt,pick,cls,aim,tags,decision,star,edge0:first.edge,sv,basis,o,oP,cuts:free?ctx.cuts:cuts,gamma:free?1:gamma,vt};
 }
 const topOf=(ctx,q,n=10)=>[...q.keys()].sort((a,b)=>q[b]-q[a]).slice(0,n).map(i=>({k:ctx.keys[i],q:q[i],pm:ctx.pm[i],odds:ctx.odds[i]}));
 
@@ -122,12 +122,12 @@ export function learnOne(B,r,keep=true){
       const end=closingShares(r.result.closing,ctx.keys)?.tan||null;
       B.loss.push({id:r.id,model:-Math.log(q[y]),market:pmY>0?-Math.log(pmY):null,
         // raw：材料の学び（kikime.mjs）を足す前の外れ具合。予想の作り方の案（lossSteps）には材料の学びが入らないので、比べるときはこちらを使う（6.51.0。6.48.0から、今の予想だけに材料が入り、比べ方が不公平だった）
-        raw:-Math.log(Math.max(trace.q[y],1e-12)),beat:beatOf(trace.q,end,y)});
+        raw:-Math.log(Math.max(s.tq[y],1e-12)),beat:beatOf(s.tq,end,y)});shapeLearn(ctx,trace.q,B.mem,B.cfg,y);
       if(end&&s.MF)B.mio.learn(end,s.MF,y);
       d.rev=ctx.free?null:B.kau.back(r,ctx.keys,q);if(d.rev&&s.pick)B.nao.add(s.pick.x,s.pick.said,s.pick.ix.reduce((a,i)=>a+d.rev[i],0)/s.pick.ix.length);
       B.meta.update(trace,logs,y,pmY>0?pmY:1/ctx.keys.length);
       if(ctx.free)B.harai.learn(ctx,y,+r.result.pay);
-      if(s.ZF)B.kiki.learn(trace.q,s.ZF,y);
+      if(s.ZF)B.kiki.learn(s.tq,s.ZF,y);
       B.tai.learn(r,r.result.finish);
       if(ctx.free)B.minna.learn(ctx,mk?.pm);
       if(!ctx.free)B.kau.learn(r,ctx.keys,q,ctx.pm,ctx.p3,y);
@@ -177,7 +177,7 @@ export function* lossSteps(races,cfg,every=4,start=null,turn=null,quit=null){
     if(!settled(r))continue;if(!done&&r.date>turn.until){turn.go(S);({mem,meta}=S);done=true}
     let ctx,logs;try{ctx=context(r,weatherOf(r));logs=runEngines(ctx,mem,cfg)}catch{continue}
     const y=ctx.keys.indexOf(r.result.k);if(y<0)continue;
-    const t=meta.predict(logs,r,ctx.tagsBase);loss.push({id:r.id,model:-Math.log(t.q[y]),raw:-Math.log(Math.max(t.q[y],1e-12)),market:-Math.log(ctx.pm[y]),beat:beatOf(t.q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
+    const t=meta.predict(logs,r,ctx.tagsBase),q=shapeFix(ctx,t.q,mem,cfg)||t.q;shapeLearn(ctx,t.q,mem,cfg,y);loss.push({id:r.id,model:-Math.log(q[y]),raw:-Math.log(Math.max(q[y],1e-12)),market:-Math.log(ctx.pm[y]),beat:beatOf(q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
     meta.update(t,logs,y,ctx.pm[y]);remember(mem,ctx,r.result.k,r.result.finish);
     if(++n%every===0)yield n;if(quit&&n%200===0&&quit(loss))break;
   }

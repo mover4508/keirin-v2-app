@@ -32,6 +32,8 @@ export function modelMoves(cfg,W={}){
     if(K_INT.has(k)){for(const [d,v] of [['+',old+1],['-',old-1]])if(v>=1)put('k.'+k+d,label+' '+old+'→'+v,x=>{x.k[k]=v})}
     else scale('k.'+k,label,old,(x,v)=>{x.k[k]=v},v=>v>0&&(!/floor|cap/i.test(k)||v<1))}
   scale('smooth','学習データの控えめさ',c.smooth,(x,v)=>{x.smooth=v});
+  // 仕上げの直し（6.58.0）：組の形ごとの、見込みと実際のずれ。初めは使わない
+  if(c.shapeK>0){scale('shapeK','組の形のずれを直す控えめさ',c.shapeK,(x,v)=>{x.shapeK=v});put('shapeK.0','組の形のずれを直すのをやめる',x=>{x.shapeK=0})}else put('shapeK.40','組の形ごとに、見込みと実際のずれを直す',x=>{x.shapeK=40});
   scale('line','同じラインの上乗せ',c.lineBonus,(x,v)=>{x.lineBonus=v});
   // 統計の模型
   c.stat.lams.forEach((old,i)=>scale('stat.lams'+i,'統計の模型の事前の強さ（'+['細かめ','中くらい','控えめ'][i]+'）',old,(x,v)=>{x.stat.lams[i]=v}));
