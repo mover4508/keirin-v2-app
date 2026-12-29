@@ -7,6 +7,8 @@ import {FUNE,funeKinds} from '../core/gaiin.mjs';
 import {SPORTS} from '../core/engines.mjs';
 import {AutoSystem} from '../auto/hontai.mjs';
 import {SITE} from './yomi.mjs';
+import {kiOf} from './kibetsu.mjs';
+import {since} from '../core/kimari.mjs';
 export const closeISO=(day,hm)=>new Date(Date.parse(day+'T'+hm+':00+09:00')).toISOString();
 export const idOf=(day,venue,no)=>[day,venue,no].join('|');
 // 番組の強さ：全国勝率の平均で3つに分ける
@@ -15,14 +17,15 @@ const gradeOf=R=>{const w=R.map(r=>r.win).filter(x=>x>0),m=w.length?w.reduce((a,
 //  進入コース（6.56.0）：競艇は、枠番のとおりに並ぶとは限らない。スタート展示で分かった並び（学ぶときは、成績に書いてある並び）を co に入れる。
 //  全員分がそろい、1つずつちがう数のときだけ使う。枠番のとおりなら、入れない（co が無い＝枠番のとおり、または、まだ分からない）
 export const coursesOf=(riders,c)=>{const L=riders.map(r=>c?.[r.n]);return L.length>=4&&L.every(x=>x>=1&&x<=6)&&new Set(L).size===L.length&&riders.some(r=>c[r.n]!==r.n)?c:null};
-export function toRace({day,venue,race,techo,info=null,at}){
-  const co=coursesOf(race.riders,info?.course),riders=race.riders.map(({from,bo,...r})=>({...r,...(co?{co:co[r.n]}:{}),...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),d:techo?techo.of(r.code,r.n,co?.[r.n],{venue,day,mo:r.mo}):null}));
+//  fan（6.63.0）：選手の期別成績の置き場所（kibetsu.mjs の createFan）。そのレースの日より前に終わった期間のものだけを使い、k に入れる（無ければ入れない）
+export function toRace({day,venue,race,techo,fan=null,info=null,at}){
+  const F=fan?.at(day),ki=(r,c)=>{const k=F?kiOf(F,r.code,c):null;return k?{k}:{}},co=coursesOf(race.riders,info?.course),riders=race.riders.map(({from,bo,...r})=>({...r,...(co?{co:co[r.n]}:{}),...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),d:techo?techo.of(r.code,r.n,co?.[r.n],{venue,day,mo:r.mo}):null,...ki(r,co?.[r.n]||r.n)}));
   return {id:idOf(day,venue,race.no),sport:'fune',source:'v5',venue,date:day,round:race.no,grade:gradeOf(riders),div:'',title:race.title||null,riders,odds:[],at,close:closeISO(day,race.close),groups:[],scratched:[],
     in:techo?techo.inOf(venue):0,weather:info&&(info.wind!=null||info.wave!=null)?{sky:info.sky||null,wind:info.wind,wave:info.wave,source:SITE}:null,fetched:{site:SITE}};
 }
 // 競走成績の1レースから、学びに使うレース（結果つき）。展示タイム・風・波は、成績に書いてある、そのレースの本当の値
-export function studyRace({day,venue,race,k,res,techo}){
-  const info={ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),course:Object.fromEntries(k.boats.map(b=>[b.n,b.course])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,info,at:closeISO(day,race.close)});
+export function studyRace({day,venue,race,k,res,techo,fan=null}){
+  const info={ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),course:Object.fromEntries(k.boats.map(b=>[b.n,b.course])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,fan,info,at:closeISO(day,race.close)});
   if(r.riders.length<5||res.state!=='確定'||!hasCombo(r,res.k)||!(res.pay>=100)||res.wins)return null;
   return {...r,result:{kind:'normal',k:res.k,pay:res.pay,finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
 }
@@ -35,8 +38,9 @@ export class FuneSystem extends AutoSystem{
   kindsOf(r){return funeKinds(r)}
   get KINDS(){return FUNE}
   // 版の更新で変えた既定の点検：競艇は6.53.0から始めたので、それより前の変更は載せない
-  defaultChanges(){this.state.loop.applied??=[];const b=!this.state.events.some(e=>e.type==='predict');if(b)this.watchBlank();else this.watchChanges(c=>c.both)}
-  watchBlank(){const st=this.state;const ev=st.events;st.events=[];try{this.watchChanges(c=>c.both)}finally{st.events=ev}}
+  defaultChanges(){this.state.loop.applied??=[];const b=!this.state.events.some(e=>e.type==='predict');if(b)this.watchBlank();else this.watchChanges(this.mine)}
+  watchBlank(){const st=this.state;const ev=st.events;st.events=[];try{this.watchChanges(this.mine)}finally{st.events=ev}}
+  get mine(){return c=>c.both||c.sport===this.sport}
   // 1日に最大36レースあるので、画面へ送る一覧は直近5日分にする（スマホの電池のため）
   screen(days=5){return super.screen(days)}
   async autoRace(){throw Error('競艇では使いません')}
@@ -54,9 +58,10 @@ export class FuneSystem extends AutoSystem{
     const race=this.races.get(id);if(!race)return {id,state:'記録なし'};if(race.result)return {id,state:'照合済み',race:this.view(race)};if(res.state==='待ち')return {id,state:'待ち'};
     this.append('result',{id,result:resultOf(race,res,this.now(),this.site)});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
   }
+  // 途中の版から使い始めた項目は、その版より前の予想を数えない（6.63.0。前の予想に無いのは、当たり前なので）
   inputHealth(n=40){
     const has=f=>r=>r.riders.filter(f).length>=r.riders.length*.6,list=[...this.races.values()].filter(r=>r.frozen&&(r.result||Date.parse(r.close)<Date.parse(this.now()))).sort((a,b)=>Date.parse(b.close)-Date.parse(a.close)).slice(0,n);
-    const rows=[['全国勝率',has(x=>x.win>0)],['モーターの成績',has(x=>x.m2>0)],['選手の手帳',has(x=>x.d?.n>0)],['展示タイム',has(x=>x.ex>0)],['風と波',r=>r.weather?.wind!=null]].map(([name,f])=>{const have=list.filter(f).length;return {name,have,n:list.length,rate:list.length?have/list.length:null,ng:list.length>=5&&have/list.length<.6}});
+    const rows=[['全国勝率',has(x=>x.win>0)],['モーターの成績',has(x=>x.m2>0)],['選手の手帳',has(x=>x.d?.n>0)],['選手の期別成績',has(x=>!!x.k),r=>since(r.frozen.version,'6.63.0')],['展示タイム',has(x=>x.ex>0)],['風と波',r=>r.weather?.wind!=null]].map(([name,f,from])=>{const L=from?list.filter(from):list,have=L.filter(f).length;return {name,have,n:L.length,rate:L.length?have/L.length:null,ng:L.length>=5&&have/L.length<.6}}).filter(x=>x.n);
     const out=list.length<5?[]:[{src:'自動取得',n:list.length,rows,ng:rows.filter(x=>x.ng).map(x=>x.name)}];return {list:out,left:0,ng:out[0]?.ng||[]};
   }
   view(r){

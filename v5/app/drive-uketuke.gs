@@ -23,7 +23,8 @@ function doPost(e) {
     var content = String(body.content || '');
     if (!content) return out({ ok: false, error: '中身がありません' });
     replace(folder, name, content);
-    replace(folder, 'keirin-v5_latest.json', content);
+    // 「latest」は、最後に届いた競輪の記録。ほかの競技の控えや、学ぶ材料では置き換えない（ゴミ箱へ行く量も半分になる）
+    if (/_c[0-9a-f]{8}\.json$/.test(name)) replace(folder, 'keirin-v5_latest.json', content);
     return out({ ok: true, name: name, folder: folder.getName() });
   } finally {
     lock.releaseLock();

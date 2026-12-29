@@ -15,7 +15,9 @@ const K_ENGINE={top3Floor10:[10],lineSize13:[13],solo14:[14],notNige14:[14],jiri
 const K_INT=new Set(['consTop36','selfBands']);
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 // 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
-export const widthOf=v=>v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:v==='aimFav'?.5:v==='aimVote'?.05:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
+//  6.63.0：意味のある範囲がせまい変数は、初めから細かく動かす。前は3倍・3分の1でしか試さず、増やす側が範囲の外に出るので、片方の遠い値しか試せていなかった（着の決まり方 0.8→2.4 は作れず、0.27だけ）
+const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02};
+export const widthOf=v=>SEMAI[v]?SEMAI[v]:v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:v==='aimFav'?.5:v==='aimVote'?.05:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
 //  kuse：くせ探し（6.62.0、kuse.mjs）が見つけた、材料に足す掛け合わせ
@@ -91,6 +93,9 @@ export function policyMoves(pol,W={}){
     if(p.ownEdge>0){const f=1+(w('ownEdge')-1)*.35;for(const [d,v] of [['+',sig(p.ownEdge*f)],['-',sig(p.ownEdge/f)]])put('ownEdge'+d,'みんなが選びすぎる組を外す境目 約'+sig(p.ownEdge)+'倍→約'+v+'倍',{ownEdge:v});put('ownEdge.0','みんなが選びすぎる組を外すのをやめる',{ownEdge:0})}else put('ownEdge.0.8','みんなが選びすぎる組（来る見込みが、みんなの選び方の0.8倍に届かない）を外す',{ownEdge:.8});
     if(p.ownPay>0){const f=1+(w('ownPay')-1)*.5;for(const [d,v] of [['+',sig(p.ownPay*f)],['-',sig(p.ownPay/f)]])put('ownPay'+d,'安くなりそうな組を外す境目 約'+Math.round(p.ownPay)+'円→約'+Math.round(v)+'円',{ownPay:v});put('ownPay.0','安くなりそうな組を外すのをやめる',{ownPay:0})}else put('ownPay.700','安くなりそうな組（約700円より安い）を外す',{ownPay:700});
     for(const v of [p.ownUma+.25,p.ownUma-.25])if(v>=0&&v<=1)put('ownUma.'+sig(v),'穴の並べ方に、払戻の見込みを混ぜる強さ '+sig(p.ownUma)+'→'+sig(v),{ownUma:sig(v)});
+    // 2点目からの条件（うまみ）と、買うレースの選び方（6.63.0）
+    if(p.ptsCap>1){const f=1+(w('addBack')-1)*.2,b=Math.round(p.addBack),say=v=>v>0?v+'円以上':'なし';for(const [d,v] of b>0?[['+',Math.max(b+1,Math.round(b*f))],['-',Math.min(b-1,Math.round(b/f))],['.0',0]]:[['.65',65],['.75',75]])if(d==='.0'||v>0)put('addBack'+d,'2点目からの、うまみの条件 '+say(b)+'→'+say(v),{addBack:v})}
+    if(p.areAll)put('pickUma.'+!p.pickUma,'買うレースの選び方 '+(p.pickUma?'うまみの大きい順→元の順（荒れそうな順）':'元の順（荒れそうな順）→うまみの大きい順'),{pickUma:!p.pickUma});
     if(!p.areAll)for(const v of [p.minN.hist*2,Math.round(p.minN.hist/2)])if(v>=1&&v!==p.minN.hist)put('minN.hist.'+v,'区分を記録の割合で決め始める件数 '+p.minN.hist+'R→'+v+'R',{minN:{...p.minN,hist:v}});
     return out}
   // どのレースを買うか

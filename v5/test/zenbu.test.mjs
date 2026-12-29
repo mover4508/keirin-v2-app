@@ -7,7 +7,7 @@ import path from 'node:path';
 import {funeWorld} from './fune-world.mjs';
 import {createFune} from '../fune/index.mjs';
 import {createKako,FUNE_X} from '../fune/manabi.mjs';
-import {createZenbu} from '../fune/zenbu.mjs';
+import {createZenbu,Hako} from '../fune/zenbu.mjs';
 import {parseB} from '../fune/yomi.mjs';
 import {ITEMS,table,FuneStat,manabu,yure,trio,SWAY,LANE6} from '../fune/enjin.mjs';
 import {Techo} from '../fune/techo.mjs';
@@ -19,7 +19,7 @@ import {FuneSystem,funeState} from '../fune/hontai.mjs';
 import {withDefaults} from '../core/engines.mjs';
 import {canonical} from '../core/sha256.mjs';
 import {fits} from '../core/tane.mjs';
-import {lossSteps} from '../core/brain.mjs';
+import {lossSteps,lossOf,sortRaces} from '../core/brain.mjs';
 const T0='2026-12-28T00:00:00Z',tmp=t=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-zen-'));t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return d},W=funeWorld({seed:77,places:[2,12,24],people:300}),DAYS=Array.from({length:16},(_,i)=>back('2026-12-28',16-i));
 const fill=(dir,days)=>{const K=createKako(dir);for(const d of days){K.put('B',d,W.B(d));K.put('K',d,W.K(d))}return K};
 const go=g=>{let x;while(!(x=g.next()).done);return x.value};
@@ -70,11 +70,16 @@ test('材料（6.61.0）：女子で男女いっしょのレース・モータ�
 test('組の並べ方（6.61.0）：来る見込みに、払戻の見込みを少し混ぜる。0なら今までと同じ。来にくすぎる組は先に来ない。競輪・オートは0のまま',()=>{
   const keys=['a','b','c','d','e'],q=[.5,.08,.075,.07,.01],yen=[150,700,1500,900,90000],ctx={keys,odds:keys.map(()=>1),yen,free:true},go=o=>decide(ctx,q,'荒れ',withPolicyDefaults({areAll:true,ownEdge:0,...o})).tickets.map(t=>t.k);
   assert.deepEqual(go({}),['b','c','d']);assert.deepEqual(go({ownUma:.5}),['c','b','d']);assert.deepEqual(go({ownUma:1,ptsCap:2}),['c','d'],'60回に1回より来にくい組は、払戻が高くても先に来ない');assert.deepEqual(decide({...ctx,yen:null},q,'荒れ',withPolicyDefaults({areAll:true,ownUma:.5,ownEdge:0})).tickets.map(t=>t.k),['b','c','d'],'見込みがまだ無いとき');
-  assert.equal(withPolicyDefaults({}).ownUma,0);assert.equal(new FuneSystem(funeState(T0),{now:()=>T0}).pol.ownUma,.5);const M=policyMoves({areAll:true,ownUma:.5}).filter(m=>/^ownUma/.test(m.id));assert.deepEqual(M.map(m=>m.value.ownUma),[.75,.25]);
+  assert.equal(withPolicyDefaults({}).ownUma,0);assert.equal(new FuneSystem(funeState(T0),{now:()=>T0}).pol.ownUma,.75);const M=policyMoves({areAll:true,ownUma:.5}).filter(m=>/^ownUma/.test(m.id));assert.deepEqual(M.map(m=>m.value.ownUma),[.75,.25]);
 });
 test('過去の全レース：先の結果を混ぜず、名前を持たず、数え始めの日より前は学ぶだけ。少なければ使わない',async t=>{
-  const K=fill(tmp(t),DAYS),Z=await createZenbu({kako:K,days:DAYS,X:FUNE_X,warm:5});assert.ok(Z.n>300&&Z.n<Z.races.length);assert.equal(Z.from,DAYS[5]);assert.equal(Z.until,DAYS.at(-1));assert.ok(!/"name"|"code"/.test(JSON.stringify(Z.races)));assert.ok(Z.races.every((r,i)=>!i||r.date>=Z.races[i-1].date));
+  const K=fill(tmp(t),DAYS),Z=await createZenbu({kako:K,days:DAYS,X:FUNE_X,warm:5});assert.ok(Z.n>300&&Z.n<Z.races.length);assert.equal(Z.from,DAYS[5]);assert.equal(Z.until,DAYS.at(-1));assert.ok(!/"name"|"code"/.test(JSON.stringify(Z.races)));assert.ok(Z.races.dates.every((d,i)=>!i||d>=Z.races.dates[i-1]));
   assert.equal(await createZenbu({kako:K,days:DAYS.slice(0,7),X:FUNE_X,warm:5}),null);
+});
+test('過去の全レースの置き場所（6.63.0）：縮めて持ち、使う分だけほどく。中身も順番も同じで、予想の外れ具合は1つも変わらない',async t=>{
+  const K=fill(tmp(t),DAYS),Z=await createZenbu({kako:K,days:DAYS,X:FUNE_X,warm:5}),R=Z.races,L=[...R];assert.ok(R instanceof Hako&&R.sorted&&R.length===L.length&&R.now.length===0);assert.deepEqual(sortRaces(L).map(r=>r.id),L.map(r=>r.id),'もう並んでいる');assert.deepEqual([...R],L,'何度でもほどける');
+  assert.ok(R.box.reduce((a,b)=>a+b.length,0)<.4*Buffer.byteLength(JSON.stringify(L)),'縮んでいる');const on=L.filter(r=>r.date>=Z.from);assert.equal(on.length,Z.n);assert.equal(Z.mid,on[on.length>>1].date);assert.equal(R.filter(r=>r.date>=Z.from).length,Z.n);assert.ok(R.every(r=>r.result.k));assert.deepEqual(R.map(r=>r.id),L.map(r=>r.id));
+  const c=withDefaults({sport:'fune'});assert.deepEqual(lossOf(R,c),lossOf(L,c));const h=new Hako(2);h.push({date:'a',id:1},{date:'a',id:2},{date:'b',id:3});assert.deepEqual([h.box.length,h.now.length,h.length,[...h].map(x=>x.id)],[1,1,3,[1,2,3]]);
 });
 test('学習のループ：予想の案を過去の全レースで比べ、良い作り方を見つけたら、学び直してから入れ替える。悪い案は途中でやめ、良くならなければ使わず、記録は変わらない',async t=>{
   const home=tmp(t),dir=path.join(home,'fune');let clock=T0;fill(dir,DAYS);const ren={warm:5,min:100,breath:async()=>{}},A=createFune({home,now:()=>clock,days:3,ren});await A.rec.study(DAYS);

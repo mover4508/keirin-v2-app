@@ -100,7 +100,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     const C=loadCard(day);if(!C||st.picked===day)return;const L=await rec.cards(day,C),top=erabu(L,Math.min(CFG.cap,Math.ceil(L.length*CFG.share)));let n=0;
     for(const x of top.sort((a,b)=>a.close.localeCompare(b.close))){if(Date.parse(x.close)-t()<CFG.min*min)continue;const out=await rec.yosou({day,venue:x.venue,race:x.race});if(out?.state!=='予想'&&out?.state!=='更新')continue;
       st.races[x.id]={id:x.id,code:x.code,venue:x.venue,no:x.race.no,date:day,close:x.close,first:now()};n++}
-    st.picked=day;st.all={day,n:C.places.reduce((a,p)=>a+p.races.length,0),venues:C.places.map(p=>p.venue)};log('中央競馬：'+st.all.n+'レースから、荒れそうな'+n+'レースを予想しました');
+    st.picked=day;st.all={day,n:C.places.reduce((a,p)=>a+p.races.length,0),venues:C.places.map(p=>p.venue)};log('中央競馬：'+st.all.n+'レースから、買う'+n+'レースを選んで、予想しました');
   }
   async function finalize(x){
     const race=raceOf(x),m=st.D?.day===x.date&&st.D.M.find(m=>m.code===x.code),l=m?.L?.[x.no];if(!race||!l){x.last=now();x.lastNg=true;return}

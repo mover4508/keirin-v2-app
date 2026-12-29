@@ -1,6 +1,6 @@
 // 競艇の自動取得（6.53.0）。公式サイトのサイトポリシーが、大量のアクセスで運営に支障を与えることを禁じているので、通信をごく少なくする。
 //  ・毎日：番組表1回・前の日の成績1回（どちらも、公式が配っているファイル。全国の全レースが入っている）
-//  ・選んだレース（荒れそうな上位。多くて36）だけ：締切前に直前情報を1〜2回、締切後に結果を1〜4回
+//  ・選んだレース（穴のうまみの大きい上位。多くて36。6.62.0までは荒れそうな上位）だけ：締切前に直前情報を1〜2回、締切後に結果を1〜4回
 //  ・はじめの1回だけ：過去45日分のファイル（90個）で学び始める。もう一度は取らない
 //  ・月に1回：選手の「期別成績」の新しいものが出たかを見て、出ていれば1つだけ取る（6.61.0、kibetsu.mjs）
 //  ・1回ごとに5秒以上あけ、1日300回まで。断られたら3時間休む。機械で読んではいけない場所（robots.txt）には行かない
@@ -19,7 +19,7 @@ const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString(),dayOf=iso=>jst(i
 export const back=(day,n)=>new Date(Date.parse(day)-n*864e5).toISOString().slice(0,10);
 const HOSTS=/^https?:\/\/(www1\.mbrace\.or\.jp|www\.boatrace\.jp)\//,CERT=/CERT|SIGNATURE|SELF_SIGNED|ERR_TLS|ERR_SSL|EPROTO/;
 // rec：{ready():学び始めが済んだか, cards(day,B):今日の全レースに見込みを付けて返す, yosou, kekka, seiseki(K)}
-export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),notify=()=>{},days=CFG.days}){
+export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),notify=()=>{},days=CFG.days,erabu=(L,n)=>[...L].sort((a,b)=>b.are-a.are).slice(0,n)}){
   const FILE=path.join(dir,'toru.json'),SAMPLES=path.join(dir,'mihon'),fan=createFan(dir),later=h=>new Date(Date.parse(now())+h*3600e3).toISOString();
   const fresh=()=>({rev:REV,on:false,day:null,races:{},count:{day:null,n:0},errors:[],rest:null,row:0,robots:{},need:null,ng:{},b:null,bn:0,bNext:null,kNext:null,plain:false,picked:null,netN:0,netRest:null});
   let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),busy=false,last=0,timer=null,card=null;
@@ -63,13 +63,13 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   // ── 学び始め：足りない日のファイル（新しい日から）
   const wantDays=()=>st.need||(st.need=Array.from({length:days},(_,i)=>back(dayOf(now()),i+1)));
   const lack=()=>{const only=rec.ready();return wantDays().flatMap(d=>(only?['K']:['K','B']).filter(k=>!kako.has(k,d)&&(st.ng[k+d]||0)<2).map(k=>[k,d]))};
-  // ── 今日の番組表 → 全レースに見込みを付けて、荒れそうな上位を選び、予想する
+  // ── 今日の番組表 → 全レースに見込みを付けて、買うレースを選び、予想する
   function loadCard(day){if(card?.day===day)return card;if(!kako.has('B',day))return null;try{return card=parseB(kako.get('B',day),day)}catch{return null}}
   async function pickToday(day){
-    const C=loadCard(day);if(!C||st.picked===day)return;const L=await rec.cards(day,C),t=Date.parse(now()),top=[...L].sort((a,b)=>b.are-a.are).slice(0,Math.min(CFG.cap,Math.ceil(L.length*CFG.share)));let n=0;
+    const C=loadCard(day);if(!C||st.picked===day)return;const L=await rec.cards(day,C),t=Date.parse(now()),top=erabu(L,Math.min(CFG.cap,Math.ceil(L.length*CFG.share)));let n=0;
     for(const x of top.sort((a,b)=>a.close.localeCompare(b.close))){if(Date.parse(x.close)-t<CFG.min*min)continue;const out=await rec.yosou({day,venue:x.venue,race:x.race});if(out?.state!=='予想'&&out?.state!=='更新')continue;
       st.races[x.id]={id:x.id,code:x.code,venue:x.venue,no:x.race.no,date:day,close:x.close,first:now()};n++}
-    st.picked=day;st.all={day,n:L.length,venues:C.places.map(p=>p.venue)};log('競艇：全国'+L.length+'レースから、荒れそうな'+n+'レースを予想しました');
+    st.picked=day;st.all={day,n:L.length,venues:C.places.map(p=>p.venue)};log('競艇：全国'+L.length+'レースから、買う'+n+'レースを選んで、予想しました');
   }
   const raceOf=x=>loadCard(x.date)?.places.find(p=>p.code===x.code)?.races.find(r=>r.no===x.no);
   async function finalize(x){

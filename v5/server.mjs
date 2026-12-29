@@ -387,5 +387,6 @@ if(COMMAND&&fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-schedul
 // 想定外の失敗でもサーバーを落とさない（記録して動き続ける）
 process.on('uncaughtException',e=>log('想定外の失敗：',e?.stack||e));
 process.on('unhandledRejection',e=>log('想定外の失敗：',e?.stack||e));
-process.on('SIGINT',()=>{save(true);markAlive(true);log('記録を保存して終了します');process.exit(0)});
-process.on('SIGTERM',()=>{save(true);markAlive(true);process.exit(0)});
+// 終わる合図（止める・更新・スマホの片づけ）が来たら、保存に失敗しても（空きが無いなど）、必ず終わる（6.63.0。前は、保存に失敗すると終わらず、動き続けて、次の起動が「すでに起動しています」になっていた）
+const owaru=say=>()=>{try{save(true);markAlive(true);if(say)log(say)}catch(e){log('終わる前の保存に失敗しました：',e.message)}process.exit(0)};
+process.on('SIGINT',owaru('記録を保存して終了します'));process.on('SIGTERM',owaru());

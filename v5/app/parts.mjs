@@ -56,10 +56,10 @@ export function facts(rows,cls=''){const d=el('dl','facts'+(cls?' '+cls:''));for
 // 大きな数字の並び
 export function stats(rows){const b=el('div','stats');for(const [label,val,cls] of rows){const x=el('div','stat'+(cls?' '+cls:''));x.append(el('span',null,label),el('b',null,val));b.append(x)}return b}
 // 表：1行目が見出し。数字の列は右にそろえる
-export function table(head,rows,{num:right=[]}={}){
+export function table(head,rows,{num:right=[],cls=''}={}){ // cls：'semai'＝列の多い表（6.63.0。すき間をつめて、スマホの幅におさめる）
   const t=el('table'),h=el('tr');head.forEach((x,i)=>h.append(el('th',right.includes(i)?'r':'',x)));t.append(h);
   for(const r of rows){const tr=el('tr');r.forEach((x,i)=>{const td=el('td',right.includes(i)?'r':'');td.append(x instanceof Node?x:String(x));tr.append(td)});t.append(tr)}
-  const w=el('div','tablewrap');w.append(t);return w;
+  const w=el('div','tablewrap'+(cls?' '+cls:''));w.append(t);return w;
 }
 export function button(text,fn,cls=''){const b=el('button','btn'+(cls?' '+cls:''),text);b.type='button';b.onclick=()=>fn(b);return b}
 // 入・切のつまみ

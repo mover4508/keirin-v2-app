@@ -31,8 +31,8 @@ test('腕試し：本当の払戻で数え、来やすさごとの見込みの�
   const L=[];for(const days of [DAYS.slice(0,-1),DAYS])L.push(await go(fill(tmp(t),days),{days}));assert.equal(L[0].days,9);
   const swap=fill(tmp(t),DAYS,(k,d,v)=>v),bad=DAYS.at(-1);swap.put('K',bad,W.K(back(bad,20)).replaceAll(back(bad,20).slice(5,7),bad.slice(5,7)));const z=await go(swap,{days:DAYS});assert.ok(z.days>=9);assert.equal(z.halves[0].back,L[1].halves[0].back);
 });
-test('腕試し：案は3点まで・同じ案は1つ。返還は、使ったお金が戻る。差は、日ごとのばらつきと比べる',()=>{
-  const P=S().pol,M=plans(P);assert.ok(M.length>=12);assert.ok(M.every(m=>m.value.ptsCap<=3&&m.value.noOdds&&m.value.areAll));assert.equal(new Set(M.map(m=>canonical(m.value))).size,M.length);assert.ok(M.every(m=>canonical(m.value)!==canonical(P)));assert.ok(M.every(m=>!/[a-zA-Z]/.test(m.change)),'日本語だけ');
+test('腕試し：点数に天井は無い・同じ案は1つ。返還は、使ったお金が戻る。差は、日ごとのばらつきと比べる',()=>{
+  const P=S().pol,M=plans(P);assert.ok(M.length>=12);assert.ok(M.every(m=>m.value.noOdds&&m.value.areAll)&&M.some(m=>m.value.ptsCap===4)&&M.some(m=>m.value.ptsCap===1));assert.equal(new Set(M.map(m=>canonical(m.value))).size,M.length);assert.ok(M.every(m=>canonical(m.value)!==canonical(P)));assert.ok(M.every(m=>!/[a-zA-Z]/.test(m.change)),'日本語だけ');
   const keys=['1-2-3','1-2-4','1-2-5','2-3-4'],lite=(k,pay,q=[.6,.2,.08,.05],more={})=>({keys,odds:[1,1,1,1],q,free:true,result:{kind:'normal',k,pay,...more}}),D=[{day:'a',list:[{q0:[.6,.2,.08,.05],lite:lite('1-2-5',2000)},{q0:[.9,.05,.02,.01],lite:lite('1-2-3',150)}]}];
   const L=play(D,P,{share:.5});assert.equal(L.length,1);assert.equal(L[0].back,2000);assert.equal(L[0].hit,true);const T=tally(L);assert.equal(T.pts,2);assert.equal(T.rate,1000);assert.equal(T.hit,1);
   const F=play([{day:'a',list:[{q0:[.6,.2,.08,.05],lite:lite('1-2-3',300,undefined,{refund:[5]})}]}],P,{share:1});assert.equal(F[0].hit,false);assert.equal(F[0].back,payOf({kind:'normal',k:'1-2-3',pay:300,refund:[5]},[{k:'1-2-5'},{k:'2-3-4'}]).back);
@@ -50,7 +50,7 @@ test('腕試し：手のあいた時に自動で行い、7日に1回。起動し
   const h=plans(s.pol).find(p=>p.id==='ptsCap.1');assert.equal(useKako(s,h.value,h.change,{n:1260,base:.7,cand:.9,z:3.4}),null,'新しい結果で確かめるまで、次は使わない');assert.ok(s.state.loop.post.at(-1).first);
 });
 test('過去の成績の置き場所：130日分まで残し、日付の一覧を返す',t=>{
-  const K=createKako(tmp(t));for(const d of ['2026-08-01','2026-08-25','2026-12-27'])K.put('K',d,'a');K.put('B','2026-12-27','b');K.clean('2026-12-28');assert.deepEqual(K.list('K'),['2026-08-25','2026-12-27']);assert.deepEqual(K.list('B'),['2026-12-27']);void parseK;void createTechoFile;assert.equal(REN.pts,3);
+  const K=createKako(tmp(t));for(const d of ['2026-08-01','2026-08-25','2026-12-27'])K.put('K',d,'a');K.put('B','2026-12-27','b');K.clean('2026-12-28');assert.deepEqual(K.list('K'),['2026-08-25','2026-12-27']);assert.deepEqual(K.list('B'),['2026-12-27']);void parseK;void createTechoFile;assert.equal(REN.cap,36);
 });
 // 6.56.0
 test('進入コース：スタート展示で並びが変わったら、枠番ではなくコースで見る。学ぶときは成績の並び。変わる世界では、外れが減る',async t=>{

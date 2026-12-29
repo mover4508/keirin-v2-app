@@ -95,7 +95,7 @@ export function* tryModel(sys,value,ids=null,quit=true){
 const RIN_KUSE={names:RIN_SOZAI,base:STAT_FEATURES.length,rows:rinSozai},kuseOf=sys=>sportOf(sys)?sportOf(sys).kuse:RIN_KUSE,num=n=>n.toLocaleString('ja-JP');
 // その作り方で過去の全レースを1回たどり、外れ具合（loss）と、残っているくせ（find）を出す
 function* kusePass(sys,value){
-  const Z=zenOf(sys),S=kuseOf(sys),c=value.stat||{},K=new Kuse(S.names,{base:S.base,off:c.off||[],skip:c.kake||[]}),L=sortRaces(Z?Z.races.filter(r=>r.date>=Z.from):sys.frozenRaces().filter(settled)),mid=L[L.length>>1]?.date;let first=null;
+  const Z=zenOf(sys),S=kuseOf(sys),c=value.stat||{},K=new Kuse(S.names,{base:S.base,off:c.off||[],skip:c.kake||[]}),mid=Z?Z.mid:(L=>L[L.length>>1]?.date)(sortRaces(sys.frozenRaces().filter(settled)));let first=null;
   const tap=(ctx,mem,r)=>{if(Z&&r.date<Z.from)return;const M=mem.stats[0],k=M.kata(ctx,r.result.finish);first||=M.hajime();if(k)K.add(k,S.rows(ctx),r.date<mid?0:1)};
   let loss=yield* lossSteps(Z?Z.races:sys.frozenRaces(),value,4,Z?null:sys.start,Z?null:sys.turn,null,tap);if(Z)loss=loss.filter(x=>x.id.slice(0,10)>=Z.from);
   return {loss,find:function*(){if(!first)return {n:0,tried:0,list:[]};const {n,tried,all}=yield* K.steps(first);return {n,tried,list:all.slice(0,KEEP)}}};
@@ -249,8 +249,8 @@ function useFirst(sys,kind,value,change,x){
 export function useKako(sys,value,change,x){
   sys.state.loop.params=loopParams(sys.state.loop.params);
   if(watching(sys,'policy')||same('policy',value,sys.pol))return null;const L=sys.state.loop;L.trials=L.trials.filter(t=>!(t.kind==='policy'&&(alike(t.change,change)||same('policy',t.value,value))));
-  adopt(sys,'policy',value,change,{n:x.n,base:x.base,cand:x.cand,gain:+(x.cand-x.base).toFixed(4),z:x.z,first:true,kako:true},true,{first:true});
-  return log(sys,'tune','policy','まず使い始めた：'+change+'（過去の'+x.n.toLocaleString('ja-JP')+'レースの本当の払戻で、回収率 '+r1(x.base)+'％→'+r1(x.cand)+'％。前半でも後半でも良かったので使い、新しい結果で悪ければ戻す）',{adopt:true});
+  adopt(sys,'policy',value,change,{n:x.n,base:x.base,cand:x.cand,gain:+(x.cand-x.base).toFixed(4),z:x.z,first:true,kako:true,...(x.uma?{uma:true}:{})},true,{first:true});
+  return log(sys,'tune','policy','まず使い始めた：'+change+'（過去の'+x.n.toLocaleString('ja-JP')+'レース'+(x.uma?'で、買う組のうまみから見込んだ戻り '+r1(x.base)+'％→'+r1(x.cand)+'％。うまみの大きい組ほど本当に戻りが大きいことは、差÷ばらつき'+x.z+'で確かめてある。':'の本当の払戻で、回収率 '+r1(x.base)+'％→'+r1(x.cand)+'％。前半でも後半でも良かったので使い、')+'新しい結果で悪ければ戻す）',{adopt:true});
 }
 function adopt(sys,kind,value,change,evidence,watch=true,mark={}){
   const L=sys.state.loop,prev=structuredClone(valueOf(sys,kind)),old=fullOf(kind,prev);
@@ -366,7 +366,7 @@ function tuneWidth(sys,B){
   const P=sys.state.loop.params,by=new Map();
   for(const [id,x] of Object.entries(B.rows||{})){const m=/^(.+)([+-])$/.exec(id);if(m&&!x.same){const a=by.get(m[1])||{};a[m[2]]=x;by.set(m[1],a)}}
   let n=0;for(const [v,a] of by){if(!a['+']||!a['-'])continue;const best=Math.max(a['+'].z,a['-'].z),f=best>=P.pickZ?1.5:best<0?1/1.5:1;if(f===1)continue;
-    const old=P.width[v]??widthOf(v),next=old<1?Math.min(.2,Math.max(.01,old*f)):Math.min(P.widthMax,Math.max(P.widthMin,1+(old-1)*f));if(Math.abs(next-old)>1e-9){P.width[v]=+next.toFixed(3);n++}}
+    const old=P.width[v]??widthOf(v),next=old<1?Math.min(.2,Math.max(.01,old*f)):Math.min(P.widthMax,Math.max(Math.min(P.widthMin,widthOf(v)),1+(old-1)*f));if(Math.abs(next-old)>1e-9){P.width[v]=+next.toFixed(3);n++}}
   if(n)metaNote(sys,KIND[Object.keys(KIND).find(k=>sys.state.loop.scan?.[k]===B)||'model']+'の案の動かす幅を、変数'+n+'個で直した（どちらに動かしても悪ければ狭く、片方がはっきり良ければ広く）');
 }
 // くせ探しの様子（画面用）：調べた数・残っているくせ（確かめた結果つき）・自分で見つけて足した材料

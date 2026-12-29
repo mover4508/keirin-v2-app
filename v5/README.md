@@ -68,7 +68,7 @@ pkg install -y git && { [ -d ~/keirin-app/.git ] || git clone --depth 1 https://
 ## 記録の場所
 
 - スマホの中：`~/keirin-data/state.json`（控えは `~/keirin-data/backups` と「ドキュメント/競輪予想Ver5」）
-- グーグルドライブ：「10_Ver5_自動保存」フォルダ（受け口の設定後。フォルダが無ければ受け口が作ります。`zenbu`＝全部の控え、`sabun`＝そのあとに増えた分、`latest`＝最後に送ったもの）
+- グーグルドライブ：「10_Ver5_自動保存」フォルダ（受け口の設定後。フォルダが無ければ受け口が作ります。`zenbu`＝全部の控え、`sabun`＝そのあとに増えた分、`latest`＝最後に送った競輪の控え）
 
 ## ドライブ保存の設定（初回だけ）
 

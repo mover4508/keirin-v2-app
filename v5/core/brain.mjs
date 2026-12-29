@@ -174,7 +174,8 @@ export function beatOf(q,p,y){
 //  tap（6.62.0）：1レースごとに、結果で学ぶ前の状態を渡す（くせ探し。kuse.mjs）
 export function* lossSteps(races,cfg,every=4,start=null,turn=null,quit=null,tap=null){
   cfg=withDefaults(cfg);const S={cfg,mem:new Memory(),meta:new Meta(cfg.meta,useMask(cfg))};start?.(S);let {mem,meta}=S,done=!turn;const loss=[];let n=0;
-  for(const r of sortRaces(races)){
+  // もう並べてある置き場所（fune/zenbu.mjs の Hako）は、少しずつほどきながら進む（6.63.0。全部を一度にほどくと、メモリを使いすぎるため）
+  for(const r of races.sorted?races:sortRaces(races)){
     if(!settled(r))continue;if(!done&&r.date>turn.until){turn.go(S);({mem,meta}=S);done=true}
     let ctx,logs;try{ctx=context(r,weatherOf(r));logs=runEngines(ctx,mem,cfg)}catch{continue}
     const y=ctx.keys.indexOf(r.result.k);if(y<0)continue;
@@ -209,6 +210,6 @@ export function predict(B,race){
   for(const t of decision.tickets){const i=ctx.keys.indexOf(t.k),oc=ctx.oc?ctx.oc[i]:ctx.odds[i]*dm;t.pc=pc[i];if(ctx.free)continue;t.ev=pc[i]*oc*(ctx.honest||1)*(ctx.p3?ctx.nao:1);if(ctx.p3){t.cheap=ctx.p3[i]/ctx.pm[i]-1;t.oc=Math.round(10*oc)/10}}
   const evRace=ctx.free?null:decision.tickets.reduce((a,t)=>a+t.ev,0)/Math.max(1,decision.tickets.length);
   return {...(ctx.free?{noOdds:true}:{}),ev:evRace,nao:ctx.p3?ctx.nao:1,pAny:decision.tickets.reduce((a,t)=>a+t.pc,0),gamma:ctx.gamma,dmed:dm,type:cls.type,bounds:cls.bounds,basis:cls.basis,h:ctx.h,fav:ctx.fav,cuts:ctx.cuts,ana:ctx.ana,big:ctx.big,rel:relOf(B.rel,cls.type),by:cls.by,value:cls.value,are:oP?oP[2]:null,bands:B.pol.bands,tau:B.pol.tau,bandBasis:B.pol.bandBasis,bandBy:B.pol.bandBy,votes:ctx.votes,tags,
-    tickets:decision.tickets,band:decision.band??null,mode:decision.mode||null,rank:decision.rank,add:decision.add||null,...(ctx.free?{cut:decision.cut||0}:{}),tan:!!ctx.p3,outOfScope:!!decision.outOfScope,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
+    tickets:decision.tickets,band:decision.band??null,mode:decision.mode||null,rank:decision.rank,add:decision.add||null,...(ctx.free?{cut:decision.cut||0,...(B.pol.pickUma&&decision.uma!=null?{uma:Math.round(decision.uma)}:{}),...(B.pol.addBack>0?{addBack:B.pol.addBack}:{})}:{}),tan:!!ctx.p3,outOfScope:!!decision.outOfScope,P:decision.P,edge:decision.edge,buyProb:B.pol.buyProb||'組み合わせ',stars:star,starBasis:basis,starValue:sv[basis],expected:decision.expected,stake:decision.stake,
     outlook:oP,vt,candidates:decision.candidates,drift:decision.drift,pts:[B.pol.ptsMin?.[star-1]??1,Math.max(B.pol.ptsMin?.[star-1]??1,B.pol.ptsMax?.[star-1]??3)],top:topOf(ctx,q),lead,levels:B.meta.levels.length+1,learned:B.meta.n};
 }

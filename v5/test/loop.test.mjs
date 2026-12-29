@@ -38,7 +38,7 @@ test('案の一覧：変数を1つだけ動かした案が、もれなく・重�
   assert.ok(!M.some(m=>/^comb/.test(m.id)||canonical(m.value.comb)!==canonical(comb({}))));for(const k of Object.keys(comb({})))assert.ok(K.some(m=>canonical(m.value[k])!==canonical(comb({})[k])),k);
   // 買い方のすべての変数（1点100円・買う区分・買う帯のほか）
   const moved=new Set(P.flatMap(m=>Object.keys(m.value).filter(k=>canonical(m.value[k])!==canonical(withPolicyDefaults({})[k]))));
-  const fixed=new Set(['buyTypes','buyBand','starInit','bigMin','noOdds','ownAna','ownBig','ownAdd','ownEdge','ownPay','ownUma']);for(const k of Object.keys(policyDefaults))if(!fixed.has(k))assert.ok(moved.has(k),k+'：ループが動かす');
+  const fixed=new Set(['buyTypes','buyBand','starInit','bigMin','noOdds','ownAna','ownBig','ownAdd','ownEdge','ownPay','ownUma','addBack','pickUma']);for(const k of Object.keys(policyDefaults))if(!fixed.has(k))assert.ok(moved.has(k),k+'：ループが動かす');
   for(const k of ['buyTypes','buyBand','bigMin'])assert.ok(!moved.has(k),k+'：利用者の運用なので動かさない');
 });
 test('案の一覧：でたらめに300手進めても、値は意味のある範囲に収まる（見送りなし・割合は0〜1・整数は1以上）',()=>{
@@ -49,6 +49,11 @@ test('案の一覧：でたらめに300手進めても、値は意味のある�
   for(let i=0;i<300;i++){const M=modelMoves(c);c=withDefaults(M[Math.floor(r()*M.length)].value);
     assert.ok(c.use.length>=1);for(const o of [c.beta,c.sharpen,c.k])assert.ok(Object.values(o).every(v=>v>0&&Number.isFinite(v)));assert.ok(c.k.floor<1&&c.k.capTop3<1&&c.smooth>0&&c.stat.lams.every(v=>v>0)&&canonical(c.comb)===canonical(withDefaults({}).comb));if(c.meta.scope)assert.ok(c.meta.scope.length>=1)}
   let k=withDefaults({}).comb;for(let i=0;i<300;i++){const M=buyMoves(k);k=M[Math.floor(r()*M.length)].value;assert.ok(['lam','own','tanK','flowLam'].every(x=>k[x]>0&&Number.isFinite(k[x]))&&k.flowPow>=0&&[...k.fuku,...k.tan3].every(Number.isFinite),JSON.stringify(k))}
+});
+test('案の一覧（6.63.0）：4つの競技のどの変数も、増やす側と減らす側の両方を試せる。動かす幅を直しても、範囲の外へ出ない',async()=>{
+  const {SPORTS}=await import('../core/engines.mjs');for(const m of ['auto','fune','keiba'])await import('../'+m+'/enjin.mjs');
+  for(const sp of [null,'auto','fune','keiba']){const W={};for(let k=0;k<2;k++){const by={};for(const m of [...modelMoves(withDefaults(sp?{sport:sp}:{}),W),...policyMoves({noOdds:true,...(sp?SPORTS.get(sp).pol:{})},W)]){const q=/^(.+)([+-])$/.exec(m.id);if(q)(by[q[1]]||=new Set()).add(q[2])}
+    const one=Object.entries(by).filter(([,s])=>s.size<2).map(([k])=>k);assert.deepEqual(one,[],(sp||'競輪')+'：片方しか試せない変数');for(const v of ['stat.g2','stat.g3','k.capTop3'])if(widthOf(v)<1.1)W[v]=widthOf(v)}}
 });
 test('2点目からの条件（evMin）：割安の順で、見込みが届かない組は足さない。1点目はいつも買う',()=>{
   const ctx={keys:['1-2-3','1-2-4','1-2-5','1-3-4'],odds:[20,30,40,50],pm:Float64Array.from([.04,.03,.02,.01]),cum:Float64Array.from([0,.04,.07,.09]),cuts:[500,1500],dmed:1,p3:Float64Array.from([.05,.02,.02,.01])},q=Float64Array.from([.055,.031,.022,.008]);
