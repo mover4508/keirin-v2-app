@@ -1,7 +1,11 @@
 // PDFから、文字とその場所を取り出す（6.58.0）。JRA公式が配っている「年度別全成績」を読むための部品。通信はしない。ほかの道具（poppler など）は使わない
 //  できること：縮めてあるもの（FlateDecode）・まとめてある部品（ObjStm）・文字の対応表（ToUnicode）・日本語の決まった並び（90ms-RKSJ・UniJIS-UTF16/UCS2・Identity）
 //  文字の対応表が無いときは、番号のまま返す（u:false）。同じ書体の中では同じ番号なので、見分けるのには使える
+import fs from 'node:fs';
 import zlib from 'node:zlib';
+// 日本語の決まった番号表（moji.txt）。使うときに1回だけ読む。画数の多い字も、使いやすい形（NFKC）にそろえる
+let MOJI=null;
+export function mojiOf(c){if(!MOJI){MOJI=new Map();for(const l of fs.readFileSync(new URL('./moji.txt',import.meta.url),'utf8').split('\n')){const i=l.indexOf('\t');if(l[0]==='#'||i<1)continue;const a=+l.slice(0,i);[...l.slice(i+1)].forEach((x,k)=>MOJI.set(a+k,x))}}return MOJI.get(c)??null}
 const WS=/[\0\t\n\f\r ]/,DEL=/[\0\t\n\f\r ()<>[\]{}/%]/;
 class Name{constructor(v){this.v=v}}
 class Ref{constructor(n){this.n=n}}
@@ -77,10 +81,10 @@ function makeFont(P,d,id){
     return {id,v:false,split:s=>[...s].map(ch=>{const c=ch.charCodeAt(0),t=U?.M.get(c)??diff.get(c);return {t:t??(c>=32?new TextDecoder('windows-1252').decode(new Uint8Array([c])):''),u:t!=null||c<127,w:(W[c-first]??500)/1000,space:c===32}})}}
   const D=P.dict((P.get(d.DescendantFonts)||[])[0])||{},E=P.get(d.Encoding),en=E instanceof Name?E.v:E?.stream?'embedded':'',dw=P.get(D.DW)??1000,W=new Map(),w=P.get(D.W)||[],v=/-V$/.test(en);
   for(let i=0;i<w.length;){const a=P.get(w[i]),b=P.get(w[i+1]);if(Array.isArray(b)){b.forEach((x,k)=>W.set(a+k,P.get(x)));i+=2}else{const x=P.get(w[i+2]);for(let c=a;c<=Math.min(b,a+70000);c++)W.set(c,x);i+=3}}
-  const sj=/RKSJ/.test(en),u16=/UTF16|UCS2/.test(en),jis=!sj&&!u16&&/^(H|V|EUC)/.test(en);const known=!!U||sj||u16;
+  const sj=/RKSJ/.test(en),u16=/UTF16|UCS2/.test(en),jis=!sj&&!u16&&/^(H|V|EUC)/.test(en);const japan=P.get(P.dict(D.CIDSystemInfo)?.Ordering)==='Japan1'&&/^Identity|^$/.test(en),known=!!U||sj||u16||japan;
   return {id,v,known,name:P.get(d.BaseFont)?.v,enc:en,split(s){const o=[];for(let i=0;i<s.length;){const a=s.charCodeAt(i);
     if(sj){const n=(a>=0x81&&a<=0x9f||a>=0xe0&&a<=0xfc)&&i+1<s.length?2:1,b=bytes(s.substr(i,n)),c=code(s.substr(i,n));i+=n;o.push({t:U?.M.get(c)??new TextDecoder('shift_jis').decode(b),u:true,w:n===1?.5:1,space:n===1&&a===32});continue}
-    const c=a<<8|(s.charCodeAt(i+1)||0);i+=2;const t=U?.M.get(c)??(u16?String.fromCharCode(c):null);o.push({t:t??'〔'+c+'〕',u:t!=null,w:(W.get(c)??dw)/1000,space:false})}return o}};
+    const c=a<<8|(s.charCodeAt(i+1)||0);i+=2;const t=U?.M.get(c)??(u16?String.fromCharCode(c):japan?mojiOf(c):null);o.push({t:t??'〔'+c+'〕',u:t!=null,w:(W.get(c)??dw)/1000,space:false})}return o}};
 }
 const GL={space:' ',zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',period:'.',comma:',',hyphen:'-',minus:'-',colon:':',parenleft:'(',parenright:')',plus:'+',slash:'/',percent:'%'};
 const glyph=n=>GL[n]??(/^[A-Za-z]$/.test(n)?n:/^uni([0-9A-F]{4})$/.test(n)?String.fromCharCode(parseInt(n.slice(3),16)):undefined);

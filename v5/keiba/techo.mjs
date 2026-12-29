@@ -18,7 +18,7 @@ export class KeibaTecho{
     if(this.days.includes(K.day)||this.days.length&&K.day<this.days.at(-1))return false;
     for(const p of K.places)for(const r of p.races){const L=(r.boats||[]).filter(b=>!/取消|除外/.test(b.note||'')),f=L.length;if(f<2||r.void)continue;const W=L.find(b=>b.rank===1)?.time,W2=Math.min(...L.filter(b=>b.rank>1&&b.time).map(b=>b.time));
       for(const b of L){const top=b.rank&&b.rank<=3?1:0;for(const [M,k] of [[this.jk,b.jk],[this.tk,b.tk]])if(k){const e=M.get(k)||[0,0,0];e[0]+=top;e[1]+=Math.min(1,3/f);e[2]++;M.set(k,e)}
-        if(b.id)this.who.set(b.id,[{d:K.day,v:p.venue,s:r.surf,m:r.dist,f,r:b.rank,x:!b.time||!W?null:b.rank===1?(Number.isFinite(W2)?+(W-W2).toFixed(1):0):+(b.time-W).toFixed(1),t:b.time,g:r.going,a:b.a,c:b.c?.length?[b.c[0],b.c.at(-1)]:null,w:b.bw,k:b.kg,j:b.jk,l:r.lvl},...this.runs(b.id)].slice(0,KEEP))}}
+        const key=b.h||b.id;if(key)this.who.set(key,[{d:K.day,v:p.venue,s:r.surf,m:r.dist,f,r:b.rank,x:!b.time||!W?null:b.rank===1?(Number.isFinite(W2)?+(W-W2).toFixed(1):0):+(b.time-W).toFixed(1),t:b.time,g:r.going,a:b.a,c:b.c?.length?[b.c[0],b.c.at(-1)]:null,w:b.bw,k:b.kg,j:b.jk,l:r.lvl},...this.runs(key)].slice(0,KEEP))}}
     this.days.push(K.day);if(this.days.length>400)this.days.splice(0,this.days.length-400);return true;
   }
   toJSON(){return {format:'keiba-techo',days:this.days,who:[...this.who],jk:[...this.jk],tk:[...this.tk]}}
