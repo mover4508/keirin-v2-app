@@ -6,6 +6,7 @@ import {KEIBA,keibaKinds} from '../core/gaiin.mjs';
 import {FuneSystem,closeISO,idOf} from '../fune/hontai.mjs';
 import {SITE} from './yomi.mjs';
 import {chara} from './techo.mjs';
+import {riyu} from './riyu.mjs';
 export const SHIME=2; // 発走の何分前を締切とみなすか（ネット投票の締切に、余裕を足したもの）
 export const LEVEL=['新馬・未勝利','1勝クラス','2勝クラス','3勝クラス','オープン','重賞（GIII）','重賞（GII）','重賞（GI）'];
 export const closeOf=(day,start)=>new Date(Date.parse(closeISO(day,start))-SHIME*60e3).toISOString();
@@ -35,8 +36,10 @@ export class KeibaSystem extends FuneSystem{
     const rows=[['前走までの成績',has(x=>x.d?.n>0)],['負担重量',has(x=>x.kg>0)],['騎手の成績',has(x=>x.d?.jk!=null)],['馬体重',has(x=>x.bw>0)],['馬場',r=>!!r.going]].map(([name,f])=>{const have=list.filter(f).length;return {name,have,n:list.length,rate:list.length?have/list.length:null,ng:list.length>=5&&have/list.length<.6}});
     const out=list.length<5?[]:[{src:'自動取得',n:list.length,rows,ng:rows.filter(x=>x.ng).map(x=>x.name)}];return {list:out,left:0,ng:out[0]?.ng||[]};
   }
+  // 選んだ組に入っている馬の、ほかより良いと見た所（riyu.mjs）。出せなくても、予想は止めない
+  konkyo(race,f){const ns=[...new Set((f.tickets||[]).flatMap(t=>t.k.split('-').map(Number)))].sort((a,b)=>a-b);if(!ns.length)return null;try{return riyu(this.brain,race,ns)}catch{return null}}
   view(r){
-    const v=super.view(r);v.sport='keiba';for(const k of ['tenji','wind','wave','co'])delete v[k];v.surf=r.surf;v.dist=r.dist;v.going=r.going;v.sky=r.weather?.sky||null;v.bwSeen=r.riders.some(x=>x.bw>0);
+    const v=super.view(r);v.sport='keiba';for(const k of ['tenji','wind','wave','co'])delete v[k];v.surf=r.surf;v.dist=r.dist;v.going=r.going;v.sky=r.weather?.sky||null;v.bwSeen=r.riders.some(x=>x.bw>0);if(r.frozen?.why)v.why=r.frozen.why;
     v.riders=r.riders.map(x=>({n:x.n,w:x.w||null,name:x.name||null,jn:x.jn||null,kg:x.kg,bw:x.bw,bd:x.bd,last:x.last||[]}));return v;
   }
   get sources(){return '出馬表・前4走・馬体重・馬場・これまでの成績'}

@@ -41,20 +41,23 @@ export function sozai(c){
 // 順番に決まる模型：1着・2着・3着…を、強さの割合で順に選ぶ。下の着順ほど差がつきにくいので、強さを弱めて見る（6.53.0の競艇と同じ考え方）
 const START={g2:.85,g3:.75,depth:5,scale:1,off:[]};
 const force=(X,w)=>X.map(x=>{let v=0;for(let j=0;j<w.length;j++)v+=w[j]*x[j];return v});
+//  kata0（6.68.0）：項目の名前・初めの重み・素材の名前・素材と材料の作り方。地方競馬（chihou/enjin.mjs）は、ここだけを入れ替えて、同じ模型を使う
 export class KeibaStat{
-  constructor(o={}){this.o={...START,...o};if(!this.o.kake?.length)delete this.o.kake;const on=j=>j>=D||!this.o.off.includes(j),N=D+(this.o.kake?.length||0);this.mu=Float64Array.from({length:N},(_,j)=>j<D&&on(j)?PRIOR[j]*this.o.scale:0);this.P=Array.from({length:N},(_,j)=>{const r=zero(N);r[j]=on(j)?LAM*(this.o.lam??1):1e9;return r});this.n=0}
+  static kata0={items:ITEMS,prior:PRIOR,names:SOZAI,sozai,rows:c=>c.X};
+  get k0(){return this.constructor.kata0}
+  constructor(o={}){this.o={...START,...o};if(!this.o.kake?.length)delete this.o.kake;const {prior}=this.k0,D=prior.length,on=j=>j>=D||!this.o.off.includes(j),N=D+(this.o.kake?.length||0);this.mu=Float64Array.from({length:N},(_,j)=>j<D&&on(j)?prior[j]*this.o.scale:0);this.P=Array.from({length:N},(_,j)=>{const r=zero(N);r[j]=on(j)?LAM*(this.o.lam??1):1e9;return r});this.n=0}
   // 材料の表：足した掛け合わせがあれば、うしろに列を足す。hajime・kata：くせ探し用。grow：形が変わっても、前に学んだ数値を続けて使う（どれも、競艇と同じ）
-  rows(c){const K=this.o.kake;if(!K?.length)return c.X;const key=JSON.stringify(K);if(c.kx?.key!==key)c.kx={key,X:withKake(c.X,K,SOZAI,sozai(c))};return c.kx.X}
-  hajime(){const f=new KeibaStat(this.o);return {mu:f.mu,P:f.P.map((r,i)=>r[i])}}
+  rows(c){const K=this.o.kake,k=this.k0,X=k.rows(c);if(!K?.length)return X;const key=JSON.stringify(K);if(c.kx?.key!==key)c.kx={key,X:withKake(X,K,k.names,k.sozai(c))};return c.kx.X}
+  hajime(){const f=new this.constructor(this.o);return {mu:f.mu,P:f.P.map((r,i)=>r[i])}}
   kata(c,finish){const O=orderOf(finish,c.ix);return O.length<3?null:{X:this.rows(c),O:O.slice(0,3),G:[1,this.o.g2,this.o.g3]}}
-  grow(kake=this.o.kake){const K0=this.o.kake||[],K=kake||[],k=this.mu.length-K0.length;if(k>=D&&K.map(nameOf).join('|')===K0.map(nameOf).join('|')||k<0)return;const f=narabe(this,k,K0,new KeibaStat({...this.o,kake:K}),D,K);this.mu=f.mu;this.P=f.P;this.o=f.o}
-  copy(){return Object.assign(Object.create(KeibaStat.prototype),this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice())})}
+  grow(kake=this.o.kake){const D=this.k0.prior.length,K0=this.o.kake||[],K=kake||[],k=this.mu.length-K0.length;if(k>=D&&K.map(nameOf).join('|')===K0.map(nameOf).join('|')||k<0)return;const f=narabe(this,k,K0,new this.constructor({...this.o,kake:K}),D,K);this.mu=f.mu;this.P=f.P;this.o=f.o}
+  copy(){return Object.assign(Object.create(Object.getPrototypeOf(this)),this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice())})}
   probs(c){return {q:trio(force(this.rows(c),this.mu),c.combos,c.ix,this.o.g2,this.o.g3)}}
   update(c,k,finish){
     let O=orderOf(finish,c.ix);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
     this.mu=manabu(this.rows(c),O,this.mu,this.P,[1,this.o.g2,this.o.g3]);this.n++;
   }
-  summary(){return {n:this.n,weights:[...ITEMS,...(this.o.kake||[]).map(nameOf)].map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
+  summary(){return {n:this.n,weights:[...this.k0.items,...(this.o.kake||[]).map(nameOf)].map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
 }
 addKind('KeibaStat',KeibaStat);
 
@@ -63,8 +66,11 @@ const order=(R,v)=>{const s=R.map((r,i)=>[v[i],r.n]).sort((a,b)=>b[0]-a[0]||a[1]
 const band=k=>k<=1?'1':k<=2?'2':k<=3?'3':k<=5?'4〜5':k<=8?'6〜8':k<=12?'9〜12':'13〜',third=(n,f)=>n<=f/3?'内':n<=2*f/3?'中':'外',distOf=m=>m==null?'不明':m<=1400?'短':m<=1800?'中':m<=2200?'中長':'長',lvOf=v=>v==null?'不明':v>=1.5?'高':v>=.5?'やや高':v>-.5?'中':v>-1.5?'やや低':'低';
 // 6.67.0：見立ての土台を、近走の着順から「力の点」に替えた（本物の1年分で、全体の外れが 4.699→4.690）
 const BASE=[[J.力の点,.9],[J.騎手の強さ,.45],[J.時計の速さ,.3],[J.若さ,.4]];
-function prepare(c){
-  const R=c.riders,X=table(c.race);c.X=X;c.ix=new Map(R.map((r,i)=>[r.n,i]));c.hi=Math.max(...R.map(r=>r.n));c.arR=order(R,pick(X,J.力の点));c.spR=order(R,pick(X,J.時計の速さ));c.frR=order(R,pick(X,J.先行力));c.jkR=order(R,pick(X,J.騎手の強さ));
+const prepare=c=>junbi(c,table(c.race),BASE);
+export {J as BAN_J};
+//  X：1頭ごとの材料（ITEMS の並び）、base：見立ての土台 [項目の番号, 重み]。地方競馬（chihou/enjin.mjs）も使う（6.68.0）
+export function junbi(c,X,BASE){
+  const R=c.riders;c.X=X;c.ix=new Map(R.map((r,i)=>[r.n,i]));c.hi=Math.max(...R.map(r=>r.n));c.arR=order(R,pick(X,J.力の点));c.spR=order(R,pick(X,J.時計の速さ));c.frR=order(R,pick(X,J.先行力));c.jkR=order(R,pick(X,J.騎手の強さ));
   c.course=(c.race.surf||'不明')+'|'+distOf(c.race.dist);c.baseX=X.map(x=>BASE.reduce((a,[j,w])=>a+w*x[j],0));
   // 力の断層：見立ての高い順に並べて、いちばん差の大きい所（上から8番目まで）で上と下に分ける
   {const v=R.map((r,i)=>[r.n,c.baseX[i]]).sort((a,b)=>b[1]-a[1]);let at=1,best=-1;for(let i=1;i<Math.min(v.length,9);i++){const d=v[i-1][1]-v[i][1];if(d>best){best=d;at=i}}c.gap=new Map(v.map(([n],i)=>[n,(i<at?'上':'下')+'|'+(at<=2?'1〜2':at<=4?'3〜4':'5〜')]))}

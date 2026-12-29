@@ -87,7 +87,7 @@ export async function renshu({kako,days,cfg,pol,now=()=>new Date().toISOString()
   const ODDS={},T=new Techo(),B=newBrain({cfg,pol}),P=B.pol,D=[],loss={n:0,own:0,odds:0,win:0},band=BANDS.slice(0,-1).map(()=>({n:0,hope:0,hit:0,back:0})),part={};let used=0,done=0,k=0,seen=0,last=null;
   for(const day of days){
     const G=X.read(kako,day),K=G?.K,C=G?.C;if(!K){done++;continue}
-    if(C){const list=[],count=used>=warm;
+    X.asa?.(T,C);if(C){const list=[],count=used>=warm;
       for(const p of C.places)for(const race of p.races){const kp=K.places.find(q=>q.code===p.code),kr=kp?.races.find(q=>q.no===race.no);if(!kr?.boats.length||race.riders.length<X.min||X.skip?.(race))continue;
         const res=resultK(kr),r=studyRace({day,venue:p.venue,race,k:kr,res,techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no),mae:X.mae?.(kp,race.no)});if(!r)continue;
         const m0=count?look(B,toRace({day,venue:p.venue,race,techo:T,fan:kako.fan,at:r.close})):null;learnOne(B,r,false);seen++;const d=B.derived.get(r.id);

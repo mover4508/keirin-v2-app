@@ -37,7 +37,7 @@ export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setI
   const {Techo,studyRace,resultK}=X,T=new Techo(),B=newBrain({cfg,pol});let n=0,done=0,used=0,last=null;
   for(const day of days){
     const G=X.read(kako,day),K=G?.K;if(!K){done++;continue}
-    if(!only&&G.C){const C=G.C;
+    X.asa?.(T,G.C);if(!only&&G.C){const C=G.C;
       for(const p of C.places)for(const race of p.races){const kp=K.places.find(q=>q.code===p.code),k=kp?.races.find(q=>q.no===race.no);if(!k?.boats.length)continue;
         const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no),mae:X.mae?.(kp,race.no)});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
       used++}

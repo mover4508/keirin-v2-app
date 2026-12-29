@@ -10,6 +10,7 @@ export const TENKEN=Object.freeze({every:10,z:3,min:60,back:100,keep:30,days:3})
 const pc=x=>Math.round(100*x)+'％',avg=L=>L.reduce((a,b)=>a+b,0)/L.length;
 // 材料を1つずつ抜いて予想し直し、答えが変わるか。変わらなければ、取っているのに使えていない
 const without=(r,f)=>({...r,riders:r.riders.map(x=>f({...x}))});
+const uma=x=>x.sport==='keiba'||x.sport==='chihou';
 export const INFO=[
   ['競走得点',r=>r.riders.some(x=>x.score!=null),r=>without(r,x=>({...x,score:null}))],
   ['記者の印',r=>r.riders.some(x=>x.mark),r=>without(r,x=>({...x,mark:0}))],
@@ -19,9 +20,9 @@ export const INFO=[
   ['試走タイム',r=>r.sport==='auto'&&r.riders.some(x=>x.trial>0),r=>without(r,x=>({...x,trial:null}))],
   ['展示タイム',r=>r.sport==='fune'&&r.riders.some(x=>x.ex>0),r=>without(r,x=>({...x,ex:null}))],
   ['選手の手帳',r=>r.sport==='fune'&&r.riders.some(x=>x.d?.n>0),r=>without(r,x=>({...x,d:null}))],
-  ['前走までの成績',r=>r.sport==='keiba'&&r.riders.some(x=>x.d?.n>0),r=>without(r,x=>({...x,d:{n:0,jk:x.d?.jk,tk:x.d?.tk}}))],
-  ['騎手と調教師',r=>r.sport==='keiba'&&r.riders.some(x=>x.d?.jk!=null),r=>without(r,x=>({...x,d:{...x.d,jk:null,tk:null}}))],
-  ['馬体重',r=>r.sport==='keiba'&&r.riders.some(x=>x.bw>0),r=>without(r,x=>({...x,bw:null,bd:null}))],
+  ['前走までの成績',r=>uma(r)&&r.riders.some(x=>x.d?.n>0),r=>without(r,x=>({...x,d:{n:0,jk:x.d?.jk,tk:x.d?.tk}}))],
+  ['騎手と調教師',r=>uma(r)&&r.riders.some(x=>x.d?.jk!=null),r=>without(r,x=>({...x,d:{...x.d,jk:null,tk:null}}))],
+  ['馬体重',r=>uma(r)&&r.riders.some(x=>x.bw>0),r=>without(r,x=>({...x,bw:null,bd:null}))],
   ['風と波',r=>r.sport==='fune'&&r.weather?.wind!=null&&r.weather.wind!==3,r=>({...r,weather:null})],
   ['ほかのサイトの材料',r=>r.riders.some(x=>x.sz&&['h','p','w','hm'].some(k=>x.sz[k]!=null)),r=>without(r,x=>{const {h,p,w,hm,...sz}=x.sz||{};return {...x,sz}})]];
 export function reach(brain,races,n=6){
@@ -42,7 +43,7 @@ export function tenken(sys){
   {const A=done.slice(-TENKEN.back).map(r=>{const L=D.get(r.id)?.lite;if(!L?.free)return null;const line=1/pol.ownAna,y=L.keys.indexOf(L.result.k);return y<0?null:[Math.min(1,L.q.reduce((a,q)=>a+(q<=line?q:0),0)),L.q[y]<=line]}).filter(Boolean);same('ana','穴が来る見込み','見込みと実際の回数が合う',A)}
   {const B=done.filter(r=>r.frozen?.noOdds&&r.frozen.tickets?.length).slice(-TENKEN.back).map(r=>[Math.min(1,r.frozen.tickets.reduce((a,t)=>a+(t.pc??t.q??0),0)),r.frozen.tickets.some(t=>t.k===r.result.k)]);same('atari','買った組の当たり','見込みと実際の回数が合う',B)}
   // ⑤ 材料が急に読めなくなっていないか（サイトの作りが変わったときなど）：この3日と、その前を比べる
-  {const F=R.filter(r=>r.fetched),last=F.at(-1)?.date,cut=last&&new Date(Date.parse(last+'T00:00:00Z')-(TENKEN.days-1)*864e5).toISOString().slice(0,10),W=[['並び',r=>sys.sport||r.div==='ガールズ'?null:r.riders.some(x=>x.lineSize>1)],['展示タイム',r=>sys.sport==='fune'?r.riders.some(x=>x.ex>0):null],['過去走',r=>sys.sport==='fune'?null:sys.sport==='keiba'?r.riders.some(x=>x.d?.n>0):r.riders.some(x=>x.kf!=null||x.recent?.length)],['馬体重',r=>sys.sport==='keiba'?r.riders.some(x=>x.bw>0):null],['天気',r=>sys.sport==='auto'?null:r.weather?.sky!=null],['着順',r=>r.result?r.result.finish?.length>=3:null]],bad=[];let n=0;
+  {const F=R.filter(r=>r.fetched),last=F.at(-1)?.date,cut=last&&new Date(Date.parse(last+'T00:00:00Z')-(TENKEN.days-1)*864e5).toISOString().slice(0,10),W=[['並び',r=>sys.sport||r.div==='ガールズ'?null:r.riders.some(x=>x.lineSize>1)],['展示タイム',r=>sys.sport==='fune'?r.riders.some(x=>x.ex>0):null],['過去走',r=>sys.sport==='fune'?null:uma(sys)?r.riders.some(x=>x.d?.n>0):r.riders.some(x=>x.kf!=null||x.recent?.length)],['馬体重',r=>uma(sys)?r.riders.some(x=>x.bw>0):null],['天気',r=>sys.sport==='auto'?null:r.weather?.sky!=null],['着順',r=>r.result?r.result.finish?.length>=3:null]],bad=[];let n=0;
     if(cut)for(const [name,f] of W){const now=F.filter(r=>r.date>=cut).map(f).filter(x=>x!=null),was=F.filter(r=>r.date<cut).slice(-200).map(f).filter(x=>x!=null);if(now.length<15||was.length<15)continue;n++;const a=avg(now.map(Number)),b=avg(was.map(Number));if(b-a>.3)bad.push(name+'（'+pc(b)+'→'+pc(a)+'）')}
     put('nuke','材料の抜け','急に減っていない',n?!bad.length:null,!n?'まだ':bad.length?bad.join('・'):'抜けなし')}
   // ⑥ 締切前の決め直しが済んでいるか

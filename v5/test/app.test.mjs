@@ -9,14 +9,14 @@ const pages=JSON.parse(fs.readFileSync(new URL('./fixtures/pages.json',import.me
 const TABS=['yoso','kekka','seiseki','gakushu','hozon'];
 let turn=0;
 // 画面を1つ開く。mode：'server'＝ターマックス、''＝この画面のみ
-async function open({mode='',summary=null,state=null,read=true,auto=null,fune=null,keiba=null}={}){
-  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));if(auto)store.set('keirin-kind','auto');if(fune)store.set('keirin-kind','fune');if(keiba)store.set('keirin-kind','keiba');
+async function open({mode='',summary=null,state=null,read=true,auto=null,fune=null,keiba=null,chihou=null}={}){
+  const scr=screen(),store=new Map(read?[['keirin-guide','1']]:[]);if(state)store.set('keirin-v5-state',JSON.stringify(state));if(auto)store.set('keirin-kind','auto');if(fune)store.set('keirin-kind','fune');if(keiba)store.set('keirin-kind','keiba');if(chihou)store.set('keirin-kind','chihou');
   const query=scr.document.querySelector;scr.document.querySelector=s=>{const m=/meta\[name="([\w-]+)"\]/.exec(s);return m?{content:m[1]==='keirin-mode'?mode:'印'}:query(s)};
   const keep={},put=(k,v)=>{keep[k]=Object.getOwnPropertyDescriptor(globalThis,k);Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true})},timers=[];
   put('document',scr.document);put('Node',scr.Node);put('window',{addEventListener(){}});put('scrollTo',()=>{});
   put('localStorage',{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)});
   put('setInterval',(f,ms)=>{timers.push({f,ms});return 0});
-  put('fetch',async u=>({ok:true,json:async()=>structuredClone(auto&&String(u).includes('/api/auto/')?auto:fune&&String(u).includes('/api/fune/')?fune:keiba&&String(u).includes('/api/keiba/')?keiba:summary)}));
+  put('fetch',async u=>({ok:true,json:async()=>structuredClone(auto&&String(u).includes('/api/auto/')?auto:fune&&String(u).includes('/api/fune/')?fune:keiba&&String(u).includes('/api/keiba/')?keiba:chihou&&String(u).includes('/api/chihou/')?chihou:summary)}));
   await import('../app/app.mjs?'+(++turn));await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
   const {main,tabs,status,ver}=scr.ids;
   return {scr,main,status,ver,store,timers,
@@ -193,6 +193,17 @@ test('画面：中央競馬。学び始めの様子・開催の無い日・今�
   Z.at('2027-01-01T21:30:00Z');await go(2*60*6);
   await see(a=>{const t=a.go('yoso');assert.match(a.main.textContent,/(中山|阪神) ?\d+R/);assert.doesNotMatch(t,/舟券|車券|展示|試走|艇/);for(const f of a.main.walk())f.open=true;assert.match(a.go('kekka'),/(中山|阪神) ?1?\dR/);assert.match(a.go('seiseki'),/中央競馬3レースで1回当たり/);const g=a.go('gakushu');for(const w of ['長い目の見直し','締切前の決め直し','外れの原因さがし','変えたことの点検','まずやって学ぶ','毎日の振り返り','1レースごとの学び','決まりを守る'])assert.ok(g.includes(w),w);assert.match(g,/公式の過去の成績2\d\dレースを、先に学んであります/);assert.match(a.go('hozon'),/keirin-v5_keiba\.json.*12時間に1回まで/)});
   const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;const Nk=globalThis.Node;globalThis.Node=scr.Node;try{const {detail}=await import('../app/race.mjs'),S=A.summary(),v=S.races.find(r=>r.versions||r.status!=='結果待ち')||S.races[0],box=detail(v,{...S,...base},Date.parse(Z.now()),{open:true}),t=box.textContent;assert.match(t,/番馬・騎手・前走からの着順馬体重/);assert.match(t,/\d+着・\d+着/);assert.match(t,/\d+頭.*(芝|ダート)[\d,]+m馬場は|\d+頭.*(芝|ダート)[\d,]+m/);assert.doesNotMatch(t,/人気\d|倍/)}finally{globalThis.document=keep;globalThis.Node=Nk}
+});
+// 6.68.0：地方競馬
+test('画面：地方競馬。タブは中央競馬と別。はじめての人・出馬表を読んでいる間・おすすめ・馬の表（前5走）・ばんえい。5つの画面が、どれも開く',async()=>{
+  const {chihouWorld}=await import('./chihou-world.mjs'),{chihouSite}=await import('./chihou-site.mjs'),{createChihou}=await import('../chihou/index.mjs'),{KINDS,KYOGI,isUma}=await import('../app/kyogi.mjs'),{default:fsx}=await import('node:fs'),{default:osx}=await import('node:os'),{default:px}=await import('node:path');
+  // 上のタブ：5つの競技が、1つずつ。中央競馬と地方競馬は別のタブ（利用者の指示 12/30）
+  const html=fsx.readFileSync(new URL('../app/index.html',import.meta.url),'utf8'),B=[...html.matchAll(/data-kind="(\w+)">([^<]+)</g)].map(x=>[x[1],x[2]]);assert.deepEqual(B,[['keirin','競輪'],['auto','オート'],['fune','競艇'],['keiba','中央競馬'],['chihou','地方競馬']]);assert.deepEqual(B.map(x=>x[0]),KINDS);assert.deepEqual(KINDS.filter(isUma),['keiba','chihou']);assert.equal(KYOGI.chihou.file,'keirin-v5_chihou.json');
+  const home=fsx.mkdtempSync(px.join(osx.tmpdir(),'keirin-ui-')),W=chihouWorld({seed:3,pool:240,to:'2026-12-31'}),Z=chihouSite(W,{at:'2026-12-28T15:06:00Z'}),A=createChihou({home,now:Z.now,fetchImpl:Z.f,settings:()=>({leadLast:5})}),zero={n:0,hit:0,stake:0,back:0,left:0,miss:{}},base={server:{mode:'ターマックス'},backup:{files:[]},auto:true,fune:true,keiba:true,chihou:true,rules:[],matome:{day:'2026-12-28',keirin:zero,auto:zero,chihou:{n:3,hit:1,stake:700,back:2400,left:0,miss:{}},off:0}},go=async(min,s=20)=>{for(let i=0;i<min*60/s;i++){await A.tick();Z.step(s)}},see=async f=>{const S={...A.summary(),...base},a=await open({mode:'server',summary:S,chihou:S});try{await f(a,S)}finally{a.close()}};
+  await see(a=>{const t=a.go('yoso');assert.match(t,/地方競馬の出馬表と結果を、このスマホが自動で取ります/);assert.match(t,/馬券を買えるのは20歳からです/);assert.equal(a.scr.ids.title.textContent,'地方競馬予想')});A.set(true);await go(6);
+  await see(a=>{const t=a.go('yoso').replace(/\u200b/g,'');assert.match(t,/今日の出馬表を読んでいます\d+／\d+レース/);assert.match(t,/1分に1ページずつ/);assert.doesNotMatch(t,/終わりました|ありません次は/);clean(t)});
+  await go(60*14);await see((a,S)=>{const t=a.go('yoso');assert.match(a.main.textContent,/(大井|園田|帯広) ?\d+R/);assert.doesNotMatch(t,/舟券|車券|展示|試走|艇|JRA/);const T=allTabs(a);for(const [k,x] of Object.entries(T)){clean(x.text);assert.doesNotMatch(x.text,/舟券|車券|展示タイム|試走|JRA公式/,k)}assert.match(T.kekka.text,/(大井|園田|帯広) ?1?\dR/);assert.match(T.seiseki.text,/地方競馬3レースで1回当たり/);assert.match(T.gakushu.text,/ためた過去の走り.*頭の、過去[\d,]+走を覚えました/);assert.match(T.gakushu.text,/ばんえい/);assert.match(T.hozon.text,/地方競馬の自動取得出馬表・馬体重・結果を 楽天競馬 から取ります/);assert.match(T.hozon.text,/keirin-v5_chihou\.json.*12時間に1回まで/);void S});
+  const scr=screen(),keep=globalThis.document;globalThis.document=scr.document;const Nk=globalThis.Node;globalThis.Node=scr.Node;try{const {detail}=await import('../app/race.mjs'),S=A.summary();for(const v of S.races.slice(0,6)){const t=detail(v,{...S,...base},Date.parse(Z.now()),{open:true}).textContent;assert.match(t,/番馬・騎手・前走からの着順馬体重/);assert.match(t,/\d+着・\d+着/);assert.match(t,/\d+頭.*ダート[\d,]+m/);assert.match(t,/予想の根拠選んだ組の馬が、ほかの馬より良い所です/);assert.doesNotMatch(t,/人気\d|倍/);clean(t)}}finally{globalThis.document=keep;globalThis.Node=Nk}
 });
 // 6.51.0：競輪もオートも、はじめての人には、することを1つだけ見せる。記録があれば出さない。自己点検で外れたら知らせる
 test('画面：はじめての人には「自動取得を入れる」だけを大きく見せ、貼る欄はたたむ。空の一覧は見せない',async()=>{

@@ -38,14 +38,15 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   //  ファイルは、数値ごとに1つ（tane-番号.json。6.55.0までは tane.json の1つ）。使うのは、初めの数値と、いちばん新しい学び直し（6.56.0）の2つ
   const taneFiles=()=>fs.readdirSync(dir).filter(f=>/^tane.*\.json$/.test(f)),keepTane=T=>{if(!/^[\w-]{1,60}$/.test(T?.id||'')||!putTane(T))return false;writeAtomic(path.join(dir,'tane-'+T.id+'.json'),JSON.stringify(T));return true};
   for(const f of taneFiles())try{if(!putTane(JSON.parse(fs.readFileSync(path.join(dir,f),'utf8'))))log(name+'：学んだ数値の中身が合いません（'+f+'）')}catch{}
-  const kako=createKako(dir),TFile=createTechoFile(dir,X.Techo),H=createHokan(dir,{now,log,Kind,empty:Y.empty,name,src:Y.src});let sys=H.load(),techo=TFile.load(),prog=null;
+  const kako=createKako(dir),TFile=createTechoFile(dir,X.Techo),H=createHokan(dir,{now,log,Kind,empty:Y.empty,name,src:Y.src});let sys=H.load(),techo=TFile.load()||(Y.sugu?new X.Techo():null),prog=null; // sugu（6.68.0、地方競馬）：過去の成績を集めずに、すぐ始める
   try{Object.assign(st,JSON.parse(fs.readFileSync(SENT,'utf8')));if(st.zairyo&&!st.zaiN)st.zaiN=kako.list('K').length}catch{}
   const breath=()=>new Promise(r=>setImmediate(r)),R0=x=>x.mono&&x.now.mikomi!=null?x.n:x.now.n;
   const cardOf=day=>{try{return X.read(kako,day)?.C||null}catch{return null}};
   const rec={
     ready:()=>!!sys.taneEv||!sys.blank,lastDay:()=>techo?.days.at(-1)||null,
     // 今日の全レースに、荒れの見込みを付ける（記録には残さない）
-    async cards(day,C){const out=[];for(const p of C.places)for(const race of p.races){if(race.riders.length<X.min||X.skip?.(race))continue;try{const r=toRace({day,venue:p.venue,race,techo,fan:T.fan,at:now()}),{ctx,q}=look(sys.brain,r);out.push({id:r.id,code:p.code,venue:p.venue,race,close:r.close,are:ownAre(q,sys.pol),...(({P,uma,tickets})=>({p:P,uma,t:tickets.map(x=>x.k)}))(decide(ctx,q,'荒れ',sys.pol))})}catch(e){log(name+'：'+p.venue+race.no+'R：'+e.message)}if(out.length%6===0)await breath()}return out},
+    //  asa（6.68.0、地方競馬）：予想の前に、出馬表に書いてある前の走りを、手帳へ入れる
+    async cards(day,C){if(techo&&X.asa?.(techo,C))TFile.save(techo);const out=[];for(const p of C.places)for(const race of p.races){if(race.riders.length<X.min||X.skip?.(race))continue;try{const r=toRace({day,venue:p.venue,race,techo,fan:T.fan,at:now()}),{ctx,q}=look(sys.brain,r);out.push({id:r.id,code:p.code,venue:p.venue,race,close:r.close,are:ownAre(q,sys.pol),...(({P,uma,tickets})=>({p:P,uma,t:tickets.map(x=>x.k)}))(decide(ctx,q,'荒れ',sys.pol))})}catch(e){log(name+'：'+p.venue+race.no+'R：'+e.message)}if(out.length%6===0)await breath()}return out},
     yosou:d=>run(async()=>{const r=await sys.yosou({...d,techo,fan:T.fan});H.save(sys);return r}),
     kekka:(id,R)=>run(()=>{const r=sys.kekka(id,R);H.save(sys);return r}),
     // 1日分の成績：手帳に足し、結果がまだのレースを片づける
@@ -163,14 +164,14 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   function fetchView(){
     const F=T.status(),c=settings(),day=new Date(Date.parse(now())+9*3600e3).toISOString().slice(0,10),L=[...sys.races.values()].filter(r=>r.date===day),cfg={enabled:F.on,notify:c.notify!==false,kiroku:c.kiroku!==false,leadFirst:60,leadLast:F.leadLast,gapMs:CFG.gap,dailyMax:CFG.dailyMax};
     return {site:Y.site,cfg,places:F.places?.map(name=>({name})),known:F.known,noB:!!F.noB,study:F.study?{...F.study,now:prog}:null,all:F.all,kouho:F.kouho||0,today:{races:L.length,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:F.yet?{at:F.yet.at,race:F.yet.race,close:F.yet.close,left:F.yet.n}:null,nextDay:F.nextDay||null,
-      done:F.sure,undone:F.unsure,noEx:F.noEx,pausedUntil:F.rest,count:{n:F.count},year:F.year||null,nen:F.nen||null,cast:F.cast||0,...(key==='fune'?{nichi:kako.list('K').length}:{}),fill:{left:0},errors:F.errors,trouble:F.on?shirase(F,now()):[],ban:F.ban};
+      done:F.sure,undone:F.unsure,noEx:F.noEx,pausedUntil:F.rest,count:{n:F.count},year:F.year||null,yomi:F.yomi||null,nen:F.nen||null,cast:F.cast||0,...(key==='fune'?{nichi:kako.list('K').length}:{}),fill:{left:0},errors:F.errors,trouble:F.on?shirase(F,now()):[],ban:F.ban};
   }
   // 画面に渡す腕試し：案は、100円あたりの戻りが大きい順に6つまで（点数や組が今と同じになる案は省く）
   const renView=()=>{if(renNow&&!R)return {now:renNow};if(!R||R.few)return null;const seen=new Set([[R.now.pts,R.now.back].join()]);return {at:R.at,from:R.from,to:R.to,days:R.days,now:R.now,halves:R.halves,bands:R.bands,ana:Math.max(12,...R.bands.map(b=>b.from).filter(f=>f<=sys.pol.ownAna)),loss:R.loss,good:R.good?.change||null,modosu:R.modosu?{from:R.modosu.from.mikomi??R.modosu.from.rate,to:R.modosu.to.mikomi??R.modosu.to.rate}:null,mono:R.mono?.z>=REN.z?R.mono:null,...(R.sen!=null?{sen:R.sen}:{}),kijun:sys.pol.pickMin||null,mae:R.mae?{rate:R.mae.rate,mikomi:R.mae.mikomi??null,loss:R.mae.loss,x:R.mae.x!==R.x}:null,again:!!sys.turn,until:sys.turn?.until||null,
     plans:[...R.plans].sort((a,b)=>b.rate-a.rate).filter(p=>{const k=[p.pts,p.back].join();return !seen.has(k)&&seen.add(k)}).slice(0,6).map(({change,n,hit,pts,rate,se,z,mikomi})=>({change,n,hit,pts,rate,se,z,mikomi})),tried:R.plans.length}};
   const timers=[];putZen();
   return {T,rec,backup,quiet:T.quiet,fetch:fetchView,get sys(){return sys},get techo(){return techo},
-    renshu:renshuTick,zairyo,tsuki,zenbu:zenTick,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),osusume:T.osusume(),runs:techo?{people:techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/(techo.w||5),0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    renshu:renshuTick,zairyo,tsuki,zenbu:zenTick,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),osusume:T.osusume(),runs:techo?{people:X.people?X.people(techo):techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/(techo.w||5),0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
     set:on=>T.set(on),setNen:on=>T.setNen?.(on),tick:()=>T.tick(),import:restore,exportText:()=>whole({}),save:()=>H.save(sys),saveLoop:()=>H.saveLoop(sys),saveStash:()=>H.stash(sys),
     start(){T.start();const b=setInterval(()=>backup().then(()=>zairyo()).then(()=>tsuki()),10*60e3),r=setInterval(()=>renshuTick().then(()=>zenTick()),10*60e3),z=setTimeout(()=>zenTick(),90e3);z.unref?.();timers.push(z);for(const x of [b,r]){x.unref?.();timers.push(x)}},stop(){T.stop();timers.forEach(clearInterval)}};
 }

@@ -29,7 +29,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.67.0';
+export const VERSION='6.68.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -171,7 +171,7 @@ const yenOf=x=>Math.round(x).toLocaleString('ja-JP')+'円';
 // 6.25.0：大穴の境目は、買い目の決め方と同じもの（bigQ）。前の版の予想には無いので、そのときの物差し（上位5％）で言う
 const anaOf=(pay,vt,big)=>(big??vt?.yard?.o)!=null&&pay>=(big??vt.yard.o)?'大穴':'穴';
 const freeze=o=>{if(o&&typeof o==='object'&&!Object.isFrozen(o)){Object.freeze(o);for(const v of Object.values(o))freeze(v)}return o};
-const nameOfSport=s=>({auto:'オートレース',fune:'競艇',keiba:'中央競馬'})[s]||'競輪';
+const nameOfSport=s=>({auto:'オートレース',fune:'競艇',keiba:'中央競馬',chihou:'地方競馬'})[s]||'競輪';
 export class System{
   // 競技（6.45.0）：競輪は null。オートレースは auto/hontai.mjs の AutoSystem が 'auto' にする。予想の部品は、この印で選ばれる（engines.mjs の SPORTS）
   get sport(){return null}
@@ -686,10 +686,12 @@ export class System{
     for(const r of race.riders){for(const k of ['score','win','top2','top3'])if(byN.get(r.n)?.[k]===null)r[k]=null}
     return this.fix(race,old,now,cross);
   }
+  // 予想の根拠（6.68.0）：競技ごとの本体が入れる（中央競馬・地方競馬）。無ければ null
+  konkyo(){return null}
   // 予想して、出来事として記録する（競輪・オート共通）
   fix(race,old,now,cross=null){
     const id=race.id,f=this.trim(predict(this.brain,race));
-    race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),ooda:this.ooda(race,f)};
+    const why=this.konkyo(race,f);race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),ooda:this.ooda(race,f),...(why?{why}:{})};
     this.append(old?'update':'predict',{race});this.rebuild();
     const after=this.races.get(id),cc=this.closeOf(after),maybeLate=old&&(!cc||Date.parse(now)>=Date.parse(cc.at));
     return {id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after),cross};
@@ -808,7 +810,7 @@ export class System{
   ooda(race,f){
     const w=race.weather,c=this.closeOf(race),before=c?Math.round((Date.parse(c.at)-Date.parse(this.now()))/60e3):null,K=kotobaOf(race);
     // 走る場所の様子：オート＝走路、競艇＝風と波（展示の前は、まだ分からない）、競馬＝馬場、競輪＝天候
-    const ba=!this.sport?'天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+(/予報/.test(w.source||'')?'予報':w.source)+'）':'不明'):this.sport==='fune'?(w?.wind!=null?'風'+w.wind+'m'+(w.wave!=null?'・波'+w.wave+'cm':''):'展示の前'):this.sport==='keiba'?'馬場 '+(race.going||'まだ分からない'):'走路 '+(race.track||'不明');
+    const ba=!this.sport?'天候 '+(w?.sky?w.sky+'／風'+(w.wind??'—')+'m（'+(/予報/.test(w.source||'')?'予報':w.source)+'）':'不明'):this.sport==='fune'?(w?.wind!=null?'風'+w.wind+'m'+(w.wave!=null?'・波'+w.wave+'cm':''):'展示の前'):this.sport==='keiba'||this.sport==='chihou'?'馬場 '+(race.going||'まだ分からない'):'走路 '+(race.track||'不明');
     return {
       観察:race.riders.length+K.no+'の'+K.hyo+(f.noOdds?'（オッズは見ない）':'・全'+race.odds.length+'組のオッズ')+(f.votes!=null?'（票数'+f.votes.toLocaleString('ja-JP')+'票）':'')+(before!=null?'・締切'+(before<120?before+'分':Math.floor(before/60)+'時間'+(before%60?before%60+'分':''))+'前'+(c.basis==='推定'?'（推定）':c.basis==='前日'?'（前日の時刻から推定）':''):'')+'・'+ba+'・学習済み'+f.learned+'R',
       状況判断:(f.noOdds?(f.by==='混戦度'?'まだ記録が少ないので、予想の散らばりで見る':'穴の組のどれかが来る見込み'+Math.round(100*f.are)+'%'+(f.bounds[1]>0?'（境目 '+Math.round(100*f.bounds[1])+'%以上、'+f.basis+'）':''))+' → '+(f.type!=='荒れ'?'買わない':f.by!=='混戦度'&&!(f.bounds[1]>0)?'うまみの大きいレースとして選んで買う':'「荒れ」と見て買う'):f.by==='穴の狙いやすさ'?'穴の狙いやすさ（買う組の見込みと来やすさ）'+f.value.toFixed(2)+(f.are!=null?'・荒れる見込み'+Math.round(100*f.are)+'%':'')+' → '+(f.type==='荒れ'?'「荒れ」と見て買う':'買わない')+'（境目 '+f.bounds[1].toFixed(2)+'以上、'+f.basis+'）':f.by==='荒れの見込み'?'荒れの見込み（結果が荒れ寄りになる確率）'+Math.round(100*f.value)+'% → '+(f.type==='荒れ'?'「荒れ」と見る':'荒れないと見る')+'（境目 '+Math.round(100*f.bounds[1])+'%以上、'+f.basis+'）':f.by==='1番人気の配当'?'1番人気の配当'+yenOf(f.value)+' → 区分「'+f.type+'」（境目 '+f.bounds.map(yenOf).join('・')+'、'+f.basis+'）':(f.by==='荒れ具合'?'結果の荒れ具合の見込み'+f.value.toFixed(3):'混戦度'+f.h.toFixed(3))+' → 区分「'+f.type+'」（境目 '+f.bounds.map(x=>x.toFixed(3)).join('〜')+'、'+f.basis+'）')+(f.drift!=null&&f.drift<1?'。締切までにオッズが'+f.drift.toFixed(2)+'倍まで下がる見込み（これまでの結果から）':''),
