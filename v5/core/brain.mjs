@@ -174,7 +174,8 @@ export function beatOf(q,p,y){
 //  tap（6.62.0）：1レースごとに、結果で学ぶ前の状態を渡す（くせ探し。kuse.mjs）
 export function* lossSteps(races,cfg,every=4,start=null,turn=null,quit=null,tap=null){
   cfg=withDefaults(cfg);const S={cfg,mem:new Memory(),meta:new Meta(cfg.meta,useMask(cfg))};start?.(S);let {mem,meta}=S,done=!turn;const loss=[];let n=0;
-  for(const r of sortRaces(races)){
+  // もう並べてある置き場所（fune/zenbu.mjs の Hako）は、少しずつほどきながら進む（6.63.0。全部を一度にほどくと、メモリを使いすぎるため）
+  for(const r of races.sorted?races:sortRaces(races)){
     if(!settled(r))continue;if(!done&&r.date>turn.until){turn.go(S);({mem,meta}=S);done=true}
     let ctx,logs;try{ctx=context(r,weatherOf(r));logs=runEngines(ctx,mem,cfg)}catch{continue}
     const y=ctx.keys.indexOf(r.result.k);if(y<0)continue;

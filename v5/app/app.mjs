@@ -77,7 +77,7 @@ function alerts(m){
   {const D=S.pending.filter(v=>dropped(v)&&stillOpen(v,t));if(D.length)put(D.map(nameOf).join('・')+'は、締切前に決め直した結果、買わないことになりました。')}
   for(const x of F.trouble||[])put(x);
   if(H?.ng?.length&&!H.left)put('自動取得で抜けている項目があります：'+H.ng.join('・')+'。');
-  if(sp&&t-Date.parse(sp.to)<6*3600e3)put(hm(sp.from)+'から'+hm(sp.to)+'まで、サーバーが止まっていました（'+sp.how+'）。この間は、予想と締切前の決め直しができていません。'+(S.server.watch&&!S.server.watch.on?'「設定」の「止められても、自動で起動し直すようにする」を済ませると、自動で戻ります。':''));
+  if(sp&&t-Date.parse(sp.to)<6*3600e3)put(hm(sp.from)+'から'+hm(sp.to)+'まで、サーバーが止まっていました（'+sp.how+'）。この間は、予想と締切前の決め直しができていません。'+(S.server.watch&&!S.server.watch.on?'「設定」の「止められても、自動で起動し直すようにする」を済ませると、自動で戻ります。':S.server.watch?.on&&/スマホに止められた/.test(sp.how)&&sp.min>=20?'見回りも遅れました。スマホの設定で、Termux と Termux:API の電池の使い方を「制限なし」にすると、止まりにくく、早く戻ります。':''));
 }
 
 // ── 予想

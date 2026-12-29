@@ -44,6 +44,6 @@ test('1年分の段取り：学び始めのあと、1日の上限の中で全部
   await go(40);assert.equal(cnt('pdf'),of);assert.ok(S.seen.filter(x=>x.at.slice(0,10)==='2026-12-28').length<=CFG.dailyMax);const y=F().year;assert.ok(y.done&&y.races>=of*10&&!y.ng&&!y.bad.length,JSON.stringify(y));assert.deepEqual(A.T.status().errors,[]);
   const K=createKako(path.join(home,'keiba'));assert.equal(K.list('K').length,of/2);assert.ok(of/2>web);assert.ok(!fs.readdirSync(path.join(home,'keiba'),{recursive:true}).some(f=>/\\.pdf$/.test(f)));
   // 学び直し：馬の前の走りが、1年分つながる
-  const r=await A.renshu();assert.ok(r&&!r.few);assert.equal(A.sys.tane.until,'2026-12-27');assert.ok(A.sys.tane.races>of*9,A.sys.tane.races+'');assert.equal(A.sys.turn.T.id,A.sys.tane.id);const Z=await A.zenbu();assert.ok(Z.n>100&&Z.races.at(-1).riders.filter(b=>b.d?.n>0).length>=Z.races.at(-1).riders.length*.6);
+  const r=await A.renshu();assert.ok(r&&!r.few);assert.equal(A.sys.tane.until,'2026-12-27');assert.ok(A.sys.tane.races>of*9,A.sys.tane.races+'');assert.equal(A.sys.turn.T.id,A.sys.tane.id);const Z=await A.zenbu();assert.ok(Z.n>100&&[...Z.races].at(-1).riders.filter(b=>b.d?.n>0).length>=[...Z.races].at(-1).riders.length*.6);
   const n=S.seen.length;await go(60);assert.equal(S.seen.length,n,'もう一度は取らない');
 });

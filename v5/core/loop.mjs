@@ -95,7 +95,7 @@ export function* tryModel(sys,value,ids=null,quit=true){
 const RIN_KUSE={names:RIN_SOZAI,base:STAT_FEATURES.length,rows:rinSozai},kuseOf=sys=>sportOf(sys)?sportOf(sys).kuse:RIN_KUSE,num=n=>n.toLocaleString('ja-JP');
 // その作り方で過去の全レースを1回たどり、外れ具合（loss）と、残っているくせ（find）を出す
 function* kusePass(sys,value){
-  const Z=zenOf(sys),S=kuseOf(sys),c=value.stat||{},K=new Kuse(S.names,{base:S.base,off:c.off||[],skip:c.kake||[]}),L=sortRaces(Z?Z.races.filter(r=>r.date>=Z.from):sys.frozenRaces().filter(settled)),mid=L[L.length>>1]?.date;let first=null;
+  const Z=zenOf(sys),S=kuseOf(sys),c=value.stat||{},K=new Kuse(S.names,{base:S.base,off:c.off||[],skip:c.kake||[]}),mid=Z?Z.mid:(L=>L[L.length>>1]?.date)(sortRaces(sys.frozenRaces().filter(settled)));let first=null;
   const tap=(ctx,mem,r)=>{if(Z&&r.date<Z.from)return;const M=mem.stats[0],k=M.kata(ctx,r.result.finish);first||=M.hajime();if(k)K.add(k,S.rows(ctx),r.date<mid?0:1)};
   let loss=yield* lossSteps(Z?Z.races:sys.frozenRaces(),value,4,Z?null:sys.start,Z?null:sys.turn,null,tap);if(Z)loss=loss.filter(x=>x.id.slice(0,10)>=Z.from);
   return {loss,find:function*(){if(!first)return {n:0,tried:0,list:[]};const {n,tried,all}=yield* K.steps(first);return {n,tried,list:all.slice(0,KEEP)}}};
