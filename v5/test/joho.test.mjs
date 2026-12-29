@@ -1,6 +1,7 @@
 // 6.65.0：競艇の予想に使う情報を増やした分の試験（きょうの前走・6着の多さ・モーターの勢い・オリジナル展示・別の働き手）。データはすべて作り物
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './fune-mae.mjs'; // 1日の流れは、前の決め方（朝に12レースを決める）で確かめる
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

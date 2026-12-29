@@ -59,7 +59,8 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
     ['見立て',v.past?null:v.type==='荒れ'?add(el('span'),kubun('荒れ'),are):v.outOfScope?'荒れそうにない'+are:null],
     ['並び',v.source!=='v5'||v.sport?null:v.lines?lineup(v.lines):v.status==='結果待ち'?'まだ発表されていません':null],
     ['結果',v.resultAna&&v.type==='荒れ'?(v.resultAna==='荒れず'?'荒れませんでした（見立てと違う）':v.resultAna==='荒れる手前の穴'?'穴の組でしたが、荒れるほどではありませんでした':'荒れました：'+v.resultAna+'（見立てどおり）'):null],
-    ['選び方',v.tickets.length&&v.rank?(v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':(v.rank==='両方'?'穴の組の中で、来やすくて、'+(v.noOdds?'当たると払戻も大きそうな順':'払戻も割安な順'):'穴の組の中で、来やすい順')+(v.add?'。2点目からは、来る見込みが約'+Math.round(1/v.add)+'回に1回より高い組だけ':'')+(v.add&&v.tickets.some(t=>t.kind==='大穴')?'。見込みの良い大穴も1点':'')):null],
+    // 6.66.0：どの組も、戻りの見込みが100円を超えるところまで厳選した組（競艇など）
+    ['選び方',v.tickets.length&&v.rank?(v.kijun?'穴の組の中で、うまみ（来る見込み×払戻の見込み）が'+v.kijun+'円以上の組だけ。過去のレースで、100円で100円以上戻る見込みだった大きさです':v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':(v.rank==='両方'?'穴の組の中で、来やすくて、'+(v.noOdds?'当たると払戻も大きそうな順':'払戻も割安な順'):'穴の組の中で、来やすい順')+(v.add?'。2点目からは、来る見込みが約'+Math.round(1/v.add)+'回に1回より高い組だけ':'')+(v.add&&v.tickets.some(t=>t.kind==='大穴')?'。見込みの良い大穴も1点':'')):null],
     ['天気',v.weather?.sky&&v.sport!=='fune'?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+(v.sport==='keiba'?'':'（予報）'):null],
     [{keiba:'取消・除外',fune:'欠場'}[v.sport]||'欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
     [v.noOdds?'決めた時刻':'オッズ',v.noOdds?(v.before>=0?'締切の'+ago(v.before)+'前':'締切のあと（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):v.source==='v5'&&v.before!=null?(v.before>=0?'締切の'+v.before+'分前の値':'締切のあとの値（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):null]]));

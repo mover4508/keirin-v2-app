@@ -162,8 +162,10 @@ function yoso(m){
   if(!fresh)hero(m,up[0]);
   // 今日のおすすめ（6.52.0）：予想した分（決め直し待ち・決まった分）と、オートは試走タイムが出る前の「下見」を、締切の順に1つの一覧で見せる
   {const pre=(S.osusume||[]).filter(x=>Date.parse(x.close)>t),L=[...up.slice(1).map(v=>[closeAt(v)??Infinity,p=>raceRow(p,v,S,t)]),...pre.map(x=>[Date.parse(x.close),p=>preRow(p,x,t)])].sort((a,b)=>a[0]-b[0]);
-    if(L.length){const s=section(m,S.sport?'今日のおすすめ':'このあとのおすすめ',{aside:L.length+'レース'}),p=panel(s);for(const [,f] of L)f(p);
-      if(pre.length){const more=(S.fetch?.kouho||0)-pre.length;s.append(el('p','note',(more>0?'このほかに、締切前に見きわめる候補が'+more+'レースあります。':'')+(kyogi(S).shita||'')))}}}
+    // 6.66.0：競艇・中央競馬で、まだ1つも決まっていないときは「候補」と呼ぶ（買うのは、この中の一部だけ。「おすすめ」と書くと、全部買うように見える）
+    const mada=pre.length===L.length&&(S.fetch?.kouho||0)>0,K=S.renshu,hi=K?.days>0&&K.now?.n?Math.max(1,Math.round(K.now.n/K.days)):0;
+    if(L.length){const s=section(m,mada?'今日の候補':S.sport?'今日のおすすめ':'このあとのおすすめ',{aside:(mada?S.fetch.kouho:L.length)+'レース'}),p=panel(s);for(const [,f] of L)f(p);
+      if(pre.length){const more=(S.fetch?.kouho||0)-pre.length;s.append(el('p','note',(more>0?'このほかに、締切前に見きわめる候補が'+more+'レースあります。':'')+(kyogi(S).shita||'')+(hi&&S.fetch?.kouho?'いつもは、買うのは1日に'+hi+'レースほどです。':'')))}}}
   if(!fresh){today(m);nenBox(m);zenkyogi(m)}
   if(wait.length){const p=panel(section(m,'結果待ち',{aside:wait.length+'レース'}));for(const v of wait)raceRow(p,v,S,t)}
   if(!auto()&&S.drafts.length){const s=section(m,'受け取り途中');for(const d of S.drafts)s.append(el('p','msg'+(d.error?' due':''),d.id.replace(/\|/g,' ')+'：'+(d.error?'読み取れませんでした（'+d.error+'）':(d.has.join('・')||'なし')+'を受け取り済み。残りの表を貼ってください。')))}

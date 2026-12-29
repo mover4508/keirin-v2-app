@@ -78,7 +78,7 @@ export function seiseki(m,{S,render}){
 }
 // 全競技の合計（6.64.0）：2つ以上の競技で結果が出ているときだけ
 function zenbu(m,S){
-  const Z=S.zentai,R=(Z?.rows||[]).filter(r=>r.all.n);if(R.length<2)return;const row=(k,x)=>[k,num(x.hit)+'／'+num(x.n),Math.round(per100(x))+'円',cash(x.back-x.stake)];
+  const Z=S.zentai,R=(Z?.rows||[]).filter(r=>r.all.n);if(R.length<2)return;const row=(k,x)=>[k,num(x.hit)+'／'+num(x.n),x.stake>0?Math.round(per100(x))+'円':'—',cash(x.back-x.stake)];
   panel(section(m,'全競技の合計')).append(table(['競技','当たり','100円が','収支'],[...R.map(r=>row(r.name,r.all)),row(el('b',null,'合計'),Z.all)],{num:[1,2,3]}));
 }
 // 昨日の外れの形（競輪とオートの合計）
@@ -86,17 +86,20 @@ function zenbu(m,S){
 function kako(m,S){
   const K=S.renshu;if(!K)return;const p=panel(section(m,'過去のレースで腕試し',{note:K.now?.n?short(K.from)+'〜'+short(K.to):''})),b=el('div','pad16');p.append(b);
   if(!K.at){b.append(el('p','note','いま計算しています（'+K.now.done+'／'+(K.now.of||'—')+'日）。終わると、ここに出ます。'));return}
-  const N=K.now,y=Math.round(N.rate);
-  add(b,add(el('p','told'),el('b',null,'100円が約'+y+'円に'),el('span',null,num(N.n)+'レースで'+num(N.hit)+'回当たり（'+oneIn(N.hit/N.n)+'）')),
-    N.mikomi!=null?el('p','note','当たりの運を除いた見込みは、約'+Math.round(N.mikomi)+'円です。こちらのほうが、これからの目安になります。'):null,
-    el('p','note','今の買い方を、過去'+K.days+'日のレースに当てはめて、本当の払戻で計算しました。予想に使ったのは、そのレースより前の成績だけです。実際に買った成績ではありません。'),
-    K.mae?.rate>=0?el('p','note','前回の計算では、約'+Math.round(K.mae.rate)+'円でした。'):null,
+  // 見出しは、運を除いた見込み（出せるとき。6.66.0）。本当の払戻は、当たりの数の運で大きくゆれるので、下に小さく添える
+  const N=K.now,y=Math.round(N.rate),M=N.mikomi!=null?Math.round(N.mikomi):null,hits=num(N.n)+'レースで'+num(N.hit)+'回当たり',un=N.hope>0?Math.round(N.hope):null,mae=M==null?K.mae?.rate:K.mae?.mikomi;
+  add(b,M==null?add(el('p','told'),el('b',null,'100円が約'+y+'円に'),el('span',null,hits+'（'+oneIn(N.hit/N.n)+'）')):add(el('p','told'),el('b',null,'100円が約'+M+'円の見込み'),el('span',null,'当たりの運を除いた計算'+(N.mse?'（±'+Math.round(N.mse)+'円）':''))),
+    N.mikomi>=100?el('p','note',N.mse&&N.mikomi-2*N.mse>=100?'100円を超えている見込みです。':'100円を超えていそうですが、まだ言い切れません。もっとたくさんのレースで確かめるまでは、「記録だけ」のままがおすすめです。'):null,
+    M!=null?el('p','note','本当の払戻は、約'+y+'円でした。'+hits+(un!=null?'（見込みは'+un+'回'+(N.hit===un?'':'。'+(N.hit>un?'多く当たった分':'足りない分')+'は、運です')+'）':'')+'。'):null,
+    N.mikomi!=null&&K.kijun&&K.sen!=null?el('p','note','買うのは、うまみ（来る見込み×払戻の見込み）が'+Math.round(K.kijun)+'円以上の組だけです。過去のレースでは、うまみが約'+Math.round(K.sen)+'円より上の組が、100円で100円以上戻る見込みでした。1日におよそ'+Math.max(1,Math.round(N.n/K.days))+'レースを買い、当たりは'+(N.hope/K.days>=1?'1日に'+(N.hope/K.days).toFixed(1)+'回':(K.days/Math.max(.1,N.hope)).toFixed(1)+'日に1回')+'ほどの見込みです。'):null,
+    el('p','note','過去'+K.days+'日のレースに、今の買い方を当てはめた計算です。予想に使ったのは、そのレースより前の成績だけです。実際に買った成績ではありません。'),
+    mae>=0&&mae!=null?el('p','note','前回の計算では、約'+Math.round(mae)+'円でした。'):null,
     K.modosu?el('p','note','学習のループが少し前に使い始めていた買い方（100円が約'+Math.round(K.modosu.from)+'円の見込み）より、元の買い方（約'+Math.round(K.modosu.to)+'円）のほうが良かったので、元に戻しました。'):null,
     K.good?el('p','note','はっきり良い買い方が見つかったので、使い始めました：'+K.good):null);
   fold(p,'s-kako1','来やすさごとの戻り',{lazy:x=>add(x,zu(best(ANA(K)),bars(ANA(K).map(q=>({name:q.to?q.from+'〜'+q.to+'回に1回':q.from+'回に1回より来にくい',sub:'当たり'+num(q.hit)+'（見込み'+num(Math.round(q.hope))+'）',value:q.rate})),{goal:100}),
     {how:'穴と大穴の組を、予想の来やすさで分けて、100円ずつ全部買ったらいくら戻ったか。',keys:[['s1','100円あたりの戻り'],['goal','100円（元どおり）']]}))});
   if(K.plans.length)fold(p,'s-kako2','ほかの買い方と比べる',{lazy:x=>x.append(table(['買い方','当たり','100円が',...(K.mono?['運を除く']:[])],[['今の買い方',N],...K.plans.map(q=>[wakeru(q.change),q])].map(([k,q])=>[k,num(q.hit)+'回',Math.round(q.rate)+'円',...(K.mono?[q.mikomi==null?'—':Math.round(q.mikomi)+'円']:[])]),{num:K.mono?[1,2,3]:[1,2],cls:K.mono?'semai':''}),
-    el('p','note',num(K.tried)+'通りを、同じレースで比べました。運だけでも±'+Math.round(2*(N.se||0))+'円くらいは動くので、前半でも後半でも、はっきり良い買い方だけを使い始めます。'),K.mono?el('p','note','「運を除く」は、買った組のうまみ（来る見込み×払戻の見込み）から出した見込みです。うまみが大きい組ほど、本当に戻りも大きいことを、'+num(K.mono.n)+'レースで確かめました。この見込みが上がり、当たりが1割より減らない買い方も、使い始めます。'):null)});
+    el('p','note',num(K.tried)+'通りを、同じレースで比べました。運だけでも±'+Math.round(2*(N.se||0))+'円くらいは動くので、前半でも後半でも、はっきり良い買い方だけを使い始めます。'),K.mono?el('p','note','「運を除く」は、買った組のうまみ（来る見込み×払戻の見込み）から出した見込みです。うまみが大きい組ほど、本当に戻りも大きいことを、'+num(K.mono.n)+'レースで確かめました。'+(N.mikomi>=100?'この見込みが100円を超える買い方の中で、もうけの見込み（100円を超えた分×点数）がいちばん大きいものを使います。':'この見込みが上がり、当たりが1割より減らない買い方も、使い始めます。')):null)});
 }
 // 案の名前と、動かした値（75円以上→83円以上）を、2行に分ける
 const wakeru=s=>{const i=s.lastIndexOf(' ');return i>0&&s.slice(i).includes('→')?add(el('span'),s.slice(0,i),el('span','chi',s.slice(i+1))):s};

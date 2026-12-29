@@ -1,6 +1,7 @@
 // うまみ（来る見込み×払戻の見込み）で買う組とレースを選ぶ・うまみの物差し・選手の期別成績を予想の材料にする（6.63.0）の試験。データはすべて作り物
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './fune-mae.mjs'; // 1日の流れは、前の決め方（朝に12レースを決める）で確かめる
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

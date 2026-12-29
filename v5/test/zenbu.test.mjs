@@ -1,6 +1,7 @@
 // 予想の作り方を、過去の全レースで比べる（6.57.0、fune/zenbu.mjs・core/loop.mjs）
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './fune-mae.mjs'; // 1日の流れは、前の決め方（朝に12レースを決める）で確かめる
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
