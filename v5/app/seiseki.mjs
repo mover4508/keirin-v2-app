@@ -16,7 +16,7 @@ export function seiseki(m,{S,render}){
   const M=S.matome;if(M){const row=(k,x)=>x.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
     panel(section(m,'昨日のまとめ',{note:md(M.day)})).append(add(el('div','pad16'),facts([row('競輪',M.keirin),row('オート',M.auto),M.fune?row('競艇',M.fune):null,M.keiba?row('中央競馬',M.keiba):null,missed(M),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean))))}
   const L=S.stats.live,s=section(m,'これまでの収支');s.classList.add('hero');
-  if(!L.n){s.append(el('p','note','まだありません。買ったレースの結果が入ると、ここに出ます。'));kako(m,S);return}
+  if(!L.n){s.append(el('p','note','まだありません。買ったレースの結果が入ると、ここに出ます。'));zenbu(m,S);kako(m,S);return}
   s.append(el('p','bigno '+(L.net>=0?'plus':'minus'),signed(L.net)),
     el('p','lead',num(L.n)+'レースで'+yen(L.stake)+'分を買い、'+yen(L.back)+'が戻りました。'),
     lap({value:per100(L),top:'100円あたり',sub:'戻っています',flag:'1周で100円（元どおり）'}));
@@ -26,7 +26,7 @@ export function seiseki(m,{S,render}){
   // 前の買い方（人気の組も買っていた）の当たりも入っているので、今の買い方の目安を添える（6.23.0）
   const hope=S.anaCompare?.hope;if(hope?.n>=10&&hope.p>0)s.append(el('p','note','いまは穴と大穴だけを買うので、当たるのは'+oneIn(hope.p)+'くらいが目安です（締切後のオッズから計算）。'));
 
-  kako(m,S);
+  zenbu(m,S);kako(m,S);
   // オッズとの勝負（6.49.0）：プラスにするには、予想がオッズより当たることが要る。その目標までの今の位置
   const X=S.shobu;if(X?.sets.length){const now=X.sets.at(-1),was=X.sets.length>1?X.sets[0]:null,rate=x=>100*x.win/x.n,up=rate(now)>50;
     panel(section(m,'オッズとの勝負',{aside:'目標は勝ち越し'})).append(add(el('div','pad16'),zu('直近'+now.n+'レースは、'+now.win+'勝'+(now.n-now.win)+'敗'+(up?'。オッズに勝ち越し':rate(now)===50?'。互角':'。まだ負け越し'),
@@ -76,6 +76,11 @@ export function seiseki(m,{S,render}){
       el('p','note',''+(S.learning.pol?.noOdds?'初めの買い方は、'+(S.sport?'6.45.0で競輪と同じ形にした':'6.44.0で予想だけにした')+'ときの値です。今の買い方は、そこから学習のループが直したものです。':'今の買い方は、来やすくて払戻も割安な穴を1〜3点。前（6.34.1まで）は、来やすさだけで選んでいました。')+'実際に買った成績ではなく、記録に当てはめた計算です。'))}});
   fold(more,'s-compare','今の方式で予想し直すと',{lazy:b=>compare(b,S)});
 }
+// 全競技の合計（6.64.0）：2つ以上の競技で結果が出ているときだけ
+function zenbu(m,S){
+  const Z=S.zentai,R=(Z?.rows||[]).filter(r=>r.all.n);if(R.length<2)return;const row=(k,x)=>[k,num(x.hit)+'／'+num(x.n),Math.round(per100(x))+'円',cash(x.back-x.stake)];
+  panel(section(m,'全競技の合計')).append(table(['競技','当たり','100円が','収支'],[...R.map(r=>row(r.name,r.all)),row(el('b',null,'合計'),Z.all)],{num:[1,2,3]}));
+}
 // 昨日の外れの形（競輪とオートの合計）
 // 過去のレースで腕試し（6.54.0、fune/renshu.mjs）：今の買い方なら、いくら戻っていたか。答えを先に、くわしい表は折りたたみに
 function kako(m,S){
@@ -86,6 +91,7 @@ function kako(m,S){
     N.mikomi!=null?el('p','note','当たりの運を除いた見込みは、約'+Math.round(N.mikomi)+'円です。こちらのほうが、これからの目安になります。'):null,
     el('p','note','今の買い方を、過去'+K.days+'日のレースに当てはめて、本当の払戻で計算しました。予想に使ったのは、そのレースより前の成績だけです。実際に買った成績ではありません。'),
     K.mae?.rate>=0?el('p','note','前回の計算では、約'+Math.round(K.mae.rate)+'円でした。'):null,
+    K.modosu?el('p','note','学習のループが少し前に使い始めていた買い方（100円が約'+Math.round(K.modosu.from)+'円の見込み）より、元の買い方（約'+Math.round(K.modosu.to)+'円）のほうが良かったので、元に戻しました。'):null,
     K.good?el('p','note','はっきり良い買い方が見つかったので、使い始めました：'+K.good):null);
   fold(p,'s-kako1','来やすさごとの戻り',{lazy:x=>add(x,zu(best(ANA(K)),bars(ANA(K).map(q=>({name:q.to?q.from+'〜'+q.to+'回に1回':q.from+'回に1回より来にくい',sub:'当たり'+num(q.hit)+'（見込み'+num(Math.round(q.hope))+'）',value:q.rate})),{goal:100}),
     {how:'穴と大穴の組を、予想の来やすさで分けて、100円ずつ全部買ったらいくら戻ったか。',keys:[['s1','100円あたりの戻り'],['goal','100円（元どおり）']]}))});

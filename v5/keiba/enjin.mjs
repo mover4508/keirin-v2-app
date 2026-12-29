@@ -110,7 +110,7 @@ export const keibaDefaults=Object.freeze({
   stat:{lams:[.5,1,4],...START},
   k:{floor:.01,capTop3:.95,consTop36:25,consPow36:2,selfBands:10}
 });
-SPORTS.set('keiba',{name:'中央競馬',rate:.75,engines:keibaEngines,defaults:keibaDefaults,scopes:['全体','グレード'],scopeName:{グレード:'クラス'},
+SPORTS.set('keiba',{name:'中央競馬',ude:true,rate:.75,engines:keibaEngines,defaults:keibaDefaults,scopes:['全体','グレード'],scopeName:{グレード:'クラス'},
   // 荒れそうなレースは、朝に、その日の全部のレースの中から先に選ぶ。頭数が多く、いちばん来やすい組でも十数回に1回なので、穴の境目を30回に1回（払戻の目安 約2,250円）、大穴を200回に1回にする
   //  ownEdge 0：みんなの選び方の先読み（6.50.0、競輪のもの）は、組が多い競馬では当てにならないほど来にくい組へ寄ってしまうので、初めは使わない。腕試しと学習のループが、良ければ使い始める
   pol:{areAll:true,ownAna:30,ownBig:200,ownAdd:.015,ownEdge:0},

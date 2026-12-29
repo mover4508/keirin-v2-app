@@ -5,6 +5,7 @@
 //  ・名前は入れない。スマホの記憶を使いすぎないように、新しい方から ZEN.days 日分だけ
 import zlib from 'node:zlib';
 import {sortRaces} from '../core/brain.mjs';
+import {tyokuIn} from './manabi.mjs';
 export const ZEN={days:45,min:300};
 // 過去の全レースの置き場所（6.63.0）：60レースずつ縮めた形で持ち、使うときに、使う分だけほどく。順番は、締切の早い順
 //  前は、約7,000レースを全部ほどいたまま持っていて、それだけでメモリを約130MB使っていた（競馬の1年分がそろうと、さらに増える）。今は約4MB。ほどく時間は、1回たどる計算の1〜2％。メモリを多く使うプログラムほど、スマホに止められやすい
@@ -26,7 +27,7 @@ export async function createZenbu({kako,days,X,warm=10,breath=()=>new Promise(r=
     const G=X.read(kako,day),K=G?.K;if(!K)continue;
     if(G.C){if(used===warm)from=day;used++;const list=[];
       for(const p of G.C.places)for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length||race.riders.length<X.min||X.skip?.(race))continue;
-        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan});if(!r)continue;delete r.fetched;for(const b of r.riders){delete b.name;delete b.jn;delete b.code}list.push(r);if(list.length%40===0)await breath()}races.push(...sortRaces(list))}
+        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no)});if(!r)continue;delete r.fetched;for(const b of r.riders){delete b.name;delete b.jn;delete b.code}list.push(r);if(list.length%40===0)await breath()}races.push(...sortRaces(list))}
     T.add(K,G.C);await breath();
   }
   const on=from?races.shut().dates.filter(d=>d>=from):[],n=on.length;

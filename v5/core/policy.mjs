@@ -28,6 +28,10 @@ export const policyDefaults=Object.freeze({
   addBack:0,
   // 買うレースの選び方（6.63.0。その日の全部のレースから先に選ぶ競技＝競艇・中央競馬だけ）：false＝競技ごとの元の選び方（荒れそうな順など）、true＝買うことになる組の、うまみの平均が大きい順
   pickUma:false,
+  // 締切前の見きわめ（6.64.0。競艇・中央競馬だけ）：朝に決めるのは、選んだ順に pickSure レースまで。ほかの候補は、締切前の情報（展示タイムなど）まで見てから、
+  //  いちばんうまみの大きい組が pickMin 円以上あるレースだけを買う。0＝見きわめをせず、選んだレースは全部買う（6.63.0まで）
+  pickMin:0,
+  pickSure:12,
   ownPay:0,        // 6.50.0で700→0（当たりを増やすため。みんなが選びすぎる組は ownEdge で外す）。 買う組から外す、払戻の見込みの下の限り（円。過去の結果の払戻から学ぶ。harai.mjs、6.47.0）。0＝外さない
   bands:[1/3,2/3], // 人気順に並べた全組の確率の合計を3等分（全数と割合）
   tau:1,           // 予想の確率が市場の確率の何倍以上なら買うか（1＝理論と同じ）
@@ -255,13 +259,15 @@ function umaSort(L,ctx,q,pol){
   const w=ctx.yen?pol.ownUma||0:0;if(!(w>0)||L.length<2)return L;const v=new Map(L.map(i=>[i,q[i]*Math.max(1,ctx.yen[i])**w])),far=i=>q[i]<1/pol.ownBig?1:0;
   return [...L].sort((a,b)=>far(a)-far(b)||v.get(b)-v.get(a)||q[b]-q[a]||a-b);
 }
+// 締切前の見きわめ（6.64.0）：選んだ順で i 番目（0から）のレースを買うか。best：締切前の予想で、いちばん大きいうまみ（まだ分からなければ null）
+export const kimeru=(pol,i,best=-Infinity)=>!(pol.pickMin>0)||i<pol.pickSure||best==null||best>=pol.pickMin;
 function decideOwn(ctx,q,pol){
   const line=1/pol.ownAna,all=[...q.keys()].sort((a,b)=>q[b]-q[a]||a-b),own=all.filter(i=>q[i]<=line),
     // 予想では穴でも、来たら安くなりそうな組は外す（6.47.0）。全部が外れるときは、外さない（見送らないため）
     dear0=ctx.yen&&pol.ownPay>0?own.filter(i=>ctx.yen[i]>=pol.ownPay):own,dear=dear0.length?dear0:own,
     // みんなが選びすぎる組も外す（6.50.0）。全部が外れるときは、来にくすぎない組（60回に1回まで）の中で、うまみのいちばん大きい1組にする（見送らないため）
     nice=ctx.edge&&pol.ownEdge>0?dear.filter(i=>ctx.edge[i]>=pol.ownEdge&&q[i]>=1/pol.ownBig):dear,list=nice.length?nice:bestOf(dear.filter(i=>q[i]>=1/pol.ownBig),ctx.edge)||dear,L=umaSort(list.length?list:all.slice(-1),ctx,q,pol),pick=L.slice(0,Math.max(1,toPts(pol.ptsCap,3))).filter((i,j)=>j===0||q[i]>=pol.ownAdd&&!(pol.addBack>0&&ctx.yen&&q[i]*ctx.yen[i]<pol.addBack)),P=pick.reduce((s,i)=>s+q[i],0);
-  return {uma:ctx.yen?pick.reduce((s,i)=>s+q[i]*ctx.yen[i],0)/pick.length:null,tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:q[i],...(ctx.yen?{yen:Math.round(ctx.yen[i])}:{}),...(ctx.edge?{edge:Math.round(100*ctx.edge[i])/100}:{})})),P,cut:own.length-list.length,edge:1,skip:false,expected:Math.round(pick.reduce((s,i)=>s+100*q[i]*ctx.odds[i],0)),stake:100*pick.length,candidates:L.length,drift:null,band:'荒れ',mode:'予想だけ',rank:pol.ownUma>0&&ctx.yen?'両方':'来やすい',add:pol.ownAdd};
+  return {uma:ctx.yen?pick.reduce((s,i)=>s+q[i]*ctx.yen[i],0)/pick.length:null,best:ctx.yen?Math.max(...pick.map(i=>q[i]*ctx.yen[i])):null,tickets:pick.map(i=>({k:ctx.keys[i],odds:ctx.odds[i],q:q[i],pm:q[i],...(ctx.yen?{yen:Math.round(ctx.yen[i])}:{}),...(ctx.edge?{edge:Math.round(100*ctx.edge[i])/100}:{})})),P,cut:own.length-list.length,edge:1,skip:false,expected:Math.round(pick.reduce((s,i)=>s+100*q[i]*ctx.odds[i],0)),stake:100*pick.length,candidates:L.length,drift:null,band:'荒れ',mode:'予想だけ',rank:pol.ownUma>0&&ctx.yen?'両方':'来やすい',add:pol.ownAdd};
 }
 export function decide(ctx,q,type,pol=policyDefaults,drift=1,star=null){
   if(freeOf(pol))return decideOwn(ctx,q,pol);

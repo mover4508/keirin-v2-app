@@ -53,17 +53,22 @@ export function resultK(r){
   return {state:'確定',k:r.wins[0].k,pay:r.wins[0].pay,...(r.wins.length>1?{wins:r.wins}:{}),finish};
 }
 // ── 直前情報のページ：展示タイム・チルト・風・波。艇の色の印（is-boatColor1〜6）で行を見分ける
+//  6.64.0：調整した重さ（adj）・新しいプロペラ（pera）・替えた部品（buhin）も読む。どれも、公式の競走成績のファイルには書いていないので、見に行ったレースの分を自分でためて学ぶ（tyokuOf、manabi.mjs）
 const colorOf=n=>{for(const c of classes(n)){const m=/^is-boatColor([1-6])$/.exec(c);if(m)return +m[1]}return null};
 export function parseInfo(html){
-  const D=parse(html),out={ex:{},tilt:{},st:{},course:{},wind:null,wave:null,sky:null,temp:null},T=textOf(D);
+  const D=parse(html),out={ex:{},tilt:{},st:{},course:{},adj:{},pera:{},buhin:{},wind:null,wave:null,sky:null,temp:null},T=textOf(D);
   if(/データがありません|該当するレースが/.test(T)&&!/展示/.test(T))return {...out,none:true};
-  for(const b of byTag(D,'tbody')){const c=all(b,x=>x.tag==='td'&&colorOf(x))[0],n=c&&colorOf(c);if(!n||out.ex[n]!==undefined)continue;const L=byTag(b,'td').map(textOf),i=L.findIndex(x=>/^\d{2}\.\dkg$/.test(x)),e=L.slice(Math.max(0,i)).find(x=>/^[5-8]\.\d\d$/.test(x)),t=L.slice(Math.max(0,i)).find(x=>/^-?\d\.\d$/.test(x));if(i<0&&!e)continue;out.ex[n]=e?+e:null;out.tilt[n]=t!=null?+t:null}
+  for(const b of byTag(D,'tbody')){const c=all(b,x=>x.tag==='td'&&colorOf(x))[0],n=c&&colorOf(c);if(!n||out.ex[n]!==undefined)continue;const L=byTag(b,'td').map(textOf),i=L.findIndex(x=>/^\d{2}\.\dkg$/.test(x)),e=L.slice(Math.max(0,i)).find(x=>/^[5-8]\.\d\d$/.test(x)),t=L.slice(Math.max(0,i)).find(x=>/^-?\d\.\d$/.test(x));if(i<0&&!e)continue;out.ex[n]=e?+e:null;out.tilt[n]=t!=null?+t:null;
+    // 列の並び：体重・展示タイム・チルト・プロペラ・部品交換……調整した重さ
+    if(i>=0&&L.length>=i+6){const a=L.slice(i+5).find(x=>/^\d\.\d$/.test(x)),b=L[i+4].split(' ').map(x=>x.replace(/[^ァ-ヶー一-龠]/g,'')).filter(x=>x&&x.length<=8).slice(0,8);if(a!=null)out.adj[n]=+a;if(/新/.test(L[i+3]))out.pera[n]=1;if(b.length)out.buhin[n]=b}}
   // スタート展示：上から、進入の順
   {let k=0;for(const x of byClass(D,'table1_boatImage1')){const a=byClass(x,'table1_boatImage1Number')[0],t=byClass(x,'table1_boatImage1Time')[0],n=a&&num(textOf(a));if(!n)continue;out.course[n]=++k;const m=/^(F?)(\d?\.\d\d)$/.exec(t?textOf(t):'');if(m)out.st[n]=(m[1]?-1:1)*+m[2]}}
   const W=byClass(D,'weather1')[0]?textOf(byClass(D,'weather1')[0]):T,g=re=>num(re.exec(W)?.[1]);out.wind=g(/風速\s*(\d+)\s*m/);out.wave=g(/波高\s*(\d+)\s*cm/);out.temp=g(/気温\s*(-?[\d.]+)/);out.sky=/(晴|曇り|曇|雨|雪|霧)/.exec(W.replace(/天候/g,''))?.[1]?.replace('曇り','曇')||null;
   const have=Object.values(out.ex).filter(x=>x!=null).length;if(!Object.keys(out.ex).length)throw Error('直前情報の選手の表が見つかりません');
   return {...out,ready:have>=3};
 }
+// 直前情報のうち、ためて学ぶ分だけ（番号・数字と、部品の名前。選手の名前は入れない）。1つも無ければ null
+export function tyokuOf(info){if(!info)return null;const o={};for(const [k,f] of [['t','tilt'],['s','st'],['c','course'],['e','ex'],['a','adj'],['p','pera'],['b','buhin']]){const v=Object.fromEntries(Object.entries(info[f]||{}).filter(([,x])=>x!=null));if(Object.keys(v).length)o[k]=v}for(const [k,f] of [['w','wind'],['v','wave'],['g','temp']])if(info[f]!=null)o[k]=info[f];return o.e||o.s?o:null}
 // ── 結果のページ：着順と、3連複の払戻
 export function parseResult(html){
   const D=parse(html),T=textOf(D),finish=[],wins=[];
