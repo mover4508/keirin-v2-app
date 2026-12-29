@@ -9,18 +9,23 @@ import {WIN1} from './techo.mjs';
 import {withKake,nameOf,narabe} from '../core/kuse.mjs';
 
 // 項目（1艇ごと）。レースの中の平均との差で見る。分からない値は0＝ふつう
-export const ITEMS=['2枠','3枠','4枠','5枠','6枠','全国勝率','当地勝率','全国2連対率','級','モーター','ボート','平均スタート','同じ枠での成績','枠のわりの良さ','近ごろの着順','今節の着順','展示タイム','体重','年齢','1枠の人の強さ','1枠と風','1枠と波','場の1コースの強さ','外枠のスタート','内へ動いた','外へ動いた','準優勝戦と優勝戦の1枠','1枠と、レースの番号','1コースで勝つ割合','すぐ内の艇より早いスタート','女子で、男女いっしょのレース','モーターの展示タイム','今節のレースのタイム','これまでの相手の強さ','6枠と、同じ枠での成績','展示タイムと波','6枠と波','半年のコースの3着まで','半年の外の3着まで'];
+export const ITEMS=['2枠','3枠','4枠','5枠','6枠','全国勝率','当地勝率','全国2連対率','級','モーター','ボート','平均スタート','同じ枠での成績','枠のわりの良さ','近ごろの着順','今節の着順','展示タイム','体重','年齢','1枠の人の強さ','1枠と風','1枠と波','場の1コースの強さ','外枠のスタート','内へ動いた','外へ動いた','準優勝戦と優勝戦の1枠','1枠と、レースの番号','1コースで勝つ割合','すぐ内の艇より早いスタート','女子で、男女いっしょのレース','モーターの展示タイム','今節のレースのタイム','これまでの相手の強さ','6枠と、同じ枠での成績','展示タイムと波','6枠と波','半年のコースの3着まで','半年の外の3着まで',
+  // 6.65.0（利用者の指示「予想に利用できる情報は、全て利用」）：手元にあったのに使っていなかったもの4つと、オリジナル展示の2つ
+  'きょうの1走目の大敗','今節の大敗の割合','6着の多さ','モーターの勢い','一周の展示','まわり足の展示'];
 //  進入コース（6.56.0）：枠の有利・不利は、実際に走るコースで決まる。スタート展示で並びが変わったら、2枠〜6枠の項目も、枠番ではなくコースで見る。
 //  動いた艇は、助走が短くなるなどの損得があるので、別の項目で学ぶ（初めは0）
 export const pos=r=>r.co||r.n;
 const D=ITEMS.length,J=Object.fromEntries(ITEMS.map((n,i)=>[n,i]));
 // 初めの重み（結果で直る）と、それをどれだけ信じるか
 //  6.57.0で足した4つは、初めの重みを0にして、結果だけで決める（効かなければ0のまま）
-const PRIOR=[-1.2,-1.35,-1.5,-2,-2.6,.35,.05,0,.15,.12,0,.15,.3,.2,.1,.1,.25,.05,0,.1,-.05,-.03,3,.05,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],LAM=PRIOR.map((_,j)=>j<5?4:20),LAMK=20; // LAMK：自動で足した掛け合わせの、初めの0をどれだけ信じるか
+//  6.65.0：オリジナル展示の2つ（一周・まわり足）は、公式の過去のファイルに書いていないので、手元の成績だけでは学べない。よその調べ（2026年9〜10月の2,844レース。コース・展示タイム・勝率・モーターをそろえた上で、1つぶん速いと一周+0.13・まわり足+0.12）を、少し割り引いて初めの重みにし、見に行ったレースの結果で直す
+const PRIOR=[-1.2,-1.35,-1.5,-2,-2.6,.35,.05,0,.15,.12,0,.15,.3,.2,.1,.1,.25,.05,0,.1,-.05,-.03,3,.05,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,.1,.06],LAM=PRIOR.map((_,j)=>j<5?4:j>=43?100:20),LAMK=20; // LAMK：自動で足した掛け合わせの、初めの0をどれだけ信じるか
 // 女子とみられる軽い人（6.61.0）：最低体重は女子47kg・男子52kgなので、51kg以上を0、47kg以下を1とする。女子どうし（軽い人が5人以上）のレースでは0
 export const JOSHI=R=>R.filter(r=>r.w&&r.w<=50).length>=5?R.map(()=>0):R.map(r=>r.w?Math.max(0,Math.min(1,(51-r.w)/4)):0);
 const CLS={A1:3,A2:2,B1:1,B2:0},zero=n=>new Float64Array(n);
 const mid=(v,s)=>{const k=v.filter(x=>x!=null&&Number.isFinite(x));if(k.length<2)return v.map(()=>0);const m=k.reduce((a,b)=>a+b,0)/k.length;return v.map(x=>x==null||!Number.isFinite(x)?0:Math.max(-3,Math.min(3,(x-m)*s)))};
+// 展示のタイム（一周・まわり足）を、そのレースの中の散らばりで割った値にする（速いほど大きい）。場によってはかり方がちがうので、秒のままではくらべない。4艇そろわなければ全部0
+const nori=v=>{const k=v.filter(x=>x>0);if(k.length<4)return v.map(()=>0);const m=k.reduce((a,b)=>a+b,0)/k.length,s=Math.max(Math.sqrt(k.reduce((a,b)=>a+(b-m)**2,0)/k.length),.003*m);return v.map(x=>x>0?Math.max(-2.5,Math.min(2.5,(m-x)/s)):0)};
 export function table(race){
   const R=race.riders,col=f=>R.map(f),P=n=>r=>pos(r)===n?1:0,wind=race.weather?.wind,wave=race.weather?.wave,win=mid(col(r=>r.win||null),1),st=mid(col(r=>r.d?.st),-33);
   const last=/優勝/.test(race.title||'')&&!/優勝者|進出/.test(race.title||'')?1:0,no=race.round?(race.round-6.5)/5.5:0,inner=R.map(r=>R.findIndex(x=>pos(x)===pos(r)-1));
@@ -31,7 +36,10 @@ export function table(race){
     // 6.61.0：本物の5,446レースで、初めの重みを0から学ばせて効き目を確かめたもの
     mid(col(r=>r.d?r.d.mx||0:null),1),mid(col(r=>r.d?r.d.ts||0:null),1),mid(col(r=>r.d?.op),1),R.map((r,i)=>pos(r)===6?c3[i]:0),ex.map(v=>v*nami),R.map(r=>pos(r)===6?nami:0),
     // 6.63.0：選手の期別成績（半年分、kibetsu.mjs の kiOf）。手帳（45日分）では1つのコースに数走しかないので、足りなかった所
-    mid(col(r=>r.k?.c3??null),1),mid(col(r=>r.k?.out??null),1)];
+    mid(col(r=>r.k?.c3??null),1),mid(col(r=>r.k?.out??null),1),
+    // 6.65.0：大敗は、着順の平均に入れても見えない。6着ばかりの人は、モーターか体の調子が悪く、3着までにも来にくい。本物の5,625レースで、初めの重みを0から学ばせて確かめた（CHANGES.md）
+    col(r=>r.o1||0),col(r=>{const n=(r.ks?.length||0)+(r.kj?.length||0);return n?3*(r.ks.filter(x=>x===6).length+(r.kj?.match(/S/g)?.length||0))/(n+2):0}),col(r=>5*(r.d?.ow||0)),col(r=>5*(r.d?.mr||0)),
+    nori(col(r=>r.lp)),nori(col(r=>r.ma))];
   return R.map((_,i)=>Float64Array.from(C,c=>c[i]));
 }
 // くせ探し（6.62.0、core/kuse.mjs）の素材：いまの材料に、1艇ごと・レースごとの値を足したもの。この中の掛け合わせから、残っているくせを自動で見つけて、材料に足す（cfg.stat.kake）
@@ -179,7 +187,7 @@ export const funeDefaults=Object.freeze({
   stat:{lams:[.5,1,4],...START},
   k:{floor:.01,capTop3:.97,consTop36:5,consPow36:2,selfBands:10}
 });
-SPORTS.set('fune',{name:'競艇',rate:.75,ude:true,engines:funeEngines,defaults:funeDefaults,scopes:['全体','グレード'],scopeName:{グレード:'番組の強さ'},
+SPORTS.set('fune',{name:'競艇',kotoba:{no:'艇',hito:'艇',hyo:'番組表',kie:'欠場'},rate:.75,ude:true,engines:funeEngines,defaults:funeDefaults,scopes:['全体','グレード'],scopeName:{グレード:'番組の強さ'},
   // 選んだレースは全部買う：荒れそうなレースは、毎朝、全国のレースの中から先に選んでいる（toru.mjs）
   //  6.63.0：うまみの大きいレースから選び、2点目からは、うまみが75円以上の組だけを足す（根拠は CHANGES.md。過去36日の1,296レースで、100円→90円が107円に。前半111円・後半103円。当たりの運を除くと84円→95円）
   //  6.64.0：朝に決めるのは12レースまで。ほかの候補は、締切前の展示タイムまで見て、うまみが82円以上の組があるレースだけを買う。同じ36日で、100円→107円が111円に（運を除くと95円→98円）。

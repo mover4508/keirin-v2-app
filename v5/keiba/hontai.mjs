@@ -12,7 +12,7 @@ export const closeOf=(day,start)=>new Date(Date.parse(closeISO(day,start))-SHIME
 // 出馬表の1レース（yomi.mjs の parseCard）と、手帳 → 本体のレース。info：締切前に取り直した出馬表（馬体重・馬場・取消・乗り替わり）
 export function toRace({day,venue,race,techo,info=null,at}){
   const X=info||race,R={day,venue,surf:race.surf,dist:race.dist,going:X.going??race.going??null,lvl:race.lvl},now=new Map((info?.riders||[]).map(r=>[r.n,r])),list=race.riders.map(r=>({...r,...(now.get(r.n)||{}),past:r.past?.length?r.past:now.get(r.n)?.past||null})),gone=list.filter(r=>r.gone);
-  const riders=list.filter(r=>!r.gone).map(r=>{const past=r.past||(techo&&(r.h||r.id)?techo.runs(r.h||r.id):[]);return {n:r.n,...(r.w?{w:r.w}:{}),name:r.name||null,sex:r.sex||null,age:r.age||null,kg:r.kg||null,...(r.jn?{jn:r.jn}:{}),bw:r.bw||null,bd:r.bd??null,last:past.slice(0,4).map(x=>x.r||0),d:chara(past,R,{jk:r.jk,tk:r.tk,techo})}});
+  const riders=list.filter(r=>!r.gone).map(r=>{const past=r.past||(techo&&(r.h||r.id)?techo.runs(r.h||r.id):[]);return {n:r.n,...(r.w?{w:r.w}:{}),name:r.name||null,sex:r.sex||null,age:r.age||null,kg:r.kg||null,...(r.jn?{jn:r.jn}:{}),bw:r.bw||null,bd:r.bd??null,last:past.slice(0,4).map(x=>x.r||0),...(r.bl?{bl:1}:{}),d:chara(past,R,{jk:r.jk,tk:r.tk,techo,kg:r.kg,ts:r.ts??null,sr:r.sr||null})}});
   return {id:idOf(day,venue,race.no),sport:'keiba',source:'v5',venue,date:day,round:race.no,grade:race.lvl==null?'不明':LEVEL[race.lvl],div:'',title:race.title||null,surf:race.surf||null,dist:race.dist||null,going:R.going,riders,odds:[],at,close:closeOf(day,X.start||race.start),groups:[],scratched:gone.map(r=>({n:r.n,name:r.name||''})),
     weather:X.sky?{sky:X.sky,source:SITE}:null,fetched:{site:SITE}};
 }

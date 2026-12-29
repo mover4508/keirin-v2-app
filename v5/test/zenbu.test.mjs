@@ -81,6 +81,14 @@ test('過去の全レースの置き場所（6.63.0）：縮めて持ち、使�
   assert.ok(R.box.reduce((a,b)=>a+b.length,0)<.4*Buffer.byteLength(JSON.stringify(L)),'縮んでいる');const on=L.filter(r=>r.date>=Z.from);assert.equal(on.length,Z.n);assert.equal(Z.mid,on[on.length>>1].date);assert.equal(R.filter(r=>r.date>=Z.from).length,Z.n);assert.ok(R.every(r=>r.result.k));assert.deepEqual(R.map(r=>r.id),L.map(r=>r.id));
   const c=withDefaults({sport:'fune'});assert.deepEqual(lossOf(R,c),lossOf(L,c));const h=new Hako(2);h.push({date:'a',id:1},{date:'a',id:2},{date:'b',id:3});assert.deepEqual([h.box.length,h.now.length,h.length,[...h].map(x=>x.id)],[1,1,3,[1,2,3]]);
 });
+test('まだ1レースも買っていない競技でも、過去の全レースがあれば、予想の作り方を探し続ける（6.65.0）。過去の日が増えたら、最後の日が同じでも、くらべるレースを用意し直す',async t=>{
+  const home=tmp(t),dir=path.join(home,'fune');let clock=T0;fill(dir,DAYS);const ren={warm:5,min:100,breath:async()=>{}},A=createFune({home,now:()=>clock,days:3,ren});await A.rec.study(DAYS);assert.equal(A.sys.blank,true);assert.equal(go(roundSteps(A.sys)).rest,true,'用意ができるまでは待つ');assert.ok(!A.sys.state.loop.scan?.model);
+  await A.renshu();const Z=await A.zenbu();assert.ok(Z.n>300);for(let i=0;i<3;i++)go(roundSteps(A.sys));const S=A.sys.state.loop.scan?.model;assert.ok(S&&S.n===Z.n&&Object.keys(S.rows).length>=1,JSON.stringify(S));assert.equal(A.sys.blank,true,'調べるだけなら、記録は増えない');
+  // 見つけた作り方は、学び直してから入れ替える。買う前でも同じ
+  A.sys.state.loop.next={value:withDefaults({...A.sys.cfg,stat:{...A.sys.cfg.stat,off:[ITEMS.indexOf('当地勝率')]}}),change:'試験：当地勝率を外す',at:clock,back:true,x:{n:Z.n,gain:.01}};clock=new Date(Date.parse(clock)+36e5).toISOString();await A.renshu();assert.ok(!A.sys.state.loop.next);assert.ok(A.sys.cfg.stat.off.includes(ITEMS.indexOf('当地勝率')));assert.equal(fits(A.sys.tane,A.sys.brain),true);assert.equal(A.sys.verify().ok,true);assert.ok(createFune({home,now:()=>clock,days:3,ren}).sys.cfg.stat.off.includes(ITEMS.indexOf('当地勝率')),'起動し直しても同じ');
+  // 古い日が増えた（1年分など）
+  const more=Array.from({length:8},(_,i)=>new Date(Date.parse(DAYS[0])-(8-i)*864e5).toISOString().slice(0,10));fill(dir,more);clock=new Date(Date.parse(clock)+13*36e5).toISOString();const r=await A.renshu();assert.equal(r.to,Z.until);assert.equal(r.k,DAYS.length+8);const Y=await A.zenbu();assert.ok(Y!==Z&&Y.n>Z.n&&Y.until===Z.until,Z.n+'→'+Y.n);assert.equal(await A.zenbu(),Y,'同じなら、作り直さない');
+});
 test('学習のループ：予想の案を過去の全レースで比べ、良い作り方を見つけたら、学び直してから入れ替える。悪い案は途中でやめ、良くならなければ使わず、記録は変わらない',async t=>{
   const home=tmp(t),dir=path.join(home,'fune');let clock=T0;fill(dir,DAYS);const ren={warm:5,min:100,breath:async()=>{}},A=createFune({home,now:()=>clock,days:3,ren});await A.rec.study(DAYS);
   // わざと悪い作り方から始める

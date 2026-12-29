@@ -89,8 +89,8 @@ test('選手の期別成績（6.61.0）：公式の決まりどおりに切り�
   assert.ok(!/試|仮|東京|ｼｹﾝ|020304|O /.test(JSON.stringify(R.who)));assert.equal(fanOf(undefined),undefined);
   assert.throws(()=>parseFan(text.replace(/0203042/g,'02030412').replace(/0203041/g,'02030411')),/決まりとちがいます/,'1文字ずれたら使わない');assert.throws(()=>parseFan('<html>なし</html>'),/決まりとちがいます/);assert.throws(()=>parseFan(text.split('\r\n').slice(0,100).join('\r\n')),/決まりとちがいます/,'途中で切れている');
   assert.deepEqual(fanLinks(W.fanPage()).map(x=>x.id),['2610','2604','2510'],'ほかのサイトのものは拾わない');
-  // 期間の終わりが、そのレースの日より前のものだけを使う。新しい2つまで
-  const F=createFan(tmp(t));for(const [id,to] of [['2604','2026-04-30'],['2610','2026-10-31'],['2510','2025-10-31']])F.put({id,...R,to});assert.deepEqual([F.list.map(x=>x.id),F.at('2026-12-01').id,F.at('2026-10-31').id,F.at('2026-04-30')],[['2610','2604'],'2610','2604',null]);
+  // 期間の終わりが、そのレースの日より前のものだけを使う。新しい4つまで（6.65.0。1年分で学ぶとき、1年前のレースには、その前の期間のものが要る）
+  const F=createFan(tmp(t));for(const [id,to] of [['2604','2026-04-30'],['2610','2026-10-31'],['2504','2025-04-30'],['2510','2025-10-31'],['2410','2024-10-31']])F.put({id,...R,to});assert.deepEqual([F.list.map(x=>x.id),F.at('2026-12-01').id,F.at('2026-10-31').id,F.at('2026-04-30').id,F.at('2025-04-30')===null],[['2610','2604','2510','2504'],'2610','2604','2510',true]);
   // 一覧のページが読めない日も、朝の番組表・予想・結果は、いつもどおり。あすまで取りに行かない
   const c=make(t,{site:{fan:'<html>工事中</html>'}});c.A.set(true);await c.go(14);c.S.at('2026-12-28T20:20:00Z');await c.go(2*60*20);assert.equal([...c.A.sys.races.values()].filter(r=>r.date==='2026-12-29'&&r.result).length,12);assert.equal(c.S.seen.filter(q=>/extra\/data/.test(q.url)).length,2,'1日に1回だけ');assert.ok(c.A.T.samples().some(s=>s.name==='ng-fan.json'));assert.match(c.A.T.status().errors.find(e=>e.key==='fan').text,/期別成績/);assert.equal(c.A.T.status().rest,null);
   // いちばん新しいものが、まだ置かれていなければ、1つ前のものを使い、7日後にまた見る。全部無ければ、どこで読めなかったかを残す

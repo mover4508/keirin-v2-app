@@ -1,5 +1,5 @@
 // 各買い目の勝因・敗因（必ず両方を書く）。学習データとして、押し上げた・押し下げたエンジンも残す。
-import {enginesOf} from './engines.mjs';
+import {enginesOf,kotobaOf} from './engines.mjs';
 import {floor} from './combos.mjs';
 import {TYPES,bandOf,cumFor,payClass} from './policy.mjs';
 const pct=x=>(100*x).toFixed(1)+'%';
@@ -14,7 +14,7 @@ const sayType=(type,win)=>type==='荒れ'?(win==='荒れ'?'見立てどおり荒
 
 export function review({ctx,logs,weights,q,tickets,type,bands,result,pol,seen=ctx.rank}){
   // seen：みんなの見方での順位（人気）。予想だけで決めるレース（6.44.0）では、結果が出たあとに、締切後のオッズから付ける。無ければ人気は書かない
-  const E=enginesOf(ctx.race),name=id=>E[id-1].name;
+  const E=enginesOf(ctx.race),K=kotobaOf(ctx.race),name=id=>E[id-1].name;
   const free=!!ctx.free,rankOf=i=>seen?'人気'+seen[i]+'位・':'';
   const win=ctx.keys.indexOf(result.k),top=new Set(result.k.split('-').map(Number));
   const order=[...q.keys()].sort((a,b)=>q[b]-q[a]),qRank=order.indexOf(win)+1;
@@ -40,10 +40,10 @@ export function review({ctx,logs,weights,q,tickets,type,bands,result,pol,seen=ct
       minus='危うかった点：'+(down.length?down.map(x=>name(x.id)).join('・')+'は低く見ていた。':'下げたエンジンなし。')+(free?'払戻は'+(+result.pay).toLocaleString('ja-JP')+'円。':'配当'+t.odds+'倍（取りガミなし）。');
     }else{
       const wp=pushes(E,logs,weights,win,base).filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,2);
-      plus=(same.length?'3着内と'+same.length+'車一致（'+same.join('・')+'番）。':'3着内との一致なし。')+(winBand==='荒れ'&&type==='荒れ'?sayType(type,winBand):'');
+      plus=(same.length?'3着内と'+same.length+K.no+'一致（'+same.join('・')+'番）。':'3着内との一致なし。')+(winBand==='荒れ'&&type==='荒れ'?sayType(type,winBand):'');
       minus='実際は'+result.k+'（'+rankOf(win)+'予想'+qRank+'位・払戻'+(+result.pay).toLocaleString('ja-JP')+'円）。'+
         (type==='荒れ'&&winBand!=='荒れ'?sayType(type,winBand):'')+
-        '入れなかった車：'+[...top].filter(n=>!t.k.split('-').map(Number).includes(n)).join('・')+'番。'+
+        '入れなかった'+K.hito+'：'+[...top].filter(n=>!t.k.split('-').map(Number).includes(n)).join('・')+'番。'+
         (wp.length?'実際の組を高く見ていたのは：'+wp.map(x=>name(x.id)).join('・')+'。':'');
     }
     return {k:t.k,hit,plus,minus,support:up.map(x=>x.id),oppose:down.map(x=>x.id),actualRank:seen?seen[win]:null,actualQRank:qRank,actualBand:winBand};

@@ -38,11 +38,12 @@ export function kiOf(F,code,co){
   const a=F?.who?.[code];if(!a||!(co>=1&&co<=6))return null;const w=fanOf(a),T=tableOf(F),q=w.co[co-1],t=T[co-1],t4=(T[3].top3+T[4].top3+T[5].top3)/3,o=w.co.slice(3),on=o.reduce((s,x)=>s+x.n,0),oh=o.reduce((s,x)=>s+upTo(x,3),0),all=w.co.reduce((s,x)=>[s[0]+x.r[0],s[1]+x.r[2]],[0,0]),k=q.n/(q.n+4);
   return {c1:r3(lg((q.r[0]+12*t.win)/(q.n+12))-lg(t.win)),c3:r3(lg((upTo(q,3)+8*t.top3)/(q.n+8))-lg(t.top3)),out:r3(lg((oh+8*t4)/(on+8))-lg(t4)),st:r3(-33*(q.st-t.st)*k),rk:r3((t.rk-q.rk)*k),ab:w.ab[1]?r3((w.ab[1]-50)/7):null,up:w.ab[0]&&w.ab[1]?r3((w.ab[1]-w.ab[0])/5):null,f:w.co.reduce((s,x)=>s+x.f,0),w:r3(Math.log((all[0]+2)/(all[1]+2)))};
 }
-// 置き場所。新しい2つまで残す（期間の終わりが、そのレースの日より前のものだけを使えるように）
+// 置き場所。新しい4つまで残す（期間の終わりが、そのレースの日より前のものだけを使えるように。6.65.0で2→4：1年分の成績で学ぶとき、1年前のレースには、その前の期間のものが要る）
+const FANS=4;
 export function createFan(dir){
   const F=path.join(dir,'kibetsu.br'),un=b=>JSON.parse(zlib.brotliDecompressSync(b,{maxOutputLength:50e6}).toString('utf8'));let L=(()=>{try{const x=un(fs.readFileSync(F));return Array.isArray(x)?x:[]}catch{return []}})();
   const save=()=>writeAtomic(F,zlib.brotliCompressSync(Buffer.from(JSON.stringify(L)),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:9}}));
-  return {has:id=>L.some(x=>x.id===id),put(x){L=[x,...L.filter(y=>y.id!==x.id)].sort((a,b)=>b.id.localeCompare(a.id)).slice(0,2);save()},get newest(){return L[0]||null},get list(){return L},
+  return {has:id=>L.some(x=>x.id===id),put(x){L=[x,...L.filter(y=>y.id!==x.id)].sort((a,b)=>b.id.localeCompare(a.id)).slice(0,FANS);save()},get newest(){return L[0]||null},get list(){return L},
     // そのレースの日より前に終わった期間のうち、いちばん新しいもの
-    at:day=>L.find(x=>x.to<day)||null,raw:()=>L.length?fs.readFileSync(F):null,putRaw(b){const x=un(b);if(!Array.isArray(x)||!x.every(y=>/^\d{4}$/.test(y?.id)&&y.who))throw Error('期別成績の控えではありません');for(const y of x)if(!L.some(z=>z.id===y.id))L.push(y);L=L.sort((a,b)=>b.id.localeCompare(a.id)).slice(0,2);save()}};
+    at:day=>L.find(x=>x.to<day)||null,raw:()=>L.length?fs.readFileSync(F):null,putRaw(b){const x=un(b);if(!Array.isArray(x)||!x.every(y=>/^\d{4}$/.test(y?.id)&&y.who))throw Error('期別成績の控えではありません');for(const y of x)if(!L.some(z=>z.id===y.id))L.push(y);L=L.sort((a,b)=>b.id.localeCompare(a.id)).slice(0,FANS);save()}};
 }

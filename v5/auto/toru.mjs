@@ -69,12 +69,12 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     if(!I.time)throw Error('締切の時刻が見つかりません');
     // その日の最後のレースの番号が分かったら、それより後ろは調べない
     if(I.races)for(const y of list())if(y.date===x.date&&y.place===x.place&&y.no>I.races)y.done=true;
-    x.close=closeISO(x.date,I.time.close);x.basis=I.time.basis;x.distance=I.distance||null;x.track=I.track||null;x.air=I.air||null;x.infoAt=now();
+    x.close=closeISO(x.date,I.time.close);x.basis=I.time.basis;x.distance=I.distance||null;x.track=I.track||null;x.air=I.air||null;if(I.cls)x.cls=I.cls;x.infoAt=now();
   }
   // 予想の直前に、走路（良・湿・斑）と締切の時刻を取り直す（6.29.0）。朝に調べた値のままだと、雨や時刻の変更に気づかない。だめでも、朝の値で続ける
   async function again(x){
     if(x.infoAt&&Date.parse(now())-Date.parse(x.infoAt)<20*min)return;x.infoAt=now();
-    try{const I=parseInfo(await ask('info',x));if(I.track)x.track=I.track;if(I.distance)x.distance=I.distance;if(I.air)x.air=I.air;
+    try{const I=parseInfo(await ask('info',x));if(I.track)x.track=I.track;if(I.distance)x.distance=I.distance;if(I.air)x.air=I.air;if(I.cls)x.cls=I.cls;
       if(I.time?.basis==='締切'){const c=closeISO(x.date,I.time.close);if(Date.parse(c)!==Date.parse(x.close)){log('オート：'+x.place+x.no+'R の締切が変わりました（'+hmOf(x.close)+'→'+hmOf(c)+'）');x.close=c}}}
     catch(e){if(e.stop)throw e;log('オート：'+x.place+x.no+'R の走路を取り直せません（'+e.message+'）')}
   }
@@ -84,7 +84,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     // 試走タイムがまだなら、出るまで少し待つ（締切が近ければ、無いまま平均タイムで予想する）
     if(C.trials<C.cars*.6&&!final&&Date.parse(x.close)-Date.parse(now())>(lastMin()+2)*min){x.next=new Date(Date.parse(now())+CFG.again*min).toISOString();return false}
     if(Date.parse(now())>=Date.parse(x.close)){x.done=true;return false}
-    const out=await rec.card({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track,...(x.air?{air:x.air}:{}),riders:C.riders});
+    const out=await rec.card({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track,...(x.air?{air:x.air}:{}),...(x.cls?{cls:x.cls}:{}),riders:C.riders});
     // 買い目の知らせ：競輪と同じく、締切前の決め直しが済んだときに1回だけ（買うレースのときだけ）
     {const v=out?.race,L=v?.tickets||[];if(final&&L.length&&!v.result&&!v.outOfScope&&!x.told){notify('いま買えます：オート '+x.place+x.no+'R','締切'+hmOf(x.close)+'・'+L.length+'点'+100*L.length+'円　'+L.map(p=>p.k).join('　'));x.told=L.map(p=>p.k).join('・')}}
     x[final?'last':'first']=now();if(final)x.first??=now();x.next=null;changed();return true;
@@ -92,7 +92,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
   // 下見（6.52.0）：試走タイムが出る前に、荒れそうなレースを先に見せる。1レースに1回だけ（失敗しても、もう1回まで）。だめでも、本番の予想には影響しない
   async function pre(x){
     x.preN=(x.preN||0)+1;const C=parseCard(await ask('card',x));if(C.trials>=C.cars*.6){x.pre={};return} // もう試走が出ていれば、本番の予想にまかせる
-    x.pre=await rec.pre({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track||null,riders:C.riders})||{};
+    x.pre=await rec.pre({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track||null,...(x.cls?{cls:x.cls}:{}),riders:C.riders})||{};
   }
   async function result(x){
     x.rtries=(x.rtries||0)+1;const j=await ask('result',x),R=parseResult(j);

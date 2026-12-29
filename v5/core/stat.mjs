@@ -40,7 +40,13 @@ export function statFeatures(race,weather){
 }
 // くせ探し（6.62.0、kuse.mjs）の素材：いまの項目に、1人ごと・レースごとの値を足したもの。この中の掛け合わせから、残っているくせを自動で見つけて、項目に足す（cfg.stat.kake）
 //  名前は、控えに残る値なので変えない（変えると、足した項目が効かなくなる）。分からない値は0＝ふつう。オッズ・人気は入れない
-export const RIN_SOZAI=[...STAT_FEATURES,'逃げの回数','まくりの回数','差しの回数','マークの回数','出走の数','着外の割合','1着の割合','前の人の得点','番手で、前の人の自力','先頭で、後ろの人の得点の高さ','先頭で、逃げが多い','先頭で、まくりが多い','ただ1人の自力の先頭','自力の先頭が3人以上のときの先頭','自力の先頭が3人以上のときの番手','単騎で自力','得点が一番','いちばん強い先頭のライン','3番手','車番の大きさ','1番車','直前が1着','直前が6着より下','近走のばらつき','30歳未満','50歳以上','ギアが高い','風','雨','333バンク','500バンク','車の数','ガールズ','大きな大会','S級のレース','夜','レース番号','ラインの数'];
+export const RIN_SOZAI=[...STAT_FEATURES,'逃げの回数','まくりの回数','差しの回数','マークの回数','出走の数','着外の割合','1着の割合','前の人の得点','番手で、前の人の自力','先頭で、後ろの人の得点の高さ','先頭で、逃げが多い','先頭で、まくりが多い','ただ1人の自力の先頭','自力の先頭が3人以上のときの先頭','自力の先頭が3人以上のときの番手','単騎で自力','得点が一番','いちばん強い先頭のライン','3番手','車番の大きさ','1番車','直前が1着','直前が6着より下','近走のばらつき','30歳未満','50歳以上','ギアが高い','風','雨','333バンク','500バンク','車の数','ガールズ','大きな大会','S級のレース','夜','レース番号','ラインの数',
+  // 6.65.0（利用者の指示「予想に利用できる情報は、全て利用」）：出走表に書いてあるのに、どこにも使っていなかったもの。選手の県とラインのつながり・先頭の力・大敗の多さ。
+  //  本物の838レースで、残りのずれと同じ向きに動いていた（番手で地元、先頭も同じ地区：+0.46・z 2.6、ほかの先頭のバックの回数：−0.08・z 2.4 など）。まだ偶然と言い切れない大きさなので、材料には直接入れず、くせ探しで確かめてから使う
+  '近走の6着より下の割合','同じ地区の競輪場','番手で地元','番手で地元で、先頭が同じ地区','番手で、先頭と同じ県','番手で、先頭と地区がちがう','先頭で、番手が地元','番手で、先頭のバックの回数','番手で、先頭の直近の着','先頭で、ほかの先頭のバックの回数'];
+// 地区（6.65.0）：選手の府県の頭2文字 → 北日本・関東・南関東・中部・近畿・中国・四国・九州。ラインは、同じ地区の選手どうしで組むことが多い
+const CHIKU=new Map(Object.entries({北日本:'北海青森岩手宮城秋田山形福島',関東:'茨城栃木群馬埼玉東京新潟長野山梨',南関東:'千葉神奈静岡',中部:'愛知岐阜三重富山石川',近畿:'福井滋賀京都奈良和歌大阪兵庫',中国:'鳥取島根岡山広島山口',四国:'徳島香川愛媛高知',九州:'福岡佐賀長崎大分熊本宮崎鹿児沖縄'}).flatMap(([k,s])=>s.match(/../g).map(x=>[x,k])));
+const kenOf=b=>b?.pref?String(b.pref).slice(0,2):null,chikuOf=k=>k&&CHIKU.get(k)||null;
 const kagiri=(v,a)=>Math.max(-a,Math.min(a,v)),yoru=t=>{const h=t?new Date(Date.parse(t)+9*36e5).getUTCHours():15;return h>=20?1:0};
 export function rinSozai(c){
   if(c.Q)return c.Q;const r=c.race,R=r.riders,X=c.statX||(c.statX=statFeatures(r,c.weather)),B=x=>x?1:0,v=venueOf(r.venue),wind=c.weather?.wind,by=new Map();
@@ -50,8 +56,10 @@ export function rinSozai(c){
   const C=[mid(b=>b.nige),mid(b=>b.makuri),mid(b=>b.sashi),mid(b=>b.marker),mid(b=>b.starts),mid(b=>b.starts?b.outs/b.starts:null),mid(b=>b.starts?b.firsts/b.starts:null),mid(b=>b.linePos>=2?at(b,-1)?.score??null:null),
     R.map(b=>b.linePos===2&&at(b,-1)?ji(at(b,-1))-.5:0),R.map(b=>top(b)&&at(b,1)?kagiri(((at(b,1).score||0)-(b.score||0))/5,3):0),R.map(b=>B(top(b)&&(b.nige||0)>(b.makuri||0))),R.map(b=>B(top(b)&&(b.makuri||0)>(b.nige||0))),R.map(b=>B(b.linePos===1&&nJ===1&&ji(b)>.6)),R.map(b=>B(top(b)&&nJ>=3)),R.map(b=>B(b.linePos===2&&nJ>=3)),R.map(b=>B((b.lineSize??1)===1&&ji(b)>.6)),R.map(b=>B(best>0&&b.score===best)),R.map(b=>B(head>0&&lead(b)?.score===head)),
     R.map(b=>B(b.linePos===3)),mid(b=>b.n),R.map(b=>B(b.n===1)),R.map(b=>B(b.recent?.[0]===1)),R.map(b=>B(b.recent?.[0]>=6)),mid(b=>{const a=(b.recent||[]).filter(x=>x>0);if(a.length<3)return null;const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/a.length)}),R.map(b=>B(b.age&&b.age<30)),R.map(b=>B(b.age>=50)),R.map(b=>B(b.gear>3.92))];
+  const home=PREF[r.venue]||PREF[v.name]||null,area=chikuOf(home),ban=b=>b.linePos===2?at(b,-1):null,mine=b=>!!home&&kenOf(b)===home,back=b=>kagiri((b?.B||0)/6,3),
+    E=[R.map(b=>{const a=(b.recent||[]).filter(x=>x>0);return a.filter(x=>x>=6).length/(a.length+2)}),R.map(b=>B(area&&chikuOf(kenOf(b))===area&&!mine(b))),R.map(b=>B(ban(b)&&mine(b))),R.map(b=>B(ban(b)&&mine(b)&&chikuOf(kenOf(ban(b)))===area)),R.map(b=>B(ban(b)&&kenOf(b)&&kenOf(ban(b))===kenOf(b))),R.map(b=>B(ban(b)&&chikuOf(kenOf(b))&&chikuOf(kenOf(ban(b)))&&chikuOf(kenOf(ban(b)))!==chikuOf(kenOf(b)))),R.map(b=>B(top(b)&&at(b,1)&&mine(at(b,1)))),R.map(b=>ban(b)?back(ban(b)):0),R.map(b=>{const a=ban(b)?.recent?.[0];return a>0?kagiri((a-4)/2,3):0}),R.map(b=>top(b)?Math.max(0,...heads.filter(x=>x!==b).map(back)):0)];
   const all=[wind==null?0:kagiri((wind-2)/2,3),B(/雨|雪/.test(c.weather?.sky||'')),B(v.bank!=null&&v.bank<=335),B(v.bank>=500),(R.length-7)/2,B(r.div==='ガールズ'),B(/^G/.test(r.grade||'')),B(R.some(b=>/^S/.test(b.cls||''))),yoru(r.close),r.round?(r.round-6.5)/5.5:0,new Set(R.map((b,i)=>(b.lineSize??1)>1?b.line:'x'+i)).size-3];
-  return c.Q=R.map((b,i)=>Float64Array.from([...X[i],...C.map(x=>x[i]),...all]));
+  return c.Q=R.map((b,i)=>Float64Array.from([...X[i],...C.map(x=>x[i]),...all,...E.map(x=>x[i])]));
 }
 // ── 小さな線形代数（コレスキー分解で解く）
 const zeros=n=>new Float64Array(n),mat=(n,a=0)=>Array.from({length:n},(_,i)=>{const r=zeros(n);r[i]=a;return r});

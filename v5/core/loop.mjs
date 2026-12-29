@@ -173,6 +173,8 @@ export function horizon(sys,wide=true){
 export function* roundSteps(sys){
   const L=sys.state.loop,P=L.params=loopParams(L.params),ids=[...sys.races.values()].filter(settled).map(r=>r.id);
   L.rounds++;refillWealth(P,ids.length);
+  // 過去の全レースがあれば（競艇・中央競馬）、まだ1レースも買っていなくても、予想の作り方だけは探し続ける（6.65.0。前は、買ったレースの結果が5つ出るまで、何もしていなかった。中央競馬は、開催の無い日が続くと、1年分の成績があるのに、ずっと止まっていた）
+  if(ids.length<5&&zenOf(sys)&&!L.next){const e=yield* scan(sys,'model');if(e)return e;L.rounds--;return yield* wander(sys)}
   if(ids.length<5){L.rounds--;return {rest:true,text:'結果のあるレースが'+ids.length+'件なので、まだ比べられません'}}
   // 自己点検（6.51.0、tenken.mjs）：決まりと実際の数がずれていれば、ほかの調べものより先に直す
   const fixed=runTenken(sys,(value,change)=>adopt(sys,'policy',value,change,{tenken:true}));if(fixed)return log(sys,'tune','policy','自己点検で直した：'+fixed.name+'。'+fixed.fix.say,{adopt:true});

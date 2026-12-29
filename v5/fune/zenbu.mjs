@@ -23,11 +23,13 @@ export class Hako{
 }
 export async function createZenbu({kako,days,X,warm=10,breath=()=>new Promise(r=>setImmediate(r))}){
   const {Techo,studyRace,resultK}=X,fan=kako.fan?.newest?.id||null,T=new Techo(),races=new Hako(),L=days.slice(-(X.zenDays||ZEN.days));let used=0,from=null;
+  // それより古い日は、手帳にだけ入れる（6.65.0。1年分あるとき。本番と同じ、よく埋まった手帳でくらべるため。レースは持たないので、メモリはほとんど増えない）
+  for(const day of days.slice(0,-L.length)){const G=X.read(kako,day);if(G?.K)T.add(G.K,G.C);await breath()}
   for(const day of L){
     const G=X.read(kako,day),K=G?.K;if(!K)continue;
     if(G.C){if(used===warm)from=day;used++;const list=[];
-      for(const p of G.C.places)for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length||race.riders.length<X.min||X.skip?.(race))continue;
-        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no)});if(!r)continue;delete r.fetched;for(const b of r.riders){delete b.name;delete b.jn;delete b.code}list.push(r);if(list.length%40===0)await breath()}races.push(...sortRaces(list))}
+      for(const p of G.C.places)for(const race of p.races){const kp=K.places.find(q=>q.code===p.code),k=kp?.races.find(q=>q.no===race.no);if(!k?.boats.length||race.riders.length<X.min||X.skip?.(race))continue;
+        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no),mae:X.mae?.(kp,race.no)});if(!r)continue;delete r.fetched;for(const b of r.riders){delete b.name;delete b.jn;delete b.code}list.push(r);if(list.length%40===0)await breath()}races.push(...sortRaces(list))}
     T.add(K,G.C);await breath();
   }
   const on=from?races.shut().dates.filter(d=>d>=from):[],n=on.length;

@@ -6,7 +6,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {lines,writeAtomic} from '../store.mjs';
 import {Gaps,derive,kindOf} from './yosoku.mjs';
-import {PLACES,runKey} from './yomi.mjs';
+import {PLACES,runKey,baOf} from './yomi.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashOf=e=>sha(JSON.stringify([e.seq,e.at,e.type,e.data,e.prev]));
 export const FORMAT='keirin-auto-1';
@@ -33,7 +33,7 @@ export class Kiroku{
   shitami(d){
     const gaps=this.gaps.get(),kind=kindOf(d.track);
     return {...d,gaps,cardAt:this.now(),riders:d.riders.map(({runs,x,...r})=>{const m=new Map(this.runs.get(r.code)||[]);for(const y of runs||[])if(!m.has(runKey(y)))m.set(runKey(y),y);
-      return {...r,dev:r.dev??(x?.raceDev>0?x.raceDev/1000:null),d:r.code?derive(r,[...m.values()].filter(y=>y[0]<d.date),kind,gaps,d.date):null}})};
+      return {...r,dev:r.dev??(x?.raceDev>0?x.raceDev/1000:null),d:r.code?derive(r,[...m.values()].filter(y=>y[0]<d.date),kind,gaps,d.date,baOf(d.place)):null}})};
   }
   apply(e){
     this.events.push(e);const d=e.data;
@@ -41,7 +41,7 @@ export class Kiroku{
     else if(e.type==='card'){
       const track=d.v>=2?d.track:this.oldTrack(d),gaps=this.gaps.get(),kind=kindOf(track);
       this.races.set(d.id,{...(this.races.get(d.id)||{}),...d,track,gaps,cardAt:e.at,
-        riders:d.riders.map(r=>({...r,dev:r.dev??(r.x?.raceDev>0?r.x.raceDev/1000:null),d:r.code?derive(r,[...(this.runs.get(r.code)?.values()||[])].filter(x=>x[0]<d.date),kind,gaps,d.date):null}))});
+        riders:d.riders.map(r=>({...r,dev:r.dev??(r.x?.raceDev>0?r.x.raceDev/1000:null),d:r.code?derive(r,[...(this.runs.get(r.code)?.values()||[])].filter(x=>x[0]<d.date),kind,gaps,d.date,baOf(d.place)):null}))});
     }
     else if(e.type==='yosou'){const r=this.races.get(d.id);if(r)r.yosou={...d,at:e.at}}
     else if(e.type==='result'){const r=this.races.get(d.id);if(r&&!r.result)r.result={...d,at:e.at}}

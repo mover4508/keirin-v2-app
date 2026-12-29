@@ -6,7 +6,7 @@ import {settled} from '../core/brain.mjs';
 import {FUNE,funeKinds} from '../core/gaiin.mjs';
 import {SPORTS} from '../core/engines.mjs';
 import {AutoSystem} from '../auto/hontai.mjs';
-import {SITE,tyokuOf} from './yomi.mjs';
+import {SITE,tyokuOf,taihai} from './yomi.mjs';
 import {kiOf} from './kibetsu.mjs';
 import {since} from '../core/kimari.mjs';
 import {look} from '../core/brain.mjs';
@@ -20,16 +20,20 @@ const gradeOf=R=>{const w=R.map(r=>r.win).filter(x=>x>0),m=w.length?w.reduce((a,
 //  全員分がそろい、1つずつちがう数のときだけ使う。枠番のとおりなら、入れない（co が無い＝枠番のとおり、または、まだ分からない）
 export const coursesOf=(riders,c)=>{const L=riders.map(r=>c?.[r.n]);return L.length>=4&&L.every(x=>x>=1&&x<=6)&&new Set(L).size===L.length&&riders.some(r=>c[r.n]!==r.n)?c:null};
 //  直前の様子（6.64.0）：tyoku（yomi.mjs の tyokuOf の形）から、チルト ti・展示のスタート es（フライングはマイナス）・替えた部品の数 pt（名前は bu）・新しいプロペラ np・調整した重さ aw を、艇ごとに入れる
-export const chokuzen=(n,t)=>{if(!t)return {};const o={};if(t.t?.[n]!=null)o.ti=t.t[n];if(t.s?.[n]!=null)o.es=t.s[n];if(t.a?.[n]!=null)o.aw=t.a[n];if(t.e){o.pt=t.b?.[n]?.length||0;o.np=t.p?.[n]?1:0;if(o.pt)o.bu=t.b[n]}return o};
+export const chokuzen=(n,t)=>{if(!t)return {};const o={};if(t.t?.[n]!=null)o.ti=t.t[n];if(t.s?.[n]!=null)o.es=t.s[n];if(t.a?.[n]!=null)o.aw=t.a[n];if(t.e){o.pt=t.b?.[n]?.length||0;o.np=t.p?.[n]?1:0;if(o.pt)o.bu=t.b[n]}
+  // オリジナル展示（6.65.0）：一周 lp・まわり足 ma・直線 ch のタイム（秒）
+  for(const [k,f] of [['lp','l'],['ma','m'],['ch','z']])if(t[f]?.[n]!=null)o[k]=t[f][n];return o};
+//  きょうの1走目（6.65.0）：pr＝番号ごとの [レース番号, 進入, スタート, 着]。6着・事故だったときだけ、大敗 o1（1・2）を入れる
 //  fan（6.63.0）：選手の期別成績の置き場所（kibetsu.mjs の createFan）。そのレースの日より前に終わった期間のものだけを使い、k に入れる（無ければ入れない）
 export function toRace({day,venue,race,techo,fan=null,info=null,tyoku=tyokuOf(info?.adj?info:null),at}){
-  const F=fan?.at(day),ki=(r,c)=>{const k=F?kiOf(F,r.code,c):null;return k?{k}:{}},co=coursesOf(race.riders,info?.course),riders=race.riders.map(({from,bo,...r})=>({...r,...(co?{co:co[r.n]}:{}),...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),...chokuzen(r.n,tyoku),d:techo?techo.of(r.code,r.n,co?.[r.n],{venue,day,mo:r.mo}):null,...ki(r,co?.[r.n]||r.n)}));
+  const F=fan?.at(day),ki=(r,c)=>{const k=F?kiOf(F,r.code,c):null;return k?{k}:{}},co=coursesOf(race.riders,info?.course),riders=race.riders.map(({from,bo,...r})=>({...r,...(co?{co:co[r.n]}:{}),...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),...chokuzen(r.n,tyoku),...(taihai(info?.pr?.[r.n])?{o1:taihai(info.pr[r.n])}:{}),d:techo?techo.of(r.code,r.n,co?.[r.n],{venue,day,mo:r.mo}):null,...ki(r,co?.[r.n]||r.n)}));
   return {id:idOf(day,venue,race.no),sport:'fune',source:'v5',venue,date:day,round:race.no,grade:gradeOf(riders),div:'',title:race.title||null,riders,odds:[],at,close:closeISO(day,race.close),groups:[],scratched:[],
     in:techo?techo.inOf(venue):0,weather:info&&(info.wind!=null||info.wave!=null)?{sky:info.sky||null,wind:info.wind,wave:info.wave,source:SITE}:null,fetched:{site:SITE}};
 }
 // 競走成績の1レースから、学びに使うレース（結果つき）。展示タイム・風・波は、成績に書いてある、そのレースの本当の値
-export function studyRace({day,venue,race,k,res,techo,fan=null,tyoku=null}){
-  const info={ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),course:Object.fromEntries(k.boats.map(b=>[b.n,b.course])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,fan,info,tyoku,at:closeISO(day,race.close)});
+//  mae（6.65.0）：その日の、その場の、前のレースまでの結果（yomi.mjs の maeOf）
+export function studyRace({day,venue,race,k,res,techo,fan=null,tyoku=null,mae=null}){
+  const info={pr:mae?Object.fromEntries(race.riders.filter(r=>mae.has(r.code)).map(r=>[r.n,mae.get(r.code)])):{},ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),course:Object.fromEntries(k.boats.map(b=>[b.n,b.course])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,fan,info,tyoku,at:closeISO(day,race.close)});
   if(r.riders.length<5||res.state!=='確定'||!hasCombo(r,res.k)||!(res.pay>=100)||res.wins)return null;
   return {...r,result:{kind:'normal',k:res.k,pay:res.pay,finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
 }
@@ -72,10 +76,10 @@ export class FuneSystem extends AutoSystem{
   }
   view(r){
     const v=super.view(r);v.sport='fune';v.title=r.title||null;delete v.track;delete v.distance;
-    v.riders=r.riders.map(x=>({n:x.n,name:x.name||null,cls:x.cls||null,win:x.win??null,m2:x.m2??null,ex:x.ex??null,st:x.d?.st??null,...(x.ti!=null?{ti:x.ti}:{}),...(x.bu?{bu:x.bu}:{})}));v.tenji=r.riders.some(x=>x.ex!=null);if(r.riders.some(x=>x.co))v.co=[...r.riders].sort((a,b)=>(a.co||a.n)-(b.co||b.n)).map(x=>x.n);v.wind=r.weather?.wind??null;v.wave=r.weather?.wave??null;
+    v.riders=r.riders.map(x=>({n:x.n,name:x.name||null,cls:x.cls||null,win:x.win??null,m2:x.m2??null,ex:x.ex??null,st:x.d?.st??null,...(x.ti!=null?{ti:x.ti}:{}),...(x.bu?{bu:x.bu}:{}),...(x.o1?{o1:x.o1}:{}),...(x.lp?{lp:x.lp}:{}),...(x.ma?{ma:x.ma}:{}),...(x.d?.mr?{mr:x.d.mr}:{})}));v.tenji=r.riders.some(x=>x.ex!=null);if(r.riders.some(x=>x.co))v.co=[...r.riders].sort((a,b)=>(a.co||a.n)-(b.co||b.n)).map(x=>x.n);v.wind=r.weather?.wind??null;v.wave=r.weather?.wave??null;
     if(r.result?.refund?.length)v.refund=r.result.refund;return v;
   }
-  get sources(){return '番組表・展示タイム・風と波・これまでの成績'}
+  get sources(){return '番組表・展示タイム・オリジナル展示・きょうの前走・風と波・これまでの成績'}
   get core(){return '統計の模型'}
 }
 export function resultOf(race,res,at,source=SITE){
