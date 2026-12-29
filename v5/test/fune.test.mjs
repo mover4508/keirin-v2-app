@@ -13,6 +13,7 @@ import {FuneSystem,funeState,toRace,studyRace,resultOf} from '../fune/hontai.mjs
 import {funeEngines,ITEMS} from '../fune/enjin.mjs';
 import {createFune,unpackFune} from '../fune/index.mjs';
 import {CFG,back} from '../fune/toru.mjs';
+import {parseFan,fanOf,fanLinks,createFan} from '../fune/kibetsu.mjs';
 import {payOf,System,emptyState} from '../core/system.mjs';
 import {newBrain,learnOne,forecast} from '../core/brain.mjs';
 import {defaultsOf,withDefaults,context,runEngines} from '../core/engines.mjs';
@@ -56,10 +57,11 @@ test('返還：フライング・欠場の艇が入った組は、買ったお�
   const race={close:'2026-12-20T03:00:00Z',at:'2026-12-20T02:00:00Z',frozen:{},riders:[1,2,3,4,5,6].map(n=>({n}))},R=resultOf(race,{state:'確定',k:'1-2-3',pay:900,finish:[{n:1,rank:1},{n:2,rank:2},{n:3,rank:3},{n:4,rank:'F'},{n:5,rank:'S0'},{n:6,rank:'K0'}]},'x');assert.deepEqual([R.kind,R.k,R.refund],['normal','1-2-3',[4,6]]);
 });
 // 作り物のサイト
-function site(w,{robots='',down=null,noK=false}={}){
+function site(w,{robots='',down=null,noK=false,fan=''}={}){ // fan：期別成績の一覧のページ（null＝無い）
   const seen=[];let clock='2026-12-28T05:30:00Z';const res=(url,s,b)=>({ok:s<400,status:s,url,text:async()=>String(b),arrayBuffer:async()=>b});
   const f=async url=>{seen.push({at:clock,url});const u=new URL(url);if(down)return res(url,down,'だめ');if(u.pathname==='/robots.txt')return res(url,robots?200:404,robots);
     let m;if(m=/^\/od2\/([BK])\/(\d{6})\/[bk](\d\d)(\d\d)(\d\d)\.lzh$/.exec(u.pathname)){const d='20'+m[3]+'-'+m[4]+'-'+m[5];return m[1]==='K'&&(noK||Date.parse(d+'T14:30:00Z')>Date.parse(clock))?res(url,404,''):res(url,200,w.zip(m[1],d))}
+    if(u.pathname.endsWith('/extra/data/download.html'))return res(url,fan===null?404:200,fan||w.fanPage());if(m=/\/fan(\d{4})\.lzh$/.exec(u.pathname))return res(url,200,w.fanZip());
     const q=u.searchParams,h=q.get('hd'),d=h.slice(0,4)+'-'+h.slice(4,6)+'-'+h.slice(6),x=w.at(d,q.get('jcd'),+q.get('rno')),c=Date.parse(d+'T'+x.close+':00+09:00'),t=Date.parse(clock);
     return res(url,200,u.pathname.endsWith('beforeinfo')?w.info(d,q.get('jcd'),+q.get('rno'),t>c-14*6e4):w.result(d,q.get('jcd'),+q.get('rno'),t>c+10*6e4))};
   return {f,seen,now:()=>clock,at:x=>{clock=x},step(s){clock=new Date(Date.parse(clock)+s*1e3).toISOString()}};
@@ -67,11 +69,13 @@ function site(w,{robots='',down=null,noK=false}={}){
 const make=(t,{home,w=W,days=8,site:o={},...x}={})=>{const h=home||tmp(t),S=site(w,o),told=[],waits=[],A=createFune({home:h,now:S.now,fetchImpl:S.f,sleep:async ms=>{waits.push(ms)},notify:(a,b)=>told.push(a+' '+b),days,settings:()=>({kiroku:false,leadLast:5}),...x});return {home:h,S,A,told,waits,async go(n,sec=30){for(let i=0;i<n;i++){await A.tick();S.step(sec)}}}};
 test('1日の通し：公式のファイルで学び始め、全国のレースから荒れそうな3分の1を選び、展示を見て決め直し、結果で学ぶ。通信はごく少ない',async t=>{
   const x=make(t),{A,S}=x;S.at('2026-12-28T13:00:00Z');await x.go(3);assert.equal(S.seen.length,0,'押すまで、何も取りに行かない');A.set(true);await x.go(1);assert.ok(A.summary().fetch.study.of===16,'学び始めの様子を出す');
-  await x.go(12);assert.equal(A.summary().fetch.study,null);assert.ok(A.sys.tane.races>=250);assert.equal(A.sys.blank,true,'まだ予想が無ければ、記録は空（控えを上書きしない）');assert.ok(S.seen.length<=2*8+3,'過去のファイルは1日2つ、1回だけ');
+  await x.go(12);assert.equal(A.summary().fetch.study,null);assert.ok(A.sys.tane.races>=250);assert.equal(A.sys.blank,true,'まだ予想が無ければ、記録は空（控えを上書きしない）');assert.ok(S.seen.length<=2*8+3+3,'過去のファイルは1日2つ、1回だけ。そのあと、期別成績の一覧と1つ');
   // 次の日の朝から夜まで
   S.at('2026-12-28T20:20:00Z');const n0=S.seen.length;await x.go(2*60*3);const day='2026-12-29',R=()=>[...A.sys.races.values()].filter(r=>r.date===day),first=R();assert.equal(first.length,12,'36レースの3分の1');assert.ok(first.every(r=>r.frozen.type==='荒れ'&&r.frozen.tickets.length>=1&&r.frozen.tickets.length<=3&&r.frozen.noOdds),'選んだレースは、どれも見送らない');assert.ok(A.summary().fetch.nextFirst===null&&A.summary().pending.length===12,'朝から、おすすめが並ぶ');
   await x.go(2*60*17);const V=R();assert.ok(V.every(r=>r.versions.length===1&&r.riders.every(q=>q.ex>0)&&r.weather.wind!=null&&r.result?.kind==='normal'),'展示タイムを見て決め直し、結果が入る');assert.ok(V.every(r=>{const m=(Date.parse(r.close)-Date.parse(r.at))/6e4;return m>1&&m<=5.6}),'締切の5分前に決める');
   const by=u=>S.seen.slice(n0).filter(q=>q.url.includes(u)).length;assert.ok(by('beforeinfo')<=14&&by('raceresult')<=16&&by('/od2/')<=3&&by('robots')<=4,JSON.stringify([by('beforeinfo'),by('raceresult'),by('/od2/'),by('robots')]));assert.ok(!S.seen.some(q=>/odds/.test(q.url)),'オッズは取りに行かない');
+  // 選手の期別成績（6.61.0）：一覧のページと、いちばん新しい1つだけ。1回だけ
+  assert.deepEqual(S.seen.filter(q=>/extra\/data|fan\d/.test(q.url)).map(q=>q.url),['https://www.boatrace.jp/owpc/pc/extra/data/download.html','https://www.boatrace.jp/static_extra/pc_static/download/data/kibetsu/fan2610.lzh']);assert.deepEqual(A.T.status().fan,{id:'2610',n:540,bad:0,to:'2026-10-31'});
   assert.ok(x.waits.length>S.seen.length*.8&&Math.max(...x.waits)<=CFG.gap);assert.equal(x.told.length,12);assert.match(x.told[0],/いま買えます：競艇 .+R 締切\d\d:\d\d・\d点\d00円/);
   const s=A.summary();assert.equal(s.sport,'fune');assert.equal(s.stats.live.n,12);assert.equal(broken(s.kimari),0);assert.equal(s.learning.meta.races,12);assert.equal(A.sys.marketFree().ok,true);assert.equal(A.sys.verify().ok,true);assert.ok(s.races.some(v=>v.riders[0].ex>0&&v.riders[0].name));assert.deepEqual(A.T.status().errors,[]);
   // 起動し直しても・控えから戻しても、同じ予想。壊れた控えは受け取らない
@@ -79,6 +83,19 @@ test('1日の通し：公式のファイルで学び始め、全国のレース�
   const text=A.exportText(),new_=createFune({home:tmp(t),now:S.now,days:8});assert.ok(unpackFune(JSON.parse(text)).tane.races>=250);assert.equal(new_.import(JSON.parse(text)),A.sys.state.events.length);assert.deepEqual(q(new_),q(A));assert.equal(new_.techo,null);assert.throws(()=>new_.import({format:'keirin-v5',events:[]}),/競艇の控えではありません/);
   // 戻した先では、手帳だけを作り直す（番組表は取り直さない）
   const y=make(t,{home:tmp(t)});y.A.import(JSON.parse(text));y.S.at('2026-12-30T05:30:00Z');y.A.set(true);await y.go(6);assert.ok(y.A.techo.days.length>=7);assert.ok(y.S.seen.filter(q=>/\/od2\/B\//.test(q.url)).length<=1);
+});
+test('選手の期別成績（6.61.0）：公式の決まりどおりに切り分け、名前・生年月日などは残さない。並びがちがえば使わない。取れなくても、ほかの用事は止めない',async t=>{
+  const text=textOf(W.fanZip()),R=parseFan(text),p=W.P[4],x=fanOf(R.who[p.code]);assert.deepEqual([R.from,R.to,R.n,R.bad],['2026-05-01','2026-10-31',540,0]);assert.deepEqual([x.sex,x.st,x.co.length,x.co[2].st],[1,+p.st.toFixed(2),6,+p.st.toFixed(2)]);assert.equal(fanOf(R.who[W.P[7].code]).sex,2);assert.ok(Math.abs(x.win-(5.3+1.2*p.s))<.006);assert.equal(x.co.reduce((a,c)=>a+c.n,0),x.n);assert.ok(x.co.every(c=>c.r.length===6&&c.r.reduce((a,b)=>a+b,0)===c.n&&c.f===1));
+  assert.ok(!/試|仮|東京|ｼｹﾝ|020304|O /.test(JSON.stringify(R.who)));assert.equal(fanOf(undefined),undefined);
+  assert.throws(()=>parseFan(text.replace(/0203042/g,'02030412').replace(/0203041/g,'02030411')),/決まりとちがいます/,'1文字ずれたら使わない');assert.throws(()=>parseFan('<html>なし</html>'),/決まりとちがいます/);assert.throws(()=>parseFan(text.split('\r\n').slice(0,100).join('\r\n')),/決まりとちがいます/,'途中で切れている');
+  assert.deepEqual(fanLinks(W.fanPage()).map(x=>x.id),['2610','2604','2510'],'ほかのサイトのものは拾わない');
+  // 期間の終わりが、そのレースの日より前のものだけを使う。新しい2つまで
+  const F=createFan(tmp(t));for(const [id,to] of [['2604','2026-04-30'],['2610','2026-10-31'],['2510','2025-10-31']])F.put({id,...R,to});assert.deepEqual([F.list.map(x=>x.id),F.at('2026-12-01').id,F.at('2026-10-31').id,F.at('2026-04-30')],[['2610','2604'],'2610','2604',null]);
+  // 一覧のページが読めない日も、朝の番組表・予想・結果は、いつもどおり。あすまで取りに行かない
+  const c=make(t,{site:{fan:'<html>工事中</html>'}});c.A.set(true);await c.go(14);c.S.at('2026-12-28T20:20:00Z');await c.go(2*60*20);assert.equal([...c.A.sys.races.values()].filter(r=>r.date==='2026-12-29'&&r.result).length,12);assert.equal(c.S.seen.filter(q=>/extra\/data/.test(q.url)).length,2,'1日に1回だけ');assert.ok(c.A.T.samples().some(s=>s.name==='ng-fan.json'));assert.match(c.A.T.status().errors.find(e=>e.key==='fan').text,/期別成績/);assert.equal(c.A.T.status().rest,null);
+  const d=make(t,{site:{robots:'User-agent: *\nDisallow: /owpc/pc/extra/'}});d.A.set(true);await d.go(20);assert.ok(!d.S.seen.some(q=>/extra\/data/.test(q.url)));assert.equal(d.A.T.status().rest,null,'読んではいけない所なら行かない。ほかの用事は休まない');
+  // 学ぶ材料の控えに入れ、戻したスマホでは取り直さない
+  const up=[],e=make(t,{days:11,send:async(n,x)=>{up.push([n,x]);return {ok:true}}});e.A.set(true);await e.go(20);assert.ok(e.A.T.status().fan);await e.A.zairyo(true);const z=JSON.parse(up.find(x=>/zairyo/.test(x[0]))[1]);assert.ok(z.期別);const g=make(t,{home:tmp(t)});g.A.import(z);assert.deepEqual(g.A.T.status().fan,e.A.T.status().fan);assert.deepEqual(g.A.T.fan.newest.who,R.who);
 });
 test('うまくいかないとき：断られたら休む。読んではいけない所には行かない。結果のページが読めなくても、翌朝の成績で片づく。控えは空なら送らない',async t=>{
   const a=make(t,{site:{down:403}});a.A.set(true);await a.go(60);assert.equal(a.S.seen.length,1);assert.ok(a.A.T.status().rest);

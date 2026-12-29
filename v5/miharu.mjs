@@ -2,15 +2,20 @@
 //  合流した版は30分以内に自動で入るので、ギットハブのアカウントが乗っ取られると、悪いプログラムもそのまま入ってしまう。
 //  新しい接続先や、ほかのプログラムを動かす命令・文字をプログラムとして動かす命令が増えていたら、自動では切り替えず、利用者に知らせて止まる（「更新する」を押せば入る）。
 //  調べるのは「今の版」の側なので、新しい版がこの見張りを消しても、その切り替えのときには効いている。隠し方しだいで見落とすことはある（これだけで安全とは言えない）
-const WHERE=['--','v5',':!v5/test',':!v5/*.md'];
-const USES=[['ほかのプログラムを動かす命令','child_process|worker_threads|node:vm'],['文字をプログラムとして動かす命令','\\beval *\\(|new +Function|\\batob *\\(|from\\([^)]{1,80},.(base64|hex).\\)'],['外とつなぐ命令','\\bfetch *\\(|XMLHttpRequest|WebSocket|sendBeacon|node:(net|http|https|http2|tls|dgram)'],['ターマックスで外から取り込む命令','\\b(curl|wget|npm|npx|pip|nc|ssh|scp) |pkg install|apt install']];
-const setOf=t=>new Set(t.split('\n').map(x=>x.trim()).filter(Boolean));
-// git：引数の並びを受けて {ok,out,err} を返すもの。from・to：比べる2つの版
-export async function lookNew(git,from='HEAD',to='origin/main'){
-  const why=[],grep=async(rev,args)=>{const r=await git(['grep',...args,rev,...WHERE]);if(!r.ok&&r.err.trim())throw Error('新しい版の中身を調べられません（'+r.err.trim().split('\n').pop().slice(0,80)+'）');return r.out};
-  const hosts=async rev=>new Set([...setOf(await grep(rev,['-hoE','(https?|wss?)://[A-Za-z0-9.-]+']))].map(u=>u.replace(/^.*:\/\//,'').toLowerCase()));
-  const a=await hosts(from),more=[...await hosts(to)].filter(h=>!a.has(h));if(more.length)why.push('新しい接続先：'+more.slice(0,4).join('、'));
-  for(const [name,re] of USES){const files=async rev=>new Set([...setOf(await grep(rev,['-lE',re]))].map(f=>f.slice(rev.length+1).replace(/^v5\//,''))),o=await files(from),n=[...await files(to)].filter(f=>!o.has(f));if(n.length)why.push(name+'：'+n.slice(0,4).join('、'))}
+//  6.61.0：中身は、ギットの検索の命令ではなく、このプログラムの中で調べる。スマホ（アンドロイド）の検索の部品は「\b」という書き方を受けつけないので、
+//  6.31.0から、スマホの中だけで必ず失敗して「自動では入れません」になっていた（パソコンの試験では動いてしまうので、気づけなかった）
+const HANI=p=>p.startsWith('v5/')&&!p.startsWith('v5/test/')&&!p.endsWith('.md'),HOST=/(?:https?|wss?):\/\/[A-Za-z0-9.-]+/g;
+const USES=[['ほかのプログラムを動かす命令',/child_process|worker_threads|node:vm/],['文字をプログラムとして動かす命令',/\beval *\(|new +Function|\batob *\(|from\([^)]{1,80},.(base64|hex).\)/],['外とつなぐ命令',/\bfetch *\(|XMLHttpRequest|WebSocket|sendBeacon|node:(net|http|https|http2|tls|dgram)/],['ターマックスで外から取り込む命令',/\b(curl|wget|npm|npx|pip|nc|ssh|scp) |pkg install|apt install/]];
+// git：引数の並びを受けて {ok,out,err} を返すもの。from・to：比べる2つの版。all：変わっていないファイルも読む（この見張りが、そのスマホで動くかを確かめるとき）
+export async function lookNew(git,from='HEAD',to='origin/main',{all=false}={}){
+  const why=[],must=async args=>{const r=await git(args);if(!r.ok)throw Error('新しい版の中身を調べられません（'+(String(r.err||'').trim().split('\n').pop()||'理由不明').slice(0,80)+'）');return r.out};
+  const files=async rev=>{const m=new Map();for(const x of (await must(['ls-tree','-r','-z',rev,'--','v5'])).split('\0')){const k=/^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(x);if(k&&HANI(k[4]))m.set(k[4],{mode:k[1],type:k[2],id:k[3]})}if(!m.size)throw Error('新しい版の中身を調べられません（ファイルがありません）');return m};
+  const text=id=>must(['show',id]),hosts=t=>(t.match(HOST)||[]).map(u=>u.replace(/^.*:\/\//,'').toLowerCase()),list=L=>L.slice(0,4).map(f=>f.replace(/^v5\//,'')).join('、');
+  const A=await files(from),B=await files(to),odd=[...B].filter(([p,x])=>(x.type!=='blob'||x.mode==='120000')&&A.get(p)?.id!==x.id).map(([p])=>p);if(odd.length)why.push('別の置き場所を指すファイル：'+list(odd));
+  const plain=[...A.values()].filter(x=>x.type==='blob'),known=new Set();for(let i=0;i<plain.length;i+=10)for(const h of hosts(await must(['show',...plain.slice(i,i+10).map(x=>x.id)])))known.add(h);
+  const more=new Set(),found=USES.map(()=>[]);
+  for(const [p,x] of B){const o=A.get(p);if(x.type!=='blob'||(!all&&o?.id===x.id))continue;const t=await text(x.id),was=o?.type==='blob'?await text(o.id):'';for(const h of hosts(t))if(!known.has(h))more.add(h);USES.forEach(([,re],i)=>{if(re.test(t)&&!re.test(was))found[i].push(p)})}
+  if(more.size)why.push('新しい接続先：'+[...more].slice(0,4).join('、'));USES.forEach(([name],i)=>{if(found[i].length)why.push(name+'：'+list(found[i]))});
   return why;
 }
 // 合流の手続き（6.32.0）：利用者がギットハブで「合流」を押して入った変更だけか。直に書き込まれた変更がまじっていれば、その理由を返す。

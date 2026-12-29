@@ -40,6 +40,7 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   const kako=createKako(dir),TFile=createTechoFile(dir,X.Techo),H=createHokan(dir,{now,log,Kind,empty:Y.empty,name,src:Y.src});let sys=H.load(),techo=TFile.load(),prog=null;
   try{Object.assign(st,JSON.parse(fs.readFileSync(SENT,'utf8')));if(st.zairyo&&!st.zaiN)st.zaiN=kako.list('K').length}catch{}
   const breath=()=>new Promise(r=>setImmediate(r));
+  const cardOf=day=>{try{return X.read(kako,day)?.C||null}catch{return null}};
   const rec={
     ready:()=>!!sys.taneEv||!sys.blank,lastDay:()=>techo?.days.at(-1)||null,
     // 今日の全レースに、荒れの見込みを付ける（記録には残さない）
@@ -47,7 +48,8 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
     yosou:d=>run(async()=>{const r=await sys.yosou({...d,techo});H.save(sys);return r}),
     kekka:(id,R)=>run(()=>{const r=sys.kekka(id,R);H.save(sys);return r}),
     // 1日分の成績：手帳に足し、結果がまだのレースを片づける
-    seiseki:K=>run(()=>{if(techo?.add(K))TFile.save(techo);for(const r of sys.races.values()){if(r.date!==K.day||r.result)continue;const k=K.places.find(p=>p.venue===r.venue)?.races.find(x=>x.no===r.round);sys.kekka(r.id,k?.boats.length||k?.void?resultK(k):{state:'中止',finish:[]})}H.save(sys)}),
+    //  番組表もいっしょに渡す（6.61.0、競艇：相手の強さとモーターは、番組表にしか書いていない）
+    seiseki:K=>run(()=>{if(techo?.add(K,cardOf(K.day)))TFile.save(techo);for(const r of sys.races.values()){if(r.date!==K.day||r.result)continue;const k=K.places.find(p=>p.venue===r.venue)?.races.find(x=>x.no===r.round);sys.kekka(r.id,k?.boats.length||k?.void?resultK(k):{state:'中止',finish:[]})}H.save(sys)}),
     async study(L){
       const only=rec.ready(),id=key+'-'+(L.at(-1)||'').replace(/-/g,'')+'-'+L.length;log(name+'：過去の成績'+L.length+'日分で'+(only?'手帳を作り直します':'学び始めます'));
       try{const R=await study({kako,days:L,cfg:sys.cfg,pol:sys.pol,id,only,X,say:x=>{prog=x}});
@@ -100,7 +102,7 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   const digest=()=>{const S=sys.summary(),L=S.stats.live;return {版:S.version,レース:S.counts.races,成績:{レース:L.n,当たり:L.hit,使った円:L.stake,戻った円:L.back},予想の点数:S.learning.loss.points&&Math.round(S.learning.loss.points.all),学習のループ:{周:S.learning.loop.rounds,様子:S.learning.loop.status,使い始めた案:S.learning.adoptions.length}}};
   const whole=extra=>pack({format:FORMAT,at:now(),要約:digest(),予想:{events:sys.state.events,loop:sys.state.loop},tane:TANE.get(evNow()?.id)||null,...(sys.againEv?{hajime:TANE.get(sys.taneEv?.id)||null}:{}),...extra});
   // 控え：ドライブへは12時間に1回まで（1日およそ36レース×1.2KB。100日で1回4MBほど×2回＝1日8MBほどが、古い控えとしてゴミ箱へ行く）
-  let saving=null;const writeSent=()=>writeAtomic(SENT,JSON.stringify({local:st.local,drive:st.drive,error:st.error,sentN:st.sentN,kinds:st.kinds,size:st.size,zairyo:st.zairyo||null,zaiN:st.zaiN||null}));
+  let saving=null;const writeSent=()=>writeAtomic(SENT,JSON.stringify({local:st.local,drive:st.drive,error:st.error,sentN:st.sentN,kinds:st.kinds,size:st.size,zairyo:st.zairyo||null,zaiN:st.zaiN||null,zaiFan:st.zaiFan||null}));
   async function backup(force=false){
     if(saving)return saving;
     saving=(async()=>{try{
@@ -114,14 +116,14 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
     try{await saving}finally{saving=null}
   }
   // 学ぶ材料の控え（6.56.0）：手元の公式の成績を、30日に1回だけ、本人のドライブへまとめて置く。入れ直したときに、もう一度取りに行かずに済む。
-  //  1回およそ競艇4MB・競馬1MB（1年分がそろうと2MB）。同じ名前で入れ替えるので、ゴミ箱へ行くのは月に1回だけ。日数が大きく増えたとき（競馬の1年分がそろったとき）は、待たずに1回送る（6.60.0）
+  //  1回およそ競艇4MB・競馬1MB（1年分がそろうと2MB）。同じ名前で入れ替えるので、ゴミ箱へ行くのは月に1回だけ。日数が大きく増えたとき（競馬の1年分がそろったとき）は、待たずに1回送る（6.60.0）。競艇は、選手の期別成績が新しくなったときも（半年に1回、6.61.0）
   const ZAI='keirin-zairyo',zaiName=Y.drive.replace('.json','_zairyo.json');let zaiTry=0;
   async function zairyo(force=false){
-    const L=kako.list('K');if(!send||!sys.taneEv||L.length<10||!force&&(!T.quiet(300)||Date.parse(now())-zaiTry<24*3600e3||st.zairyo&&ago(st.zairyo)<30*864e5&&L.length<1.2*(st.zaiN||L.length)+3))return null;zaiTry=Date.parse(now());
-    const pick=k=>Object.fromEntries(kako.list(k).map(d=>[d,kako.raw(k,d).toString('base64')])),text=JSON.stringify({format:ZAI,sport:key,説明:name+'の公式の過去の成績（学ぶ材料）の控え。自分だけで使うもの。人に渡さない',at:now(),K:pick('K'),B:pick('B')});
-    try{const r=await send(zaiName,text);if(r?.ok){st.zairyo=now();st.zaiN=L.length;writeSent();log(name+'：学ぶ材料の控え：'+L.length+'日分（'+Math.round(text.length/1e5)/10+'MB）')}return r||null}catch(e){log(name+'：学ぶ材料の控え：'+e.message);return null}
+    const L=kako.list('K');if(!send||!sys.taneEv||L.length<10||!force&&(!T.quiet(300)||Date.parse(now())-zaiTry<24*3600e3||st.zairyo&&ago(st.zairyo)<30*864e5&&L.length<1.2*(st.zaiN||L.length)+3&&(T.fan?.newest?.id||null)===(st.zaiFan||null)))return null;zaiTry=Date.parse(now());
+    const pick=k=>Object.fromEntries(kako.list(k).map(d=>[d,kako.raw(k,d).toString('base64')])),text=JSON.stringify({format:ZAI,sport:key,説明:name+'の公式の過去の成績（学ぶ材料）の控え。自分だけで使うもの。人に渡さない',at:now(),K:pick('K'),B:pick('B'),...(T.fan?.newest?{期別:T.fan.raw().toString('base64')}:{})});
+    try{const r=await send(zaiName,text);if(r?.ok){st.zairyo=now();st.zaiN=L.length;st.zaiFan=T.fan?.newest?.id||null;writeSent();log(name+'：学ぶ材料の控え：'+L.length+'日分（'+Math.round(text.length/1e5)/10+'MB）')}return r||null}catch(e){log(name+'：学ぶ材料の控え：'+e.message);return null}
   }
-  function putZairyo(j){if(j.sport!==key)throw Error(name+'の材料ではありません');let n=0;for(const k of ['K','B'])for(const [d,b] of Object.entries(j[k]||{}))if(/^\d{4}-\d\d-\d\d$/.test(d)&&!kako.has(k,d))try{kako.putRaw(k,d,Buffer.from(String(b),'base64'));n+=k==='K'?1:0}catch{}return n}
+  function putZairyo(j){if(j.sport!==key)throw Error(name+'の材料ではありません');let n=0;for(const k of ['K','B'])for(const [d,b] of Object.entries(j[k]||{}))if(/^\d{4}-\d\d-\d\d$/.test(d)&&!kako.has(k,d))try{kako.putRaw(k,d,Buffer.from(String(b),'base64'));n+=k==='K'?1:0}catch{}if(j.期別&&T.fan)try{T.fan.putRaw(Buffer.from(String(j.期別),'base64'))}catch{}return n}
   function restore(j){
     if(j?.format===ZAI)return putZairyo(j);
     const json=unpack(j);if(json?.format!==FORMAT||!Array.isArray(json.予想?.events))throw Error(name+'の控えではありません');
@@ -139,7 +141,7 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
     plans:[...R.plans].sort((a,b)=>b.rate-a.rate).filter(p=>{const k=[p.pts,p.back].join();return !seen.has(k)&&seen.add(k)}).slice(0,6).map(({change,n,hit,pts,rate,se,z})=>({change,n,hit,pts,rate,se,z})),tried:R.plans.length}};
   const timers=[];putZen();
   return {T,rec,backup,quiet:T.quiet,get sys(){return sys},get techo(){return techo},
-    renshu:renshuTick,zairyo,zenbu:zenTick,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),runs:techo?{people:techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/5,0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    renshu:renshuTick,zairyo,zenbu:zenTick,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),runs:techo?{people:techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/(techo.w||5),0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
     set:on=>T.set(on),tick:()=>T.tick(),import:restore,exportText:()=>whole({}),save:()=>H.save(sys),saveLoop:()=>H.saveLoop(sys),saveStash:()=>H.stash(sys),
     start(){T.start();const b=setInterval(()=>backup().then(()=>zairyo()),10*60e3),r=setInterval(()=>renshuTick().then(()=>zenTick()),10*60e3),z=setTimeout(()=>zenTick(),90e3);z.unref?.();timers.push(z);for(const x of [b,r]){x.unref?.();timers.push(x)}},stop(){T.stop();timers.forEach(clearInterval)}};
 }

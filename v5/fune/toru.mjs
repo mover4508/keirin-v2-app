@@ -2,6 +2,7 @@
 //  ・毎日：番組表1回・前の日の成績1回（どちらも、公式が配っているファイル。全国の全レースが入っている）
 //  ・選んだレース（荒れそうな上位。多くて36）だけ：締切前に直前情報を1〜2回、締切後に結果を1〜4回
 //  ・はじめの1回だけ：過去45日分のファイル（90個）で学び始める。もう一度は取らない
+//  ・月に1回：選手の「期別成績」の新しいものが出たかを見て、出ていれば1つだけ取る（6.61.0、kibetsu.mjs）
 //  ・1回ごとに5秒以上あけ、1日300回まで。断られたら3時間休む。機械で読んではいけない場所（robots.txt）には行かない
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import {writeAtomic} from '../store.mjs';
 import {textOf} from './lzh.mjs';
 import {SITE,fileURL,pageURL,parseB,parseK,resultK,parseInfo,parseResult,allowed} from './yomi.mjs';
 import {closeISO,idOf} from './hontai.mjs';
+import {FAN_PAGE,fanLinks,parseFan,createFan} from './kibetsu.mjs';
 export const REV=1;
 export const CFG={gap:5000,dailyMax:300,last:5,after:12,resultTries:4,perTick:5,days:45,share:1/3,cap:36,min:8};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
@@ -17,7 +19,7 @@ export const back=(day,n)=>new Date(Date.parse(day)-n*864e5).toISOString().slice
 const HOSTS=/^https?:\/\/(www1\.mbrace\.or\.jp|www\.boatrace\.jp)\//,CERT=/CERT|SIGNATURE|SELF_SIGNED|ERR_TLS|ERR_SSL|EPROTO/;
 // rec：{ready():学び始めが済んだか, cards(day,B):今日の全レースに見込みを付けて返す, yosou, kekka, seiseki(K)}
 export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),notify=()=>{},days=CFG.days}){
-  const FILE=path.join(dir,'toru.json'),SAMPLES=path.join(dir,'mihon');
+  const FILE=path.join(dir,'toru.json'),SAMPLES=path.join(dir,'mihon'),fan=createFan(dir),later=h=>new Date(Date.parse(now())+h*3600e3).toISOString();
   const fresh=()=>({rev:REV,on:false,day:null,races:{},count:{day:null,n:0},errors:[],rest:null,row:0,robots:{},need:null,ng:{},b:null,bn:0,bNext:null,kNext:null,plain:false,picked:null,netN:0,netRest:null});
   let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),busy=false,last=0,timer=null,card=null;
   if(st.rev!==REV)st={...st,rev:REV,rest:null,row:0,errors:[],ng:{},bn:0,bNext:null,kNext:null};
@@ -83,6 +85,12 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     if(R.state==='待ち'){if(x.rtries>=CFG.resultTries){sample('result',html,'結果が見つからない');x.late=true}else x.next=new Date(Date.parse(now())+[6,10,20][x.rtries-1]*min).toISOString();return}
     await rec.kekka(x.id,R);x.done=true;clear('result');
   }
+  // 選手の期別成績：配っているページに書いてある、いちばん新しい1つ。もう持っていれば、取らない
+  async function seeFan(){
+    await may(FAN_PAGE);const html=await get(FAN_PAGE),x=fanLinks(html)[0];if(!x){sample('fan',html,'一覧に、期別成績のファイルが見つかりません');throw Error('配っているファイルの一覧が読めません')}
+    if(!fan.has(x.id)){await may(x.url);const b=await get(x.url,'file');let text='';try{text=textOf(b);const R=parseFan(text);fan.put({id:x.id,at:now(),...R});log('競艇：選手の期別成績を受け取りました（'+R.n+'人、'+R.from+'〜'+R.to+'）')}catch(e){sample('fan',(text||Buffer.from(b.subarray(0,3000)).toString('latin1')).slice(0,20e3),e.message);throw e}}
+    st.fan={next:later(30*24),n:0,id:x.id};
+  }
   function jobs(){
     const t=Date.parse(now()),day=dayOf(now()),h=hmOf(now()),out=[],ok=x=>!x.next||Date.parse(x.next)<=t,ready=rec.ready();
     if(ready){
@@ -93,12 +101,13 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
         if(t<c-min){if(!x.last&&t>=c-lastMin()*min&&ok(x)&&!st.ban)out.push({kind:'last',due:c,x})}
         else if(t>=c+CFG.after*min&&!x.late&&ok(x)&&!st.ban&&x.date===day)out.push({kind:'result',due:c,x})}
     }
-    const RANK={last:0,K:1,B:2,result:3,study:5};
+    if(ready&&!out.length&&h>='05:30'&&(!st.fan?.next||Date.parse(st.fan.next)<=t))out.push({kind:'fan',day,due:9});
+    const RANK={last:0,K:1,B:2,result:3,study:5,fan:6};
     // 学び始めのファイルは、今日のレースの分の回数を残して取る
     if(!ready||!rec.lastDay())for(const [k,d] of lack().slice(0,CFG.perTick))out.push({kind:'study',k,day:d,due:0});
     return out.sort((a,b)=>RANK[a.kind]-RANK[b.kind]||a.due-b.due);
   }
-  const NAME={K:'成績',B:'番組表',last:'直前情報',result:'結果',study:'過去の成績'};
+  const NAME={K:'成績',B:'番組表',last:'直前情報',result:'結果',study:'過去の成績',fan:'選手の期別成績'};
   async function tick(){
     if(!st.on||busy||(st.rest&&Date.parse(st.rest)>Date.parse(now()))||(st.netRest&&Date.parse(st.netRest)>Date.parse(now())))return;busy=true;
     try{
@@ -108,9 +117,12 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
           if(j.kind==='study')await file(j.k,j.day);
           else if(j.kind==='K'){const text=await file('K',j.day);await rec.seiseki(parseK(text,j.day));for(const x of list())if(x.date===j.day)x.done=true;st.kNext=null}
           else if(j.kind==='B'){await file('B',day);st.bNext=null}
+          else if(j.kind==='fan')await seeFan();
           else if(j.kind==='last')await finalize(x);else await result(x);
           clear(j.kind);clear('net');st.row=0;st.netN=0;st.netRest=null}
         catch(e){if(e.stop)throw e;
+          // 期別成績だけの不調では、ほかの用事を止めない（1日おいて5回まで。そのあとは月に1回）
+          if(j.kind==='fan'&&!e.net){const n=(st.fan?.n||0)+1;st.fan={...st.fan,n,next:later(e.ban||n>=5?30*24:24)};note(NAME.fan+'：'+e.message,'fan');continue}
           if(e.ban){if(j.kind==='last'||j.kind==='result')st.ban=true;else st.rest=new Date(Date.parse(now())+12*60*min).toISOString();note(e.message,'ban');break}
           // 電波が切れているだけのとき：読めなかったとは数えず、1・2・4・8分と間をのばして待つ
           if(e.net){st.netRest=new Date(Date.parse(now())+Math.min(8,2**st.netN++)*min).toISOString();note('サイトにつながりません。'+hmOf(st.netRest)+'に、もう一度試します','net');if(j.kind==='last'&&Date.parse(x.close)-Date.parse(now())<2.5*min){x.last=now();x.lastNg=true}break}
@@ -130,8 +142,8 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   }
   function status(){const day=dayOf(now()),t=Date.parse(now()),L=list().filter(x=>x.date===day),live=L.filter(x=>Date.parse(x.close)>t),want=wantDays(),only=rec.ready(),k=only?['K']:['K','B'],got=want.reduce((a,d)=>a+k.filter(q=>kako.has(q,d)||(st.ng[q+d]||0)>=2).length,0),next=live.filter(x=>!x.last).sort((a,b)=>a.close.localeCompare(b.close))[0];
     return {on:st.on,site:SITE,leadLast:lastMin(),unsure:live.filter(x=>x.lastNg).map(x=>x.id),sure:live.filter(x=>x.last&&!x.lastNg).map(x=>x.id),noEx:live.filter(x=>x.noEx).map(x=>x.id),known:kako.has('B',day)||st.bn>=6,places:st.all?.day===day?st.all.venues:null,all:st.all?.day===day?st.all.n:null,races:L.length,left:live.length,next:next?{at:new Date(Math.max(t,Date.parse(next.close)-lastMin()*min)).toISOString(),race:next.venue+next.no+'R'}:null,
-      study:rec.ready()&&rec.lastDay()?null:{got,of:want.length*k.length,days:want.length},count:st.count.day===day?st.count.n:0,max:CFG.dailyMax,errors:st.errors.filter(e=>t-Date.parse(e.at)<2*864e5),rest:st.rest&&Date.parse(st.rest)>t?st.rest:null,ban:!!st.ban}}
+      study:rec.ready()&&rec.lastDay()?null:{got,of:want.length*k.length,days:want.length},count:st.count.day===day?st.count.n:0,max:CFG.dailyMax,fan:fan.newest?{id:fan.newest.id,n:fan.newest.n,bad:fan.newest.bad,to:fan.newest.to}:null,errors:st.errors.filter(e=>t-Date.parse(e.at)<2*864e5),rest:st.rest&&Date.parse(st.rest)>t?st.rest:null,ban:!!st.ban}}
   const quiet=(sec=120)=>{if(!st.on)return true;if(busy)return false;const t=Date.parse(now());return !list().some(x=>!x.done&&!x.last&&Date.parse(x.close)-min>t&&Date.parse(x.close)-lastMin()*min-t<sec*1e3)};
-  return {tick,status,quiet,samples,set(on){st.on=!!on;st.rest=null;persist();return status()},start(every=30e3){timer=setInterval(()=>tick().catch(e=>log('競艇：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),20e3).unref?.()},stop(){clearInterval(timer)},_st:()=>st,_jobs:jobs,idOf};
+  return {tick,status,quiet,samples,fan,set(on){st.on=!!on;st.rest=null;persist();return status()},start(every=30e3){timer=setInterval(()=>tick().catch(e=>log('競艇：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),20e3).unref?.()},stop(){clearInterval(timer)},_st:()=>st,_jobs:jobs,idOf};
 }
 export {closeISO};
