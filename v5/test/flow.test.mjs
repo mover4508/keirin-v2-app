@@ -1,4 +1,5 @@
 // 通しの動作：Ver.4の記録の取り込み → 新しいレースの貼り付け（予想）→ 結果の貼り付け（照合・学習）→ 改ざんの検出 → 書き出しと復元。
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

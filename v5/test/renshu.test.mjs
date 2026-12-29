@@ -1,4 +1,5 @@
 // 過去のレースで腕試し（6.54.0、fune/renshu.mjs）の試験。データはすべて作り物（test/fune-world.mjs）
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

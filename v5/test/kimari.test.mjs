@@ -1,4 +1,5 @@
 // 6.34.0：決まりの点検（標準→実行→評価→改善）。どれも作り物のレース
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';

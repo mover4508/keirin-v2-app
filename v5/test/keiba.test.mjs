@@ -1,4 +1,5 @@
 // 中央競馬版の試験（6.55.0）。データはすべて作り物（test/keiba-world.mjs・test/keiba-site.mjs）
+import './mae-hou.mjs';
 import {mihari,ima} from './ima.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

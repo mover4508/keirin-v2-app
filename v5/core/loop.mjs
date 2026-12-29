@@ -60,7 +60,7 @@ const CAT={need:'①必要なもの',more:'②増やすべきもの',fix:'③直
 // その種類の案の数（はっきり良いと言う基準を、調べた数で割るのに使う）
 const movesOf=(sys,kind)=>moveOf(sys,kind)(valueOf(sys,kind),sys.state.loop.params.width).length;
 // 種類ごとの、案の並べ方。予想の案には、くせ探しが見つけた「材料に足す掛け合わせ」も加える（6.62.0）
-const moveOf=(sys,kind)=>kind==='model'?(v,w)=>modelMoves(v,w,kuseList(sys)):{buy:buyMoves,policy:policyMoves}[kind];
+const moveOf=(sys,kind)=>kind==='model'?(v,w)=>modelMoves(v,w,kuseList(sys)):{buy:buyMoves,policy:(v,w)=>policyMoves(v,w,sys.sport)}[kind];
 // 見つかっている、残っているくせ。1つずつ確かめて良くならなかったものは、もう案に入れない
 const kuseId=x=>'stat.kake+'+nameOf(x.pair),kuseList=sys=>{const K=sys.state.loop.kuse;return (K?.list||[]).filter(x=>!(K.rows?.[kuseId(x)]?.z<1)).map(x=>x.pair)};
 // 調べた結果の目印：今の値が変わったら、その種類を調べ直す（予想の目印には、買う側の変数を入れない）
@@ -396,7 +396,7 @@ export function loopStatus(sys){
   if(L.next)out.push('良い作り方が見つかりました。学び直してから使い始めます');else if(waitZen(sys))out.push('予想の案を比べるために、過去のレースを用意しています');else
   if(L.kuse?.open&&kuseNext(L.kuse))out.push(z+'くせ探しで見つけた、残っているくせを足して、予想が良くなるかを確かめています');else
   if(M?.step==='調べる')out.push(z+'予想の案を1つずつ調べています。'+(M.total?M.total+'通りのうち'+Object.keys(M.rows).length+'通りが済みました':''));else if(M?.step==='まとめる')out.push(z+'良さそうな予想の案を重ねて、まとめ案を作っています');
-  if(ude(sys))out.push('買い方の案は、過去の全レースの腕試しで比べます（7日ごと。買い方が変わったら、つぎの日）');else if(S.policy?.step==='待ち')out.push((sys.sport?'買い方の案は、結果の出たレースが':sys.pol.noOdds?'買い方の案は、結果と締切後のオッズがそろったレースが':'買い方と見込みの案は、締切前と締切後のオッズがそろったレースが')+P.yardMin+'レースたまったら調べ始めます（いま'+S.policy.n+'レース）');
+  if(ude(sys))out.push((sys.hou?'方式と点数の選び方':'買い方')+'の案は、過去の全レースの腕試しで比べます（7日ごと。'+(sys.hou?'選び方':'買い方')+'が変わったら、つぎの日）');else if(S.policy?.step==='待ち')out.push((sys.hou?'方式と点数の選び方の案は、いろいろな方式の払戻がそろったレースが':sys.sport?'買い方の案は、結果の出たレースが':sys.pol.noOdds?'買い方の案は、結果と締切後のオッズがそろったレースが':'買い方と見込みの案は、締切前と締切後のオッズがそろったレースが')+P.yardMin+'レースたまったら調べ始めます（いま'+S.policy.n+'レース）');
   else if(S.buy?.step==='調べる')out.push('買う側の見込みの案を調べています');
   if(!out.length||M?.step==='済み'){const left=Object.values(S).filter(x=>x?.step==='済み').map(x=>Math.max(P.rescanMin,Math.round(P.rescan*x.n)));if(M?.step==='済み'){const n=Object.values(L.wander?.by||{}).reduce((a,w)=>a+w.n,0);out.push('決まった案は調べ終わり、休まずに新しい組み合わせの案を探しています'+(n?'（いままでに'+n.toLocaleString('ja-JP')+'通り）':''))}}
   return out;

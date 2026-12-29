@@ -130,6 +130,8 @@ export class StatModel{
     const p=this.firstStage(X,ctx.combos,idx,out),F=this.trioFeatures(race,ctx.combos,p);
     return {q:stage2(F,this.mu2),p,F,X,idx,out};
   }
+  // 1着・2着・3着を選ぶときの、1人ずつの強さ（7.0.0、hou.mjs：どの順で来るか）。欠車は0
+  tsuyosa(ctx){const race=ctx.race,X=this.rows(ctx,ctx.statX||(ctx.statX=statFeatures(race,ctx.weather))),out=new Set((race.scratched||[]).map(Number)),u=X.map((x,i)=>{if(out.has(+race.riders[i].n))return -Infinity;let v=0;for(let k=0;k<x.length;k++)v+=this.mu[k]*x[k];return v}),m=Math.max(...u),e=Float64Array.from(u,v=>Number.isFinite(v)?Math.exp(v-m):0);return [{w:1,a:e,b:e,c:e}]}
   // 結果で学ぶ（ベイズの逐次更新）。finish：着順（車番の並び）。無ければ上位3人の組 k だけで学ぶ
   update(ctx,k,finish){
     const {p,F,X,idx,out}=this.probs(ctx),y=ctx.keys.indexOf(k),D=this.mu.length;if(y<0)return;

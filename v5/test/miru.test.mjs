@@ -1,4 +1,5 @@
 // 締切前の見きわめ・直前情報をためて学ぶ・全競技のまとめ（6.64.0）の試験。データはすべて作り物
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './fune-mae.mjs'; // 1日の流れは、前の決め方（朝に12レースを決める）で確かめる
@@ -147,7 +148,7 @@ test('腕試し：使っている案より、版の初めの買い方のほう�
 test('いま何をしているかの言葉：これから決めるレースがあれば「次の予想は」。開催の無い日・休み・調べる前・番組表が無い日も、「終わりました」とは言わない',()=>{
   const F=(o={})=>({cfg:{enabled:true},known:true,places:[{name:'試'}],nextFirst:null,...o}),row=(f,today={},on=true)=>({on,today:{n:0,hit:0,stake:0,back:0,left:0,...today},plan:yotei(f),next:null}),say=(f,t,on)=>zenIma(row(f,t,on)).replace(/\u200b/g,''),N={at:'2026-12-29T11:05:00Z',race:'試7R',left:5};
   assert.equal(say(F({nextFirst:N}),{n:2}),'次の予想は 20:05');assert.equal(say(F({nextFirst:{at:null,race:null,left:3}}),{n:2}),'このあとも予想します');assert.equal(say(F({nextFirst:N}),{n:2,left:1}),'次の予想は 20:05');assert.equal(say(F(),{n:2,left:1}),'結果待ち 1レース');
-  assert.equal(say(F(),{n:2}),'今日は終わりました');assert.equal(say(F()),'買うレースはありませんでした');assert.equal(say(F({places:[],nextDay:'2027-01-05'})),'次の開催は 1月5日');assert.equal(say(F({places:[]})),'今日は開催なし');assert.equal(say(F({known:false,places:null})),'今日の開催を調べています');assert.equal(zenIma(row(F({known:false,places:null})),6).replace(/\u200b/g,''),'開催は朝に調べます');assert.equal(say(F({all:null})),'今日のレースを選んでいます');assert.equal(say(F({all:null,places:undefined})),'今日のレースを選んでいます');assert.equal(say(F({all:216}),{n:3}),'今日は終わりました');assert.equal(say(F({all:null,places:[]})),'今日は開催なし');assert.equal(say(F({places:undefined,noB:true})),'番組表を取れませんでした');
+  assert.equal(say(F(),{n:2}),'今日は終わりました');assert.equal(say(F()),'今日は終わりました','7.0.0：全部のレースを予想するので「買うレースが無かった」日は無い');assert.equal(say(F({places:[],nextDay:'2027-01-05'})),'次の開催は 1月5日');assert.equal(say(F({places:[]})),'今日は開催なし');assert.equal(say(F({known:false,places:null})),'今日の開催を調べています');assert.equal(zenIma(row(F({known:false,places:null})),6).replace(/\u200b/g,''),'開催は朝に調べます');assert.equal(say(F({all:null})),'今日のレースを予想しています');assert.equal(say(F({all:null,places:undefined})),'今日のレースを予想しています');assert.equal(say(F({all:216}),{n:3}),'今日は終わりました');assert.equal(say(F({all:null,places:[]})),'今日は開催なし');assert.equal(say(F({places:undefined,noB:true})),'番組表を取れませんでした');
   assert.equal(say(F({pausedUntil:'2026-12-29T12:00:00Z'}),{n:2}),'21:00まで休み');assert.equal(say(F({study:{got:1}})),'過去の成績を学んでいます');assert.equal(say(F({nextFirst:N}),{},false),'自動取得は切');
   // 競輪の取得の様子は、少し形がちがう：全部中止の日・まだ一覧が無い朝
   const K=o=>({cfg:{enabled:true},today:{races:12},nextFirst:null,off:null,...o});assert.equal(say(K(),{n:4}),'今日は終わりました');assert.equal(say(K({off:{all:true}})),'今日は開催なし');assert.equal(say(K({off:{all:false}}),{n:1}),'今日は終わりました');assert.equal(say(K({today:{races:0}})),'今日の開催を調べています');assert.equal(yotei(null),null);assert.ok(OWARI.test('今日は終わりました'));

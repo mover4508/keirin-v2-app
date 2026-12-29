@@ -53,6 +53,8 @@ export class KeibaStat{
   grow(kake=this.o.kake){const D=this.k0.prior.length,K0=this.o.kake||[],K=kake||[],k=this.mu.length-K0.length;if(k>=D&&K.map(nameOf).join('|')===K0.map(nameOf).join('|')||k<0)return;const f=narabe(this,k,K0,new this.constructor({...this.o,kake:K}),D,K);this.mu=f.mu;this.P=f.P;this.o=f.o}
   copy(){return Object.assign(Object.create(Object.getPrototypeOf(this)),this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice())})}
   probs(c){return {q:trio(force(this.rows(c),this.mu),c.combos,c.ix,this.o.g2,this.o.g3)}}
+  // 1着・2着・3着を選ぶときの、1頭ずつの強さ（7.0.0、core/hou.mjs）
+  tsuyosa(c){const s=force(this.rows(c),this.mu),m=Math.max(...s),f=g=>Float64Array.from(s,v=>Math.exp(g*(v-m)));return [{w:1,a:f(1),b:f(this.o.g2),c:f(this.o.g3)}]}
   update(c,k,finish){
     let O=orderOf(finish,c.ix);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
     this.mu=manabu(this.rows(c),O,this.mu,this.P,[1,this.o.g2,this.o.g3]);this.n++;

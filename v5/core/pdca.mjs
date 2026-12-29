@@ -58,7 +58,7 @@ function sum(rows,f){return rows.reduce((s,x)=>s+f(x),0)}
 
 // rows: raceLedger の配列、gap: 前後のレースの締切の間隔（分、記録から求めた値）、pendingLate: 締切を過ぎて結果待ちのレース数
 const simCache=new Map();
-export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossCheck=null,drift=null,extra=null,sim=true,level=.05,sims=20000,free=false,aims=null}={}){
+export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossCheck=null,drift=null,extra=null,sim=true,level=.05,sims=20000,free=false,aims=null,hou=false}={}){
   const n=rows.length,stake=sum(rows,x=>x.stake),plan=sum(rows,x=>x.plan),back=sum(rows,x=>x.back);
   const luck=sum(rows,x=>x.luck),drop=sum(rows,x=>x.drop),hits=rows.filter(x=>x.hit).length,gami=rows.filter(x=>x.gami).length;
   const hc=hitCheck(rows.map(x=>x.P),hits,level);
@@ -102,8 +102,8 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   // ── 計画（目標とKPI）
   const DROP=free?'払戻が目安とちがった分':'オッズの下がり';
   const kpi=[
-    {name:'的中率',plan:n?pct(sum(rows,x=>x.P)/n)+'（理論）・予想'+pct(sum(rows,x=>x.Pq??x.P)/n):'—',actual:n?pct(hits/n)+' （'+hits+'/'+n+'R）':'—',check:J('hit')?'【'+J('hit').judge.v+'】'+hc.text:hc.text},
-    {name:'回収率',plan:stake?pct(plan/stake)+'（理論）':'—',actual:stake?pct(back/stake):'—',
+    {name:hou?'当たった割合':'的中率',plan:n?pct(sum(rows,x=>x.P)/n)+(hou?'（見込み）':'（理論）・予想'+pct(sum(rows,x=>x.Pq??x.P)/n)):'—',actual:n?pct(hits/n)+' （'+hits+'/'+n+'R）':'—',check:J('hit')?'【'+J('hit').judge.v+'】'+hc.text:hc.text},
+    {name:hou?'100円の戻り':'回収率',plan:stake?hou?Math.round(100*plan/stake)+'円（見込み）':pct(plan/stake)+'（理論）':'—',actual:stake?hou?Math.round(100*back/stake)+'円':pct(back/stake):'—',
       check:n?'差 '+yenS(back-plan)+'＝的中のずれ '+yenS(luck)+'・'+DROP+' '+yenS(drop):'—'},
     {name:'取りガミ',plan:'0回',actual:gami+'回',check:gami?'取りガミ防止の見込みを検証します':'○'},
     {name:'貼る時刻',plan:gap?'締切'+Math.round(gap)+'分前以降':'締切の直前',

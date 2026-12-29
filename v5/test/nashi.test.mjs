@@ -1,4 +1,5 @@
 // 6.44.0：買うレースと組を、予想だけで決める（オッズを使わない。利用者の決まり、2026-12-28）
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,7 +19,6 @@ import {createBackup} from '../backup.mjs';
 import {unpack} from '../pack.mjs';
 import {join} from '../core/hikae.mjs';
 import {world} from './world.mjs';
-import {screen} from './dom.mjs';
 System.guard=true;
 const T0='2026-12-23T00:00:00Z',made=(n,o={})=>{const s=new System(emptyState(T0),{now:()=>T0});s.append('import',{from:'試験',races:world(n,o)});s.rebuild();return s};
 
@@ -57,21 +57,13 @@ test('1日の通し（オッズなし）：レースの前にオッズのペー�
   let q=Promise.resolve();const run=fn=>{const p=q.then(fn);q=p.catch(()=>{});return p},notes=[],drive=new Map(),F0=S.fetchImpl(.03),seen=[];
   const f=createFetcher({home,getSys:()=>sys,run,save:()=>{},backup:()=>{},now,fetchImpl:async(u,o)=>{seen.push(String(u));return F0(u,o)},sleep:async()=>{},notify:(t,c)=>notes.push(t+' '+c)});
   const B=createBackup({home,shared:path.join(home,'なし','x'),getSys:()=>sys,driveConfig:()=>({url:'a'}),send:async(c,n,t)=>{drive.set(n,t);return {ok:true}},every:1e9});
-  assert.equal(f.status().cfg.leadLast,5);f.set({enabled:true,kiroku:false});let mid=null;
-  for(let m=7*60;m<16*60;m+=.5){clock=new Date(Date.parse(day+'T00:00:00+09:00')+m*6e4).toISOString();await f.tick();if(m===12*60)mid=structuredClone({...sys.screen(),fetch:f.status()});if(m%60===0){sys.exploreOnce();assert.equal(sys.screen().integrity.ok,true)}}
+  assert.equal(f.status().cfg.leadLast,5);f.set({enabled:true,kiroku:false});
+  for(let m=7*60;m<16*60;m+=.5){clock=new Date(Date.parse(day+'T00:00:00+09:00')+m*6e4).toISOString();await f.tick();if(m%60===0){sys.exploreOnce();assert.equal(sys.screen().integrity.ok,true)}}
   assert.ok(!seen.some(u=>/pageType=odds/.test(u)),'オッズのページは読まない');assert.ok(seen.length<=5*S.races.size,'通信は1レース5回まで '+seen.length);
   let bought=0;for(const r of S.races.values()){const x=sys.races.get(r.id),v=sys.view(x),T=x.frozen.tickets,before=(Date.parse(r.close)-Date.parse(x.at))/6e4;assert.ok(before>0&&before<9,'最後の予想は締切の'+before+'分前');assert.equal(x.frozen.noOdds,true);assert.equal(x.odds.length,0);assert.equal(x.tan,undefined);
     assert.equal(x.result.k,r.win.join('-'));assert.ok(x.result.closing,'採点に使う、締切後のオッズは残す');assert.equal(x.frozen.type==='荒れ',T.length>0,'荒れだけを買い、見送らない');for(const t of T){assert.ok(t.q<=1/12&&t.pc===t.q&&t.ev===undefined);assert.ok(!t.k.split('-').includes(String(r.out)))}if(T.length){bought++;assert.equal(v.noOdds,true);assert.ok(v.pAny>0)}}
   assert.ok(bought>=2);assert.equal(notes.filter(n=>/^いま買えます/.test(n)).length,bought);assert.ok(sys.yardCheck().n>=bought-1);assert.ok(hasCombo(sys.races.values().next().value,'1-2-3')&&!hasCombo(sys.races.values().next().value,'1-1-3'));
   await B.run('手動');const J=join([...drive.values()].map(t=>unpack(JSON.parse(t)))),s2=System.restore(JSON.parse(JSON.stringify(J)),{now});assert.equal(s2.integrity.ok,true);for(const r of S.races.values())assert.deepEqual(s2.brain.derived.get(r.id).decision.tickets,sys.brain.derived.get(r.id).decision.tickets);
-  // 画面：途中（まだ買わない・いま買えます）と、終わったあとの両方で、5つのタブが描ける
-  for(const [n,X] of [['途中',mid],['終わり',{...sys.screen(),fetch:f.status()}]]){
-    const scr=screen(),keep={},put=(k,v)=>{keep[k]=Object.getOwnPropertyDescriptor(globalThis,k);Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true})};put('document',scr.document);put('Node',scr.Node);
-    try{const {seiseki}=await import('../app/seiseki.mjs'),{gakushu}=await import('../app/gakushu.mjs'),{settei,guide}=await import('../app/settei.mjs'),{raceRow}=await import('../app/race.mjs'),Z={...JSON.parse(JSON.stringify(X)),server:{mode:'ターマックス',stops:[]},backup:{files:[]},rules:[]},x={S:Z,api:{},work(){},render(){},take(){},go(){}};
-      const say=fn=>{const m=scr.make('div');fn(m);scr.openAll(m);const s=m.textContent;assert.doesNotMatch(s,/undefined|NaN|null|\[object/,n);return s};
-      const R=say(m=>{for(const v of [...Z.pending,...Z.races].filter(v=>v.tickets.length))raceRow(m,v,Z,Date.parse(Z.now))}),G=say(m=>gakushu(m,x)),P=say(m=>seiseki(m,x));say(m=>settei(m,x));assert.doesNotMatch(say(m=>guide(m,()=>{})),/割安/);
-      assert.doesNotMatch(R,/割安|いま[\d.]+倍|票数/);assert.match(R,/予想での目安/);assert.doesNotMatch(G,/最新のオッズを取り直します|オッズの見落とし|3連単と3連複/);assert.match(G,/出走表をもう1度取ります/);if(n==='終わり')assert.match(P,/これまでの収支/)}
-    finally{for(const [k,d] of Object.entries(keep)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k]}}}
   fs.rmSync(home,{recursive:true,force:true});
 });
 

@@ -1,4 +1,5 @@
 // 控えと記録のファイル（6.20.0）の試験：縮める・分ける・つなぐ、全部と差分の使い分け、送る量、復元、壊れたときの自動の戻し。
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

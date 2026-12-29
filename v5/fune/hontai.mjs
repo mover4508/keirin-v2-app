@@ -35,7 +35,7 @@ export function toRace({day,venue,race,techo,fan=null,info=null,tyoku=tyokuOf(in
 export function studyRace({day,venue,race,k,res,techo,fan=null,tyoku=null,mae=null}){
   const info={pr:mae?Object.fromEntries(race.riders.filter(r=>mae.has(r.code)).map(r=>[r.n,mae.get(r.code)])):{},ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),course:Object.fromEntries(k.boats.map(b=>[b.n,b.course])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,fan,info,tyoku,at:closeISO(day,race.close)});
   if(r.riders.length<5||res.state!=='確定'||!hasCombo(r,res.k)||!(res.pay>=100)||res.wins)return null;
-  return {...r,result:{kind:'normal',k:res.k,pay:res.pay,finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
+  return {...r,result:{kind:'normal',k:res.k,pay:res.pay,...(res.pays?{pays:res.pays}:{}),finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
 }
 export class FuneSystem extends AutoSystem{
   get sport(){return 'fune'}
@@ -61,16 +61,18 @@ export class FuneSystem extends AutoSystem{
     if(Date.parse(now)>=Date.parse(r.close))return {id:r.id,state:'締切後',race:old?this.view(old):null};
     if(r.riders.length<5)return {id:r.id,state:'対象外',reason:r.riders.length+this.tate};
     // 締切前の見きわめ（6.64.0）：朝に決めなかった候補は、うまみが基準に届いたときだけ買って、記録に残す
-    if(d.kouho&&!old){const {ctx,q}=look(this.brain,r),{best}=decide(ctx,q,'荒れ',this.pol);if(!kimeru(this.pol,Infinity,best))return {id:r.id,state:'見きわめで外れ',uma:Math.round(best)};r.pick='締切前'}
+    if(d.kouho&&!old&&!this.hou){const {ctx,q}=look(this.brain,r),{best}=decide(ctx,q,'荒れ',this.pol);if(!kimeru(this.pol,Infinity,best))return {id:r.id,state:'見きわめで外れ',uma:Math.round(best)};r.pick='締切前'}
     return this.fix(r,old,now);
   }
   kekka(id,res){
     const race=this.races.get(id);if(!race)return {id,state:'記録なし'};if(race.result)return {id,state:'照合済み',race:this.view(race)};if(res.state==='待ち')return {id,state:'待ち'};
     this.append('result',{id,result:resultOf(race,res,this.now(),this.site)});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
   }
+  // たくさんの結果を、まとめて記録する（7.0.0。どのレースも予想するので、朝に前の日の分が100以上届く。学び直しは、最後に1回だけ）
+  kekkaAll(list){let n=0;for(const [id,res] of list){const race=this.races.get(id);if(!race||race.result||res.state==='待ち')continue;this.append('result',{id,result:resultOf(race,res,this.now(),this.site)});n++}if(n)this.rebuild();return n}
   // 途中の版から使い始めた項目は、その版より前の予想を数えない（6.63.0。前の予想に無いのは、当たり前なので）
   inputHealth(n=40){
-    const has=f=>r=>r.riders.filter(f).length>=r.riders.length*.6,list=[...this.races.values()].filter(r=>r.frozen&&(r.result||Date.parse(r.close)<Date.parse(this.now()))).sort((a,b)=>Date.parse(b.close)-Date.parse(a.close)).slice(0,n);
+    const has=f=>r=>r.riders.filter(f).length>=r.riders.length*.6,list=[...this.races.values()].filter(r=>r.frozen&&!r.asa&&(r.result||Date.parse(r.close)<Date.parse(this.now()))).sort((a,b)=>Date.parse(b.close)-Date.parse(a.close)).slice(0,n);
     const rows=[['全国勝率',has(x=>x.win>0)],['モーターの成績',has(x=>x.m2>0)],['選手の手帳',has(x=>x.d?.n>0)],['選手の期別成績',has(x=>!!x.k),r=>since(r.frozen.version,'6.63.0')],['展示タイム',has(x=>x.ex>0)],['風と波',r=>r.weather?.wind!=null]].map(([name,f,from])=>{const L=from?list.filter(from):list,have=L.filter(f).length;return {name,have,n:L.length,rate:L.length?have/L.length:null,ng:L.length>=5&&have/L.length<.6}}).filter(x=>x.n);
     const out=list.length<5?[]:[{src:'自動取得',n:list.length,rows,ng:rows.filter(x=>x.ng).map(x=>x.name)}];return {list:out,left:0,ng:out[0]?.ng||[]};
   }
@@ -86,7 +88,8 @@ export function resultOf(race,res,at,source=SITE){
   const refund=(res.finish||[]).filter(f=>/^([FLK欠]|取消|除外)/.test(String(f.rank))).map(f=>f.n),wins=(res.wins||[]).filter(w=>hasCombo(race,w.k)&&w.pay>=100),first=race.versions?.length?race.versions[0].at:race.at,late=race.frozen?Date.parse(first)>=Date.parse(race.close):false,ok=res.state==='確定'&&res.k&&hasCombo(race,res.k)&&res.pay>=100;
   const kind=late?'excluded':wins.length>1?'deadheat':ok?'normal':'excluded';
   return {at,officialClose:race.close,finish:(res.finish||[]).map(f=>({rank:String(f.rank),n:+f.n})).filter(f=>race.riders.some(r=>r.n===f.n)),source,kind,reason:late?'締切後の取込':kind==='deadheat'?'同着':kind==='normal'?null:res.state==='中止'?'中止・不成立':'払戻を読み取れない',
-    ...(refund.length?{refund}:{}),...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{})};
+    ...(refund.length?{refund}:{}),...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{}),...(paid2(kind)&&res.pays?.length?{pays:res.pays}:{})};
 }
+const paid2=k=>k==='normal'||k==='deadheat';
 export const funeState=now=>emptyState(now,'fune');
 export {label,settled};

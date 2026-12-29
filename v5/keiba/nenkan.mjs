@@ -4,7 +4,8 @@
 //  ・オッズ・人気・馬主・売上は読まない。馬名は、元に戻せない印（hashOf）にして、名前は残さない
 //  ・3連複は金額だけが書いてあるので、組は着順から作る。同着で払戻が2つ以上あるレースは、学びに使わない
 import {Pdf,lines} from './pdf.mjs';
-import {hashOf,umaOf,levelOf,PLACES,packK,readK} from './yomi.mjs';
+import {hashOf,umaOf,levelOf,PLACES,packK,readK,topOf} from './yomi.mjs';
+import {haraiOf} from '../core/houshiki.mjs';
 const CODE=Object.fromEntries(Object.entries(PLACES).map(([c,n])=>[n,+c])),N=s=>String(s).normalize('NFKC').replace(/[−―]/g,'-'),two=n=>String(n).padStart(2,'0');
 const HEAD=/(\d{5})(\d{1,2})月(\d{1,2})日/,OUT=/競走中止|競走除外|出走取消|失格|発走除外/;
 // 1ページ → 左右の1レース分ずつの文字（x は、それぞれの左はしからの位置）
@@ -37,7 +38,11 @@ export function parseHalf({c:C,y:top}){
   // 3連複の払戻
   const pay=[];for(const r of R.filter(r=>r.y<rows.at(-1).y-40)){const k=r.cells.findIndex(c=>/^3連複$|^3連複(?=\d|\()/.test(c.t));if(k<0||r.cells.some(c=>/票数/.test(c.t)))continue;for(const c of r.cells.slice(k)){if(/3連単/.test(c.t))break;for(const x of c.t.replace(/^3連複/,'').matchAll(/([\d,]+)円/g))pay.push(+x[1].replace(/,/g,''))}}
   const top3=boats.filter(b=>b.rank&&b.rank<=3).map(b=>b.n).sort((a,b)=>a-b),k=top3.join('-'),fine=top3.length===3&&pay.length===1&&pay[0]>=100;
-  return {day:v[1]+'-'+two(m[2])+'-'+two(m[3]),kai:+v[2],venue:v[3],code:CODE[v[3]],nichi:+v[4],no:+no[1],start:g?two(g[1])+':'+g[2]:null,dist,surf,going,sky:/^(晴|曇|小雨|雨|小雪|雪)/.exec(h.slice(m.index+m[0].length))?.[1]||null,lvl:levelOf(h+' '+before),fresh:/新馬/.test(h),title,boats,wins:fine?[{k,pay:pay[0]}]:pay.length>1?pay.map(p=>({k,pay:p})):[]};
+  // ほかの方式の払戻（7.0.0）。馬番は丸で囲んだ絵なので読めないが、並ぶ順番は決まっている：複勝は1着・2着・3着、ワイドは1着と2着・1着と3着・2着と3着。数が合わないとき（同着など）は読まない
+  const O=topOf(boats),harai=[];if(O.length===3&&fine){const H={};let h=null;for(const r of R.filter(r=>r.y<rows.at(-1).y-10)){if(r.cells.some(c=>/票数/.test(c.t)))break;if(r.cells.some(c=>/売得金/.test(c.t)||/^(単勝|複勝|枠連|馬連|馬単|ワイド|3連複|3連単|計):/.test(c.t)))continue;for(const c of r.cells){const m=/^(単勝|複勝|枠連|馬連|馬単|ワイド|3連複|3連単)/.exec(c.t);if(m)h=m[1];if(h)for(const x of c.t.replace(/\(.*?\)/g,'').matchAll(/([\d,]+)円/g))(H[h]??=[]).push(+x[1].replace(/,/g,''))}}
+    const [a,b,c]=O,T={単勝:[['T',[a]]],複勝:[['F',[a]],['F',[b]],['F',[c]]].slice(0,ran>=8?3:2),馬連:[['Q',[a,b]]],馬単:[['E',[a,b]]],ワイド:[['W',[a,b]],['W',[a,c]],['W',[b,c]]],'3連単':[['S',[a,b,c]]]};for(const [n,L] of Object.entries(T))if(H[n]?.length===L.length)L.forEach(([z,q],i)=>harai.push([z,q,H[n][i]]))}
+  const pays=haraiOf(harai);
+  return {day:v[1]+'-'+two(m[2])+'-'+two(m[3]),kai:+v[2],venue:v[3],code:CODE[v[3]],nichi:+v[4],no:+no[1],start:g?two(g[1])+':'+g[2]:null,dist,surf,going,sky:/^(晴|曇|小雨|雨|小雪|雪)/.exec(h.slice(m.index+m[0].length))?.[1]||null,lvl:levelOf(h+' '+before),fresh:/新馬/.test(h),title,boats,wins:fine?[{k,pay:pay[0]}]:pay.length>1?pay.map(p=>({k,pay:p})):[],...(pays.length?{pays}:{})};
 }
 // PDF1つ（1開催日）→ {day,code,venue,kai,nichi,races}。1レースでも読めなければ、まちがった成績で学ばないように、そのレースは入れずに理由を返す
 export async function parseNenkan(buf,breath=async()=>{}){
@@ -58,7 +63,7 @@ export function matomeru(meets,kako){
   const see=new Map();for(const day of page.keys())pair(day,(b,c)=>{for(const k of ['jk','tk'])if(b[k]&&c[k]&&b[k]!==c[k]){const M=see.get(b[k])||see.set(b[k],new Map()).get(b[k]);M.set(c[k],(M.get(c[k])||0)+1)}});
   for(const [a,M] of see){const [to,n]=[...M].sort((x,y)=>y[1]-x[1])[0],all=[...M.values()].reduce((x,y)=>x+y,0);if(n>=2&&n>=.8*all)alias.set(a,to)}
   const days=[];for(const [day,L] of [...by].sort((a,b)=>a[0].localeCompare(b[0]))){
-    const K=page.get(day);if(K){pair(day,(b,c)=>{if(b.h)c.h=b.h});kako.put('K',day,packK(day,K.places))}
+    const K=page.get(day);if(K){pair(day,(b,c)=>{if(b.h)c.h=b.h});for(const m of L)for(const r of m.races){const q=K.places.find(p=>p.code===m.code)?.races.find(x=>x.no===r.no);if(q&&!q.pays&&r.pays)q.pays=r.pays}kako.put('K',day,packK(day,K.places))}
     else kako.put('K',day,JSON.stringify({format:'keiba-K',day,pdf:true,places:L.map(({bad,day:_,...m})=>({...m,races:m.races.map(r=>({...r,boats:r.boats.map(b=>({...b,jk:alias.get(b.jk)||b.jk,tk:alias.get(b.tk)||b.tk}))}))}))}));
     days.push(day)}
   return {days,alias:alias.size,races:meets.reduce((a,m)=>a+m.races.length,0)};

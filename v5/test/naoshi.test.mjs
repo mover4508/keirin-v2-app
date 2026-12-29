@@ -1,4 +1,5 @@
 // 6.40.0：見込みの直し（作り物のレース）
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import {Naoshi,naoX} from '../core/naoshi.mjs';

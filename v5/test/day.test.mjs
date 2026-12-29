@@ -1,5 +1,6 @@
 // 1日の通し（6.20.0）：作り物のサイトから、一覧→出走表→締切60分前の予想→5分前の決め直し→結果→学習→控え→復元まで、時計を早送りして全部つないで動かす。
 // 部品ごとの試験では気づけない、つなぎ目の間違いを見つけるため
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

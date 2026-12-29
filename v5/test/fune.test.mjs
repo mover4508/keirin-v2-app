@@ -1,4 +1,5 @@
 // 競艇版の試験（6.53.0）。データはすべて作り物（test/fune-world.mjs）
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './fune-mae.mjs'; // 1日の流れは、前の決め方（朝に12レースを決める）で確かめる
@@ -54,7 +55,7 @@ test('予想：36エンジンの確率は、どれも足して1。学ぶほど�
   const odds=ctx.keys.map((k,i)=>({k,odds:2+i*7}));assert.deepEqual([...forecast(B,{...r,odds})],[...q],'オッズは予想に入らない');
 });
 test('返還：フライング・欠場の艇が入った組は、買ったお金が戻る（当たりには数えない）。ほかの競技の数え方は変わらない',()=>{
-  const t=[{k:'1-2-3'},{k:'1-4-5'},{k:'2-3-6'}],res={kind:'normal',k:'1-2-3',pay:900};assert.deepEqual(payOf(res,t),{hit:true,back:900});assert.deepEqual(payOf({...res,refund:[4]},t),{hit:true,back:1000});assert.deepEqual(payOf({...res,k:'1-2-5',refund:[6]},t),{hit:false,back:100});
+  const t=[{k:'1-2-3'},{k:'1-4-5'},{k:'2-3-6'}],res={kind:'normal',k:'1-2-3',pay:900};assert.deepEqual(payOf(res,t),{hit:true,back:900,known:true});assert.deepEqual(payOf({...res,refund:[4]},t),{hit:true,back:1000,known:true});assert.deepEqual(payOf({...res,k:'1-2-5',refund:[6]},t),{hit:false,back:100,known:true});
   const race={close:'2026-12-20T03:00:00Z',at:'2026-12-20T02:00:00Z',frozen:{},riders:[1,2,3,4,5,6].map(n=>({n}))},R=resultOf(race,{state:'確定',k:'1-2-3',pay:900,finish:[{n:1,rank:1},{n:2,rank:2},{n:3,rank:3},{n:4,rank:'F'},{n:5,rank:'S0'},{n:6,rank:'K0'}]},'x');assert.deepEqual([R.kind,R.k,R.refund],['normal','1-2-3',[4,6]]);
 });
 // 作り物のサイト

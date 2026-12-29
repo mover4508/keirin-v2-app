@@ -27,6 +27,11 @@ export function kinds(list,names){
     // 見込みの散らばりが小さい（数が少ない）種類は、判定しない
     return {name,cars,n,exp,few:v<5,p:v<5?1:tail((n-exp)/Math.sqrt(v))}});
 }
+// 7.0.0：1人ずつの「3着までに入る見込み」から数える。list：[{p3,ns,top,of}]（ns：番号の並び、top：3着までに入った番号）
+export function kindsP(list,names){
+  return names.map(name=>{let cars=0,n=0,exp=0,v=0;for(const x of list)for(const c of x.of[name]||[]){const i=x.ns.indexOf(+c);if(i<0)continue;const p=Math.min(1,x.p3[i]);cars++;exp+=p;v+=p*(1-p);if(x.top.includes(+c))n++}
+    return {name,cars,n,exp,few:v<5,p:v<5?1:tail((n-exp)/Math.sqrt(v))}});
+}
 // 原因と呼ぶのは、見た数で割り引いても偶然とは言いにくいものだけ
 export function causesOf(S,K,level=.05){const all=[...S.rows.map(r=>({...r,kind:'形'})),...K.map(r=>({...r,kind:'種類'}))].filter(r=>!r.few&&r.exp>0),m=all.length;return all.filter(r=>r.p<level/m).sort((a,b)=>a.p-b.p).map(({name,kind,n,exp,p})=>({name,kind,n,exp,p,over:n<exp}))}
 export function say(c){return c.kind==='計画'?'「'+c.name+'」（実際'+c.n+'・見込み'+c.exp.toFixed(1)+'）':c.kind==='種類'?'「'+c.name+'」の選手を'+(c.over?'高く':'低く')+'見すぎている（3着までに 実際'+c.n+'人・見込み'+Math.round(c.exp)+'人）':'「'+c.name+'」が見込みより'+(c.over?'少ない':'多い')+'（実際'+c.n+'回・見込み'+Math.round(c.exp)+'回）'}
@@ -46,8 +51,9 @@ const HANDE=/^((use|beta|sharpen)\.(4|5|15|20|24)(?!\d)|stat\.off\.2$)/,SHISO=/^
 const BAN=/^((use|sharpen)\.(19|20|23)(?!\d)|stat\.off\.[012]$)/,KINSO=/^((use|beta|sharpen)\.(6|7|10|17|18|21|26)(?!\d)|stat\.off\.(8|9|10|11)$)/,ASHI=/^((use|beta|sharpen)\.(4|5|12|15|24)(?!\d)|stat\.off\.(13|14)$)/,KISHU=/^((use|beta|sharpen)\.(9|14|26|28)(?!\d)|stat\.off\.(21|22|23)$)/,KANKAKU=/^((use|sharpen)\.27(?!\d)|stat\.off\.20$)/;
 const WAKU=/^((use|beta|sharpen)\.(5|15|19|20|23|24)(?!\d)|stat\.(g2|g3|off\.(19|22)$))/,JITSU=/^((use|beta|sharpen)\.(7|8|11|17|21|22)(?!\d)|stat\.off\.(5|6|7|8)$)/,TENJI=/^((use|beta|sharpen)\.(6|13|25|26)(?!\d)|stat\.off\.16$)/,MOTOR=/^((use|beta|sharpen)\.(9|14|28)(?!\d)|stat\.off\.(9|10)$)/;
 // 計画と実績の差（system.mjs の aims）に近い、買い方の変数
+const HOU=i=>new RegExp('^(houA|houGoal'+i+'|ptsCap|houOff)');
 const DORE=/^(ownAdd|ownAna|ownEdge|ownPay|ownUma|addBack|ptsCap)/,DONO=/^(typeQ|typeWin|minN|pick)/;
-export const RELATED={当たりが計画より少ない:DORE,穴の組が見込みより来ない:DONO,荒れるレースを見分けられていない:DONO,'得点1・2位':SHARP,得点の低い人:LOW,ラインの先頭:LINE,番手:LINE,三番手:LINE,単騎:/^(k\.solo14|line|stat\.lam2)/,いちばん強いライン:LINE,印のない人:LOW,近走が良い:FORM,近走が悪い:FORM,'25歳以下':LOW,'1番車':SHARP,一人違い:SHARP,二人以上違い:SHARP,荒れなかった:SHARP,当たり:SHARP,
+export const RELATED={当たりが見込みより少ない:/^(houA|houGoal|ptsCap|houOff)/,'「堅め」の区分で、当たりが見込みより少ない':HOU(0),'「標準」の区分で、当たりが見込みより少ない':HOU(1),'「荒れ」の区分で、当たりが見込みより少ない':HOU(2),当たりが計画より少ない:DORE,穴の組が見込みより来ない:DONO,荒れるレースを見分けられていない:DONO,'得点1・2位':SHARP,得点の低い人:LOW,ラインの先頭:LINE,番手:LINE,三番手:LINE,単騎:/^(k\.solo14|line|stat\.lam2)/,いちばん強いライン:LINE,印のない人:LOW,近走が良い:FORM,近走が悪い:FORM,'25歳以下':LOW,'1番車':SHARP,一人違い:SHARP,二人以上違い:SHARP,荒れなかった:SHARP,当たり:SHARP,
   // オート（6.45.0）：番号は auto/enjin.mjs のエンジンと、統計の模型の項目
   ハンデ0m:HANDE,いちばん重いハンデ:HANDE,試走がいちばん速い:SHISO,試走が遅い半分:SHISO,S級:KAKU,B級:KAKU,'内の車番（1〜3）':KURUMA,'外の車番（7・8）':KURUMA,近ごろ良い:CHIKA,近ごろ悪い:CHIKA,
   // 競艇（6.53.0）

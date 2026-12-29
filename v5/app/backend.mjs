@@ -26,6 +26,7 @@ export async function connect(){
     if(given&&locker.put(given))call('/api/paired',{}).catch(()=>{});
     return {mode:'server',
       summary:()=>call('/api/summary'),
+      race:id=>call('/api/race?id='+encodeURIComponent(id)),
       paste:text=>call('/api/paste',{text}),
       importJSON:json=>call('/api/import',json),
       backup:()=>call('/api/backup',{}),
@@ -40,7 +41,7 @@ export async function connect(){
       // オートレース版（6.27.0）
       //  6.45.0から、競輪と同じ画面を使うので、同じ名前の操作をそろえる
       //  6.53.0で競艇、6.55.0で中央競馬、6.68.0で地方競馬も、同じ形で足した
-      ...Object.fromEntries(['auto','fune','keiba','chihou'].map(k=>[k,{mode:'server',summary:()=>call('/api/'+k+'/summary'),fetchSet:patch=>call('/api/'+k+'/fetch',patch),fetchRun:()=>call('/api/'+k+'/run',{}),backup:()=>call('/api/'+k+'/backup',{}),importJSON:j=>call('/api/'+k+'/import',j),
+      ...Object.fromEntries(['auto','fune','keiba','chihou'].map(k=>[k,{mode:'server',summary:()=>call('/api/'+k+'/summary'),race:id=>call('/api/'+k+'/race?id='+encodeURIComponent(id)),fetchSet:patch=>call('/api/'+k+'/fetch',patch),fetchRun:()=>call('/api/'+k+'/run',{}),backup:()=>call('/api/'+k+'/backup',{}),importJSON:j=>call('/api/'+k+'/import',j),
         drive:url=>call('/api/drive',{url}),update:()=>call('/api/update',{}),updateCheck:()=>call('/api/update-check',{}),updateAuto:on=>call('/api/update-auto',{on}),exportURL:()=>file('/api/'+k+'/export')}])),
       // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
       exportURL:()=>file('/api/export')};
@@ -55,6 +56,7 @@ export async function connect(){
   let busy=false;setInterval(async()=>{if(busy||document.visibilityState!=='visible')return;busy=true;try{const e=await sys.explore(()=>new Promise(r=>setTimeout(r)));if(!e.rest)save();if(e.adopt)window.dispatchEvent(new Event('keirin-changed'))}catch{}finally{busy=false}},15000);
   return {mode:'local',
     summary:async()=>sum(),
+    race:async id=>sys.detail(id),
     paste:async text=>{const out=await sys.paste(text);save();return {out,summary:sum()}},
     // 記録があっても復元できる（控えを土台に、今の記録にしかないレース・結果を足す）
     importJSON:async json=>{let out;

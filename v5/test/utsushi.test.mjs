@@ -1,4 +1,5 @@
 // 学びの写し（6.23.0）：続きから計算した答えが、初めから計算した答えと1けたも違わないこと。少しでも怪しい写しは使わないこと
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // 6.2.0：画面からの更新。新しい版があれば知らせ、押すと早送りで更新して、サーバーを終える（見張り役が新しい版で起動し直す）。記録には触れない。
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

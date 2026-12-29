@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 競輪予想 Ver.6 の起動・停止・更新・ドライブ設定。
+# 競輪予想 Ver.7 の起動・停止・更新・ドライブ設定。
 APP="$HOME/keirin-app/v5"
 DATA="$HOME/keirin-data"
 URL="http://127.0.0.1:${KEIRIN_PORT:-5555}/app/"

@@ -2,6 +2,7 @@
 import {enginesOf,kotobaOf} from './engines.mjs';
 import {floor} from './combos.mjs';
 import {TYPES,bandOf,cumFor,payClass} from './policy.mjs';
+import {ataru,carsOf,houOf,seisan,JUN} from './houshiki.mjs';
 const pct=x=>(100*x).toFixed(1)+'%';
 
 // 市場そのもの（オッズから出した確率。5.17.1まではエンジン1）と比べて、各エンジンがその組をどれだけ上げ下げしたか（重みつき）
@@ -48,4 +49,18 @@ export function review({ctx,logs,weights,q,tickets,type,bands,result,pol,seen=ct
     }
     return {k:t.k,hit,plus,minus,support:up.map(x=>x.id),oppose:down.map(x=>x.id),actualRank:seen?seen[win]:null,actualQRank:qRank,actualBand:winBand};
   });
+}
+
+// 方式で買うときの見直し（7.0.0）：区分の見立て・方式・組を、結果と比べる。f：記録した予想（無ければ null。前の買い方の予想には付けない）
+//  答え：買った組ごとの {k,hit,plus,minus}。はじめの1つに、区分（band）・来た組の予想での順位（rank）・当たっていた、ほかの方式（hoka）を付ける
+export function houReview({ctx,q,f,result,fuku=3}){
+  const win=ctx.keys.indexOf(result.k),rank=[...q.keys()].sort((a,b)=>q[b]-q[a]).indexOf(win)+1,cuts=f?.kubun?.cuts||ctx.cuts,band=cuts?TYPES[payClass(+result.pay,cuts)]:null;if(!f)return [{k:result.k,skip:true,hit:false,plus:'',minus:'',band,actualQRank:rank}];
+  const fin=(result.finish||[]).filter(x=>/^\d+$/.test(String(x.rank))).sort((a,b)=>a.rank-b.rank),at=new Map(fin.map(x=>[+x.n,+x.rank])),O=fin.length>=3&&[0,1,2].every(i=>+fin[i].rank===i+1)?fin.slice(0,3).map(x=>+x.n):null,no=L=>L.map(n=>n+'番').join('・'),chaku=n=>n+'番は'+(at.has(n)?at.get(n)+'着':'着順なし');
+  const hits=t=>O?ataru(t.k,O,fuku):seisan(result,[t]).hit,L=f.tickets.map(t=>{
+    const c=carsOf(t.k),h=houOf(t.k),hit=hits(t),need=h==='T'?1:h==='F'?fuku:h==='Q'||h==='E'?2:3,ok=c.filter((n,i)=>h==='S'||h==='E'?at.get(n)===i+1:(at.get(n)||99)<=need),ng=c.filter(n=>!ok.includes(n)),all=O&&c.every(n=>O.slice(0,need).includes(n));
+    return {k:t.k,hit,plus:hit?'見込み'+pct(t.q)+'の組が来た。':(ok.length?no(ok)+'は、ねらいどおり。':'ねらいどおりの'+kotobaOf(ctx.race).hito+'は、いなかった。'),
+      minus:(hit?'':JUN[h]&&all?'来た'+kotobaOf(ctx.race).hito+'は合っていたが、順番がちがった。':O?ng.map(chaku).join('、')+'。':'')||'とくになし。'}});
+  // ほかの方式の、いちばん良い組なら当たっていたか（方式の選び方の見直し）
+  if(L[0])Object.assign(L[0],{band,actualQRank:rank,hoka:O?(f.hantei||[]).slice(1).map(x=>({h:x.h,k:x.k.filter(k=>ataru(k,O,fuku))})).filter(x=>x.k.length):[]});
+  return L;
 }

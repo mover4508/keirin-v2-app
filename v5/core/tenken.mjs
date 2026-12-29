@@ -6,6 +6,9 @@
 //  ・外れと言うのは、偶然では起きにくいときだけ（はっきり度3以上）。件数が足りないときは「まだ」
 //  ・直したことは、記録に残す（adopt）。新しい結果で悪ければ、いつもの後検証で前の値に戻る。戻ったあとに同じ直しはしない（行ったり来たりを防ぐ）
 import {forecast,settled,timeOf} from './brain.mjs';
+import {isHou,haraiAri,houRules} from './hantei.mjs';
+import {KUBUN} from './hou.mjs';
+import {seisan} from './houshiki.mjs';
 export const TENKEN=Object.freeze({every:10,z:3,min:60,back:100,keep:30,days:3});
 const pc=x=>Math.round(100*x)+'％',avg=L=>L.reduce((a,b)=>a+b,0)/L.length;
 // 材料を1つずつ抜いて予想し直し、答えが変わるか。変わらなければ、取っているのに使えていない
@@ -32,14 +35,15 @@ export function reach(brain,races,n=6){
   return out;
 }
 export function tenken(sys){
-  const D=sys.brain.derived,R=[...sys.races.values()].filter(r=>r.source==='v5').sort((a,b)=>timeOf(a)-timeOf(b)),done=R.filter(settled),pol=sys.pol,out=[],put=(id,name,rule,ok,now,more={})=>out.push({id,name,rule,ok,now,...more});
+  const D=sys.brain.derived,R=[...sys.races.values()].filter(r=>r.source==='v5'&&!r.asa).sort((a,b)=>timeOf(a)-timeOf(b)),done=R.filter(settled),pol=sys.pol,out=[],put=(id,name,rule,ok,now,more={})=>out.push({id,name,rule,ok,now,...more});
+  if(sys.hou)tenkenHou(sys,put,done);
   // ① 荒れと出す割合（予想だけで選ぶ、いまの決め方のとき）
-  {const o=[...sys.outcome(pol)].slice(-TENKEN.back),n=o.length,s=1-pol.typeQ[1],k=o.filter(([,x])=>x.stake>0).length,z=n?(k-n*s)/Math.sqrt(n*s*(1-s)):0,win=pol.typeWin||0,to=win?Math.max(40,Math.round(win/2)):100;
+  else{const o=[...sys.outcome(pol)].slice(-TENKEN.back),n=o.length,s=1-pol.typeQ[1],k=o.filter(([,x])=>x.stake>0).length,z=n?(k-n*s)/Math.sqrt(n*s*(1-s)):0,win=pol.typeWin||0,to=win?Math.max(40,Math.round(win/2)):100;
     put('are','荒れと出す割合','全体の約'+pc(s),n<TENKEN.min||!pol.noOdds||pol.areAll?null:Math.abs(z)<TENKEN.z,n&&pol.noOdds&&!pol.areAll?'直近'+n+'レースで'+pc(k/n):'まだ',pol.noOdds&&!pol.areAll&&Math.abs(z)>=TENKEN.z&&to!==win?{fix:{value:{...pol,typeWin:to},say:'比べる相手を、'+(win?'直近'+win+'レース':'全部のレース')+'から直近'+to+'レースに変えた'}}:{})}
   // ② 材料が予想に届いているか
   {const L=reach(sys.brain,done.slice(-120)),bad=L.filter(x=>x.ok===false),have=L.filter(x=>x.ok!==null);put('todoku','材料が予想に届いているか','抜くと、予想が変わる',have.length?!bad.length:null,!have.length?'まだ':bad.length?bad.map(x=>x.name).join('・')+'が、使えていない':have.length+'種類とも、届いている')}
   // ③ 荒れの見込みは正しいか・④ 買った組の当たりは、見込みどおりか
-  const same=(id,name,rule,L)=>{const n=L.length,p=L.reduce((a,x)=>a+x[0],0),k=L.filter(x=>x[1]).length,v=L.reduce((a,x)=>a+x[0]*(1-x[0]),0),z=v>0?(k-p)/Math.sqrt(v):0;put(id,name,rule,n<30?null:Math.abs(z)<TENKEN.z,n<30?'まだ（'+n+'レース）':'見込み'+p.toFixed(1)+'回・実際'+k+'回',Math.abs(z)>=TENKEN.z?{again:true}:{})};
+  const same=(id,name,rule,L)=>{if(sys.hou)return;const n=L.length,p=L.reduce((a,x)=>a+x[0],0),k=L.filter(x=>x[1]).length,v=L.reduce((a,x)=>a+x[0]*(1-x[0]),0),z=v>0?(k-p)/Math.sqrt(v):0;put(id,name,rule,n<30?null:Math.abs(z)<TENKEN.z,n<30?'まだ（'+n+'レース）':'見込み'+p.toFixed(1)+'回・実際'+k+'回',Math.abs(z)>=TENKEN.z?{again:true}:{})};
   {const A=done.slice(-TENKEN.back).map(r=>{const L=D.get(r.id)?.lite;if(!L?.free)return null;const line=1/pol.ownAna,y=L.keys.indexOf(L.result.k);return y<0?null:[Math.min(1,L.q.reduce((a,q)=>a+(q<=line?q:0),0)),L.q[y]<=line]}).filter(Boolean);same('ana','穴が来る見込み','見込みと実際の回数が合う',A)}
   {const B=done.filter(r=>r.frozen?.noOdds&&r.frozen.tickets?.length).slice(-TENKEN.back).map(r=>[Math.min(1,r.frozen.tickets.reduce((a,t)=>a+(t.pc??t.q??0),0)),r.frozen.tickets.some(t=>t.k===r.result.k)]);same('atari','買った組の当たり','見込みと実際の回数が合う',B)}
   // ⑤ 材料が急に読めなくなっていないか（サイトの作りが変わったときなど）：この3日と、その前を比べる
@@ -49,6 +53,21 @@ export function tenken(sys){
   // ⑥ 締切前の決め直しが済んでいるか
   {const L=done.filter(r=>r.fetched&&r.close&&r.frozen).slice(-40),k=L.filter(r=>r.versions?.length).length,p=L.length?k/L.length:0;put('naosu','締切前の決め直し','ほとんどのレースで済む',L.length<20?null:p>=.7,L.length<20?'まだ':'直近'+L.length+'レースで'+pc(p))}
   return out;
+}
+// 方式と区分を判別するときの点検（7.0.0）：判別の抜け・見送り・区分の見立て・当たりの見込み・戻りの見込み・払戻の読み取り
+function tenkenHou(sys,put,done){
+  const D=sys.brain.derived,Z=TENKEN.z,all=[...sys.races.values()].filter(r=>isHou(r.frozen)),pre=[...sys.races.values()].filter(r=>r.source==='v5'&&r.frozen&&!isHou(r.frozen)&&!r.result).length,bad=houRules(all.map(r=>({f:r.frozen}))).slice(0,2);void pre;
+  put('hanbetsu','区分と方式の判別','どのレースでも、毎回、必ず行う',all.length?!bad[0].bad.length:null,all.length?all.length.toLocaleString('ja-JP')+'レースのうち、抜けは'+bad[0].bad.length:'まだ');
+  put('miokuri','見送り','1つも無い',all.length?!bad[1].bad.length:null,all.length?bad[1].bad.length+'レース':'まだ');
+  const hits=r=>{const x=seisan(r.result,r.frozen.tickets);return x.known?x.hit:r.result.finish?.length>=3?true:null},own=all.filter(r=>r.result?.kind==='normal').sort((a,b)=>timeOf(a)-timeOf(b)),
+    test=(id,name,L)=>{const n=L.length,p=L.reduce((a,x)=>a+x[0],0),k=L.filter(x=>x[1]).length,v=L.reduce((a,x)=>a+x[0]*(1-x[0]),0),z=v>0?(k-p)/Math.sqrt(v):0;put(id,name,'見込みと実際の回数が合う',n<30?null:Math.abs(z)<Z,n<30?'まだ（'+n+'レース）':'見込み'+p.toFixed(0)+'回・実際'+k+'回',Math.abs(z)>=Z?{again:true}:{})};
+  // 区分の見立て：いちばん見込みが高い区分が、本当にその回数だけ当たっているか（これまでの全レースを、いまの判別で見たとき）
+  test('kubun','区分の見立て',done.slice(-300).map(r=>{const d=D.get(r.id);return d?.oP&&d.cuts&&KUBUN.includes(d.type)?[d.oP[KUBUN.indexOf(d.type)],KUBUN[+r.result.pay<d.cuts[0]?0:+r.result.pay<d.cuts[1]?1:2]===d.type]:null}).filter(Boolean));
+  test('atari','買った組の当たり',own.slice(-300).map(r=>[Math.min(1,r.frozen.P),hits(r)]).filter(x=>x[1]!=null));
+  // 戻りの見込み：当たり外れの運の幅（1点ごとの、当たる見込み×払戻の2乗）を入れて、見込みと実際をくらべる
+  {const L=own.filter(r=>haraiAri(r.result,r.frozen.tickets)).slice(-300),n=L.length;let e=0,b=0,v=0,s=0;for(const r of L){b+=seisan(r.result,r.frozen.tickets).back;s+=100*r.frozen.tickets.length;for(const t of r.frozen.tickets){e+=t.e;v+=t.q>0?t.e*t.e*(1/t.q-1)*1.2:0}}const z=v>0?(b-e)/Math.sqrt(v):0;put('modori','戻りの見込み','見込みと実際が、運の幅の中で合う',n<50?null:Math.abs(z)<Z,n<50?'まだ（'+n+'レース）':'100円が見込み'+Math.round(100*e/s)+'円・実際'+Math.round(100*b/s)+'円')}
+  // 払戻の読み取り：結果に、いろいろな方式の払戻が書いてあるか（サイトの作りが変わると、読めなくなる）
+  {const L=own.slice(-30),k=L.filter(r=>r.result.pays?.length>=3).length;put('harai','方式ごとの払戻の読み取り','ほとんどの結果で読める',L.length<10?null:k/L.length>=.7,L.length<10?'まだ':'直近'+L.length+'レースで'+pc(k/L.length))}
 }
 // 点検して、直せるものを直す。変わったことだけを残す。返り値：この回で直したこと（無ければ null）
 export function runTenken(sys,fixIt){

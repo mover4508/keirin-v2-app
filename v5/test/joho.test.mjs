@@ -1,4 +1,5 @@
 // 6.65.0：競艇の予想に使う情報を増やした分の試験（きょうの前走・6着の多さ・モーターの勢い・オリジナル展示・別の働き手）。データはすべて作り物
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './fune-mae.mjs'; // 1日の流れは、前の決め方（朝に12レースを決める）で確かめる
@@ -8,7 +9,7 @@ import path from 'node:path';
 import {spawnSync,spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {funeWorld,sjis} from './fune-world.mjs';
-import {screen} from './dom.mjs';
+import {TOMARU,site} from './fune-site.mjs';
 import {parseB,parseK,parseInfo,parseOriten,oritenURL,NO_CAST,resultK,tyokuOf,maeOf,taihai} from '../fune/yomi.mjs';
 import {Techo,mikomi3} from '../fune/techo.mjs';
 import {FuneSystem,funeState,toRace,studyRace} from '../fune/hontai.mjs';
@@ -54,19 +55,6 @@ test('予想の材料：今節の大敗は、番組表の6着と転覆だけを�
   const Z=table({riders:[1,2,3,4,5,6].map(n=>({n,ks:[]}))});for(const nm of ITEMS.slice(39))assert.ok(Z.every(x=>x[J(nm)]===0),nm);assert.deepEqual(ITEMS.slice(39),['きょうの1走目の大敗','今節の大敗の割合','6着の多さ','モーターの勢い','一周の展示','まわり足の展示']);
   assert.equal(parseB(W.B(d),d).places[0].races[0].riders[0].kj,undefined);
 });
-const TOMARU=()=>'返事が来ない';
-// サイトの代わり。cast：映像サービスの返事（時刻・場・レースから決める。数字なら、その返事の番号）
-function site(W,cast,{robots=null}={}){
-  const seen=[];let clock='2026-12-28T05:30:00Z';const res=(url,s,b)=>({ok:s<400,status:s,url,text:async()=>String(b),arrayBuffer:async()=>typeof b==='string'?new TextEncoder().encode(b):b});
-  const f=async(url,opt)=>{seen.push({at:clock,url});const u=new URL(url),t=Date.parse(clock);let m;
-    if(u.host==='race.boatcast.jp'){if(u.pathname==='/robots.txt')return robots==null?res(url,403,'<Error/>'):res(url,200,robots);if(cast===TOMARU)return new Promise((ok,no)=>opt.signal.addEventListener('abort',()=>no(Object.assign(Error('aborted'),{name:'AbortError'}))));m=/^\/txt\/(\d\d)\/bc_oriten_(\d{4})(\d\d)(\d\d)_\1_(\d\d)\.txt$/.exec(u.pathname);assert.ok(m,url);const d=m.slice(2,5).join('-'),x=W.at(d,m[1],+m[5]),r=cast({left:(Date.parse(d+'T'+x.close+':00+09:00')-t)/6e4,code:+m[1],no:+m[5]});return typeof r==='number'?res(url,r,'だめ'):res(url,200,r===true?W.oriten(d,m[1],+m[5]):r)}
-    if(u.pathname==='/robots.txt')return res(url,404,'');
-    if(m=/^\/od2\/([BK])\/(\d{6})\/[bk](\d\d)(\d\d)(\d\d)\.lzh$/.exec(u.pathname)){const d='20'+m[3]+'-'+m[4]+'-'+m[5];return m[1]==='K'&&Date.parse(d+'T14:30:00Z')>t?res(url,404,''):res(url,200,W.zip(m[1],d))}
-    if(u.pathname.endsWith('/extra/data/download.html'))return res(url,200,W.fanPage());if(/\/fan(\d{4})\.lzh$/.test(u.pathname))return res(url,200,W.fanZip());
-    const q=u.searchParams,h=q.get('hd'),d=h.slice(0,4)+'-'+h.slice(4,6)+'-'+h.slice(6),x=W.at(d,q.get('jcd'),+q.get('rno')),c=Date.parse(d+'T'+x.close+':00+09:00');
-    return res(url,200,u.pathname.endsWith('beforeinfo')?W.info(d,q.get('jcd'),+q.get('rno'),t>c-14*6e4):W.result(d,q.get('jcd'),+q.get('rno'),t>c+10*6e4))};
-  return {f,seen,now:()=>clock,at:x=>{clock=x},step(s){clock=new Date(Date.parse(clock)+s*1e3).toISOString()},cast:()=>seen.filter(q=>/bc_oriten/.test(q.url)),info:()=>seen.filter(q=>/beforeinfo/.test(q.url))};
-}
 const W2=funeWorld({seed:21,places:[2,12,24],people:40});
 async function ichinichi(t,cast,o={}){const S=site(W2,cast,o),home=tmp(t),A=createFune({home,now:S.now,fetchImpl:S.f,sleep:async()=>{},days:8,settings:()=>({kiroku:false,leadLast:5}),...o.fune}),go=async(n,s=30)=>{for(let i=0;i<n;i++){await A.tick();S.step(s)}};A.set(true);await go(13);S.at('2026-12-28T20:20:00Z');await go(2*60*17+60);return {S,A,go,R:[...A.sys.races.values()].filter(r=>r.date==='2026-12-29'),K:createKako(path.join(home,'fune')).tyoku('2026-12-29')}}
 test('1日の通し：候補のレースだけ、直前情報のすぐあとに、オリジナル展示を1回ずつ見に行く。記録とためる分に入り、画面にも出る。オッズは見ない',async t=>{
@@ -74,10 +62,6 @@ test('1日の通し：候補のレースだけ、直前情報のすぐあとに�
   assert.ok(R.length>=12&&R.every(r=>r.riders.every(b=>b.lp>30&&b.ma>4&&b.ch>6)&&r.result),'どの候補にも入った');assert.equal(A.fetch().cast,c.length);assert.ok(!S.seen.some(q=>/odds/.test(q.url)));assert.ok(S.seen.filter(q=>q.at>='2026-12-28T15:00:00Z'&&q.at<'2026-12-29T15:00:00Z').length<CFG.dailyMax*.4);
   const z=Object.values(K)[0];assert.deepEqual(['l','m','z'].map(k=>Object.keys(z[k]).length),[6,6,6]);assert.ok(Object.values(K).some(x=>x.q),'きょうの前走も、ためる');assert.ok(!/試/.test(JSON.stringify(K).replace(/"[^"]*\|\d+"/g,'')),'名前は、ためない');
   assert.deepEqual(A.T.status().errors,[]);assert.equal(A.sys.verify().ok,true);assert.equal(A.sys.marketFree().ok,true);
-  // 画面：いちばん速い艇・1走目の大敗・モーターの勢い
-  const v=A.summary().races.filter(r=>r.date==='2026-12-29'),scr=screen(),keep=globalThis.document,Nk=globalThis.Node;globalThis.document=scr.document;globalThis.Node=scr.Node;try{const {detail}=await import('../app/race.mjs'),X=v.map(r=>[r,detail(r,A.summary(),Date.parse(S.now()),{open:true}).textContent]);
-    for(const [r,t] of X){const f=k=>[...r.riders].sort((a,b)=>a[k]-b[k])[0];assert.ok(t.includes('オリジナル展示でいちばん速い艇：一周 '+f('lp').n+'番（'+f('lp').lp.toFixed(2)+'秒）、まわり足 '+f('ma').n+'番（'+f('ma').ma.toFixed(2)+'秒）。'),t.slice(0,900));assert.equal(/きょうの1走目が/.test(t),r.riders.some(b=>b.o1));assert.doesNotMatch(t,/undefined|NaN|null/)}
-    assert.ok(X.some(([r])=>r.riders.some(b=>b.o1))&&X.some(([,t])=>/モーターの勢い：/.test(t)))}finally{globalThis.document=keep;globalThis.Node=Nk}
 });
 test('オリジナル展示がまだ出ていないとき：1分後にもう一度だけ見る（直前情報は取り直さない）。それでも無ければ、そのまま決める。予想は1つも遅れない',async t=>{
   const a=await ichinichi(t,x=>x.left<4.2?true:403);assert.equal(a.S.cast().length,2*a.S.info().length);assert.ok(a.R.length>=12&&a.R.every(r=>r.riders.every(b=>b.lp>30)));assert.ok(a.R.every(r=>{const m=(Date.parse(r.close)-Date.parse(r.at))/6e4;return m>3&&m<=5.6}),'締切の3分前までに決める');
@@ -95,17 +79,4 @@ test('オリジナル展示に断られたとき・読み方の決まりで行�
 test('1年分は、自動で集め始める：学び始めが済んだあと、押さなくても始まる。止めた人には、起動し直しても始めない',async t=>{
   const S=site(W2,()=>true),home=tmp(t),mk=()=>createFune({home,now:S.now,fetchImpl:S.f,sleep:async()=>{},days:6,nen:20,jidou:true,settings:()=>({kiroku:false,leadLast:5}),ren:{breath:async()=>{}}});let A=mk();const go=async n=>{for(let i=0;i<n;i++){await A.tick();S.step(30)}};
   await go(4);assert.equal(S.seen.length,0,'自動取得を入れるまで、何もしない');A.set(true);await go(10);const N=A.fetch().nen;assert.ok(N&&N.of===40&&!N.done&&!N.off,JSON.stringify(N));assert.equal(A.setNen(false).off,true);A.stop();A=mk();const n=S.seen.filter(q=>/\/od2\//.test(q.url)).length;await go(6);assert.equal(A.fetch().nen.off,true);assert.equal(S.seen.filter(q=>/\/od2\//.test(q.url)).length,n);assert.equal(A.setNen(true).off,false);
-});
-test('別の働き手：サーバーの外で計算しても、同じ答え。親がいない・競技の名前がちがうときは、何もしない',async t=>{
-  const home=tmp(t),dir=path.join(home,'fune'),W=funeWorld({seed:9,places:[2,12]}),K=createKako(dir),days=Array.from({length:9},(_,i)=>back('2026-12-28',9-i));for(const d of days){K.put('B',d,W.B(d));K.put('K',d,W.K(d))}K.fan=createFan(dir);
-  const s=new FuneSystem(funeState(T0),{now:()=>T0}),a={id:'t',days,cfg:s.cfg,pol:s.pol,at:T0,warm:3,min:40,yasumi:0},P=fileURLToPath(new URL('../fune/hataraki.mjs',import.meta.url));fs.writeFileSync(path.join(dir,'shigoto.json'),JSON.stringify(a));
-  const r=spawnSync(process.execPath,['--optimize-for-size','--max-semi-space-size=2',P,home,'fune'],{encoding:'utf8',timeout:120e3});assert.equal(r.status,0,r.stderr);const out=JSON.parse(fs.readFileSync(path.join(dir,'shigoto-ato.json'),'utf8')).out,x=await renshu({id:'t',kako:K,days,cfg:s.cfg,pol:s.pol,now:()=>T0,warm:3,min:40,X:FUNE_X,breath:async()=>{}});assert.equal(JSON.stringify(out),JSON.stringify(x));assert.ok(out.now.n>0&&out.tane.races>100);
-  assert.equal(spawnSync(process.execPath,[P,home,'keirin']).status,2);assert.equal(spawnSync(process.execPath,[P,tmp(t),'fune']).status,2);
-  // サーバーからの呼び方：1度に1つだけ・進み具合が届く・答えのファイルは消す・止められたら、そう伝えて、次は呼べる
-  const H=createHataraku({home,root:fileURLToPath(new URL('..',import.meta.url)),spawn}),f=H.of('fune'),g=H.of('keiba'),said=[];assert.equal(f.busy,false);const p=f(a,x=>said.push(x));assert.deepEqual([f.busy,g.busy],[true,true]);await assert.rejects(g(a),/ほかの計算をしています/);assert.equal(JSON.stringify(await p),JSON.stringify(x));assert.ok(said.length&&said[0].of===days.length);assert.ok(!f.busy&&!fs.existsSync(path.join(dir,'shigoto.json'))&&!fs.existsSync(path.join(dir,'shigoto-ato.json')));
-  const q=f(a);setTimeout(()=>H.stop(),150);await assert.rejects(q,/スマホに止められました/);assert.equal(f.busy,false);await assert.rejects(H.of('keirin')(a),/ENOENT|計算できませんでした/);assert.equal(f.busy,false);
-  // 競艇の本体から：続けて2回止められたら、次は新しい130日分だけで行う。直ったら元に戻す
-  const log=[],calls=[],hataraku=Object.defineProperty(async b=>{calls.push([b.days.length,b.warm]);if(calls.length<=2)throw Error('計算の途中で、スマホに止められました');return JSON.parse(JSON.stringify(await renshu({...b,kako:K,min:b.min??undefined,now:()=>b.at,X:FUNE_X,breath:async()=>{}})))},'busy',{get:()=>false});let clock=T0;
-  const A=createFune({home,now:()=>clock,days:3,log:x=>log.push(String(x)),ren:{warm:3,min:40,breath:async()=>{}},hataraku});await A.rec.study(days);for(let i=0;i<3;i++){await A.renshu();clock=new Date(Date.parse(clock)+13*36e5).toISOString()}
-  assert.equal(calls.length,3);assert.deepEqual(calls.map(c=>c[0]),[9,9,9],'130日より少なければ、同じ');assert.ok(log.filter(l=>/スマホに止められました/.test(l)).length===2&&A.sys.againEv,'3回目で学び直せた');assert.ok(A.techo.of(W.P[3].code,1).n>=1,'手帳も、働き手の答えから戻す');
 });

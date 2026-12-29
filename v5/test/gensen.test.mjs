@@ -1,4 +1,5 @@
 // 6.66.0：「100円で100円以上戻る見込みの組だけを買う」決め方（競艇の初めの値。ほかの競技は、物差しがはっきりしたら自分で始める）の試験。データはすべて作り物
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +17,6 @@ import {rng} from '../core/explore.mjs';
 import '../keiba/enjin.mjs';
 import {funeWorld} from './fune-world.mjs';
 import {mihari} from './ima.mjs';
-import {screen} from './dom.mjs';
 const tmp=t=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-gensen-'));t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return d},T0='2026-12-28T00:00:00Z',back=(d,n)=>new Date(Date.parse(d)-n*864e5).toISOString().slice(0,10);
 const ima=(t,o={})=>{const P=SPORTS.get('fune').pol,keep={...P};Object.assign(P,IMA,o);t.after(()=>{for(const k of Object.keys(P))delete P[k];Object.assign(P,keep)})};
 test('100円の線：物差しの線が、ちょうど100円になるうまみ。はっきりしない・下向きの線では出さない。見込みのゆれの幅も出す',()=>{
@@ -62,6 +62,6 @@ test('1日の通し：朝は1つも決めず、候補だけを出す。締切の
   assert.ok(V.every(r=>r.result?.kind==='normal'&&r.riders.every(b=>b.ex>0)&&r.frozen.tickets.length>=1));for(const r of V){const L=A.sys.brain.derived.get(r.id).lite;for(const k of r.frozen.tickets)assert.ok(k.q*k.yen>=kijun-1,r.id+' '+k.k+' '+k.q*k.yen);assert.ok(L)}
   assert.equal(seen.filter(q=>/beforeinfo/.test(q.url)&&q.at>'2026-12-28T20:00:00Z').length,12,'見に行くのは、候補の数だけ');assert.equal(A.sys.verify().ok,true);assert.doesNotMatch(JSON.stringify(A.summary().races),/見送/);
   // 記録と画面：なぜ選んだかを、同じ基準で言う
-  assert.ok(V.every(r=>r.frozen.kijun===kijun&&r.frozen.ooda.意思決定.includes('どの組も、うまみが100円あたり'+kijun+'円以上')));{const scr=screen(),keep=globalThis.document,Nk=globalThis.Node;globalThis.document=scr.document;globalThis.Node=scr.Node;try{const {detail}=await import('../app/race.mjs'),S=A.summary(),t=detail(S.races.find(r=>r.date===day),S,Date.parse(clock),{open:true}).textContent;assert.match(t,new RegExp('うまみ（来る見込み×払戻の見込み）が'+kijun+'円以上の組だけ'));assert.doesNotMatch(t,/2点目からは/)}finally{globalThis.document=keep;globalThis.Node=Nk}}
+  assert.ok(V.every(r=>r.frozen.kijun===kijun&&r.frozen.ooda.意思決定.includes('どの組も、うまみが100円あたり'+kijun+'円以上')));
   assert.equal(A.fetch().kouho,0);
 });

@@ -1,4 +1,5 @@
 // 自動取得の段取り（6.9.0）：いつ何を取りに行くか（通信は偽物。時計も進める）
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

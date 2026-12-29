@@ -1,4 +1,5 @@
 // 自動取得（6.9.0）：Kドリームスのページの読み取りと、予想・照合へのつなぎ
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // 6.67.0：競馬の「力の点」「番付」、前の走りとのつなぎ、前の年の成績と、まだ出ていなかった成績。データはすべて作り物（test/keiba-world.mjs）
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

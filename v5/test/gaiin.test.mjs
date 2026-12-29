@@ -1,4 +1,5 @@
 // 6.33.0：外れとお金の本当の原因（観察→分析→計画→実行）。どれも作り物のレース
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import {shapeOf,shapes,kinds,causesOf,causeKey,byCause,say,yen100,ceiling,keirinKinds,KEIRIN,autoKinds,AUTO,RELATED} from '../core/gaiin.mjs';

@@ -5,7 +5,8 @@
 //  ・6.56.0：最後まで学び終えた数値（tane）と手帳も返す。index.mjs が、それで「学び直し」をする（買わなかったレースもふくめて、全部のレースから学んだ数値に入れ替える）
 //  ・買い方の案も、同じレースで比べる。前半でも後半でも良く、はっきり度3以上のものだけを使い始める（使い始めたあとは、いつもの後検証で確かめる）
 import {newBrain,learnOne,look} from '../core/brain.mjs';
-import {ownAre,decide,kimeru,withPolicyDefaults} from '../core/policy.mjs';
+import {ownAre,decide,kimeru,withPolicyDefaults,houMode} from '../core/policy.mjs';
+import {renshuHou,RENH} from './renshuHou.mjs';
 import {policyMoves} from '../core/moves.mjs';
 import {sportOf} from '../core/engines.mjs';
 import {payOf} from '../core/system.mjs';
@@ -17,7 +18,7 @@ import {Taisen} from '../core/taisen.mjs';
 //  keep・up（6.63.0）：うまみの物差しで選ぶとき、当たりの回数がこの割合より減る案は使わない（今の買い方とも、版の初めの買い方ともくらべる。少しずつ何度も減って、当たらなくなるのを防ぐ）・見込みの戻りがこの円より上がる案だけを使う
 //   6.64.0：当たりは、本当の回数だけでなく、見込みの回数（確率の合計 hope。運でゆれない）でも見る
 //  least・toku（6.66.0）：見込みの戻りが100円を超える買い方があるときは、当たりの数ではなく「損得の見込み」で選ぶ。当たりの見込みが1日 least 回より少ない案は使わない。1日 toku 円より大きく良くなるときだけ替える
-export const REN={rev:4,warm:10,min:300,every:7,again:6,z:3,keep:.9,up:1,least:.3,toku:5,share:1/3,cap:54,days:120};
+export const REN={get rev(){return houMode({})?RENH.rev:4},warm:10,min:300,every:7,again:6,z:3,keep:.9,up:1,least:.3,toku:5,share:1/3,cap:54,days:120};
 export const FUNE_BANDS=[1,4,8,12,20,35,60,120,Infinity];
 const r1=x=>Math.round(x*10)/10,r4=x=>+x.toFixed(4);
 // 比べる買い方の案：学習のループと同じ案（1つずつ動かしたもの）に、幅を広げたものを足す。点数に天井は無い（6.63.0。前は、ここで比べるのは3点までの案だけだった。固定は1点100円だけ、という利用者の決まりに合わせた）
@@ -83,6 +84,7 @@ export function tally(L){const n=L.length,pts=sum(L,x=>x.n),back=sum(L,x=>x.back
 const chigai=(A,B)=>{const hit=sum(A,x=>x.hit?1:0),pay=hit?sum(A,x=>x.back)/hit:0,R=new Map();let w=0;const add=(p,u,q)=>{if(p>0)w+=p*(u>0&&q>0?u/q:pay)**2};for(const x of A)if(x.k!=null)R.set(x.day+'|'+x.k,x);for(const x of B)if(x.k!=null){const j=x.day+'|'+x.k,a=R.get(j);R.delete(j);add(Math.abs(x.p-(a?.p||0)),x.uma+(a?.uma||0),x.p+(a?.p||0))}for(const a of R.values())add(a.p,a.uma,a.p);return w};
 export function versus(A,B){const a=sum(A,x=>x.back)/Math.max(1,sum(A,x=>x.n)),na=sum(A,x=>x.n),nb=sum(B,x=>x.n);if(!na||!nb)return {diff:0,z:0};const b=sum(B,x=>x.back)/nb,by=new Map(),put=(L,R,n,s)=>L.forEach(x=>by.set(x.day,(by.get(x.day)||0)+s*(x.back-R*x.n)/n));put(B,b,nb,1);put(A,a,na,-1);const v=Math.sqrt(Math.max(sum([...by.values()],x=>x*x),chigai(A,B)/Math.max(na,nb)**2));return {diff:r1(b-a),z:v?+((b-a)/v).toFixed(2):0}}
 export async function renshu({kako,days,cfg,pol,now=()=>new Date().toISOString(),breath=()=>new Promise(r=>setImmediate(r)),say=()=>{},warm=REN.warm,min=REN.min,X=FUNE_X,id=null}){
+  if(houMode(withPolicyDefaults(pol)))return renshuHou({kako,days,cfg,pol,now,breath,say,warm,min,X,id});
   const {Techo,toRace,studyRace,resultK}=X,BANDS=X.bands||FUNE_BANDS,rate=X.rate||.75,E={erabu:X.erabu||null,cap:X.cap||REN.cap};
   const ODDS={},T=new Techo(),B=newBrain({cfg,pol}),P=B.pol,D=[],loss={n:0,own:0,odds:0,win:0},band=BANDS.slice(0,-1).map(()=>({n:0,hope:0,hit:0,back:0})),part={};let used=0,done=0,k=0,seen=0,last=null;
   for(const day of days){

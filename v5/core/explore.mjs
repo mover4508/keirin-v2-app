@@ -3,7 +3,10 @@
 import {midDrift,learnHaba} from './brain.mjs';
 import {Naoshi} from './naoshi.mjs';
 import {Ranked,Hist} from './ranked.mjs';
-import {decide,aimPick,aimScore,aimClass,driftFactor,addDrift,stars,starValues,classify,payCuts,anaCut,payClass,policyDefaults,SEED,applyScope,outlookOf,Haba,ownAre,ownCuts,ownType,freeOf} from './policy.mjs';
+import {decide,aimPick,aimScore,aimClass,driftFactor,addDrift,stars,starValues,classify,payCuts,anaCut,payClass,policyDefaults,SEED,applyScope,outlookOf,Haba,ownAre,ownCuts,ownType,freeOf,houMode} from './policy.mjs';
+import {erabu} from './hou.mjs';
+import {seisan} from './houshiki.mjs';
+import {haraiAri} from './hantei.mjs';
 
 export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
 
@@ -11,6 +14,8 @@ export function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a
 //  start：荒れの見込みを並べて比べる、初めの相手（はじめの学びから始めた人だけ。6.52.0）
 //  turn（6.56.0）：学び直しの切り替え。from＝切り替えたあとの最初のレース、hist＝そこから使う「それまでのレース」
 export function policyOutcome(derived,pol,ids,start=null,turn=null){
+  // 方式と区分を判別するとき（7.0.0）：各レースの判別の表（lite.hou）から、この案の変数で、方式と組を選び直す。その方式の払戻が結果に無いレースは、比べない
+  if(houMode(pol)){const out=new Map();for(const id of ids){const L=derived.get(id)?.lite;if(!L?.hou)continue;const x=erabu(L.hou,pol);if(!x||!haraiAri(L.result,x.tickets))continue;const {hit,back}=seisan(L.result,x.tickets),stake=100*x.tickets.length;out.set(id,{hit,profit:back-stake,stake,agree:null,tk:x.tickets.map(t=>t.k).join(' '),exp:x.tickets.reduce((a,t)=>a+t.e,0),f:{hou:x.h,tickets:x.tickets,hantei:x.hantei}})}return out}
   // 予想だけで決めるとき（6.44.0）：荒れる見込みを、それまでのレースと並べて決め直す。オッズは見ない
   if(freeOf(pol)){const out=new Map(),want=new Set(ids),min=(pol.minN||policyDefaults.minN).hist;let H=start||new Hist();
     for(const [id,d] of derived){if(id===turn?.from&&turn.hist?.all.length)H=turn.hist;const L=d?.lite;if(d?.error||!L){if(d&&!d.error&&d.oP&&d.lite===undefined)H.add(d.oP[2],d.field);continue}

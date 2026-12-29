@@ -6,8 +6,11 @@ import {Ranked,Hist,sorted,quant,lower,upper} from './ranked.mjs';
 // 固定は「1点100円」と「見送りなし（1レース1点以上）」（利用者の決まり。見送りなしは2026-12-18）。指針Ver.6の「1レース3点まで（1点・2点も可）」は点数の変数の初めの値で、
 // 上限・★ごとの下限と上限は学習のループが結果で直す（上限に天井なし、下限は1点＝見送りなし）。
 // 決め方の切り替え（6.44.0）：いつも、予想だけで決める（利用者の決まり）。保存した記録の値では変わらない。false は、前の決め方（買うところだけオッズを使う）の試験のためだけ
-export const MODE={noOdds:true};
+//  hou（7.0.0）：レースごとに方式（単勝〜3連単）と区分を判別して選ぶ（利用者の指示、12/30「3連複専用、穴専用ではなく、レースごとに的中しやすい方式、区分で予想する」「その分、見送りは無くなります」）。
+//   false は、前の決め方（3連複の穴だけを買う）の試験のためだけ
+export const MODE={noOdds:true,hou:true};
 export const freeOf=pol=>MODE.noOdds&&pol?.noOdds!==false;
+export const houMode=pol=>MODE.hou&&freeOf(pol);
 export const PTS_MIN=1;
 export const OWN_ANA_MIN=10; // 穴専用（利用者の決まり）：予想で10回に1回より来やすい組は、穴とみなさない
 const toPts=(x,d)=>Math.max(0,Math.round(Number.isFinite(+x)?+x:d));
@@ -128,6 +131,9 @@ export const policyDefaults=Object.freeze({
   // 買うための確率（5.17.0）：「組み合わせ」＝予想（市場なし）と市場を、来た組の記録から統計的に組み合わせた確率。「予想」＝市場なしの予想そのまま。
   // 初めの値は組み合わせ：207Rで、それより前の結果だけで組み合わせると、市場そのものより来た組に高い確率を付けた（外れ具合 2.62 対 2.66、z=1.84）。学習のループが「予想」に替える案も試す
   buyProb:'組み合わせ',
+  // 方式と区分の選び方（7.0.0、hou.mjs の erabu）。競艇の本物の6,083レースを、見送りなしで買った試算から決めた初めの値。学習のループが直す
+  //  houA：当たりやすさの重み（大きいほど、戻りより当たりを優先）　houGoal：「増えた」とみなす戻り（使った分の何倍か。区分ごとに 堅め・標準・荒れ）　houOff：使わない方式
+  houA:1,houGoal:[1.2,1.2,1.2],houOff:[],
   minN:{hist:9,pay:15,drift:10,star:10}, // 記録の割合を使い始める件数（区分・払戻の境目・オッズの下がり・★）
   bandBy:'払戻'      // 買う帯の決め方：「払戻」（払戻の見込み＝オッズ×締切までの下がりが、結果の荒れ具合の3等分のどこに入るか）か「確率」（人気順に確率を3等分）。
                     // 5.7.0で「払戻」に：区分の当たり外れと同じ物差しにそろえる。過去156R（その時点より前の記録だけで計算）で的中20→32・損失−15,280→−7,700円。学習のループが「確率」に戻す案も試し続ける
@@ -142,7 +148,7 @@ export function driftFactor(pools,votes,q,min=10){
 export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,new Ranked());pools.get(k).push(v)}}
 // 見送りなし（利用者の決まり、6.6.0）：前の版の値に「見送り」や下限0があっても、区分と同じ帯・下限1点に読み替える
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
-  x.noOdds=MODE.noOdds;x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
+  x.noOdds=MODE.noOdds;x.houA=x.houA>0?+x.houA:policyDefaults.houA;x.houGoal=[0,1,2].map(i=>x.houGoal?.[i]>0?+x.houGoal[i]:policyDefaults.houGoal[i]);x.houOff=(Array.isArray(x.houOff)?x.houOff:[]).filter(h=>/^[TFQWERS]$/.test(h));x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
   // 6.15.0 買う帯は区分通り（利用者の運用）：前の版の採用や検証中の案の値も、この形にそろえる。帯を問わない「来やすい順」は「帯で来やすい順」に
   x.buyBand={堅め:'堅め',標準:'標準',荒れ:'荒れ'};if(x.pickMode==='来やすい順')x.pickMode='帯で来やすい順';delete x.gamiPick; // 帯を問わない選び方と、その取りガミ防止のしかたは 6.21.0 で消した
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));

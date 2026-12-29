@@ -1,4 +1,5 @@
 // 6.65.0：競技ごとの言葉（艇・頭・番組表・出馬表・欠場・取消）と、前の版で記録した文の直し。本物の記録で全部の画面を読んで見つけた、おかしな言い方が戻らないようにする
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {naosu} from '../app/kyogi.mjs';

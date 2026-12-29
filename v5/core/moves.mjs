@@ -6,7 +6,8 @@
 import {enginesOf,sportOf,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {nameOf} from './kuse.mjs';
-import {withPolicyDefaults,STAR_BASES,OWN_ANA_MIN} from './policy.mjs';
+import {withPolicyDefaults,STAR_BASES,OWN_ANA_MIN,houMode} from './policy.mjs';
+import {houList,nameHou} from './houshiki.mjs';
 
 const sig=x=>+x.toPrecision(4),r10=x=>Math.round(10*x)/10;
 export const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率の上限',top3Floor10:'3連対率0の選手に残す確率',lineSize13:'ラインの人数の上乗せ',solo14:'単騎の差し引き',notNige14:'先頭が自力でないときの差し引き',
@@ -78,11 +79,19 @@ export const PICK_MODES=['帯で来やすい順','帯'];
 export const EV_STEPS=[0,.7,.75,.8,.85,.9,1];
 // 買い方の案。どれも「見込みの回収率」（締切後のオッズから出す）で比べる。
 //  固定（1点100円・見送りなし）と利用者の運用（買う区分・買う帯）のほかは、すべての変数を動かす。今の買い方では答えが変わらない変数は、ループが「効かない」と見分けて飛ばす
-export function policyMoves(pol,W={}){
+export function policyMoves(pol,W={},sport=null){
   const p=withPolicyDefaults(pol),out=[],put=(id,change,ch)=>out.push({id,change,value:withPolicyDefaults({...structuredClone(p),...ch})}),w=id=>W[id]??widthOf(id),pt=x=>Math.round(1000*x)/10+'％';
   const swap=(id,label,key,list)=>{for(const t of list)if(t!==p[key])put(id+'.'+t,label+' 「'+p[key]+'」→「'+t+'」',{[key]:t})};
   // 並んだ境目の1つを、±d 動かす（順番が入れ替わらず、0〜1の中にあるときだけ）
   const edge=(id,label,arr,i,set)=>{const d=w(id);for(const [k,v] of [['+',sig(arr[i]+d)],['-',sig(arr[i]-d)]]){const a=[...arr];a[i]=v;if(a.every((x,j)=>x>0&&x<1&&(j===0||x>a[j-1])))put(id+k,label+' '+pt(arr[i])+'→'+pt(v),set(a))}};
+  // 方式と区分を判別するとき（7.0.0）：当たりやすさの重み・区分ごとの「増えた」とみなす戻り・点数の上限・使う方式
+  if(houMode(p)){
+    {const f=w('houA');for(const [d,v] of [['+',sig(p.houA*f)],['-',sig(p.houA/f)]])put('houA'+d,'方式を選ぶときの、当たりやすさの重み '+sig(p.houA)+'→'+v,{houA:v})}
+    ['堅め','標準','荒れ'].forEach((t,i)=>{const d=.2*(w('houGoal'+i)-1);for(const [m,v] of [['+',sig(p.houGoal[i]+d)],['-',sig(p.houGoal[i]-d)]])if(v>=1)put('houGoal'+i+m,'「'+t+'」の区分で、増えたとみなす戻り '+sig(p.houGoal[i])+'倍→'+v+'倍',{houGoal:p.houGoal.map((x,j)=>j===i?v:x)})});
+    for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
+    const H=houList(sport,9);for(const h of H){const off=p.houOff.includes(h);if(!off&&H.filter(x=>!p.houOff.includes(x)).length<2)continue;put('houOff.'+h,'「'+nameHou(h,sport)+'」を'+(off?'、また使う':'使わない'),{houOff:off?p.houOff.filter(x=>x!==h):[...p.houOff,h]})}
+    return out;
+  }
   // 予想だけで決めるとき（6.44.0）：効く変数だけを動かす。オッズに関わる変数は、答えが変わらないので試さない
   if(p.noOdds){
     if(!p.areAll)edge('typeQ1','①「荒れ」と見る境目（穴が来る見込みを、それまでのレースと並べて、下から）',p.typeQ,1,a=>({typeQ:a}));

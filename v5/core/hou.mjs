@@ -1,0 +1,127 @@
+// 方式と区分の判別（7.0.0。利用者の指示、12/30「レースごとに、方式や区分の判別を、毎回、必ず行って、予想します」「その分、見送りは無くなります」）
+//  ①3人の組の予想（36エンジン）に、「その3人が、どの順で来るか」の学び（junban）を足し、1着・2着・3着の全部の並びの確率を出す
+//  ②そこから、単勝・複勝・2連複・ワイド・2連単・3連複・3連単の、それぞれの組が当たる確率を出す
+//  ③方式ごとに「来たらいくらか」（harai）と「見込みどおりに戻るか」（sen）を、過去の結果の払戻だけから学ぶ。オッズ・人気・票数は受け取らない
+//  ④区分：3連複の払戻が、これまでの下から3分の1（堅め）・まん中（標準）・上の3分の1（荒れ）のどれになりそうか
+//  ⑤いちばん「当たって、しかも増えやすく、戻りの見込みも悪くない」方式と組を選ぶ。どのレースでも、必ず1つ選ぶ（見送りなし）
+//  学びは、どれも逐次のベイズ。1レースごとに、結果が出た分だけ直す。固定は「1点100円」だけで、ほかは変数（policy.mjs の hou〜。学習のループが直す）
+import {HOU,JUN,houList,keyHou,houOf,carsOf,ritu,fukuN} from './houshiki.mjs';
+import {sportOf} from './engines.mjs';
+import {statFeatures} from './stat.mjs';
+export const HOU0=Object.freeze({top:20,gamma:1.2,lamJ:100,lamL:4,lamY:100,sg:.42,senY:5,senB:.6,senS:.25});
+// 選ぶときに見る組の数（方式ごとに、当たりやすい順に上から）。ワイドの重なりの表も、この数で作る
+export const MIRU=12;
+// 払戻を3等分した境目（円）の初めの値。同じ人数のレースの結果が15件たまれば、その記録から決める
+export const KUBUN0={rin:[400,1300],auto:[700,2400],fune:[400,960],keiba:[2300,8900],chihou:[800,3200]};
+export const KUBUN=['堅め','標準','荒れ'];
+const P6=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]],NL=6;
+const F=n=>new Float64Array(n),eye=(n,f)=>{const C=F(n*n);for(let i=0;i<n;i++)C[i*n+i]=f(i);return C},dot=(a,b,n,i=0,j=0)=>{let s=0;for(let k=0;k<n;k++)s+=a[i+k]*b[j+k];return s};
+// 標準正規分布で、x より下になる確率
+export const kara=x=>{const t=1/(1+.2316419*Math.abs(x)),p=.3989422804014327*Math.exp(-x*x/2)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return x<0?p:1-p};
+const matOf=ctx=>{const S=sportOf(ctx.race);return S?.houX?S.houX(ctx):S?.riderX?S.riderX(ctx):ctx.statX||(ctx.statX=statFeatures(ctx.race,ctx.weather))};
+// 競輪のライン：同じラインで、a が b の前なら1、後ろなら−1
+const lineOf=ctx=>ctx.race.sport?null:ctx.riders.map(r=>(r.lineSize??1)>1&&r.line!=null?[r.line,r.linePos]:null),mae=(L,a,b)=>!L||!L[a]||!L[b]||L[a][0]!==L[b][0]?0:L[a][1]<L[b][1]?1:-1;
+const soft=s=>{let m=-Infinity,z=0;for(const v of s)if(v>m)m=v;const p=s.map(v=>Math.exp(v-m));for(const v of p)z+=v;return p.map(v=>v/z)};
+// 小さい連立方程式（6×6まで）を、右辺がたくさんある形で解く
+function solveM(A,B,n,m){for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];[B[c],B[p]]=[B[p],B[c]];const d=A[c][c];for(let r=0;r<n;r++){if(r===c)continue;const f=A[r][c]/d;if(!f)continue;for(let k=c;k<n;k++)A[r][k]-=f*A[c][k];for(let k=0;k<m;k++)B[r][k]-=f*B[c][k]}for(let k=0;k<m;k++)B[c][k]/=d;for(let k=c+1;k<n;k++)A[c][k]/=d;A[c][c]=1}return B}
+export class Hou{
+  constructor(o={}){this.o={...HOU0,...o};this.j=null;this.y={};this.l={};this.k={n:0,hit:0,c:[[0,0,0],[0,0,0],[0,0,0]],a:[0,0,0],e:[0,0,0]};this.n=0}
+  copy(){const c=Object.create(Hou.prototype);c.o=this.o;c.j=this.j&&{...this.j,m:this.j.m.slice(),C:this.j.C.slice()};c.y=Object.fromEntries(Object.entries(this.y).map(([h,v])=>[h,{...v,w:v.w.slice(),C:v.C.slice()}]));c.l=Object.fromEntries(Object.entries(this.l).map(([h,v])=>[h,{...v,A:[...v.A],b:[...v.b]}]));c.k={...this.k,c:this.k.c.map(r=>[...r]),a:[...this.k.a],e:[...this.k.e]};c.n=this.n;return c}
+  // ── ① 3人の中の順番
+  //  土台：統計の模型が言う順番の確率（γ乗）。そこに、1着・2着の人の材料と、ラインの前後（競輪）を足す
+  ready(W){const D=1+2*W+NL;if(this.j?.D===D)return this.j;const o=this.o,m=F(D);m[0]=o.gamma;return this.j={D,W,n:0,m,C:eye(D,i=>i===0?.5:i<1+2*W?1/o.lamJ:1/o.lamL)}}
+  // ways：[{w,a,b,c}]（1着・2着・3着を選ぶときの、1人ずつの強さ）
+  narabi(ctx,q,X,ways,line){
+    const N=X.length,W=X[0].length,J=this.ready(W),m=J.m,t1=F(N),t2=F(N),ix=new Map(ctx.riders.map((r,i)=>[+r.n,i])),C=ctx.combos.length,O=F(C*6),sum=ways.map(w=>[w.a,w.b,w.c].map(v=>{let s=0;for(const x of v)s+=x;return s}));
+    for(let i=0;i<N;i++){t1[i]=dot(m,X[i],W,1);t2[i]=dot(m,X[i],W,1+W)}
+    const pe=k=>m[1+2*W+k],set=ctx.combos.map(c=>c.map(n=>ix.get(+n)));
+    const base=(a,b,c)=>{let p=0;for(let v=0;v<ways.length;v++){const w=ways[v],[A,B,Z]=sum[v],d=B-w.b[a],e=Z-w.c[a]-w.c[b];if(A>0&&d>1e-12&&e>1e-12)p+=w.w*w.a[a]/A*w.b[b]/d*w.c[c]/e}return Math.log(Math.max(p,1e-12))};
+    const tie=(a,b,c)=>{if(!line)return 0;const x=mae(line,a,b),y=mae(line,b,c),z=mae(line,a,c);return (x?pe(x>0?0:1):0)+(y?pe(y>0?2:3):0)+(z?pe(z>0?4:5):0)};
+    for(let s=0;s<C;s++){const S=set[s],v=P6.map(([x,y,z])=>{const a=S[x],b=S[y],c=S[z];return m[0]*base(a,b,c)+t1[a]+t2[b]+tie(a,b,c)}),p=soft(v);for(let k=0;k<6;k++)O[s*6+k]=q[s]*p[k]}
+    return {O,set,base,ix};
+  }
+  learnJ(H,fin){
+    const {X,line,set,base,ix}=H._,J=this.j,D=J.D,W=J.W,I=fin.map(n=>ix.get(+n));if(I.some(i=>i==null))return;const S=[...I].sort((a,b)=>a-b),phi=P6.map(([x,y,z])=>{const a=S[x],b=S[y],c=S[z],f=F(D);f[0]=base(a,b,c);f.set(X[a].subarray?X[a].subarray(0,W):X[a].slice(0,W),1);f.set(X[b].subarray?X[b].subarray(0,W):X[b].slice(0,W),1+W);if(line){const g=(v,k)=>{if(v)f[1+2*W+k+(v>0?0:1)]=1};g(mae(line,a,b),0);g(mae(line,b,c),2);g(mae(line,a,c),4)}return f}),
+      y=P6.findIndex(([x,q,z])=>S[x]===I[0]&&S[q]===I[1]&&S[z]===I[2]),top=Math.max(...phi.map(f=>f[0]));for(const f of phi)f[0]-=top; // 土台は、いちばん来やすい順番を0にそろえる（γの掛け方が変わらないように）
+    const p=soft(phi.map(f=>dot(f,J.m,D))),mu=F(D);phi.forEach((f,k)=>{for(let i=0;i<D;i++)mu[i]+=p[k]*f[i]});
+    const U=phi.map((f,k)=>{const s=Math.sqrt(p[k]),u=F(D);for(let i=0;i<D;i++)u[i]=s*(f[i]-mu[i]);return u}),V=U.map(u=>{const v=F(D);for(let i=0;i<D;i++){let s=0;const r=i*D;for(let k=0;k<D;k++)if(u[k]!==0)s+=J.C[r+k]*u[k];v[i]=s}return v}),A=U.map((u,i)=>V.map((v,k)=>dot(u,v,D)+(i===k?1:0))),Z=solveM(A,V.map(v=>v.slice()),6,D);
+    for(let i=0;i<D;i++)for(let k=0;k<D;k++){let s=0;for(let a=0;a<6;a++)s+=V[a][i]*Z[a][k];J.C[i*D+k]-=s}
+    const g=F(D);for(let i=0;i<D;i++)g[i]=phi[y][i]-mu[i];for(let i=0;i<D;i++){let s=0;for(let k=0;k<D;k++)s+=J.C[i*D+k]*g[k];J.m[i]+=Math.max(-.5,Math.min(.5,s))}
+    J.n++;
+  }
+  // ── ③ 来たらいくらか：もとは「予想どおりに売れたら」（払い戻される割合÷当たる確率）。そこからのずれを、来にくさと、その組の人の材料から学ぶ（みんなが買いそうな人が入るほど安い）
+  yOf(h,W){const D=3+W*(JUN[h]?2:1);return this.y[h]?.D===D?this.y[h]:this.y[h]={D,n:0,w:F(D),C:eye(D,i=>i<2?2:i===2?.5:1/this.o.lamY),ss:0,sp:0,se:0}}
+  xOf(h,I,p,X,W){const D=3+W*(JUN[h]?2:1),v=F(D),z=Math.log(1/Math.max(p,1e-7))-2;v[0]=1;v[1]=z;v[2]=z*z/4;for(const i of I)for(let j=0;j<W;j++)v[3+j]+=X[i][j]/I.length;if(JUN[h])for(let j=0;j<W;j++)v[3+W+j]=X[I[0]][j];return v}
+  sg(h){const Y=this.y[h],o=this.o;return Math.sqrt((20*o.sg**2+(Y?.ss||0))/(20+(Y?.n||0)))}
+  yen(h,v,p,rate){const Y=this.y[h],s=Y?dot(v,Y.w,Y.D):0,k=Y?Math.max(.8,Math.min(1.6,(Y.sp+30)/(Y.se+30))):1;return Math.max(100,100*rate/Math.max(p,1e-7)*Math.exp(Math.max(-2.5,Math.min(2.5,s)))*k)}
+  learnY(h,v,p,pay,rate){
+    const Y=this.y[h],D=Y.D,t=Math.log(pay)-Math.log(100*rate/Math.max(p,1e-7)),m=dot(v,Y.w,D),e=t-m,Cv=F(D);for(let i=0;i<D;i++)Cv[i]=dot(Y.C,v,D,i*D);const d=1+dot(v,Cv,D);
+    for(let i=0;i<D;i++){Y.w[i]+=Cv[i]*e/d;for(let k=0;k<D;k++)Y.C[i*D+k]-=Cv[i]*Cv[k]/d}
+    Y.n++;Y.ss+=Math.min(4,e*e/d);const s=pay/(100*rate/Math.max(p,1e-7));Y.sp+=Math.min(8,s);Y.se+=Math.min(8,Math.exp(m))}
+  // うまみ（当たる確率×来たらいくらか）が、本当の戻りと合っているかの線。初めは「払い戻される割合」の所を通り、傾き .6（うまみが高く見えるほど、見すぎも大きいので割り引く）
+  sen(h,R){const o=this.o,L=this.l[h],pa=1/o.senY**2,pb=1/o.senS**2,A=[pa+(L?.A[0]||0),L?.A[1]||0,pb+(L?.A[2]||0)],b=[L?.b[0]||0,pb*o.senB+(L?.b[1]||0)],d=A[0]*A[2]-A[1]*A[1];return [R+(A[2]*b[0]-A[1]*b[1])/d,(A[0]*b[1]-A[1]*b[0])/d]}
+  // ── レースごとの判別の材料
+  look(ctx,q,mem,cuts=null){
+    const sport=ctx.race.sport||null,key=sport||'rin',X=matOf(ctx),N=X.length,W=Math.min(...X.map(x=>x.length)),ns=ctx.riders.map(r=>+r.n),line=lineOf(ctx),flat=()=>new Float64Array(N).fill(1),ways=mem?.stats?.[1]?.tsuyosa?.(ctx)||[{w:1,a:flat(),b:flat(),c:flat()}],
+      R=this.narabi(ctx,q,X,ways,line),{O,set}=R,fuku=fukuN(sport,N),pT=F(N),pF=F(N),pQ=F(N*N),pW=F(N*N),pE=F(N*N),two=(M,a,b,v)=>{M[a<b?a*N+b:b*N+a]+=v};
+    for(let s=0;s<set.length;s++){const S=set[s];for(const [a,b] of [[0,1],[0,2],[1,2]])two(pW,S[a],S[b],q[s]);if(fuku===3)for(const i of S)pF[i]+=q[s];for(let k=0;k<6;k++){const v=O[s*6+k],[x,y]=P6[k],a=S[x],b=S[y];pT[a]+=v;pE[a*N+b]+=v;two(pQ,a,b,v);if(fuku===2){pF[a]+=v;pF[b]+=v}}}
+    const one=M=>[...M.keys()].map(i=>[[i],M[i]]),pair=M=>{const L=[];for(let a=0;a<N;a++)for(let b=0;b<N;b++)if(M[a*N+b]>0)L.push([[a,b],M[a*N+b]]);return L},all={T:()=>one(pT),F:()=>one(pF),Q:()=>pair(pQ),W:()=>pair(pW),E:()=>pair(pE),R:()=>set.map((S,s)=>[S,q[s]]),S:()=>{const L=[];let lim=0;const T=[...O].sort((a,b)=>b-a);lim=T[Math.min(T.length-1,this.o.top)]||0;for(let s=0;s<set.length;s++)for(let k=0;k<6;k++)if(O[s*6+k]>=lim&&O[s*6+k]>0)L.push([P6[k].map(i=>set[s][i]),O[s*6+k]]);return L}};
+    const at3=new Map(set.map((S,s)=>[[...S].sort((a,b)=>a-b).join(),q[s]])),S3=u=>at3.get(u.join())||0;
+    const list=houList(sport,N).map(h=>{const T=all[h]().filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,this.o.top),rate=ritu(h,sport),n=T.length,p=new Float32Array(n),y=new Float32Array(n),e=new Float32Array(n),[c0,c1]=this.sen(h,100*rate),D=this.yOf(h,W),V=[];
+      T.forEach(([I,pr],i)=>{const v=this.xOf(h,I,pr,X,W),ey=this.yen(h,v,pr,rate),u=pr*ey;V.push(v);p[i]=pr;y[i]=ey;e[i]=Math.max(30*rate,Math.min(170*rate,c0+c1*(u-100*rate)))});const x=h==='W'?kasanaru(T.slice(0,MIRU).map(([I])=>I),S3):null;return {h,k:T.map(([I])=>keyHou(h,I.map(i=>ns[i]))),p,y,e,sg:this.sg(h),...(x?{x}:{}),V}});
+    // ④ 区分：3連複の払戻の見込みを、これまでの払戻の3等分の境目と並べる（見込みの幅も入れる）
+    const Y=this.yOf('R',W),rR=ritu('R',sport),sg=this.sg('R'),C=(cuts||KUBUN0[key]||KUBUN0.rin).map(Math.log),K=[0,0,0];let near=null;for(let s=0;s<set.length;s++){const ey=this.yen('R',this.xOf('R',set[s],q[s],X,W),q[s],rR),l=Math.log(ey),a=kara((C[0]-l)/sg),b=kara((C[1]-l)/sg);K[0]+=q[s]*a;K[1]+=q[s]*(b-a);K[2]+=q[s]*(1-b)}
+    //  見込みの合計と、本当の数の比で直す（7.0.0）。計算のままだと「荒れ」を多く言いすぎる（本物の成績：競艇 37％と見て本当は33％、中央競馬 46％と34％）。直すと、見立ての当たりは 競艇 44.6→45.5％、中央競馬 39.7→42.4％、競輪 43.0→44.0％
+    const K0=[...K],kz=K.map((v,i)=>Math.max(v,.005)*(this.k.a[i]+10)/(this.k.e[i]+10)),ks=kz[0]+kz[1]+kz[2];kz.forEach((v,i)=>{K[i]=v/ks});
+    const kubun={P:K.map(v=>+v.toFixed(4)),type:KUBUN[K.indexOf(Math.max(...K))],cuts:(cuts||KUBUN0[key]||KUBUN0.rin).map(Math.round),seed:!cuts};
+    // 1人ずつの、3着までに入る見込み（予想のくせを調べるのに使う）
+    const p3=new Float32Array(N);for(let s=0;s<set.length;s++)for(const i of set[s])p3[i]+=q[s];
+    return {sport,n:N,fuku,list,kubun,ns,p3,_:{...R,X,W,line,K0}};
+  }
+  // ── 結果で学ぶ。res：結果（k・pay・finish・pays）
+  learn(ctx,H,res,q){
+    if(!H?._)return;const {X,W,ix}=H._,sport=H.sport,fin=(res.finish||[]).filter(f=>/^\d+$/.test(String(f?.rank))).sort((a,b)=>+a.rank-+b.rank),O=fin.slice(0,3).map(f=>+f.n),clean=O.length===3&&[0,1,2].every(i=>+fin[i].rank===i+1)&&[...O].sort((a,b)=>a-b).join('-')===res.k;
+    if(clean)this.learnJ(H,O);
+    const by=new Map([[res.k,+res.pay],...(res.pays||[])]),has=new Set([...by.keys()].map(houOf));
+    for(const L of H.list){if(!has.has(L.h))continue;const rate=ritu(L.h,sport),R=100*rate,Q=this.l[L.h]||(this.l[L.h]={A:[0,0,0],b:[0,0],n:0});let any=0;
+      // 線：買いそうな組（うまみ45円以上）だけで合わせる。重みは、1点ごとの戻りのゆれ（当たり外れの運）の逆
+      L.k.forEach((k,i)=>{const p=L.p[i],u=p*L.y[i];if(u<45||p<.004)return;const pay=by.get(k)||0,w=1/Math.max(400,p*(1-p)*L.y[i]**2),d=u-R;Q.A[0]+=w;Q.A[1]+=w*d;Q.A[2]+=w*d*d;Q.b[0]+=w*(pay-R);Q.b[1]+=w*d*(pay-R);any=1});Q.n+=any}
+    for(const [k,pay] of by){if(!(pay>=100))continue;const h=houOf(k),I=carsOf(k).map(n=>ix.get(n));if(I.some(i=>i==null))continue;const L=H.list.find(x=>x.h===h);if(!L&&h!=='R')continue;const i=L?L.k.indexOf(k):-1,p=i>=0?L.p[i]:h==='R'?q?.[ctx.keys.indexOf(k)]:0;if(!(p>0))continue;const rate=ritu(h,sport);this.yOf(h,W);this.learnY(h,this.xOf(h,I,p,X,W),p,pay,rate)}
+    {const c=H.kubun.cuts,t=+res.pay<c[0]?0:+res.pay<c[1]?1:2,s=KUBUN.indexOf(H.kubun.type);if(+res.pay>=100){this.k.n++;this.k.c[s][t]++;if(s===t)this.k.hit++;this.k.a[t]++;H._.K0.forEach((v,i)=>{this.k.e[i]+=v})}}
+    this.n++;
+  }
+}
+// ワイドの、2つの組がいっしょに当たる確率の表：2つの組に入っている人が合わせて3人なら、その3人の組が来る確率。4人なら、いっしょには当たらない
+function kasanaru(P,S3){const m=P.length,x=new Float32Array(m*m);for(let i=0;i<m;i++)for(let j=0;j<i;j++){const u=[...new Set([...P[i],...P[j]])].sort((a,b)=>a-b);x[i*m+j]=x[j*m+i]=u.length===3?S3(u):0}return x}
+// ワイドを2点以上買うときの、どれかが当たる見込み（重なりを引く）。3つがいっしょに当たるのは、3つとも同じ3人の中のときだけ（どの2つの重なりも、同じ値になる）
+function doreka(I,p,x){
+  const n=I.length,m=Math.round(Math.sqrt(x.length));let P=0;for(const i of I)P+=p[i];if(n>4)return 1-I.reduce((a,i)=>a*(1-p[i]),1);
+  for(let a=0;a<n;a++)for(let b=0;b<a;b++){const v=x[I[a]*m+I[b]];P-=v;for(let c=0;c<b;c++)if(v>0&&v===x[I[a]*m+I[c]]&&v===x[I[b]*m+I[c]])P+=v}return Math.max(0,Math.min(1,P))}
+// ── ⑤ 方式と組を選ぶ。H：look の答え（または liteH の形）
+//  当たりやすさ g：当たって、しかも使った分の goal 倍より多く戻る見込み。点数：ln(戻りの見込み)＋a×ln(当たりやすさ) が、いちばん大きい方式と組
+//  houA：当たりやすさの重み（大きいほど、当たりを優先）　houGoal：区分ごとの goal　houOff：使わない方式　ptsCap：点数の上限
+//  組の番号（i）で答える：k（組の名前）が無くても使えるように（腕試しは、名前を持たずに、たくさんのレースを比べる）
+export function erabuI(H,pol){
+  const t=KUBUN.indexOf(H.kubun.type),a=pol.houA,goal=pol.houGoal[t]??pol.houGoal[0],off=pol.houOff||[],cap=Math.max(1,Math.round(pol.ptsCap||1)),out=[],some=H.list.some(x=>x.p.length&&!off.includes(x.h));
+  for(const L of H.list){const N=Math.min(MIRU,L.p.length);if(!N||some&&off.includes(L.h))continue;let best=null;
+    for(let n=1;n<=(L.h==='F'?1:Math.min(cap,N));n++){
+      const g=[],v=[];for(let i=0;i<N;i++){g[i]=L.p[i]*kara(Math.log(L.y[i]/(100*n*goal))/L.sg);v[i]=Math.log(Math.max(1,L.e[i]))+a*Math.log(Math.max(g[i],1e-9))}
+      const I=[...v.keys()].sort((x,y)=>v[y]-v[x]||L.p[y]-L.p[x]).slice(0,n);let sp=0,E=0,G=0;for(const i of I){sp+=L.p[i];E+=L.e[i];G+=g[i]}
+      const P=L.h==='W'&&n>1&&L.x?doreka(I,L.p,L.x):Math.min(1,sp);E/=n;G*=sp>0?P/sp:1;const s=Math.log(Math.max(1,E))+a*Math.log(Math.max(1e-9,G));
+      if(!best||s>best.s)best={h:L.h,n,I,P,E,G,s,L}}
+    out.push(best)}
+  return {goal,out:out.sort((x,y)=>y.s-x.s)};
+}
+export function erabu(H,pol){
+  const {goal,out}=erabuI(H,pol),b=out[0];if(!b)return null;
+  return {h:b.h,tickets:b.I.map(i=>({k:b.L.k[i],q:b.L.p[i],yen:Math.round(b.L.y[i]),e:Math.round(b.L.e[i])})),P:b.P,E:b.E,G:b.G,score:Math.exp(b.s),goal,
+    // 判別の記録：方式ごとの、いちばん良い組・当たる見込み・戻りの見込み（良い順）
+    hantei:out.map(x=>({h:x.h,k:x.I.map(i=>x.L.k[i]),P:+x.P.toFixed(4),E:Math.round(x.E),yen:Math.round(x.I.reduce((s,i)=>s+x.L.p[i]*x.L.y[i],0)/Math.max(1e-9,x.I.reduce((s,i)=>s+x.L.p[i],0)))}))};
+}
+// 学習のループと腕試しのために残す形：判別に使った表だけ（途中の計算 _ と V は残さない）
+export const liteH=(H,top=MIRU)=>({sport:H.sport,n:H.n,fuku:H.fuku,kubun:H.kubun,ns:H.ns,p3:H.p3,list:H.list.map(({h,k,p,y,e,sg,x})=>({h,k:k.slice(0,top),p:p.slice(0,top),y:y.slice(0,top),e:e.slice(0,top),sg,...(x?{x}:{})}))});
+// 記録に残す形（7.0.0）：判別の中身だけ。文章や、あとから計算できる値は残さない（どのレースも予想するので、1レース分を小さくする）
+const r4=x=>+(+x).toFixed(4);
+export const chijimu=f=>({noOdds:true,hou:f.hou,type:f.type,kubun:{P:f.kubun.P,cuts:f.kubun.cuts},hantei:f.hantei,goal:f.goal,tickets:f.tickets.map(t=>({k:t.k,q:r4(t.q),yen:t.yen,e:t.e})),P:r4(f.P),G:r4(f.G),E:Math.round(f.E),stars:f.stars,starValue:+(+f.starValue).toFixed(3),stake:100*f.tickets.length,cap:f.cap,top:(f.top||[]).slice(0,5).map(x=>({k:x.k,q:r4(x.q)})),lead:(f.lead||[]).slice(0,3).map(x=>({id:x.id,w:+x.w.toFixed(3)})),learned:f.learned});
+// 判別が抜けていないか：区分（3つの見込みつき）・方式・組・方式どうしの見比べが、全部そろっているか。1つでも無ければ、予想として記録しない（利用者の決まり「毎回、必ず行って、予想します」）
+export const sorotta=f=>!!f&&KUBUN.includes(f.type)&&f.kubun?.P?.length===3&&HOU.includes(f.hou)&&f.tickets?.length>0&&f.tickets.every(t=>houOf(t.k)===f.hou&&t.q>0)&&f.hantei?.length>0&&f.hantei[0].h===f.hou;
