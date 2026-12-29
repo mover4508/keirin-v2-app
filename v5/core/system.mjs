@@ -15,11 +15,12 @@ import {KIKIME} from './kikime.mjs';
 import {VT_SETTINGS,YARDSTICK,CAL_BINS,poolFor,cutsOf,labelOf,vtSettle,LABELS,aucOf} from './anaband.mjs';
 import {defaults,enginesOf,defaultsOf,sportOf,withDefaults,engineName,context,runEngines} from './engines.mjs';
 import {grid} from './meta.mjs';
+import {nameOf} from './kuse.mjs';
 import {policyDefaults,TYPES,bandOf,cumFor,withPolicyDefaults,OWN_ANA_MIN,ownCuts} from './policy.mjs';
 import {sha256,canonical} from './sha256.mjs';
 import {pairedLess,pText,poissonBinomLower,tooFewHits,tooFewSign,binomUpper} from './stats.mjs';
 import {policyOutcome,wealthMax} from './explore.mjs';
-import {loopParams,roundSteps,loopStatus,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,widen,KIND,LOOP_DEFAULTS,tryModel} from './loop.mjs';
+import {loopParams,roundSteps,loopStatus,kuseView,measureModel,measureBuy,comparePolicies,isVersionPost,evalIds,widen,KIND,LOOP_DEFAULTS,tryModel} from './loop.mjs';
 import {brief,RANK_NAME} from './moves.mjs';
 import {Yard,checkYard} from './yard.mjs';
 import {raceLedger,pdca} from './pdca.mjs';
@@ -28,7 +29,7 @@ import {ceiling,shapes,kinds,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} from '.
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope} from './policy.mjs';
 
-export const VERSION='6.61.0';
+export const VERSION='6.62.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -911,7 +912,7 @@ export class System{
       {name:'予想に使う情報',value:'出走表・学習・外部（競輪場・天候・風）だけ。'+engines.length+'エンジンはどれも市場（オッズ・人気・票数）を使わない。区分・票数での分け方も使わない',how:'利用者の決まり'},
       {name:'予想に使うエンジン',value:engines.length+'のうち'+C.use.length+'（まだ使っていない：'+(engines.filter(e=>!C.use.includes(e.id)).map(e=>e.id+'番 '+e.name).join('・')||'なし')+'）',how:L},
       {name:'学習の控えめさ・ラインの上乗せ',value:f([C.smooth,C.lineBonus]),how:L},
-      {name:'統計の模型（順位ロジット・ベイズの逐次更新）',value:'事前の強さ'+f(C.stat.lams)+'・2段目'+C.stat.lam2+'・鋭さ'+C.stat.lamT+'・着順'+(C.stat.depth>=9?'全部':'上位'+C.stat.depth+'着')+'・ニュートン法'+C.stat.newton+'回',how:L},
+      {name:'統計の模型（順位ロジット・ベイズの逐次更新）',value:'事前の強さ'+f(C.stat.lams)+'・2段目'+C.stat.lam2+'・鋭さ'+C.stat.lamT+'・着順'+(C.stat.depth>=9?'全部':'上位'+C.stat.depth+'着')+'・ニュートン法'+C.stat.newton+'回・自分で見つけて足した項目 '+((C.stat.kake||[]).map(nameOf).join('・')||'なし'),how:L},
       {name:'統計の模型が学んだ重み',value:'その時点までの着順から計算（学習タブのグラフ）',how:R},
       {name:'来やすさの出し方（3連単があるレース）',value:(P.buyProb||'組み合わせ')==='予想'?'予想だけ':'締切の3連複の重み '+Kt.b.toFixed(2)+'・3連単への置き換え '+Kt.c.toFixed(2)+'・自分の予想の重み '+Math.max(0,Kt.a).toFixed(2)+'（締切後のオッズがある'+Kt.n+'Rの結果から計算。予想の重みは0から始め、オッズに無いことを言い当てた分だけ増える。重みの初めの値の強さ'+C.comb.lam+'、0に寄せる強さ'+C.comb.own+'）',how:R+'・'+L},
       {name:'来やすさの出し方（3連単が無いレース）',value:'予想の重み '+Math.max(0,Kc.a).toFixed(2)+'・3連複の重み '+Kc.b.toFixed(2)+'（'+Kc.n+'Rから計算）',how:R+'・'+L},
@@ -1066,7 +1067,7 @@ export class System{
   loopView(){
     const L=this.state.loop,board=(k,B)=>B&&{step:B.step,n:B.n,total:B.total||null,done:Object.keys(B.rows||{}).length,inert:Object.values(B.rows||{}).filter(x=>x.same).length,result:B.result||null,
       top:Object.values(B.rows||{}).filter(x=>!x.same).sort((a,b)=>b.z-a.z).slice(0,6).map(x=>({change:x.change,z:x.z,gain:x.gain,base:x.base??null,cand:x.cand??null}))};
-    return {rounds:L.rounds,tests:L.tests||0,status:loopStatus(this),trials:L.trials.map(({value,...t})=>t),log:L.log.slice(-40).reverse(),counts:L.counts,board:Object.fromEntries(Object.keys(KIND).map(k=>[k,board(k,L.scan?.[k])]))};
+    return {rounds:L.rounds,tests:L.tests||0,status:loopStatus(this),trials:L.trials.map(({value,...t})=>t),log:L.log.slice(-40).reverse(),counts:L.counts,kuse:kuseView(this),board:Object.fromEntries(Object.keys(KIND).map(k=>[k,board(k,L.scan?.[k])]))};
   }
   // 学習のループの1周（loop.mjs）。何周でも回せる（上限なし）。
   //  exploreOnce：最後まで続けて計算する。explore：少しずつ計算し、間に wait() をはさむ（計算の間も、画面や自動取得が待たされない）

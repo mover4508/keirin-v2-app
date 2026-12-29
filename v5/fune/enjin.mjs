@@ -6,6 +6,7 @@ import {normalize,trioFromTop3} from '../core/combos.mjs';
 import {addKind} from '../core/utsushi.mjs';
 import {solve} from '../core/stat.mjs';
 import {WIN1} from './techo.mjs';
+import {withKake,nameOf,narabe} from '../core/kuse.mjs';
 
 // 項目（1艇ごと）。レースの中の平均との差で見る。分からない値は0＝ふつう
 export const ITEMS=['2枠','3枠','4枠','5枠','6枠','全国勝率','当地勝率','全国2連対率','級','モーター','ボート','平均スタート','同じ枠での成績','枠のわりの良さ','近ごろの着順','今節の着順','展示タイム','体重','年齢','1枠の人の強さ','1枠と風','1枠と波','場の1コースの強さ','外枠のスタート','内へ動いた','外へ動いた','準優勝戦と優勝戦の1枠','1枠と、レースの番号','1コースで勝つ割合','すぐ内の艇より早いスタート','女子で、男女いっしょのレース','モーターの展示タイム','今節のレースのタイム','これまでの相手の強さ','6枠と、同じ枠での成績','展示タイムと波','6枠と波'];
@@ -15,7 +16,7 @@ export const pos=r=>r.co||r.n;
 const D=ITEMS.length,J=Object.fromEntries(ITEMS.map((n,i)=>[n,i]));
 // 初めの重み（結果で直る）と、それをどれだけ信じるか
 //  6.57.0で足した4つは、初めの重みを0にして、結果だけで決める（効かなければ0のまま）
-const PRIOR=[-1.2,-1.35,-1.5,-2,-2.6,.35,.05,0,.15,.12,0,.15,.3,.2,.1,.1,.25,.05,0,.1,-.05,-.03,3,.05,0,0,0,0,0,0,0,0,0,0,0,0,0],LAM=PRIOR.map((_,j)=>j<5?4:20);
+const PRIOR=[-1.2,-1.35,-1.5,-2,-2.6,.35,.05,0,.15,.12,0,.15,.3,.2,.1,.1,.25,.05,0,.1,-.05,-.03,3,.05,0,0,0,0,0,0,0,0,0,0,0,0,0],LAM=PRIOR.map((_,j)=>j<5?4:20),LAMK=20; // LAMK：自動で足した掛け合わせの、初めの0をどれだけ信じるか
 // 女子とみられる軽い人（6.61.0）：最低体重は女子47kg・男子52kgなので、51kg以上を0、47kg以下を1とする。女子どうし（軽い人が5人以上）のレースでは0
 export const JOSHI=R=>R.filter(r=>r.w&&r.w<=50).length>=5?R.map(()=>0):R.map(r=>r.w?Math.max(0,Math.min(1,(51-r.w)/4)):0);
 const CLS={A1:3,A2:2,B1:1,B2:0},zero=n=>new Float64Array(n);
@@ -31,12 +32,19 @@ export function table(race){
     mid(col(r=>r.d?r.d.mx||0:null),1),mid(col(r=>r.d?r.d.ts||0:null),1),mid(col(r=>r.d?.op),1),R.map((r,i)=>pos(r)===6?c3[i]:0),ex.map(v=>v*nami),R.map(r=>pos(r)===6?nami:0)];
   return R.map((_,i)=>Float64Array.from(C,c=>c[i]));
 }
+// くせ探し（6.62.0、core/kuse.mjs）の素材：いまの材料に、1艇ごと・レースごとの値を足したもの。この中の掛け合わせから、残っているくせを自動で見つけて、材料に足す（cfg.stat.kake）
+//  名前は、控えに残る値なので変えない（変えると、足した材料が効かなくなる）。分からない値は0＝ふつう
+export const SOZAI=[...ITEMS,'1コース','内の艇の勝率','内の艇のスタート','内の艇の展示','外の艇の勝率','外の艇のスタート','外の艇の展示','1コースの艇の勝率','風','波','雨','時刻','レース番号','A1','B2','手帳なし','今節まだ','今節の1着の数','今節の直前が1着','今節の直前が6着','展示が一番','勝率が一番','30歳未満','50歳以上','57kg以上','軽い人','女子戦の勝率の人','モーターの2連対率','今節の走った数'];
+export function sozai(c){
+  if(c.Q)return c.Q;const r=c.race,R=r.riders,X=c.X,at=new Map(R.map(b=>[pos(b),b])),ex=Math.min(...R.map(b=>b.ex||99)),bw=Math.max(...R.map(b=>b.win||0)),W=b=>b?.win?b.win-5.3:0,S=b=>b?.d?.st!=null?30*(b.d.st-.165):0,E=(b,o)=>b?.ex&&o?.ex?20*(o.ex-b.ex):0,one=at.get(1),t=r.close?new Date(Date.parse(r.close)+9*36e5).getUTCHours():14,wind=r.weather?.wind,wave=r.weather?.wave,B=x=>x?1:0,light=R.filter(b=>b.w&&b.w<=50).length;
+  return c.Q=R.map((b,i)=>{const p=pos(b),a=at.get(p-1),o=at.get(p+1),ks=b.ks||[],L=ks.at(-1);return Float64Array.from([...X[i],B(p===1),W(a),S(a),E(b,a),W(o),S(o),E(b,o),W(one),wind==null?0:(wind-3)/3,wave==null?0:(wave-3)/3,B(/雨/.test(r.weather?.sky||'')),(t-14)/3,r.round?(r.round-6.5)/5.5:0,B(b.cls==='A1'),B(b.cls==='B2'),B(!b.d?.n),B(!ks.length),ks.filter(x=>x===1).length,B(L===1),B(L>=6),B(b.ex&&b.ex===ex),B(b.win&&b.win===bw),B(b.age&&b.age<30),B(b.age>=50),B(b.w>=57),B(b.w&&b.w<=50),B(b.w&&b.w<=50&&light>=5),b.m2?(b.m2-33)/8:0,(ks.length-3)/3])});
+}
 // 順番に決まる模型：1着・2着・3着を、強さの割合で順に選ぶ。2着・3着は差がつきにくいので、強さを g2・g3 倍に弱める
 //  nokori（6.61.0）：1コースの艇は、逃げられないと、2着・3着にも残りにくい（まくられたり差されたりすると、うしろまで下がる）。2着・3着を選ぶときだけ、1コースの強さをこの分だけ下げる
 //   本物の5,446レースで、1コースが3着までに来る回数は、見込み4,626回に対して4,488回だった。.55で、外れ具合がいちばん小さくなった
 export const NOKORI=.55;
 const START={g2:.8,g3:.7,depth:4,scale:1,off:[]};
-const force=(X,w)=>X.map(x=>{let v=0;for(let j=0;j<D;j++)v+=w[j]*x[j];return v});
+const force=(X,w)=>X.map(x=>{let v=0;for(let j=0;j<w.length;j++)v+=w[j]*x[j];return v});
 const PERM=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
 export function trio(s,combos,at,g2,g3,off=null){
   const top=Math.max(...s),a=s.map(v=>Math.exp(v-top)),b=s.map((v,i)=>Math.exp(g2*(v-top)-(off?off[i]:0))),c=s.map((v,i)=>Math.exp(g3*(v-top)-(off?off[i]:0))),A=a.reduce((x,y)=>x+y,0),B=b.reduce((x,y)=>x+y,0),C=c.reduce((x,y)=>x+y,0);
@@ -73,20 +81,28 @@ export function manabu(X,O,mu,P,G,lane=null,sway=0,off=null){
   }else for(let it=0;it<2;it++){g.fill(0);H.fill(0);base();shift(0);pass(1);step()}
   for(let a=0;a<D;a++)for(let b=0,r=P[a];b<D;b++)r[b]+=H[a*D+b];return w;
 }
+// 着順の並び（1着から、艇の番目）
+export const orderOf=(finish,ix)=>(finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank).map(f=>ix.get(+f.n)).filter(i=>i!=null);
 export class FuneStat{
-  constructor(o={}){this.o={...START,...o};const on=j=>!this.o.off.includes(j);this.mu=Float64Array.from(PRIOR,(v,j)=>on(j)?v*(j<5?1:this.o.scale):0);this.P=Array.from({length:D},(_,j)=>{const r=zero(D);r[j]=on(j)?LAM[j]*(this.o.lam??1):1e9;return r});this.n=0}
+  constructor(o={}){this.o={...START,...o};if(!this.o.kake?.length)delete this.o.kake;const on=j=>!this.o.off.includes(j),N=D+(this.o.kake?.length||0);this.mu=Float64Array.from({length:N},(_,j)=>j<D&&on(j)?PRIOR[j]*(j<5?1:this.o.scale):0);this.P=Array.from({length:N},(_,j)=>{const r=zero(N);r[j]=j>=D?LAMK*(this.o.lam??1):on(j)?LAM[j]*(this.o.lam??1):1e9;return r});this.n=0}
   // 項目が増えた版で、前の版が学んだ数値を続けて使う：足りない項目は、初めの重みから
-  grow(){const k=this.mu.length;if(k>=D)return;const f=new FuneStat(this.o),mu=f.mu,P=f.P;for(let i=0;i<k;i++){mu[i]=this.mu[i];for(let j=0;j<k;j++)P[i][j]=this.P[i][j]}this.mu=mu;this.P=P}
+  //  掛け合わせ（kake）の列は、いつも項目のうしろに並ぶ
+  grow(kake=this.o.kake){const K0=this.o.kake||[],K=kake||[],k=this.mu.length-K0.length;if(k>=D&&K.map(nameOf).join('|')===K0.map(nameOf).join('|')||k<0)return;const f=narabe(this,k,K0,new FuneStat({...this.o,kake:K}),D,K);this.mu=f.mu;this.P=f.P;this.o=f.o}
+  // 材料の表：足した掛け合わせがあれば、うしろに列を足す
+  rows(c){const K=this.o.kake;if(!K?.length)return c.X;const key=JSON.stringify(K);if(c.kx?.key!==key)c.kx={key,X:withKake(c.X,K,SOZAI,sozai(c))};return c.kx.X}
+  // くせ探し：1レースの形（材料の表・来た順番・段ごとの効き・1コースの引き・ゆれ）と、初めの値
+  hajime(){const f=new FuneStat(this.o);return {mu:f.mu,P:f.P.map((r,i)=>r[i])}}
+  kata(c,finish){const O=orderOf(finish,c.ix),w=this.sway;return O.length<3?null:{X:this.rows(c),O:O.slice(0,3),G:[1,this.o.g2,this.o.g3],sage:this.sage(c),ways:w>0?YURE.map(([z,p])=>[c.lane.map(v=>w*z*v),p]):null}}
   copy(){return Object.assign(Object.create(FuneStat.prototype),this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice())})}
   get sway(){return this.o.sway??SWAY}
   // 2着・3着を選ぶときに、1コースから引く分
   sage(c){const v=this.o.nokori??NOKORI;return v&&c.lane?c.lane.map(x=>x===LANE6[0]?v:0):null}
-  probs(c){return {q:yure(force(c.X,this.mu),c.lane,this.sway,c.combos,c.ix,this.o.g2,this.o.g3,this.sage(c))}}
+  probs(c){return {q:yure(force(this.rows(c),this.mu),c.lane,this.sway,c.combos,c.ix,this.o.g2,this.o.g3,this.sage(c))}}
   update(c,k,finish){
-    let O=(finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank).map(f=>c.ix.get(+f.n)).filter(i=>i!=null);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
-    this.mu=manabu(c.X,O,this.mu,this.P,[1,this.o.g2,this.o.g3],c.lane,this.sway,this.sage(c));this.n++;
+    let O=orderOf(finish,c.ix);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
+    this.mu=manabu(this.rows(c),O,this.mu,this.P,[1,this.o.g2,this.o.g3],c.lane,this.sway,this.sage(c));this.n++;
   }
-  summary(){return {n:this.n,weights:ITEMS.map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
+  summary(){return {n:this.n,weights:[...ITEMS,...(this.o.kake||[]).map(nameOf)].map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
 }
 addKind('FuneStat',FuneStat);
 
@@ -165,6 +181,7 @@ SPORTS.set('fune',{name:'競艇',rate:.75,engines:funeEngines,defaults:funeDefau
     {const v=S.nokori??NOKORI,w=(d,x)=>put('stat.nokori'+d,'1コースが逃げられないときの残りにくさ '+v+'→'+x,y=>{y.stat.nokori=x});if(v>0){w('+',+(v+.15).toFixed(2));w('-',+Math.max(0,v-.15).toFixed(2));if(v>.15)w('.0',0)}else w('+',.3)}
     for(const v of [S.depth-1,S.depth+1])if(v>=3&&v<=5)put('stat.depth.'+v,'統計の模型が学ぶ着順 '+S.depth+'着まで→'+v+'着まで',x=>{x.stat.depth=v});
     for(let j=5;j<D;j++){const off=S.off.includes(j);put('stat.off.'+j,'統計の模型で「'+ITEMS[j]+'」を'+(off?'使う':'使わない'),x=>{x.stat.off=off?S.off.filter(i=>i!==j):[...S.off,j].sort((a,b)=>a-b)})}},
-  vars(c){const S=c.stat;return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／外の艇がまとめて来るゆれ'+(S.sway??SWAY)+'／1コースの残りにくさ'+(S.nokori??NOKORI)+'／'+S.depth+'着まで学ぶ／使わない項目 '+(S.off.map(j=>ITEMS[j]).join('・')||'なし'),how:'学習のループ'}]},
+  vars(c){const S=c.stat;return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／外の艇がまとめて来るゆれ'+(S.sway??SWAY)+'／1コースの残りにくさ'+(S.nokori??NOKORI)+'／'+S.depth+'着まで学ぶ／使わない項目 '+(S.off.map(j=>ITEMS[j]).join('・')||'なし')+'／自分で見つけて足した材料 '+((S.kake||[]).map(nameOf).join('・')||'なし'),how:'学習のループ'}]},
+  kuse:{names:SOZAI,base:ITEMS.length,rows:sozai},
   riderX:c=>c.X,prepare,shapes:shapesOf,
   remember(c,top,add){for(const r of c.riders){const hit=top.has(r.n)?1:0;for(const f of Object.values(K))add(f(c,r),hit)}}});

@@ -6,18 +6,34 @@ import {normalize,trioFromTop3} from '../core/combos.mjs';
 import {addKind} from '../core/utsushi.mjs';
 import {BASE,START,fresh,learn,features,strength,trioProbs,gradeOf,kindOf,solve,GAP0} from './yosoku.mjs';
 import {TSTART,freshTime,timeRows,goals,trioTime,learnTime} from './jikan.mjs';
+import {withKake,nameOf,narabe} from '../core/kuse.mjs';
 
 const copyM=m=>({...m,mu:m.mu.slice(),P:m.P.map(r=>r.slice()),...(m.v?{v:Object.fromEntries(Object.entries(m.v).map(([k,x])=>[k,{...x}]))}:{})});
 // 着順の並び（1着から）。後から全員の着順とタイムが届けば、それも使う
 const orderOf=(finish,F)=>(finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank).map(f=>({n:+f.n,time:f.time??null})).filter(f=>F.n.includes(f.n));
+// くせ探し（6.62.0、core/kuse.mjs）の素材：いまの項目に、1人ごと・レースごとの値を足したもの。名前は、控えに残る値なので変えない。分からない値は0＝ふつう
+export const SOZAI=[...BASE,'濡れた走路','斑の走路','走路の温度','気温','湿度','車番の大きさ','いちばん前から','いちばん後ろから','ひとりだけの位置','ハンデの開き','全員同じ位置','同じ位置で内の人の数','車の数','S級','B級','30歳未満','50歳以上','試走が一番','試走が下の3人','近ごろの着順が一番','スタートが一番','3着までに入る割合が一番','10日より長い休み','過去走が少ない','夜','レース番号','距離の長さ'];
+export function sozai(c){
+  if(c.Q)return c.Q;const r=c.race,R=r.riders,F=c.F,X=F.X,B=x=>x?1:0,lim=(v,a)=>Math.max(-a,Math.min(a,v)),H=R.map(b=>b.hande||0),lo=Math.min(...H),hi=Math.max(...H),J=name=>BASE.indexOf(name),top=name=>{const v=X.map(x=>x[J(name)]),m=Math.max(...v);return i=>B(m>0&&v[i]===m)},rank=(()=>{const v=X.map((x,i)=>[x[J('ゴール時間（試走）')],i]).sort((a,b)=>b[0]-a[0]),o=[];v.forEach(([,i],k)=>o[i]=k);return o})(),air=r.air||{},on=R.some(b=>b.trial!=null);
+  const T=top('近ごろの着順'),S=top('スタートの早さ'),W=top('3着までに入る割合'),t=r.close?new Date(Date.parse(r.close)+9*36e5).getUTCHours():15,num=(x,m,s)=>x==null||!Number.isFinite(+x)?0:lim((+x-m)/s,3);
+  const all=[B(c.kind!=='良'),B(c.kind==='斑'),num(air.走路,20,10),num(air.気温,12,7),num(air.湿度,55,15)];
+  return c.Q=R.map((b,i)=>{const h=H[i],same=H.filter(x=>x===h).length;return Float64Array.from([...X[i].slice(0,BASE.length),...all,(b.n-4.5)/2.3,B(hi>lo&&h===lo),B(hi>lo&&h===hi),B(same===1),(hi-lo)/20-1,B(hi===lo),R.filter((x,j)=>H[j]===h&&x.n<b.n).length,(R.length-7.5)/.5,B(/^S/.test(b.rank||'')),B(/^B/.test(b.rank||'')),B(b.age&&b.age<30),B(b.age>=50),B(on&&rank[i]===0),B(on&&rank[i]>=R.length-3),T(i),S(i),W(i),B(b.d?.rest>10),B((b.d?.runs??0)<5),B(t>=20),r.round?(r.round-6.5)/5.5:0,((r.distance||3100)-3100)/500])});
+}
 // 統計の模型（着順から、項目の重みを学ぶ）。lam：初めの重みをどれだけ信じるか
 export class OtoStat{
   constructor(o={}){this.m=fresh({...START,...o});this.n=0}
   copy(){return Object.assign(Object.create(OtoStat.prototype),{m:copyM(this.m),n:this.n})}
-  probs(c){const F=c.feat(this.m.p.keep),P=trioProbs(strength(this.m,F),F.n,this.m.p);return {q:normalize(c.keys.map(k=>P.get(k)||0))}}
+  // 掛け合わせを足した形で、前に学んだ数値（はじめの学び）を続けて使う：足りない列は0から（6.62.0）
+  grow(kake=this.m.p.kake){const K0=this.m.p.kake||[],K=kake||[],f=fresh({...this.m.p,kake:K});if(K.length||K0.length)this.m=narabe(this.m,this.m.mu.length-K0.length,K0,f,f.mu.length-K.length,K)}
+  // 項目の表に、くせ探しで足した掛け合わせの列をつなげる（6.62.0）
+  rows(c){const F=c.feat(this.m.p.keep),K=this.m.p.kake;return K?.length?{...F,X:withKake(F.X.map(x=>Float64Array.from(x)),K,SOZAI,sozai(c))}:F}
+  // くせ探し：1レースの形（材料の表・来た順番・段ごとの効き）と、初めの値
+  hajime(){const f=fresh(this.m.p);return {mu:f.mu,P:f.P.map((r,i)=>r[i])}}
+  kata(c,finish){const F=this.rows(c),O=orderOf(finish,F).map(f=>F.n.indexOf(f.n));return O.length<3?null:{X:F.X,O:O.slice(0,3),G:[1,this.m.p.g2,this.m.p.g3]}}
+  probs(c){const F=this.rows(c),P=trioProbs(strength(this.m,F),F.n,this.m.p);return {q:normalize(c.keys.map(k=>P.get(k)||0))}}
   // 3着までしか分からないときも、その3人で学ぶ
-  update(c,k,finish){const F=c.feat(this.m.p.keep),f=orderOf(finish,F);learn(this.m,F,f.length>=3?f:k.split('-').map(n=>({n:+n})));this.n++}
-  summary(){return {n:this.n,weights:BASE.map((name,j)=>({name,w:this.m.mu[j],sd:1/Math.sqrt(this.m.P[j][j])})),tau:1,trio:[]}}
+  update(c,k,finish){const F=this.rows(c),f=orderOf(finish,F);learn(this.m,F,f.length>=3?f:k.split('-').map(n=>({n:+n})));this.n++}
+  summary(){const at=j=>j<BASE.length?j:this.m.mu.length-(this.m.p.kake?.length||0)+j-BASE.length;return {n:this.n,weights:[...BASE,...(this.m.p.kake||[]).map(nameOf)].map((name,i)=>({name,w:this.m.mu[at(i)],sd:1/Math.sqrt(this.m.P[at(i)][at(i)])})),tau:1,trio:[]}}
 }
 // 時間の模型（競走タイムを言い当てる）
 export class OtoTime{
@@ -116,7 +132,8 @@ SPORTS.set('auto',{name:'オート',rate:.7,engines:autoEngines,defaults:autoDef
     for(let j=1;j<BASE.length;j++){const off=S.off.includes(j);put('stat.off.'+j,'統計の模型で「'+BASE[j]+'」を'+(off?'使う':'使わない'),x=>{x.stat.off=off?S.off.filter(i=>i!==j):[...S.off,j].sort((a,b)=>a-b)})}
     tm('sc','タイムのばらつき',v=>v>.4&&v<2.5);tm('tail','大きく遅れる人の割合',v=>v>0&&v<.5);tm('lam','タイムの差の信じ方')},
   // 変数の一覧に出す、この競技だけの行
-  vars(c){const S=c.stat,T=c.time,how='学習のループ';return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／初めの重みの強さ'+S.scale+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／'+S.depth+'着まで学ぶ（4着より後ろの強さ'+S.deep+'）／個人差の寄せ方'+S.keep+'／濡れた走路は'+(S.wet?'分けて学ぶ':'分けない')+'／使わない項目 '+(S.off.map(j=>BASE[j]).join('・')||'なし'),how},{name:'時間の模型',value:'タイムのばらつき'+T.sc+'／大きく遅れる人の割合'+T.tail+'／タイムの差の信じ方'+T.lam,how}]},
+  vars(c){const S=c.stat,T=c.time,how='学習のループ';return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／初めの重みの強さ'+S.scale+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／'+S.depth+'着まで学ぶ（4着より後ろの強さ'+S.deep+'）／個人差の寄せ方'+S.keep+'／濡れた走路は'+(S.wet?'分けて学ぶ':'分けない')+'／使わない項目 '+(S.off.map(j=>BASE[j]).join('・')||'なし')+'／自分で見つけて足した項目 '+((S.kake||[]).map(nameOf).join('・')||'なし'),how},{name:'時間の模型',value:'タイムのばらつき'+T.sc+'／大きく遅れる人の割合'+T.tail+'／タイムの差の信じ方'+T.lam,how}]},
+  kuse:{names:SOZAI,base:BASE.length,rows:sozai},
   // 払戻の見込み（core/harai.mjs）に使う、選手ごとの項目
   riderX:c=>c.F.X.map(v=>v.slice(0,BASE.length)),
   prepare(c){c.byN=new Map(c.riders.map(r=>[r.n,r]));prepare(c)},shapes:shapesOf,

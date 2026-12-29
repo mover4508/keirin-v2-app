@@ -171,14 +171,15 @@ export function beatOf(q,p,y){
 //  途中で何度も手を止められる形（ジェネレーター）にし、計算の間も、画面や自動取得が待たされないようにする
 //  start：はじめの学びから始めた人では、案も同じ所から始めて比べる（6.52.0）。turn：途中で学び直していれば、案も同じ所で切り替える（6.56.0）
 //  quit（6.57.0）：ここまでの外れ具合を見て、はっきり悪い案なら途中でやめる
-export function* lossSteps(races,cfg,every=4,start=null,turn=null,quit=null){
+//  tap（6.62.0）：1レースごとに、結果で学ぶ前の状態を渡す（くせ探し。kuse.mjs）
+export function* lossSteps(races,cfg,every=4,start=null,turn=null,quit=null,tap=null){
   cfg=withDefaults(cfg);const S={cfg,mem:new Memory(),meta:new Meta(cfg.meta,useMask(cfg))};start?.(S);let {mem,meta}=S,done=!turn;const loss=[];let n=0;
   for(const r of sortRaces(races)){
     if(!settled(r))continue;if(!done&&r.date>turn.until){turn.go(S);({mem,meta}=S);done=true}
     let ctx,logs;try{ctx=context(r,weatherOf(r));logs=runEngines(ctx,mem,cfg)}catch{continue}
     const y=ctx.keys.indexOf(r.result.k);if(y<0)continue;
     const t=meta.predict(logs,r,ctx.tagsBase),q=shapeFix(ctx,t.q,mem,cfg)||t.q;shapeLearn(ctx,t.q,mem,cfg,y);loss.push({id:r.id,model:-Math.log(q[y]),raw:-Math.log(Math.max(q[y],1e-12)),market:-Math.log(ctx.pm[y]),beat:beatOf(q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
-    meta.update(t,logs,y,ctx.pm[y]);remember(mem,ctx,r.result.k,r.result.finish);
+    tap?.(ctx,mem,r);meta.update(t,logs,y,ctx.pm[y]);remember(mem,ctx,r.result.k,r.result.finish);
     if(++n%every===0)yield n;if(quit&&n%200===0&&quit(loss))break;
   }
   return loss;

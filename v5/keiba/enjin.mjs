@@ -4,7 +4,8 @@
 import {SPORTS,defaults,learnedRider,selfCal,baseOf,statQ} from '../core/engines.mjs';
 import {normalize,trioFromTop3} from '../core/combos.mjs';
 import {addKind} from '../core/utsushi.mjs';
-import {trio,manabu} from '../fune/enjin.mjs';
+import {trio,manabu,orderOf} from '../fune/enjin.mjs';
+import {withKake,nameOf,narabe} from '../core/kuse.mjs';
 
 // 項目（1頭ごと）。レースの中の平均との差で見る。分からない値は0＝ふつう。右は、初めの重み（結果で直る）
 const SPEC=[['内の馬番',.03],['芝で内',.06],['ダートで外',.08],['負担重量',.05],['若さ',.08],['牡馬',.08],['馬体重',.05],['馬体重の変わり方',.06],['前走の着順',.22],['前走の着差',.18],['近走の着順',.35],['いちばん良い走り',.18],['時計の速さ',.3],['上がりの速さ',.2],['先行力',.2],
@@ -19,18 +20,30 @@ export function table(race){
     mid(col(r=>r.d?.dd==null?null:-Math.min(Math.abs(r.d.dd),800)/400),1),mid(col(r=>r.d?.iv==null?null:-Math.min(Math.max(0,r.d.iv-70),200)/100),1),mid(col(d('jk')),6),mid(col(d('tk')),6),mid(col(d('sj')),1),mid(col(d('up')),.6),mid(col(r=>r.d?.n?0:1),1)];
   return R.map((_,i)=>Float64Array.from(C,c=>c[i]));
 }
+// くせ探し（6.62.0、core/kuse.mjs）の素材：いまの材料に、1頭ごと・レースごとの値を足したもの。名前は控えに残るので変えない。分からない値は0＝ふつう
+export const SOZAI=[...ITEMS,'芝','距離の長さ','重い馬場','頭数の多さ','クラスの高さ','3歳以下','7歳以上','牝馬','外の3分の1','内の3分の1','いちばん外','前走1着','前走10着から下','前走から2週以内','前走から3か月以上','走った数が少ない','減量のある重量','馬体重が大きい','馬体重10kg以上の増減','近走の着順が一番','時計が一番','騎手が一番','先行力が一番'];
+export function sozai(c){
+  if(c.Q)return c.Q;const r=c.race,R=r.riders,X=c.X,B=x=>x?1:0,hi=Math.max(...R.map(b=>b.n)),lv={未勝利:0,'1勝クラス':1,'2勝クラス':2,'3勝クラス':3,オープン:4}[r.grade],top=j=>{const m=Math.max(...X.map(x=>x[j]));return i=>B(m>0&&X[i][j]===m)},A=top(J.近走の着順),T=top(J.時計の速さ),K=top(J.騎手の強さ),F=top(J.先行力),kg=R.map(b=>b.kg).filter(Boolean),km=kg.length?Math.max(...kg):null;
+  const race=[B(r.surf==='芝'),r.dist?(r.dist-1600)/500:0,B(/重|不良/.test(r.going||'')),(R.length-14)/3,lv==null?0:(lv-1)/1.5];
+  return c.Q=R.map((b,i)=>Float64Array.from([...X[i],...race,B(b.age&&b.age<=3),B(b.age>=7),B(b.sex==='牝'),B(b.n>2*hi/3),B(b.n<=hi/3),B(b.n===hi),B(b.last?.[0]===1),B(b.last?.[0]>=10),B(b.d?.iv!=null&&b.d.iv<=15),B(b.d?.iv>=90),B((b.d?.n??0)<=2),B(b.kg&&km&&km-b.kg>=3),B(b.bw>=500),B(b.bd!=null&&Math.abs(b.bd)>=10),A(i),T(i),K(i),F(i)]));
+}
 // 順番に決まる模型：1着・2着・3着…を、強さの割合で順に選ぶ。下の着順ほど差がつきにくいので、強さを弱めて見る（6.53.0の競艇と同じ考え方）
 const START={g2:.85,g3:.75,depth:5,scale:1,off:[]};
-const force=(X,w)=>X.map(x=>{let v=0;for(let j=0;j<D;j++)v+=w[j]*x[j];return v});
+const force=(X,w)=>X.map(x=>{let v=0;for(let j=0;j<w.length;j++)v+=w[j]*x[j];return v});
 export class KeibaStat{
-  constructor(o={}){this.o={...START,...o};const on=j=>!this.o.off.includes(j);this.mu=Float64Array.from(PRIOR,(v,j)=>on(j)?v*this.o.scale:0);this.P=Array.from({length:D},(_,j)=>{const r=zero(D);r[j]=on(j)?LAM*(this.o.lam??1):1e9;return r});this.n=0}
+  constructor(o={}){this.o={...START,...o};if(!this.o.kake?.length)delete this.o.kake;const on=j=>j>=D||!this.o.off.includes(j),N=D+(this.o.kake?.length||0);this.mu=Float64Array.from({length:N},(_,j)=>j<D&&on(j)?PRIOR[j]*this.o.scale:0);this.P=Array.from({length:N},(_,j)=>{const r=zero(N);r[j]=on(j)?LAM*(this.o.lam??1):1e9;return r});this.n=0}
+  // 材料の表：足した掛け合わせがあれば、うしろに列を足す。hajime・kata：くせ探し用。grow：形が変わっても、前に学んだ数値を続けて使う（どれも、競艇と同じ）
+  rows(c){const K=this.o.kake;if(!K?.length)return c.X;const key=JSON.stringify(K);if(c.kx?.key!==key)c.kx={key,X:withKake(c.X,K,SOZAI,sozai(c))};return c.kx.X}
+  hajime(){const f=new KeibaStat(this.o);return {mu:f.mu,P:f.P.map((r,i)=>r[i])}}
+  kata(c,finish){const O=orderOf(finish,c.ix);return O.length<3?null:{X:this.rows(c),O:O.slice(0,3),G:[1,this.o.g2,this.o.g3]}}
+  grow(kake=this.o.kake){const K0=this.o.kake||[],K=kake||[],k=this.mu.length-K0.length;if(k>=D&&K.map(nameOf).join('|')===K0.map(nameOf).join('|')||k<0)return;const f=narabe(this,k,K0,new KeibaStat({...this.o,kake:K}),D,K);this.mu=f.mu;this.P=f.P;this.o=f.o}
   copy(){return Object.assign(Object.create(KeibaStat.prototype),this,{mu:this.mu.slice(),P:this.P.map(r=>r.slice())})}
-  probs(c){return {q:trio(force(c.X,this.mu),c.combos,c.ix,this.o.g2,this.o.g3)}}
+  probs(c){return {q:trio(force(this.rows(c),this.mu),c.combos,c.ix,this.o.g2,this.o.g3)}}
   update(c,k,finish){
-    let O=(finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank).map(f=>c.ix.get(+f.n)).filter(i=>i!=null);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
-    this.mu=manabu(c.X,O,this.mu,this.P,[1,this.o.g2,this.o.g3]);this.n++;
+    let O=orderOf(finish,c.ix);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
+    this.mu=manabu(this.rows(c),O,this.mu,this.P,[1,this.o.g2,this.o.g3]);this.n++;
   }
-  summary(){return {n:this.n,weights:ITEMS.map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
+  summary(){return {n:this.n,weights:[...ITEMS,...(this.o.kake||[]).map(nameOf)].map((name,j)=>({name,w:this.mu[j],sd:1/Math.sqrt(this.P[j][j])})),tau:1,trio:[]}}
 }
 addKind('KeibaStat',KeibaStat);
 
@@ -107,6 +120,7 @@ SPORTS.set('keiba',{name:'中央競馬',rate:.75,engines:keibaEngines,defaults:k
     st('g2','2着の決まり方',v=>v>.2&&v<1.6);st('g3','3着の決まり方',v=>v>.2&&v<1.6);st('scale','初めの重みの強さ');
     for(const v of [S.depth-1,S.depth+1])if(v>=3&&v<=8)put('stat.depth.'+v,'統計の模型が学ぶ着順 '+S.depth+'着まで→'+v+'着まで',x=>{x.stat.depth=v});
     for(let j=0;j<D;j++){const off=S.off.includes(j);put('stat.off.'+j,'統計の模型で「'+ITEMS[j]+'」を'+(off?'使う':'使わない'),x=>{x.stat.off=off?S.off.filter(i=>i!==j):[...S.off,j].sort((a,b)=>a-b)})}},
-  vars(c){const S=c.stat;return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／'+S.depth+'着まで学ぶ／使わない項目 '+(S.off.map(j=>ITEMS[j]).join('・')||'なし'),how:'学習のループ'}]},
+  vars(c){const S=c.stat;return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／'+S.depth+'着まで学ぶ／使わない項目 '+(S.off.map(j=>ITEMS[j]).join('・')||'なし')+'／自分で見つけて足した材料 '+((S.kake||[]).map(nameOf).join('・')||'なし'),how:'学習のループ'}]},
+  kuse:{names:SOZAI,base:ITEMS.length,rows:sozai},
   riderX:c=>c.X,prepare,shapes:shapesOf,
   remember(c,top,add){for(const r of c.riders){const hit=top.has(r.n)?1:0;for(const f of Object.values(K))add(f(c,r),hit)}}});

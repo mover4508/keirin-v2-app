@@ -11,6 +11,7 @@ import {textOf} from './lzh.mjs';
 import {SITE,fileURL,pageURL,parseB,parseK,resultK,parseInfo,parseResult,allowed} from './yomi.mjs';
 import {closeISO,idOf} from './hontai.mjs';
 import {FAN_PAGE,fanLinks,parseFan,createFan} from './kibetsu.mjs';
+const FANV=2; // 期別成績の取り方の版。変わったら、前の失敗の待ち時間を待たずに、もう一度だけ見に行く
 export const REV=1;
 export const CFG={gap:5000,dailyMax:300,last:5,after:12,resultTries:4,perTick:5,days:45,share:1/3,cap:36,min:8};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
@@ -86,10 +87,14 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     await rec.kekka(x.id,R);x.done=true;clear('result');
   }
   // 選手の期別成績：配っているページに書いてある、いちばん新しい1つ。もう持っていれば、取らない
+  //  6.62.0：いちばん新しいものは、書いてあっても、まだ置かれていないことがある（12/29に、スマホで「404」だった）。そのときは、1つずつ前のものを見る（新しい方から3つまで）。どこで読めなかったかも残す
   async function seeFan(){
-    await may(FAN_PAGE);const html=await get(FAN_PAGE),x=fanLinks(html)[0];if(!x){sample('fan',html,'一覧に、期別成績のファイルが見つかりません');throw Error('配っているファイルの一覧が読めません')}
-    if(!fan.has(x.id)){await may(x.url);const b=await get(x.url,'file');let text='';try{text=textOf(b);const R=parseFan(text);fan.put({id:x.id,at:now(),...R});log('競艇：選手の期別成績を受け取りました（'+R.n+'人、'+R.from+'〜'+R.to+'）')}catch(e){sample('fan',(text||Buffer.from(b.subarray(0,3000)).toString('latin1')).slice(0,20e3),e.message);throw e}}
-    st.fan={next:later(30*24),n:0,id:x.id};
+    const at=(e,of)=>{e.message=of+'：'+e.message;return e};let html;await may(FAN_PAGE);try{html=await get(FAN_PAGE)}catch(e){throw at(e,'配っているページ')}
+    const L=fanLinks(html).slice(0,3);if(!L.length){sample('fan',html,'一覧に、期別成績のファイルが見つかりません');throw Error('配っているファイルの一覧が読めません')}
+    let none=0;for(const x of L){
+      if(!fan.has(x.id)){await may(x.url);let b,text='';try{b=await get(x.url,'file')}catch(e){if(e.http===404&&++none<L.length)continue;if(!e.net)sample('fan',L.map(y=>y.url).join('\n'),e.message);throw at(e,'fan'+x.id+'のファイル')}
+        try{text=textOf(b);const R=parseFan(text);fan.put({id:x.id,at:now(),...R});log('競艇：選手の期別成績を受け取りました（'+R.n+'人、'+R.from+'〜'+R.to+'）')}catch(e){sample('fan',(text||Buffer.from(b.subarray(0,3000)).toString('latin1')).slice(0,20e3),e.message);throw e}}
+      st.fan={v:FANV,next:later((none?7:30)*24),n:0,id:x.id};return}
   }
   function jobs(){
     const t=Date.parse(now()),day=dayOf(now()),h=hmOf(now()),out=[],ok=x=>!x.next||Date.parse(x.next)<=t,ready=rec.ready();
@@ -101,7 +106,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
         if(t<c-min){if(!x.last&&t>=c-lastMin()*min&&ok(x)&&!st.ban)out.push({kind:'last',due:c,x})}
         else if(t>=c+CFG.after*min&&!x.late&&ok(x)&&!st.ban&&x.date===day)out.push({kind:'result',due:c,x})}
     }
-    if(ready&&!out.length&&h>='05:30'&&(!st.fan?.next||Date.parse(st.fan.next)<=t))out.push({kind:'fan',day,due:9});
+    if(ready&&!out.length&&h>='05:30'&&(!st.fan?.next||st.fan.v!==FANV||Date.parse(st.fan.next)<=t))out.push({kind:'fan',day,due:9});
     const RANK={last:0,K:1,B:2,result:3,study:5,fan:6};
     // 学び始めのファイルは、今日のレースの分の回数を残して取る
     if(!ready||!rec.lastDay())for(const [k,d] of lack().slice(0,CFG.perTick))out.push({kind:'study',k,day:d,due:0});
@@ -122,7 +127,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
           clear(j.kind);clear('net');st.row=0;st.netN=0;st.netRest=null}
         catch(e){if(e.stop)throw e;
           // 期別成績だけの不調では、ほかの用事を止めない（1日おいて5回まで。そのあとは月に1回）
-          if(j.kind==='fan'&&!e.net){const n=(st.fan?.n||0)+1;st.fan={...st.fan,n,next:later(e.ban||n>=5?30*24:24)};note(NAME.fan+'：'+e.message,'fan');continue}
+          if(j.kind==='fan'&&!e.net){const n=(st.fan?.n||0)+1;st.fan={...st.fan,v:FANV,n,next:later(e.ban||n>=5?30*24:24)};note(NAME.fan+'：'+e.message,'fan');continue}
           if(e.ban){if(j.kind==='last'||j.kind==='result')st.ban=true;else st.rest=new Date(Date.parse(now())+12*60*min).toISOString();note(e.message,'ban');break}
           // 電波が切れているだけのとき：読めなかったとは数えず、1・2・4・8分と間をのばして待つ
           if(e.net){st.netRest=new Date(Date.parse(now())+Math.min(8,2**st.netN++)*min).toISOString();note('サイトにつながりません。'+hmOf(st.netRest)+'に、もう一度試します','net');if(j.kind==='last'&&Date.parse(x.close)-Date.parse(now())<2.5*min){x.last=now();x.lastNg=true}break}
