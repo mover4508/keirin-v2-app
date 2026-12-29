@@ -89,7 +89,7 @@ function kako(m,S){
   // 見出しは、運を除いた見込み（出せるとき。6.66.0）。本当の払戻は、当たりの数の運で大きくゆれるので、下に小さく添える
   const N=K.now,y=Math.round(N.rate),M=N.mikomi!=null?Math.round(N.mikomi):null,hits=num(N.n)+'レースで'+num(N.hit)+'回当たり',un=N.hope>0?Math.round(N.hope):null,mae=M==null?K.mae?.rate:K.mae?.mikomi;
   add(b,M==null?add(el('p','told'),el('b',null,'100円が約'+y+'円に'),el('span',null,hits+'（'+oneIn(N.hit/N.n)+'）')):add(el('p','told'),el('b',null,'100円が約'+M+'円の見込み'),el('span',null,'当たりの運を除いた計算'+(N.mse?'（±'+Math.round(N.mse)+'円）':''))),
-    N.mikomi>=100?el('p','note',N.mse&&N.mikomi-2*N.mse>=100?'100円を超えている見込みです。':'100円を超えていそうですが、まだ言い切れません。もっとたくさんのレースで確かめるまでは、「記録だけ」のままがおすすめです。'):null,
+    N.mikomi>=100?el('p','note',N.mse&&N.mikomi-2*N.mse>=100?'過去のレースでは、100円を超えている見込みです。本番でも同じになるかは、これから分かります。まずは「記録だけ」のまま確かめるのがおすすめです。':'100円を超えていそうですが、まだ言い切れません。もっとたくさんのレースで確かめるまでは、「記録だけ」のままがおすすめです。'):null,
     M!=null?el('p','note','本当の払戻は、約'+y+'円でした。'+hits+(un!=null?'（見込みは'+un+'回'+(N.hit===un?'':'。'+(N.hit>un?'多く当たった分':'足りない分')+'は、運です')+'）':'')+'。'):null,
     N.mikomi!=null&&K.kijun&&K.sen!=null?el('p','note','買うのは、うまみ（来る見込み×払戻の見込み）が'+Math.round(K.kijun)+'円以上の組だけです。過去のレースでは、うまみが約'+Math.round(K.sen)+'円より上の組が、100円で100円以上戻る見込みでした。1日におよそ'+Math.max(1,Math.round(N.n/K.days))+'レースを買い、当たりは'+(N.hope/K.days>=1?'1日に'+(N.hope/K.days).toFixed(1)+'回':(K.days/Math.max(.1,N.hope)).toFixed(1)+'日に1回')+'ほどの見込みです。'):null,
     el('p','note','過去'+K.days+'日のレースに、今の買い方を当てはめた計算です。予想に使ったのは、そのレースより前の成績だけです。実際に買った成績ではありません。'),

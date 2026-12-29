@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {writeAtomic} from '../store.mjs';
 import {HOST,PATHS,PLACES,placeOf,pageURL,parseToday,parseInfo,parseCard,parseResult,failed,empty} from './yomi.mjs';
+import {tsukaikitta} from '../core/shirase.mjs';
 export const REV=3; // 読み方を直した版。変えたら、前の版の休み・失敗の印を消してやり直す
 export const CFG={on:true,gap:4000,dailyMax:400,lead:15,pre:25,last:5,after:8,again:3,resultTries:8,perTick:4,fullAfter:45,fullTries:4,need:6};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
@@ -28,7 +29,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
   const samples=()=>{try{const lim=Date.parse(now())-3*864e5;return fs.readdirSync(SAMPLES).filter(f=>/^ng-[a-z]+\.json$/.test(f)&&fs.statSync(path.join(SAMPLES,f)).mtimeMs>lim).map(f=>({name:f,text:fs.readFileSync(path.join(SAMPLES,f),'utf8')}))}catch{return []}};
   async function raw(url,opt={}){
     const day=dayOf(now());if(st.count.day!==day)st.count={day,n:0};
-    if(st.count.n>=CFG.dailyMax)throw Object.assign(Error('今日の上限（'+CFG.dailyMax+'回）に達したので、あすまで休みます'),{stop:true});
+    if(st.count.n>=CFG.dailyMax)throw Object.assign(Error(tsukaikitta(CFG.dailyMax)),{stop:true});
     const wait=last+CFG.gap-Date.now();if(wait>0)await sleep(wait);last=Date.now();st.count.n++;
     const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),20e3);
     try{const res=await fetchImpl(url,{...opt,redirect:'follow',signal:ctl.signal,headers:{'User-Agent':UA,'Accept-Language':'ja',...(ses?.cookie?{Cookie:ses.cookie}:{}),...(opt.headers||{})}});

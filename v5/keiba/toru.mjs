@@ -10,6 +10,7 @@ import {writeAtomic} from '../store.mjs';
 import {SITE,HOST,START,links,request,meetsOf,racesOf,parseCard,parseResult,resultOfK,readB,readK,packB,packK,allowed,isError} from './yomi.mjs';
 import {closeOf,idOf} from './hontai.mjs';
 import {parseNenkan,nenkanList,matomeru} from './nenkan.mjs';
+import {tsukaikitta} from '../core/shirase.mjs';
 import zlib from 'node:zlib';
 export const REV=1;
 export const CFG={gap:5000,dailyMax:400,keep:420,last:5,after:14,perTick:5,share:1/3,cap:18,min:8,studyDays:3,tries:2,from:'07:00'};
@@ -33,7 +34,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   const used=()=>st.count.day===dayOf(now())?st.count.n:0;
   async function get(url,{body=null,bin=false}={}){
     const day=dayOf(now());if(st.count.day!==day)st.count={day,n:0};
-    if(st.count.n>=CFG.dailyMax)throw Object.assign(Error('今日の上限（'+CFG.dailyMax+'回）に達したので、あすまで休みます'),{stop:true});
+    if(st.count.n>=CFG.dailyMax)throw Object.assign(Error(tsukaikitta(CFG.dailyMax)),{stop:true});
     const wait=last+CFG.gap-Date.now();if(wait>0)await sleep(wait);last=Date.now();st.count.n++;
     const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),30e3);
     try{const res=await fetchImpl(url,{method:body?'POST':'GET',...(body?{body}:{}),redirect:'follow',signal:ctl.signal,headers:{'User-Agent':UA,'Accept-Language':'ja',...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})}});
@@ -148,8 +149,9 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     // 一覧を見る：学び始め・今日の結果が出始めた・前の開催日の結果がまだ
     const older=ready&&kako.list('B').filter(d=>d<day&&d>(rec.lastDay()||'')&&!S.some(m=>m.day===d)).length;
     if((!S.length&&(!ready||!rec.lastDay())||any&&today.length<C.places.length||older)&&due(st.sNext))out.push({kind:'S',rank:3,due:0});
-    // 学び始めは、今日のレースの分（150回）を残して進める
-    const room=used()<CFG.dailyMax-(busyDay&&h<'17:30'?150:0);
+    // 学び始めと1年分の成績は、今日のレースの分（150回）を残して進める。開催があるかをまだ調べていない間（朝7時より前など。6.66.1）も残す。
+    //  前は、開催の日の夜中に1年分を取り始めると、朝までに今日の分を使い切って、その日の予想ができなくなる作りだった
+    const room=used()<CFG.dailyMax-((busyDay||!D)&&h<'17:30'?150:0);
     for(const m of want){const now_=m.day===day;if(kako.has('K',m.day))continue;if(!now_&&(!room||m.bad>=3))continue;
       if(now_){const E=ended(m).filter(no=>lackOf(m).includes(no)&&due(m.w?.[no]));if(!E.length)continue;const have=E.filter(no=>m.L?.[no]);if(have.length<E.length&&(!m.at||t()-Date.parse(m.at)>=8*min))out.push({kind:'smeet',rank:3,due:1,m});for(const no of have)out.push({kind:'race',rank:st.races[idOf(day,m.venue,no)]?3:4,due:no,m,no})}
       else if(!m.L){if(due(m.next))out.push({kind:'smeet',rank:5,due:-Date.parse(m.day),m})}else for(const no of lackOf(m))out.push({kind:'race',rank:5,due:-Date.parse(m.day)+no,m,no})}

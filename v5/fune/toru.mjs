@@ -14,6 +14,7 @@ import {textOf} from './lzh.mjs';
 import {SITE,fileURL,pageURL,parseB,parseK,resultK,parseInfo,parseResult,parseOriten,oritenURL,NO_CAST,tyokuOf,allowed} from './yomi.mjs';
 import {closeISO,idOf} from './hontai.mjs';
 import {FAN_PAGE,fanLinks,parseFan,createFan} from './kibetsu.mjs';
+import {tsukaikitta} from '../core/shirase.mjs';
 const FANV=2; // 期別成績の取り方の版。変わったら、前の失敗の待ち時間を待たずに、もう一度だけ見に行く
 export const REV=1;
 export const CFG={gap:5000,dailyMax:300,last:5,after:12,resultTries:4,perTick:5,days:45,share:1/3,cap:54,min:8,nen:365,keep:130,nokosu:180,castMs:8000};
@@ -35,7 +36,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   const samples=()=>{try{const lim=Date.parse(now())-3*864e5;return fs.readdirSync(SAMPLES).filter(f=>/^(ng|ok)-[a-zA-Z]+\.json$/.test(f)&&(f.startsWith('ok-')||fs.statSync(path.join(SAMPLES,f)).mtimeMs>lim)).map(f=>({name:f,text:fs.readFileSync(path.join(SAMPLES,f),'utf8')}))}catch{return []}};
   async function get(url,type){
     const day=dayOf(now());if(st.count.day!==day)st.count={day,n:0};
-    if(st.count.n>=CFG.dailyMax)throw Object.assign(Error('今日の上限（'+CFG.dailyMax+'回）に達したので、あすまで休みます'),{stop:true});
+    if(st.count.n>=CFG.dailyMax)throw Object.assign(Error(tsukaikitta(CFG.dailyMax)),{stop:true});
     const wait=last+CFG.gap-Date.now();if(wait>0)await sleep(wait);last=Date.now();st.count.n++;
     const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),new URL(url).host===CASTHOST?CFG.castMs:30e3); // 締切の前なので、映像サービスの返事は8秒までしか待たない
     try{const res=await fetchImpl(url,{redirect:'follow',signal:ctl.signal,headers:{'User-Agent':UA,'Accept-Language':'ja'}});

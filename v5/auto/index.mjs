@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {writeAtomic,lines,readStash,writeStash,codeOf,sha} from '../store.mjs';
 import {Kiroku} from './kiroku.mjs';
 import {createToru,CFG} from './toru.mjs';
+import {shirase} from '../core/shirase.mjs';
 import {AutoSystem,autoState} from './hontai.mjs';
 export const DRIVE_NAME='keirin-v5_auto.json'; // 受け口が受け取るのは keirin-v5_ で始まる名前だけ
 const PACK='keirin-auto-pack',Z=zlib.constants,HERE=path.dirname(fileURLToPath(import.meta.url));
@@ -72,7 +73,7 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
     const F=T.status(),c=settings(),day=new Date(Date.parse(now())+9*3600e3).toISOString().slice(0,10),L=[...sys.races.values()].filter(r=>r.date===day);
     return {site:'オートレース公式サイト',cfg:{enabled:F.on,notify:c.notify!==false,kiroku:c.kiroku!==false,leadFirst:CFG.lead,leadLast:F.leadLast,gapMs:CFG.gap,dailyMax:CFG.dailyMax},places:F.places,known:F.known,
       today:{races:F.races,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:F.yet?{at:F.yet.at,race:F.yet.race,left:F.yet.n}:null,
-      done:F.sure,undone:F.unsure,pausedUntil:F.rest,count:{n:F.count},fill:{left:F.lacking},errors:F.errors,trouble:F.on?F.errors.map(e=>e.text+'。'):[]};
+      done:F.sure,undone:F.unsure,pausedUntil:F.rest,count:{n:F.count},fill:{left:F.lacking},errors:F.errors,trouble:F.on?shirase(F,now()):[]};
   }
   const timers=[];
   return {K,T,rec,backup,quiet:T.quiet,fetch:fetchView,get sys(){return sys},
