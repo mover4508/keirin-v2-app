@@ -102,7 +102,9 @@ function hero(m,v){
   const N=F.nextFirst;
   // オート：開催の無い日と、調べる前
   if(S.sport&&F.pausedUntil){say('自動取得は',hm(F.pausedUntil)+'まで休み','サイトから読み取れなかったため');return}
-  if(S.sport&&F.known&&!F.places?.length){say('今日の開催は','ありません',F.nextDay?'次は'+md(F.nextDay)+'。自動で始めます':'次の開催日に、自動で始めます');return}
+  if(S.sport&&F.known&&!F.places?.length){say('今日の開催は','ありません',F.nextDay?'次は'+md(F.nextDay)+'。自動で始めます':'次の開催日に、自動で始めます');
+    // 1年分の成績を集めている間（6.60.0、競馬）
+    if(F.year&&!F.year.done)s.append(el('p','note center','1年分の成績を集めています：'+Math.floor(100*F.year.got/Math.max(1,F.year.of))+'％'),el('p','note center','そろうと、全部のレースで学び直します。'));return}
   if(F.study){const X=F.study,k=X.now;say('過去の成績を',k?'学んでいます':'集めています',k?num(k.races)+'レースまで学びました':X.got+'／'+X.of+'個');s.append(el('p','note center','はじめの1回だけです。'+(S.sport==='keiba'&&!k&&X.of-X.got+F.count.n>380?'1日400回までなので、2日ほどかかります。':'終わるまで'+(S.sport==='keiba'?'40':'20')+'分ほどかかります。')+'このまま置いておいて大丈夫です。'));return}
   if(S.sport&&!F.known){say('今日の開催を','調べています',kyogi(S).yoasa);return}
   if(F.off?.all){const V=F.off.venues;say('今日のレースは','すべて中止',V.length?V.length+'場・'+F.off.n+'レースとも開催なし':'どの場も開催なし');s.append(el('p','note center','次に開催がある日は、自動で予想を始めます。'));return}

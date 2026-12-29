@@ -11,7 +11,7 @@ import {KeibaTecho,chara,stdOf} from '../keiba/techo.mjs';
 import {KeibaSystem,keibaState,toRace,studyRace} from '../keiba/hontai.mjs';
 import {keibaEngines,ITEMS} from '../keiba/enjin.mjs';
 import {createKeiba,unpackKeiba,KEIBA_X} from '../keiba/index.mjs';
-import {CFG,pdfURL} from '../keiba/toru.mjs';
+import {CFG} from '../keiba/toru.mjs';
 import {newBrain,learnOne,look} from '../core/brain.mjs';
 import {context,runEngines,withDefaults} from '../core/engines.mjs';
 import {payOf} from '../core/system.mjs';
@@ -40,7 +40,7 @@ test('前走の文：間の空白や改行がちがっても読む。海外・�
 });
 test('手帳：出馬表の前4走から作った材料と、過去の結果をためて作った材料が、同じ値になる。その日より前だけを使い、名前は持たない',()=>{
   const T=new KeibaTecho();for(const d of W.days.filter(d=>d<SAT))assert.equal(T.add(dayK(d)),true);assert.equal(T.add(dayK('2026-12-20')),false,'同じ日は2回足さない');let n=0;
-  for(const m of W.by.get(SAT))for(const r of m.races){const c=Y.parseCard(W.card(r,{late:true})),R={day:SAT,venue:r.venue,surf:c.surf,dist:c.dist,going:c.going,lvl:c.lvl};for(const x of c.riders){const a=chara(x.past,R,{jk:x.jk,tk:x.tk,techo:T}),b=chara(T.runs(x.id),R,{jk:x.jk,tk:x.tk,techo:T});for(const k of new Set([...Object.keys(a),...Object.keys(b)]))if(a[k]!=null||b[k]!=null){assert.ok(Math.abs(a[k]-b[k])<.02,k+' '+a[k]+' '+b[k]);n++}}}assert.ok(n>4000);
+  for(const m of W.by.get(SAT))for(const r of m.races){const c=Y.parseCard(W.card(r,{late:true})),R={day:SAT,venue:r.venue,surf:c.surf,dist:c.dist,going:c.going,lvl:c.lvl};for(const x of c.riders){const a=chara(x.past,R,{jk:x.jk,tk:x.tk,techo:T}),b=chara(T.runs(x.h),R,{jk:x.jk,tk:x.tk,techo:T});for(const k of new Set([...Object.keys(a),...Object.keys(b)]))if(a[k]!=null||b[k]!=null){assert.ok(Math.abs(a[k]-b[k])<.02,k+' '+a[k]+' '+b[k]);n++}}}assert.ok(n>4000);
   assert.ok(T.jk.size>=40&&[...T.jk.values()].every(e=>e[2]>0));const j=JSON.stringify(T);assert.doesNotMatch(j,/見本|架空|試験/);assert.deepEqual(JSON.parse(JSON.stringify(KeibaTecho.from(JSON.parse(j)))),JSON.parse(j));assert.equal(chara([],{day:SAT}).n,0);assert.equal(chara([{d:SAT,r:1,f:9}],{day:SAT}).n,0,'その日の走りは使わない');
 });
 test('予想：36エンジンの確率は、どれも足して1。学ぶほど外れが小さくなり、オッズを混ぜても変わらない。頭数が多くても速い',()=>{
@@ -57,10 +57,10 @@ test('買うレース：新馬・障害は選ばない。堅そうな所を外�
 const make=(t,{home,site={},...x}={})=>{const h=home||tmp(t),S=keibaSite(W,site),told=[],waits=[],A=createKeiba({home:h,now:S.now,fetchImpl:S.f,sleep:async ms=>{waits.push(ms)},notify:(a,b)=>told.push(a+' '+b),settings:()=>({kiroku:false,leadLast:5}),...x});return {home:h,S,A,told,waits,async go(n,sec=30){for(let i=0;i<n;i++){await A.tick();S.step(sec)}}}};
 test('1日の通し：公式に載っている1か月の結果で学び始め、開催の日に、選んで・決め直して・結果で学ぶ。通信は少なく、行き先はJRAだけ',async t=>{
   const gone=r=>[last(r,8)],x=make(t,{site:{gone}}),{A,S:Z}=x;await x.go(3);assert.equal(Z.seen.length,0,'押すまで、何も取りに行かない');A.set(true);await x.go(3);assert.ok(A.summary().fetch.study.of>=200,'学び始めの様子を出す');await x.go(90);
-  assert.equal(A.summary().fetch.study,null);assert.ok(A.sys.tane.races>=200);assert.equal(A.sys.blank,true);const n1=Z.seen.length;assert.ok(n1<=290,n1);await x.go(30);assert.ok(Z.seen.length-n1<=2,'一度きり');assert.ok(A.T.samples().some(s=>s.name==='ok-pdf.json')&&A.T.samples().some(s=>s.name==='ok-result.json'));
+  assert.equal(A.summary().fetch.study,null);assert.ok(A.sys.tane.races>=200);assert.equal(A.sys.blank,true);const n1=Z.seen.length;assert.ok(n1<=290,n1);await x.go(30);assert.ok(Z.seen.length-n1<=2,'一度きり');assert.ok(A.T.samples().some(s=>s.name==='ok-result.json'));
   // 開催の無い日：一覧を1回見るだけ。次の開催日を出す
-  Z.at('2026-12-29T21:30:00Z');const n2=Z.seen.length;await x.go(2*60*4);assert.deepEqual(Z.seen.slice(n2).map(Z.kind),['robots','dli','drl','dde'],'一覧を見て、次の開催の出馬表を1つだけ試しに読む（下見、6.56.0）');assert.ok(A.T.samples().some(s=>s.name==='ok-card.json'));{const f=A.summary().fetch;assert.deepEqual([f.known,f.places,f.nextDay],[true,[],'2027-01-02'])}
-  Z.at('2026-12-31T21:30:00Z');{const n=Z.seen.length;await x.go(2*60*3);assert.deepEqual(Z.seen.slice(n).map(Z.kind),['robots','dli'],'1回読めたら、下見はもう行わない')}
+  Z.at('2026-12-29T21:30:00Z');const n2=Z.seen.length,kinds=n=>Z.seen.slice(n).map(Z.kind).filter(k=>k!=='year');await x.go(2*60*4);assert.deepEqual(kinds(n2),['robots','dli','drl','dde'],'一覧を見て、次の開催の出馬表を1つだけ試しに読む（下見、6.56.0）');assert.ok(A.T.samples().some(s=>s.name==='ok-card.json'));{const f=A.summary().fetch;assert.deepEqual([f.known,f.places,f.nextDay],[true,[],'2027-01-02'])}
+  Z.at('2026-12-31T21:30:00Z');{const n=Z.seen.length;await x.go(2*60*3);assert.deepEqual(kinds(n),['robots','dli'],'1回読めたら、下見はもう行わない')}
   // 開催の日
   Z.at('2027-01-01T21:30:00Z');const n3=Z.seen.length,day='2027-01-02',R=()=>[...A.sys.races.values()].filter(r=>r.date===day);await x.go(2*60*2);assert.equal(R().length,8,'新馬を除いた22レースの3分の1');assert.ok(R().every(r=>r.frozen.type==='荒れ'&&r.frozen.tickets.length>=1&&r.frozen.tickets.length<=3&&r.frozen.noOdds&&r.round!==5));assert.equal(A.summary().pending.length,8);
   await x.go(2*60*13);const V=R();assert.ok(V.every(r=>r.versions.length>=1&&r.riders.every(q=>q.bw>0)&&r.going&&r.result?.kind==='normal'),'馬体重を見て決め直し、結果が入る');assert.ok(V.every(r=>r.scratched.length===1&&r.result.finish.length===r.riders.length));assert.ok(V.every(r=>{const m=(Date.parse(r.close)-Date.parse(r.at))/6e4;return m>1&&m<=5.6}),'締切の5分前に決める');
@@ -80,7 +80,6 @@ test('うまくいかないとき：断られたら休む。読んではいけ�
   c.S.at('2027-01-02T21:30:00Z');await c.go(2*60*16);assert.equal([...c.A.sys.races.values()].filter(r=>r.date==='2027-01-03'&&r.result?.kind==='normal').length,8);assert.deepEqual(c.A.techo.days.slice(-2),['2027-01-02','2027-01-03']);
   // 一覧の値が変わっていたら、トップページから拾い直す
   const S2=keibaSite(W),f=async(u,o={})=>o.body&&decodeURIComponent(o.body)==='cname=pw01sli00/AF'?S2.f('https://www.jra.go.jp/JRADB/accessS.html?CNAME=x',{}):u==='https://www.jra.go.jp/'?{ok:true,status:200,url:u,headers:{get:()=>'text/html; charset=utf-8'},arrayBuffer:async()=>new TextEncoder().encode("<a onclick=\"return doAction('/JRADB/accessS.html','pw01sli00/B0')\">レース結果</a>")}:S2.f(u,o),d=createKeiba({home:tmp(t),now:S2.now,fetchImpl:f,sleep:async()=>{}});d.set(true);for(let i=0;i<4;i++){await d.tick();S2.step(30)}assert.ok(d.T.status().study.of>=200);
-  assert.equal(pdfURL({day:'2026-12-06',kai:5,code:6,nichi:2}),'https://www.jra.go.jp/datafile/seiseki/report/2026/2026-5nakayama2.pdf');
 });
 test('腕試し：競馬でも、本当の払戻で確かめる。穴の境目に合わせた区切りと案。新馬と障害は数えない',async t=>{
   const K=createKako(tmp(t)),days=W.days.filter(d=>d<SAT).slice(-14);for(const d of days)K.put('K',d,Y.packK(d,dayK(d).places));const s=S(),x=await renshu({kako:K,days,cfg:s.cfg,pol:s.pol,now:()=>T0,warm:4,min:100,X:KEIBA_X,breath:async()=>{}});

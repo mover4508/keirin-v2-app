@@ -5,7 +5,7 @@
 //  ・名前は入れない。スマホの記憶を使いすぎないように、新しい方から ZEN.days 日分だけ
 export const ZEN={days:45,min:300};
 export async function createZenbu({kako,days,X,warm=10,breath=()=>new Promise(r=>setImmediate(r))}){
-  const {Techo,studyRace,resultK}=X,T=new Techo(),races=[],L=days.slice(-ZEN.days);let used=0,from=null;
+  const {Techo,studyRace,resultK}=X,T=new Techo(),races=[],L=days.slice(-(X.zenDays||ZEN.days));let used=0,from=null;
   for(const day of L){
     const G=X.read(kako,day),K=G?.K;if(!K)continue;
     if(G.C){if(used===warm)from=day;used++;

@@ -9,6 +9,8 @@ export const SITE='JRA公式',HOST='www.jra.go.jp',TOP='https://www.jra.go.jp/';
 export const PLACES={1:'札幌',2:'函館',3:'福島',4:'新潟',5:'東京',6:'中山',7:'中京',8:'京都',9:'阪神',10:'小倉'};
 const CODE=Object.fromEntries(Object.entries(PLACES).map(([c,n])=>[n,+c]));
 export const hashOf=name=>{const s=clean(name||'').replace(/^[▲△☆◇★◆]+/,'').replace(/[\s・.．]/g,'');return s?createHash('sha256').update('keiba|'+s).digest('hex').slice(0,8):null};
+// 馬の印（6.60.0）：PDFの成績には公式の番号が無いので、馬名（カタカナの続き）から、元に戻せない印を作って、前の走りとつなぐ。名前は残さない
+export const umaOf=s=>hashOf((String(s||'').normalize('NFKC').match(/[ァ-ヴーヽヾ]{2,}/g)||[]).filter(x=>!/^(マルチ|マルガイ|カクガイ|カクチ|マルゲ|ブリンカー)$/.test(x)).sort((a,b)=>b.length-a.length)[0]||s);
 const num=x=>{const v=parseFloat(String(x??'').replace(/,/g,''));return Number.isFinite(v)?v:null};
 // ── リンク：<a href="/JRADB/accessS.html?CNAME=…"> と、onclick の doAction('/JRADB/accessS.html','…') の両方
 //  KIND：一覧（dli・sli）→ 開催日（drl・srl）→ 1レース（dde・sde）
@@ -51,7 +53,7 @@ export function parseResult(html){
   if(!t){if(/レース(?:は)?中止|競走中止となりました|開催中止|不成立/.test(T))return {...H,void:true,boats:[],wins:[]};return {...H,wait:true,boats:[],wins:[]}}
   const h=headOf(t),C={rank:col(h,/^着順/),w:col(h,/^枠/),n:col(h,/^馬番/),name:col(h,/^馬名/),sa:col(h,/^性齢/),kg:col(h,/負担重量/),j:col(h,/騎手/),time:col(h,/^タイム/),c:col(h,/通過/),a:col(h,/上り|上がり/),bw:col(h,/^馬体重/),tr:col(h,/調教師/)},boats=[];
   for(const tr of rows(t)){const c=cells(tr);if(tr===h||c.length<10)continue;const at=k=>C[k]<0||!c[C[k]]?'':textOf(c[C[k]]),n=num(at('n'));if(!n)continue;const r=/^(\d{1,2})/.exec(at('rank')),note=/取消|除外|中止|失格/.exec(at('rank'))?.[0];
-    boats.push({n,w:wakuOf(at('w')),id:horseId(c[C.name]),...sexAge(at('sa')),kg:num(at('kg')),jk:hashOf(at('j')),tk:hashOf(at('tr')),rank:r?+r[1]:null,note:r?null:note||'中止',time:secOf(at('time')),c:(at('c').match(/\d+/g)||[]).map(Number),a:C.a>=0?secOf(at('a')):null,...body(at('bw'))})}
+    boats.push({n,w:wakuOf(at('w')),id:horseId(c[C.name]),h:umaOf(at('name')),...sexAge(at('sa')),kg:num(at('kg')),jk:hashOf(at('j')),tk:hashOf(at('tr')),rank:r?+r[1]:null,note:r?null:note||'中止',time:secOf(at('time')),c:(at('c').match(/\d+/g)||[]).map(Number),a:C.a>=0?secOf(at('a')):null,...body(at('bw'))})}
   if(boats.length<2)throw Error('結果の馬の行が見つかりません');
   const wins=[];for(const m of T.matchAll(/3連複\s*((?:\d{1,2}\s*-\s*\d{1,2}\s*-\s*\d{1,2}\s*[\d,]+\s*円(?:\s*\d+\s*番\s*人気)?\s*)+)/g))for(const w of m[1].matchAll(/(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*([\d,]+)\s*円/g)){const k=[+w[1],+w[2],+w[3]].sort((a,b)=>a-b).join('-');if(!wins.some(x=>x.k===k))wins.push({k,pay:num(w[4])})}
   // 読み違いの見張り：1着から3着までの馬番が、払戻の組と合うか
@@ -83,7 +85,7 @@ export function parseCard(html){
       const N=at(C.name),A=at(C.sj),links=byTag(c[C.name],'a'),nm=links.map(a=>textOf(a)).find(x=>/[ァ-ヴー]{2}/.test(x))||N.split(' ').find(x=>/^[ァ-ヴーヽヾ]{2,}$/.test(x))||'',wt=C.bw>=0?at(C.bw):(/(\d{3})\s*kg\s*(\([^)]*\))?/.exec(N)?.[0]||''),jk=/\d{2}\.\d\s*kg\s*(.*)$/.exec(A)?.[1]?.replace(/\s+\d{2,3}(\s*[A-Z](\s*,\s*[A-Z])*)?\s*$/,'')||'',tr1=/(?:^|\s)([^\s()]+(?:\s[^\s()]+)?)\s*\((?:栗東|美浦|[^)]{2,4})\)\s*父/.exec(N)?.[1]||'',
         gone=/出走取消|競走除外|取消|除外/.test([C.w,C.n,C.name,C.sj].map(at).join(' '));
       const past=C.p.map(i=>parsePast(at(i))).filter(Boolean);
-      riders.push({n,w:wakuOf(at(C.w)),id:horseId(c[C.name]),name:nm.replace(/^(マルチ|マルガイ|カクガイ|カクチ|マルゲ|ブリンカー着用)\s*/,'').slice(0,20),...sexAge(A),kg:num(/(\d{2}\.\d)\s*kg/.exec(A)?.[1]),jn:clean(jk).replace(/^[▲△☆◇★◆]\s*/,'').slice(0,14)||null,jk:hashOf(jk),tk:hashOf(tr1),...body(wt),past,...(gone?{gone:true}:{})})}}
+      riders.push({n,w:wakuOf(at(C.w)),id:horseId(c[C.name]),h:umaOf(nm),name:nm.replace(/^(マルチ|マルガイ|カクガイ|カクチ|マルゲ|ブリンカー着用)\s*/,'').slice(0,20),...sexAge(A),kg:num(/(\d{2}\.\d)\s*kg/.exec(A)?.[1]),jn:clean(jk).replace(/^[▲△☆◇★◆]\s*/,'').slice(0,14)||null,jk:hashOf(jk),tk:hashOf(tr1),...body(wt),past,...(gone?{gone:true}:{})})}}
   if(riders.length<2)throw Error('出馬表の馬の行が見つかりません');
   return {...H,riders:riders.sort((a,b)=>a.n-b.n)};
 }
