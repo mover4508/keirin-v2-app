@@ -1,6 +1,6 @@
 // レースの見せ方（6.16.0）：買い目・要点・結果・くわしい数字。1行（raceRow）を押すと、その場で中身（detail）が開く。
 import {el,add,pct,yen,signed,hm,jstDay,ago,oneIn,caps,lineup,fold,facts,table,OLD} from './parts.mjs';
-import {naosu} from './kyogi.mjs';
+import {naosu,isUma,KONKYO} from './kyogi.mjs';
 
 export const nameOf=v=>v.venue+' '+v.round+'R';
 export const closeAt=v=>v.close?Date.parse(v.close):null;
@@ -52,18 +52,19 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
     if(v.tickets.length){const p=live?phase(v,S,now):null;if(p)c.append(phaseLine(p));if(p?.wait)maybe(c,v);else c.append(kumi(v))}
     else c.append(el('p','note',v.outOfScope?'荒れそうなレースではないので、買いません。予想は記録して、学習に使います。':'見送りました（前の版の予想）。'))}
   if(v.result)c.append(resultBox(v));
-  const ap=v.by==='荒れの見込み'?v.byValue:v.by==='穴の狙いやすさ'||v.noOdds?v.are:null,are=ap!=null?'（荒れる見込み '+Math.round(100*ap)+'％）':'';
+  const ap=v.by==='荒れの見込み'?v.byValue:v.by==='穴の狙いやすさ'||v.noOdds?v.are:null,are=ap==null?'':ap>=.995?'（どの組が来ても、穴か大穴になりそうです）':'（荒れる見込み '+Math.round(100*ap)+'％）';
   c.append(facts([
     ['締切',v.close?hm(v.close)+est(v)+(live&&closeAt(v)?'（あと'+ago(Math.max(0,Math.round((closeAt(v)-now)/6e4)))+'）':''):'まだ分かりません'],
-    ['レース',v.sport?[v.field+({fune:'艇',keiba:'頭'}[v.sport]||'車'),v.title||null,v.dist?({芝:'芝',ダ:'ダート',障:'障害'}[v.surf]||'')+v.dist.toLocaleString('ja-JP')+'m':null,v.going?'馬場は'+v.going:null,v.distance?v.distance.toLocaleString('ja-JP')+'m':null,v.track?'走路は'+v.track:null].filter(Boolean).join('　'):[v.grade,v.div,v.field+'車'].filter(Boolean).join('　')],
+    ['レース',v.sport?[v.field+({fune:'艇',keiba:'頭',chihou:'頭'}[v.sport]||'車'),v.title||null,v.dist?({芝:'芝',ダ:'ダート',障:'障害'}[v.surf]||'')+v.dist.toLocaleString('ja-JP')+'m':null,v.going?(/^水分/.test(v.going)?'馬場の'+v.going.replace('水分','水分は'):'馬場は'+v.going):null,v.distance?v.distance.toLocaleString('ja-JP')+'m':null,v.track?'走路は'+v.track:null].filter(Boolean).join('　'):[v.grade,v.div,v.field+'車'].filter(Boolean).join('　')],
     ['見立て',v.past?null:v.type==='荒れ'?add(el('span'),kubun('荒れ'),are):v.outOfScope?'荒れそうにない'+are:null],
     ['並び',v.source!=='v5'||v.sport?null:v.lines?lineup(v.lines):v.status==='結果待ち'?'まだ発表されていません':null],
     ['結果',v.resultAna&&v.type==='荒れ'?(v.resultAna==='荒れず'?'荒れませんでした（見立てと違う）':v.resultAna==='荒れる手前の穴'?'穴の組でしたが、荒れるほどではありませんでした':'荒れました：'+v.resultAna+'（見立てどおり）'):null],
     // 6.66.0：どの組も、戻りの見込みが100円を超えるところまで厳選した組（競艇など）
     ['選び方',v.tickets.length&&v.rank?(v.kijun?'穴の組の中で、うまみ（来る見込み×払戻の見込み）が'+v.kijun+'円以上の組だけ。過去のレースで、100円で100円以上戻る見込みだった大きさです':v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':(v.rank==='両方'?'穴の組の中で、来やすくて、'+(v.noOdds?'当たると払戻も大きそうな順':'払戻も割安な順'):'穴の組の中で、来やすい順')+(v.add?'。2点目からは、来る見込みが約'+Math.round(1/v.add)+'回に1回より高い組だけ':'')+(v.add&&v.tickets.some(t=>t.kind==='大穴')?'。見込みの良い大穴も1点':'')):null],
-    ['天気',v.weather?.sky&&v.sport!=='fune'?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+(v.sport==='keiba'?'':'（予報）'):null],
-    [{keiba:'取消・除外',fune:'欠場'}[v.sport]||'欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
+    ['天気',v.weather?.sky&&v.sport!=='fune'?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+(isUma(v.sport)?'':'（予報）'):null],
+    [{keiba:'取消・除外',chihou:'取消・除外',fune:'欠場'}[v.sport]||'欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
     [v.noOdds?'決めた時刻':'オッズ',v.noOdds?(v.before>=0?'締切の'+ago(v.before)+'前':'締切のあと（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):v.source==='v5'&&v.before!=null?(v.before>=0?'締切の'+v.before+'分前の値':'締切のあとの値（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):null]]));
+  if(v.why?.length)konkyo(c,v);
   if(v.riders)riders(c,v);
   if(v.review?.length&&v.status!=='結果待ち'){const box=fold(c,'why|'+v.id,v.status==='的中'?'勝因と敗因':'敗因と勝因',{open,cls:'plain'});
     for(const r of v.review){const x=el('div','why');x.append(r.skip?el('b',null,'見送り'):add(el('p','win'),caps(r.k),el('span',null,r.hit?'当たり':'外れ')),add(el('p'),el('b','plus','勝因'),r.plus),add(el('p'),el('b','minus','敗因'),r.minus));box.append(x)}
@@ -71,6 +72,10 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
   fold(c,'more|'+v.id,'決め方とくわしい数字',{open,cls:'plain',lazy:box=>moreOf(box,v)});
   return c;
 }
+// 予想の根拠（6.68.0、競馬）：選んだ組に入っている馬ごとに、ほかの馬より良いと見た所を、効いた順に出す
+function konkyo(c,v){
+  const by=new Map((v.riders||[]).map(r=>[r.n,r])),box=el('div','konkyo');c.append(el('h4',null,'予想の根拠'),el('p','note','選んだ組の馬が、ほかの馬より良い所です。効いた順に並べています。'));
+  for(const [n,L] of v.why)box.append(add(el('p'),caps([n],'small'),add(el('span'),el('b',null,by.get(n)?.name||n+'番'),el('small',null,L.length?L.map(k=>KONKYO[k]||k).join('・'):'目立つ長所は少なめ（穴として入れています）'))));c.append(box)}
 // 競艇の選手の表：枠・級・モーター・展示タイム（6.53.0）
 function boats(c,v){
   const top=new Map((v.finish||[]).slice(0,3).map((n,i)=>[n,i+1])),fast=Math.min(...v.riders.map(r=>r.ex??99));
@@ -95,7 +100,7 @@ function uma(c,v){
   if(v.refund?.length)c.append(el('p','note',v.refund.join('・')+'番の馬は取消・除外のため、この馬が入った組は返還です（買ったお金が戻ります）。'))}
 // オートの選手の表：ハンデと試走が、いちばんの手がかり
 function riders(c,v){
-  if(v.sport==='fune')return boats(c,v);if(v.sport==='keiba')return uma(c,v);
+  if(v.sport==='fune')return boats(c,v);if(isUma(v.sport))return uma(c,v);
   const top=new Map((v.finish||[]).slice(0,3).map((n,i)=>[n,i+1])),fast=Math.min(...v.riders.map(r=>r.trial??9));
   c.append(el('h4',null,'選手'),table(['車','選手','ハンデ','試走'],v.riders.map(r=>[caps([r.n],'small'),(r.name||'—')+(top.has(r.n)?'（'+top.get(r.n)+'着）':''),r.hande==null?'—':r.hande+'m',r.trial?r.trial.toFixed(2)+(r.trial===fast?' 最速':''):'—']),{num:[2,3]}));
   if(!v.trial)c.append(el('p','note','試走タイムが出る前の予想です。'))}
@@ -107,7 +112,7 @@ function moreOf(box,v){
   const more=[],r=x=>yen(Math.round(x)),p=x=>Math.round(100*x)+'％',A=v.anaFrom;
   if(v.past)more.push('前の版（6.44.0まで）の予想です。どのレースも見送らずに買っていました。');
   if(v.noOdds&&v.type==='荒れ'){
-    if(v.are!=null&&v.bounds)more.push('穴の組のどれかが来る見込みは'+p(v.are)+'。'+(v.sport==='keiba'?'その日のレースから堅そうなものを外し、穴の組が当たりやすそうな順に選びました。':v.sport==='fune'?(v.uma!=null?'買う組のうまみ（来る見込み×払戻の見込み）は100円あたり約'+v.uma+'円で、'+(v.pick==='締切前'?'締切前の展示タイムまで見て、基準に届いたので、買うことにしました。':'その日の全国のレースの中で上位でした。'):'その日の全国のレースを並べた上位に入ったので、選びました。'):'これまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。'));
+    if(v.are!=null&&v.bounds)more.push('穴の組のどれかが来る見込みは'+p(v.are)+'。'+(isUma(v.sport)?'その日のレースから堅そうなものを外し、穴の組が当たりやすそうな順に選びました。':v.sport==='fune'?(v.uma!=null?'買う組のうまみ（来る見込み×払戻の見込み）は100円あたり約'+v.uma+'円で、'+(v.pick==='締切前'?'締切前の展示タイムまで見て、基準に届いたので、買うことにしました。':'その日の全国のレースの中で上位でした。'):'その日の全国のレースを並べた上位に入ったので、選びました。'):'これまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。'));
     if(v.tickets.length)more.push('オッズは見ずに、予想だけで選んでいます。どれか当たる見込み '+pct(v.pAny)+'。'+(v.stars?'自信度 ★'+v.stars+'（5がいちばん当たりやすい）。':''));
     if(v.cut)more.push('みんなが選びすぎる組・来ても安くなりそうな組を、'+v.cut+'組外しました。');
     more.push('「当たると」の金額は、予想どおりに売れた場合の目安です。本当の払戻は、結果が出るまで分かりません。')}

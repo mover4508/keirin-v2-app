@@ -158,7 +158,7 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .rs{display:block;font-size:.8rem;color:var(--usu)}
 .rr{font-size:.86rem;color:var(--usu);text-align:right;white-space:nowrap}.rr.strong{font-size:1rem;font-weight:700;color:inherit}
 /* 全競技の今日（6.64.0）：1行が1つの競技。押すと切り替わる */
-.zen{display:grid;grid-template-columns:3.1em 1fr auto;align-items:center;gap:10px;word-break:keep-all;width:100%;padding:13px 16px;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;line-height:1.45}.zen .rm>span,.zen small{display:block}.zen small{font-size:.78rem;color:var(--usu)}.zen.here{box-shadow:inset 4px 0 0 var(--ki)}.panel>.zen+.zen{border-top:1px solid var(--keisen)}
+.zen{display:grid;grid-template-columns:4.1em 1fr auto;align-items:center;gap:10px;word-break:keep-all;width:100%;padding:13px 16px;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;line-height:1.45}.zen .rm>span,.zen small{display:block}.zen small{font-size:.78rem;color:var(--usu)}.zen.here{box-shadow:inset 4px 0 0 var(--ki)}.panel>.zen+.zen{border-top:1px solid var(--keisen)}
 .rr.plus{color:var(--plus)!important}.rr.minus{color:var(--minus)!important}
 .caps.hit{padding:2px;margin:-2px;border-radius:14px;box-shadow:0 0 0 2px var(--g-plus)}
 .mark{display:grid;place-items:center;width:52px;height:26px;border-radius:6px;font-size:.8rem;font-weight:700;line-height:1;color:var(--usu);box-shadow:inset 0 0 0 1.5px var(--keisen)}
@@ -354,10 +354,12 @@ button.col{cursor:pointer}.col.pick{background:var(--oku)}
 /* 競輪とオートレースの切り替え（6.27.0） */
 .kind{display:flex;gap:4px;width:calc(100% - 36px);max-width:524px;margin:8px auto 0;padding:4px;border-radius:14px;background:var(--oku)}
 .kind[hidden],.tabs[hidden]{display:none}
-.kind button{flex:1;min-height:44px;border:0;border-radius:11px;background:none;color:var(--usu);font:inherit;font-size:.92rem;cursor:pointer}
+.kind button{flex:1 1 0;min-width:0;min-height:44px;padding:0;border:0;border-radius:11px;background:none;color:var(--usu);font:inherit;font-size:clamp(.7rem,3.5vw,.92rem);white-space:nowrap;cursor:pointer} /* 5つのタブが、せまい画面でも1行に収まる大きさ（6.68.0） */
 .kind button[aria-pressed=true]{background:var(--men);color:var(--sumi);font-weight:700}
 .nagasa{height:12px;margin:10px 0 6px;border-radius:6px;background:var(--oku);overflow:hidden}
 .nagasa>i{display:block;height:100%;min-width:12px;border-radius:6px;background:var(--ki)}
+/* 予想の根拠（6.68.0、競馬） */
+.konkyo p{display:flex;align-items:center;gap:10px;margin:0;padding:7px 0;border-bottom:1px solid var(--keisen)}.konkyo p:last-child{border-bottom:0}.konkyo span>b,.konkyo span>small{display:block}.konkyo small{font-size:.82rem;line-height:1.5;color:var(--usu)}
 /* 1年分の成績を集めている間（6.65.0、競艇） */
 .susumi{display:flex;align-items:baseline;justify-content:space-between}.susumi b{font-size:1.5rem;line-height:1.2}.susumi span{font-size:.86rem;color:var(--usu)}
 .pad>.nagasa+.note{margin-top:10px}.pad>.btn+.note,.pad>p+.btn{margin-top:12px}

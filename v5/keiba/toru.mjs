@@ -123,7 +123,8 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   }
   // 1年分の成績（6.60.0、nenkan.mjs）。st.Y：list＝取るもの、ng＝読めなかった数、done＝まとめ終わった日時
   const NEN=path.join(dir,'nenkan'),nf=x=>path.join(NEN,x+'.br'),hasN=x=>fs.existsSync(nf(x)),yearLack=()=>(st.Y?.list||[]).filter(x=>!hasN(x)&&(st.Y.ng[x]||0)<CFG.tries),breath=()=>new Promise(r=>setImmediate(r));
-  try{fs.rmSync(path.join(SAMPLES,'ok-pdf.json'),{force:true})}catch{}
+  // 用の済んだ見本（6.68.0：地方競馬の下見の分も）は消す
+  try{fs.rmSync(path.join(SAMPLES,'ok-pdf.json'),{force:true});fs.rmSync(path.join(dir,'shitami.json'),{force:true});if(fs.existsSync(SAMPLES))for(const f of fs.readdirSync(SAMPLES))if(/^(ok|ng)-t[A-Z]/.test(f))fs.rmSync(path.join(SAMPLES,f),{force:true})}catch{}
   async function seeYear(){
     let none=false;const y=d=>dayOf(new Date(t()-d*864e5).toISOString()).slice(0,4),L=[];for(const year of new Set([y(330),y(0)])){const url=REPORT+year+'.html';await may(url);let html='';try{html=await get(url)}catch(e){if(e.http===404){none=true;continue}throw e}L.push(...nenkanList(html,year))}
     if(!L.length){if(none){st.yNext=later(24*60);return}throw Error('年度別の成績の一覧が読めません')}fs.mkdirSync(NEN,{recursive:true,mode:0o700});st.Y={at:now(),list:L,ng:{},done:null};log('中央競馬：1年分の成績（'+L.length+'個）を取り始めます');

@@ -8,7 +8,7 @@ import {seiseki} from './seiseki.mjs';
 import {touching} from './charts.mjs';
 import {gakushu} from './gakushu.mjs';
 import {settei,guide} from './settei.mjs';
-import {KYOGI,KINDS,kyogi} from './kyogi.mjs';
+import {KYOGI,KINDS,kyogi,isUma,san} from './kyogi.mjs';
 import {rulesAlert,tenkenAlert} from './susumekata.mjs';
 import {sportName} from './parts.mjs';
 
@@ -92,7 +92,7 @@ function hero(m,v){
     if(v.close){d.sub(hm(v.close)+' 締切'+(v.closeBasis&&v.closeBasis!=='公式'?'（推定）':''));dial={d,close:closeAt(v)};tick()}
     else{d.move(from);d.big([el('b','long','締切 不明')]);d.sub('レースのページで確かめてください')}
     s.append(phaseLine(p));{const N=F?.nextFirst;if(auto()&&sakini(N,v.close))s.append(el('p','note center','この前に、'+hm(N.at)+'ごろ、'+N.race+'を買うか決めます。'))}
-    if(p.wait)maybe(s,v);else s.append(kumi(v),el('p','note',(p.only?'上の組を100円ずつ買ったことにして、成績に記録します。':'3連複で、上の組を100円ずつ買います。')+'3人が3着までに入れば当たりです（順番は関係ありません）。'));
+    if(p.wait)maybe(s,v);else s.append(kumi(v),el('p','note',(p.only?'上の組を100円ずつ買ったことにして、成績に記録します。':'3連複で、上の組を100円ずつ買います。')+san(S)+'が3着までに入れば当たりです（順番は関係ありません）。'));
     fold(s,'hero|'+v.id,'このレースをくわしく見る',{cls:'plain',lazy:box=>box.append(detail(v,S,now(),{withKumi:false}))});
     return}
   const d=bank({from,mark:null});s.append(d.node);d.move(60);
@@ -108,6 +108,8 @@ function hero(m,v){
   if(S.sport&&F.known&&!F.places?.length){say('今日の開催は','ありません',F.nextDay?'次は'+md(F.nextDay)+'。自動で始めます':'次の開催日に、自動で始めます');
     // 1年分の成績を集めている間（6.60.0、競馬）
     if(F.year&&!F.year.done)s.append(el('p','note center',(F.year.two?F.year.two+'年の成績も':'1年分の成績を')+'集めています：'+Math.floor(100*F.year.got/Math.max(1,F.year.of))+'％'),el('p','note center','そろうと、全部のレースで学び直します。'));return}
+  // 地方競馬（6.68.0）：出馬表は1分に1ページずつ読む。読み終わるまで、進み具合を出す
+  if(F.yomi&&F.all==null&&!N){say('今日の出馬表を','読んでいます',F.yomi.got+'／'+F.yomi.of+'レース');s.append(el('p','note center','サイトの決まりで1分に1ページずつ読むので、全部で1時間ほどかかります。このまま置いておいて大丈夫です。'));return}
   if(F.study){const X=F.study,k=X.now;say('過去の成績を',k?'学んでいます':'集めています',k?num(k.races)+'レースまで学びました':X.got+'／'+X.of+'個');s.append(el('p','note center','はじめの1回だけです。'+(S.sport==='keiba'&&!k&&X.of-X.got+F.count.n>380?'1日400回までなので、2日ほどかかります。':'終わるまで'+(S.sport==='keiba'?'40':'20')+'分ほどかかります。')+'このまま置いておいて大丈夫です。'));return}
   // まだ今日の開催を調べていない間（6.66.1）：調べ始める時刻より前は「朝7時に調べます」。前は、夜中に「調べています」「朝7時から調べ始めます」と、逆のことを並べていた
   if(S.sport&&!F.known){const h=kyogi(S).asa;if(F.count?.n>=F.cfg.dailyMax)say('今日は','お休み','続きはあす、自動で始めます');else if(+hm(new Date(now()).toISOString()).slice(0,2)<h)say('今日の開催は','朝'+h+'時に','調べます');else say('今日の開催を','調べています','しばらくお待ちください');return}
@@ -116,7 +118,7 @@ function hero(m,v){
   else if(N)say('このあとも','予想します','残り'+N.left+'レースの時刻を調べています');
   else if(F.today?.races)say('今日の予想は','終わりました',S.sport!=='keiba'?'あすも自動で始まります':F.nextDay?'次は'+md(F.nextDay)+'。自動で始めます':'次の開催日に、自動で始めます');
   else say('今日のレースを','調べています','しばらくお待ちください');
-  if(N||!F.today?.races)s.append(el('p','note center',S.sport&&(N||S.sport==='fune'||S.sport==='keiba')?kyogi(S).saki:KYOGI.keirin.saki));
+  if(N||!F.today?.races)s.append(el('p','note center',S.sport&&(N||S.sport==='fune'||isUma(S.sport))?kyogi(S).saki:KYOGI.keirin.saki));
 }
 // 残り時間を1秒ごとに進める。締切になったら、次のレースに切り替える
 function tick(){
@@ -143,7 +145,7 @@ function zenkyogi(m){
   const Z=S.zentai,L=(Z?.rows||[]).filter(r=>r.on||r.today.n||r.today.left);if(L.length<2)return;
   const p=panel(section(m,'全競技の今日')),t=now(),net=x=>x.back-x.stake,cash=x=>el('span','rr strong'+(x.n?(net(x)>=0?' plus':' minus'):''),x.n?signed(net(x)):'—'),hits=x=>x.n?x.n+'レースで\u200b'+(x.hit?x.hit+'回当たり':'当たり無し'):''; // \u200b：せまい画面では、ここで折り返す
   for(const r of L){const T=r.today,here=r.k===(S.sport||'keirin'),b=el('button','zen'+(here?' here':'')),n=r.next&&Date.parse(r.next.close)>t&&!sakini(r.plan?.next,r.next.close)?r.next:null,sub=[r.on&&r.plan?.next?.left?'残り'+r.plan.next.left+'レース':'',hits(T)].filter(Boolean).join('・\u200b');b.type='button';if(here)b.setAttribute('aria-current','true');
-    b.append(el('b',null,r.k==='keiba'?'競馬':r.name),add(el('span','rm'),el('span',null,n?'次は '+hm(n.close)+' '+n.venue+n.round+'R':zenIma(r,+hm(new Date(t).toISOString()).slice(0,2))),sub?el('small',null,sub):null),cash(T));
+    b.append(el('b',null,r.name),add(el('span','rm'),el('span',null,n?'次は '+hm(n.close)+' '+n.venue+n.round+'R':zenIma(r,+hm(new Date(t).toISOString()).slice(0,2))),sub?el('small',null,sub):null),cash(T));
     b.onclick=()=>here?scrollTo(0,0):pickKind(r.k);p.append(b)}
   p.append(add(el('div','zen sum'),el('b',null,'合計'),add(el('span','rm'),el('span',null,hits(Z.today)||'結果はまだありません')),cash(Z.today)));
 }
@@ -202,7 +204,7 @@ function render(){
   st.className='status'+(ok?(on?' on':''):' ng');st.textContent=!ok?'記録に異常があります':auto()?'自動で動いています':'自動取得は切れています';
   $('#ver').textContent='Ver.'+S.version;
   for(const b of $('#tabs').children){const x=b.dataset.tab===tab;b.classList.toggle('on',x);x?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
-  $('#main').classList.toggle('uma',S.sport==='keiba');const kd=$('#kind');if(kd){const on=k=>k==='keirin'||!!S[k]&&!!root[k];kd.hidden=!KINDS.some(k=>k!=='keirin'&&on(k));for(const b of kd.children){b.hidden=!on(b.dataset.kind);b.setAttribute('aria-pressed',String(b.dataset.kind===(S.sport||'keirin')))}}
+  $('#main').classList.toggle('uma',isUma(S.sport));const kd=$('#kind');if(kd){const on=k=>k==='keirin'||!!S[k]&&!!root[k];kd.hidden=!KINDS.some(k=>k!=='keirin'&&on(k));for(const b of kd.children){b.hidden=!on(b.dataset.kind);b.setAttribute('aria-pressed',String(b.dataset.kind===(S.sport||'keirin')))}}
   {const h=$('#title');if(h)h.textContent=sportName(S)+'予想'}
   const m=el('div');dial=null;
   notices(m);({yoso,kekka,seiseki:m=>seiseki(m,ctx()),gakushu:m=>gakushu(m,ctx()),hozon:m=>settei(m,ctx())})[tab](m);
