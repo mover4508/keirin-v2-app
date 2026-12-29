@@ -29,7 +29,7 @@ import {byCause,causeKey,nearBy,say} from './gaiin.mjs';
 export const LOOP_DEFAULTS=Object.freeze({
   alpha:.05,fdr:.05,alphaMax:.5,postMin:3,          // 採用の基準：判定1回ごとに5%。使い始めた後の確かめで外れの割合が fdr を超えたら半分に、半分を下回れば1.5倍（上は alphaMax）
   refill:50,free:.5,cap:2,wealth:null,seen:null,     // 採用の余裕：新しい結果 refill 件で基準1回分戻る。偶然の確率が free を超えた判定は使わない。上限は判定 cap 回分
-  power:.8,                                          // 判定までの件数：過去の記録での差を割り引き（選んだ分だけ良く見えるため。割引は差÷ばらつき z から 1−1÷z²）、それが本当なら power の確率で見分けられる件数
+  power:.8,                                          // 判定までの件数：過去の記録での差を割り引き（選んだ分だけ良く見えるため。割引は waribiki：試した案の数だけ、偶然で良く見える分を引く。6.59.0）、それが本当なら power の確率で見分けられる件数
   horizonDays:45,horizonMin:200,                     // 待てる長さ：この日数で入るレースの数（少なくとも horizonMin）。これより多く要る案は確かめない
   rescan:.2,rescanMin:40,                            // 調べ直し：記録が2割（少なくとも40R）増えたら、もう一度全部の案を調べる
   pickZ:1,draftMax:10,trialMax:3,                    // まとめ案に入れる目安（差÷ばらつき。前半でも後半でも良いこと）・重ねる手の数の上限・同時に確かめる案の数（予想と買い方それぞれ）
@@ -55,7 +55,7 @@ const movesOf=(sys,kind)=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[k
 // 調べた結果の目印：今の値が変わったら、その種類を調べ直す（予想の目印には、買う側の変数を入れない）
 export const scanKey=(sys,kind)=>sha256(canonical(kind==='model'?{...sys.cfg,comb:null,by:sys.zen||sys.zenWait?'過去の全レース':sys.pol.noOdds?'予想だけ':'見落とし'}:valueOf(sys,kind))).slice(0,16);
 const r1=x=>Math.round(1000*x)/10,same=(kind,a,b)=>canonical(fullOf(kind,a))===canonical(fullOf(kind,b));
-export const gainText=(kind,s,sys)=>kind==='model'?(s.beat===false||sys?.sport?'予想の外れ具合が、1レースあたり':'オッズに足したときの外れ具合が、1レースあたり')+Math.abs(s.gain).toFixed(4)+(s.gain>=0?'小さい':'大きい'):(s.real||sys?.sport?'回収率 ':'見込みの回収率 ')+r1(s.base)+'％→'+r1(s.cand)+'％'+(s.won?'（実際の当たり '+s.won[0]+'→'+s.won[1]+'回）':'');
+export const gainText=(kind,s,sys)=>kind==='model'?(s.beat===false||sys?.sport||sys?.pol?.noOdds?'予想の外れ具合が、1レースあたり':'オッズに足したときの外れ具合が、1レースあたり')+Math.abs(s.gain).toFixed(4)+(s.gain>=0?'小さい':'大きい'):(s.real||sys?.sport?'回収率 ':'見込みの回収率 ')+r1(s.base)+'％→'+r1(s.cand)+'％'+(s.won?'（実際の当たり '+s.won[0]+'→'+s.won[1]+'回）':'');
 
 function log(sys,cat,kind,text,extra={}){const L=sys.state.loop,e={round:L.rounds,at:sys.now(),kind:kind?KIND[kind]:'ループ',category:CAT[cat],text,...extra};L.log.push(e);if(L.log.length>300)L.log.splice(0,L.log.length-300);L.counts[e.category]=(L.counts[e.category]||0)+1;return e}
 export function metaNote(sys,text){const L=sys.state.loop;L.metaLog=(L.metaLog||[]).concat({round:L.rounds||0,at:sys.now(),text}).slice(-50)}
@@ -221,6 +221,8 @@ function* judgeTrials(sys){
   for(const t of [...L.trials])if(t.kind!=='model'){const ids=evalIds(sys);if(ids.length<Math.max(P.yardMin,(t.seen||0)+P.first.step)||watching(sys,t.kind))continue;t.seen=ids.length;
     const s=t.kind==='buy'?yield* measureBuy(sys,t.value,ids):measurePolicy(sys,t.value,ids),x={...s,buys:[s.buysBase,s.buysCand]};if(!L.trials.includes(t))return null;if(sure(P,x,t.tried||movesOf(sys,t.kind)))return useFirst(sys,t.kind,t.value,t.change,x)}
   if(sys.zen||sys.zenWait)L.trials=L.trials.filter(t=>t.kind!=='model'); // 予想の案は、過去の全レースで決める（6.57.0）
+  // 前の版で確かめに回した案のうち、割り引くと力が残らないもの（6.59.0）は、席を空ける
+  for(const t of L.trials.filter(t=>t.screen?.z&&!(waribiki(t.screen.z,t.tried||1)>0)))log(sys,'drop',t.kind,'確かめをやめた：'+t.change+'（'+(t.tried||1)+'通りから選んだ分を割り引くと、偶然と見分けられないため）');L.trials=L.trials.filter(t=>!(t.screen?.z&&!(waribiki(t.screen.z,t.tried||1)>0)));
   for(const t of [...L.trials]){
     if(t.checked===sys.learnSeq&&!t.wait)continue;
     if(same(t.kind,t.kind==='model'?{...t.value,comb:sys.cfg.comb}:t.value,valueOf(sys,t.kind))){L.trials=L.trials.filter(x=>x!==t);continue}
@@ -242,6 +244,19 @@ function* judgeTrials(sys){
   return null;
 }
 
+// 選んだ分の割引（6.59.0）：たくさんの案からいちばん良く見えたものを選ぶと、本当の力より良く見える。
+//  m 通りの、本当は差の無い案を試したとき、いちばん良いものの「差÷ばらつき」は、平均で chance(m) になる（12通りで1.5、187通りで2.6）。その分を引いて、残りだけを本当の力とみなす。0なら、偶然と見分けられない。
+//  きっかけ：本物の競輪で、前の400レースだけで選んだ「10個の直し」は、選んだ所では1レースあたり0.0134良く見えたが、見ていない389レースでは0.0013だった（9割は見かけ）。
+//  前（6.59.0まで）は、1つの案を見たときの割引（1−1÷z²）しかしておらず、本当は力の無い案が、確かめる席を何十日もふさいでいた
+export const chance=m=>{if(!(m>1))return 0;const a=Math.sqrt(2*Math.log(m));return Math.max(0,a-(Math.log(Math.log(m)+1e-9)+Math.log(4*Math.PI))/(2*a))};
+export const waribiki=(z,m)=>z>0?Math.max(0,1-(Math.max(1,chance(m))/z)**2):0;
+// 席のゆずり合い（6.59.0）：確かめる席（trialMax）がうまっていても、判定まで何十日もかかる案は、半分より早く分かる新しい案に席をゆずる
+//  （前は、58日かかる案が席をふさぎ、新しい良い案があっても確かめられなかった）
+export function yuzuru(sys,kind,change,need,wide){
+  const L=sys.state.loop,P=loopParams(L.params),seats=L.trials.filter(t=>t.kind===kind);if(seats.length<P.trialMax)return null;
+  const days=(left,w)=>Math.max(0,left)/Math.max(.1,horizon(sys,w)/P.horizonDays),slow=seats.map(t=>({t,d:days(t.need-(t.progress||0),kind==='model'||!!t.screen?.wide)})).sort((a,b)=>b.d-a.d)[0],mine=days(need,wide);
+  if(!(slow.d>2*mine))return null;L.trials=L.trials.filter(t=>t!==slow.t);metaNote(sys,'席をゆずった：'+slow.t.change.slice(0,80)+'（判定まであと約'+Math.round(slow.d)+'日）→ '+change.slice(0,80)+'（約'+Math.max(1,Math.round(mine))+'日）');return slow.t;
+}
 // 良い手か：答えが変わり、件数が足り、差がばらつきの pickZ 倍以上で、記録の前半でも後半でも良く、買うレースが半分より減らない
 //  6.24.0：当たりの見込みが今より減る案は、回収率が良くても選ばない（hitKeep）
 export const fewerHits=(P,x)=>!!x.hits&&x.hits[1]<x.hits[0]*P.hitKeep;
@@ -286,11 +301,12 @@ function* scan(sys,kind){
   // まず使ってみる（6.35.0）：はっきり良い案は、待たずに使い始める
   const change=(D.changes.length>1?'まとめ案（'+D.changes.length+'個）：':'')+D.changes.join('／'),tried=R.length-inert;
   if(sure(P,D,tried)&&!watching(sys,kind)&&!refused(sys,kind,D.value)){B.result='使い始めた';return useFirst(sys,kind,D.value,change,D)}
-  const need=Math.max(EV?P.yardMin:20,racesNeeded(-D.mean*Math.max(0,1-1/D.z**2),D.sd,P.alpha,P.power)),max=horizon(sys,!EV||D.wide);
+  const need=Math.max(EV?P.yardMin:20,racesNeeded(-D.mean*waribiki(D.z,tried),D.sd,P.alpha,P.power)),max=horizon(sys,!EV||D.wide);
   if(!EV&&zenOf(sys)){B.result='差が小さい';return log(sys,'meta',kind,'過去の'+B.n.toLocaleString('ja-JP')+'レースで、'+head+'いちばん良い案でも'+gainText(kind,D,sys)+'だけで、試した案の数を考えると、偶然と見分けられない。今のやり方のまま、'+next)}
   if(need>max){B.result='差が小さい';return log(sys,'meta',kind,head+'いちばん良い案でも'+gainText(kind,D,sys)+'だけで、'+(Number.isFinite(need)?'偶然と見分けるのに約'+need.toLocaleString('ja-JP')+'R要る（待てるのは'+max.toLocaleString('ja-JP')+'Rまで）':'試した案の数を考えると、偶然と見分けられない')+'。今のやり方のまま、'+next)}
   if(L.trials.some(t=>t.kind===kind&&(same(kind,t.value,D.value)||alike(t.change,change)))){B.result='確かめ中';return log(sys,'meta',kind,head+'いちばん良い案は、すでに確かめ中')}
   // 確かめ中の案は、新しい案が見つかっても最後まで確かめる（途中で入れ替えると、いつまでも判定にたどり着かないため）
+  yuzuru(sys,kind,change,need,!EV||!!D.wide);
   if(L.trials.filter(t=>t.kind===kind).length>=P.trialMax){B.result='順番待ち';return log(sys,'meta',kind,head+'良い案（'+change+'）があるが、確かめ中の案が'+P.trialMax+'つあるので、終わってから')}
   L.trials.push({kind,value:D.value,change,since:sys.state.events.length,progress:0,need,tried,screen:{n:D.n,gain:D.gain,z:D.z,...(EV?{base:D.base,cand:D.cand,...(D.wide?{wide:true}:{})}:{})}});B.result='確かめに回した';
   return log(sys,'more',kind,head+'確かめに回した：'+change+'（これまでの'+D.n+'Rで'+gainText(kind,D,sys)+'。新しい結果'+need+'Rで判定）');

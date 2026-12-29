@@ -3,7 +3,7 @@ import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import {System,emptyState,LOOP_DEFAULTS,loopParams,stepsFor} from '../core/system.mjs';
 import {modelMoves,buyMoves,policyMoves,widthOf} from '../core/moves.mjs';
-import {scanKey,measureModel,measureBuy,comparePolicies,evalIds,horizon,loopStatus,fewerHits,sure,alike,rebase} from '../core/loop.mjs';
+import {scanKey,measureModel,measureBuy,comparePolicies,evalIds,horizon,loopStatus,fewerHits,sure,alike,rebase,yuzuru} from '../core/loop.mjs';
 import {Yard,compareEV,checkYard} from '../core/yard.mjs';
 import {Ranked,Hist,quant,median} from '../core/ranked.mjs';
 import {replay,lossOf,beatOf} from '../core/brain.mjs';
@@ -277,4 +277,8 @@ test('休まずに探す：決まった案を調べ終わっても休まず、�
 test('休まずに探す：本当に良い組み合わせは、見つけて使い始める',()=>{
   const W=world(300,{seed:1}),s=old(W);s.append('adopt',{kind:'policy',value:{...s.pol,rankBasis:'予想',valueMix:0},change:'前のやり方'});s.rebuild();skip(s,'model','policy');
   let e=null;for(let i=0;i<400&&!e?.adopt;i++)e=s.exploreOnce();assert.ok(e.adopt,'見つける');assert.match(e.text,/^まず使い始めた/);assert.equal(s.state.loop.post.at(-1).first,true);assert.equal(s.integrity.ok,true);
+});
+test('席のゆずり合い（6.59.0）：席がうまっていたら、判定がずっと先の案が、半分より早く分かる案にゆずる。大差が無ければゆずらない',()=>{
+  const s=old(world(120,{seed:3})),L=s.state.loop,H=horizon(s)/loopParams(L.params).horizonDays,T=(n,need,progress=0,kind='policy')=>({kind,change:n,need,progress,screen:{wide:true}});
+  L.trials=[T('あ',10*H),T('い',60*H,5*H),T('う',20*H),T('え',90*H,0,'model')];assert.equal(yuzuru(s,'policy','新しい案',40*H,true),null,'40日と55日では、ゆずらない');assert.equal(yuzuru(s,'policy','新しい案',9*H,true).change,'い');assert.deepEqual(L.trials.map(t=>t.change),['あ','う','え']);assert.match(L.metaLog.at(-1).text,/席をゆずった：い（判定まであと約55日）→ 新しい案（約9日）/);assert.equal(yuzuru(s,'policy','次の案',1,true),null,'席があいていれば、何もしない');
 });

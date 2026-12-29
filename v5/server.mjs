@@ -32,7 +32,7 @@ const keibaLib=await import('./keiba/index.mjs').catch(e=>{console.log('中央�
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
 const HOME=process.env.KEIRIN_HOME||path.join(os.homedir(),'keirin-data');
-const ALIVE=path.join(HOME,'alive.json'),STOPS=path.join(HOME,'stops.json'),stops=(()=>{try{return JSON.parse(fs.readFileSync(STOPS,'utf8'))}catch{return []}})();
+const ALIVE=path.join(HOME,'alive.json'),STOPS=path.join(HOME,'stops.json'),stops=(()=>{try{return JSON.parse(fs.readFileSync(STOPS,'utf8'))}catch{return []}})(),OCHITA=path.join(HOME,'ochita.json'),ochita=(()=>{try{return JSON.parse(fs.readFileSync(OCHITA,'utf8'))}catch{return []}})();
 const SHARED=path.join(os.homedir(),'storage','shared','Documents','競輪予想Ver5');
 const LOOP_MS=+(process.env.KEIRIN_LOOP_MS||15000);
 process.umask(0o077); // 作るファイルは、どれも自分（ターマックス）だけが読める
@@ -74,7 +74,7 @@ const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))
 // 控え（backup.mjs）：全部の控えと、増えた分だけの控え（差分）。自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
 const backup=createBackup({home:HOME,shared:SHARED,getSys:()=>sys,driveConfig,send:sendDrive,log,extra:()=>({自動取得:fetcher.diag(),サーバーの停止:stops.slice(0,10)}),
   // 重くなっていないかを、次の作業のときに読めるようにする（6.20.0）
-  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length,見回り:COMMAND?fs.existsSync(path.join(HOME,'mimawari')):null,更新:{自動:upd.auto,前回:upd.last,動かなかった版:upd.bad}}})});
+  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length,見回り:COMMAND?fs.existsSync(path.join(HOME,'mimawari')):null,更新:{自動:upd.auto,前回:upd.last,動かなかった版:upd.bad,見つけた版:update.available?update.latest:null,確かめた:update.checked,止めた理由:update.hold||update.error||null,待ち始め:update.wait},起動し直し:ochita.slice(0,5)}})});
 try{sys=fs.existsSync(STATE)?new System(loadState(),{weather:forecast,now,stash}):new System(emptyState(now()),{weather:forecast,now})}
 catch(e){log('記録を読めません：',e.message,'→ 元のファイルは state.broken.json に残します');
   if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));
@@ -177,7 +177,7 @@ const REPO=path.dirname(ROOT);
 //  ・締切直前の決め直しが近いとき・取得の途中は待つ。受け取る相手はギットハブ（https）だけ。早送りだけで、書き換えられた履歴は受け取らない
 const UPD=path.join(HOME,'koushin.json'),BEFORE=path.join(HOME,'koushin-mae'),upd={auto:true,bad:null,last:null,...(()=>{try{return JSON.parse(fs.readFileSync(UPD,'utf8'))}catch{return {}}})()};
 const saveUpd=()=>{try{writeAtomic(UPD,JSON.stringify(upd))}catch(e){log('更新の設定を書けません：',e.message)}};
-const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,hold:null,sha:null,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
+const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,hold:null,sha:null,wait:null,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
 const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
 const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
 let checking=null,lastTry=0;
@@ -196,7 +196,7 @@ async function checkUpdate(){
   Object.assign(update,{latest:v,available:newer,checked:new Date().toISOString(),error:null,hold,sha});
   if(hold&&upd.told!==v){upd.told=v;saveUpd();log('新しい版（Ver.'+v+'）は、自動では入れません：'+hold);defaultNotify('新しい版を、自動では入れませんでした','Ver.'+v+'：'+hold)}
 }
-setTimeout(checkSoon,5000);setInterval(checkSoon,30*60e3).unref();
+setTimeout(checkSoon,5000);setInterval(checkSoon,10*60e3).unref(); // 6.59.0で、30分→10分ごと（合流してから入るまでを短くする。1回の通信は数KB）
 const trial=()=>new Promise(ok=>{const f=path.join(ROOT,'tameshi.mjs');if(!fs.existsSync(f))return ok({ok:true});execFile(process.execPath,['--optimize-for-size','--max-semi-space-size=2',f,HOME],{timeout:5*60e3,maxBuffer:1e6},(e,out)=>ok({ok:!e,cut:!!(e&&(e.killed||e.signal)),why:String(out||'').trim().split('\n').pop()||'理由不明'}))}); // cut＝答えが出る前に、スマホに止められた（版が悪いとは限らない）
 let cuts=0,trialRest=0;
 async function doUpdate(how='手動'){
@@ -229,7 +229,9 @@ async function doUpdate(how='手動'){
 }
 // 自動の更新：1分ごとに、切り替えてよいかを見る
 async function autoUpdate(){
-  if(!upd.auto||!update.available||update.hold||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest||!fetcher.quiet()||(auto&&!auto.quiet())||(fune&&!fune.quiet())||(keiba&&!keiba.quiet()))return;
+  if(!upd.auto||!update.available||update.hold||update.latest===upd.bad||update.busy||process.env.KEIRIN_NO_UPDATE||Date.now()<trialRest)return;
+  // 4つの競技の、締切前の決め直しが近いときは待つ（ふつうは2分以内。30分待っても入れないときは、1分以内に始まるものだけを待つ。6.59.0）
+  update.wait??=new Date().toISOString();const sec=Date.now()-Date.parse(update.wait)>30*60e3?60:120;if(!fetcher.quiet(sec)||[auto,fune,keiba].some(x=>x&&!x.quiet(sec)))return;
   log('合流した新しい版（Ver.'+update.latest+'）に、自動で切り替えます');
   try{await serial(()=>doUpdate('自動'))}catch(e){update.error=e.message;log('自動の更新：',e.message)}
 }
@@ -367,9 +369,12 @@ const why=()=>fs.existsSync(path.join(HOME,'tometa'))?'stop':'signal';
 function markAlive(clean){try{fs.writeFileSync(ALIVE,JSON.stringify({at:new Date().toISOString(),pid:process.pid,version:VERSION,clean:!!clean,...(clean?{why:why()}:{})}))}catch{}}
 {let a=null;try{a=JSON.parse(fs.readFileSync(ALIVE,'utf8'))}catch{}
   const gap=a?.at?Date.now()-Date.parse(a.at):0;
+  if(a?.at&&!a.clean){let why=null;try{const t=fs.readFileSync(path.join(HOME,'server.log'),'utf8').slice(-20000).split('\n');let i=t.length-1;while(i>0&&!/ を起動しました/.test(t[i]))i--;why=t.slice(i+1).filter(x=>/Error|FATAL|heap|Killed|終了コード|起動の失敗/.test(x)).slice(-3).join(' ／ ').slice(0,300)||null}catch{}
+    ochita.unshift({at:new Date().toISOString(),版:a.version||null,止まっていた秒:Math.round(gap/1e3),手がかり:why});ochita.splice(10);try{writeAtomic(OCHITA,JSON.stringify(ochita))}catch{}}
   if(gap>3*60e3){const how=a.clean?a.why==='stop'?'自分で止めた（keirin stop）':'止める合図で終わった（スマホの再起動・電源切れ、または更新の可能性）':'終了の記録なし（スマホに止められた可能性）';
     stops.unshift({from:a.at,to:new Date().toISOString(),min:Math.round(gap/60e3),how});stops.splice(20);try{fs.writeFileSync(STOPS,JSON.stringify(stops))}catch{}
     log('前回は '+new Date(a.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' まで動いていました（約'+Math.round(gap/60e3)+'分止まっていた・'+how+'）')}}
+// 落ちて、すぐ起動し直したとき（6.59.0）：3分より短いと「止まっていた間」に残らず、理由も分からなかった。動作の記録（server.log）の終わりから、失敗の行を拾って残す
 // 眠らされていた間（6.23.0）：止められてはいないが、スマホが動きを止めていて、1分ごとの印が3分より空いたとき。起動し直しが無いので、前は記録に残らなかった
 const ALIVE_MS=+(process.env.KEIRIN_ALIVE_MS||60e3);let awake=Date.now();
 function heartbeat(){const t=Date.now(),gap=t-awake,from=new Date(awake).toISOString();awake=t;markAlive();
