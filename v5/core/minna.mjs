@@ -4,12 +4,12 @@
 //  ・先読みは、来る見込み（予想）には使わない。使い道は「うまみ」＝来る見込み÷みんなの選び方の見込み だけ（policy.mjs の ownEdge）
 //  ・本物の記録：先読みは、みんなの選び方のばらつきの84％を言い当てた（後ろの300レース。自分の予想をそのまま使うと66％）
 //  ・オートは、締切のオッズを集めていないので、練習できない。そのときは何もしない（うまみ＝なし）
-import {statFeatures,solve} from './stat.mjs';
+import {statFeatures,solve,PAY_W} from './stat.mjs';
 const LAM=3,WEIGHT=35,MIN=40;
 const markOf=(r,k)=>r.mark===k?1:0;
 // 組ごとの項目。レースの中の平均を引いて使う（組の間の比べだけを学ぶ）
 export function minnaTable(ctx,q){
-  const R=ctx.race.riders,X=ctx.statX||(ctx.statX=statFeatures(ctx.race,ctx.weather)),W=X[0].length,at=new Map(R.map((r,i)=>[+r.n,i])),D=W+12,lq=Array.from(q,p=>Math.log(Math.max(p,1e-7))),ml=lq.reduce((a,b)=>a+b,0)/lq.length;
+  const R=ctx.race.riders,X=ctx.statX||(ctx.statX=statFeatures(ctx.race,ctx.weather)),W=PAY_W,at=new Map(R.map((r,i)=>[+r.n,i])),D=W+12,lq=Array.from(q,p=>Math.log(Math.max(p,1e-7))),ml=lq.reduce((a,b)=>a+b,0)/lq.length;
   const F=ctx.combos.map((c,k)=>{const f=new Float64Array(D),I=c.map(n=>at.get(+n)),line=new Set(I.map(i=>R[i].lineSize>1?R[i].line:'x'+R[i].n)).size,z=lq[k]-ml;
     for(const i of I){const x=X[i];for(let j=0;j<W;j++)f[j]+=x[j];f[W]+=markOf(R[i],5);f[W+1]+=markOf(R[i],4);f[W+2]+=markOf(R[i],3);f[W+3]+=markOf(R[i],0)}
     f[W+4]=line===2?1:0;f[W+5]=line===1?1:0;f[W+6]=f[W]+f[W+1]===2?1:0;f[W+7]=Math.min(...I.map(i=>X[i][0]));f[W+8]=Math.min(...I.map(i=>X[i][5]));f[W+9]=Math.max(...I.map(i=>X[i][5]));f[W+10]=z;f[W+11]=z*z;return f});

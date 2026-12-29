@@ -17,13 +17,16 @@
 import {policyOutcome,judgeCost,refillWealth,rewardWealth,rng} from './explore.mjs';
 import {modelMoves,buyMoves,policyMoves,widthOf} from './moves.mjs';
 import {compareEV} from './yard.mjs';
-import {lossSteps,kauSteps,settled} from './brain.mjs';
+import {lossSteps,kauSteps,settled,sortRaces} from './brain.mjs';
 import {withDefaults} from './engines.mjs';
 import {withPolicyDefaults} from './policy.mjs';
 import {sha256,canonical} from './sha256.mjs';
 import {runTenken} from './tenken.mjs';
 import {pairedLess,racesNeeded,pText,upperTail} from './stats.mjs';
 import {byCause,causeKey,nearBy,say} from './gaiin.mjs';
+import {Kuse,nameOf,KEEP} from './kuse.mjs';
+import {RIN_SOZAI,rinSozai,STAT_FEATURES} from './stat.mjs';
+import {sportOf} from './engines.mjs';
 
 // 学習のループ自身の変数（初めの値）
 export const LOOP_DEFAULTS=Object.freeze({
@@ -51,7 +54,11 @@ export const valueOf=(sys,kind)=>kind==='model'?sys.cfg:kind==='buy'?sys.cfg.com
 const fullOf=(kind,v)=>kind==='model'?withDefaults(v):kind==='buy'?withDefaults({comb:v}).comb:withPolicyDefaults(v);
 const CAT={need:'①必要なもの',more:'②増やすべきもの',fix:'③直すべきもの',tune:'④調整すべきもの',drop:'⑤削除すべきもの',meta:'⑥メタループ'};
 // その種類の案の数（はっきり良いと言う基準を、調べた数で割るのに使う）
-const movesOf=(sys,kind)=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](valueOf(sys,kind),sys.state.loop.params.width).length;
+const movesOf=(sys,kind)=>moveOf(sys,kind)(valueOf(sys,kind),sys.state.loop.params.width).length;
+// 種類ごとの、案の並べ方。予想の案には、くせ探しが見つけた「材料に足す掛け合わせ」も加える（6.62.0）
+const moveOf=(sys,kind)=>kind==='model'?(v,w)=>modelMoves(v,w,kuseList(sys)):{buy:buyMoves,policy:policyMoves}[kind];
+// 見つかっている、残っているくせ。1つずつ確かめて良くならなかったものは、もう案に入れない
+const kuseId=x=>'stat.kake+'+nameOf(x.pair),kuseList=sys=>{const K=sys.state.loop.kuse;return (K?.list||[]).filter(x=>!(K.rows?.[kuseId(x)]?.z<1)).map(x=>x.pair)};
 // 調べた結果の目印：今の値が変わったら、その種類を調べ直す（予想の目印には、買う側の変数を入れない）
 export const scanKey=(sys,kind)=>sha256(canonical(kind==='model'?{...sys.cfg,comb:null,by:sys.zen||sys.zenWait?'過去の全レース':sys.pol.noOdds?'予想だけ':'見落とし'}:valueOf(sys,kind))).slice(0,16);
 const r1=x=>Math.round(1000*x)/10,same=(kind,a,b)=>canonical(fullOf(kind,a))===canonical(fullOf(kind,b));
@@ -79,6 +86,47 @@ export function* tryModel(sys,value,ids=null,quit=true){
   const key=Z.key+noComb(sys.cfg);if(sys._zen?.key!==key){const loss=(yield* lossSteps(Z.races,sys.cfg)).filter(x=>x.id.slice(0,10)>=Z.from);sys._zen={key,loss,by:new Map(loss.map(x=>[x.id,x.raw]))}}
   const {loss,by}=sys._zen;let at=0,n=0,a=0,b=0;const stop=L=>{for(;at<L.length;at++){const v=by.get(L[at].id);if(v===undefined)continue;const d=v-L[at].raw;n++;a+=d;b+=d*d}const sd=n>1?Math.sqrt(Math.max(0,(b-a*a/n)/(n-1))):0;const z=sd>0?a/n/(sd/Math.sqrt(n)):0;return n>=600&&z<-1||n>=1500&&z<0};
   return measureModel(loss,yield* lossSteps(Z.races,value,4,null,null,quit?stop:null),ids,true);
+}
+// ── くせ探し（6.62.0、kuse.mjs）：決まった案（約200通り）を順番に試す前に、いまの予想に残っているくせを、約2,000通りの掛け合わせから一度に探す。
+//  観察：今の形で過去の全レースをたどり、結果とのずれを集める（kusePass）→ 分析：前半でも後半でも同じ向きに、はっきり残っているものだけを選ぶ（Kuse）
+//  → 確かめる：いちばん強いものを1つ足して、36エンジン全部で、足す前と比べる。良くなったときだけ残し、足した形で残りのくせをまた探す（これを、無くなるまでくり返す）
+//  → 直す：はっきり良ければ使い始める → 新しい形で、はじめから探す（終わりはない）
+//  ・約2,000通りを見た分の割り引きは、選ぶ所（kuse.mjs の HALF・TOTAL）で済ませてある。使い始める基準（sure）では、36エンジンで確かめた数で割る
+const RIN_KUSE={names:RIN_SOZAI,base:STAT_FEATURES.length,rows:rinSozai},kuseOf=sys=>sportOf(sys)?sportOf(sys).kuse:RIN_KUSE,num=n=>n.toLocaleString('ja-JP');
+// その作り方で過去の全レースを1回たどり、外れ具合（loss）と、残っているくせ（find）を出す
+function* kusePass(sys,value){
+  const Z=zenOf(sys),S=kuseOf(sys),c=value.stat||{},K=new Kuse(S.names,{base:S.base,off:c.off||[],skip:c.kake||[]}),L=sortRaces(Z?Z.races.filter(r=>r.date>=Z.from):sys.frozenRaces().filter(settled)),mid=L[L.length>>1]?.date;let first=null;
+  const tap=(ctx,mem,r)=>{if(Z&&r.date<Z.from)return;const M=mem.stats[0],k=M.kata(ctx,r.result.finish);first||=M.hajime();if(k)K.add(k,S.rows(ctx),r.date<mid?0:1)};
+  let loss=yield* lossSteps(Z?Z.races:sys.frozenRaces(),value,4,Z?null:sys.start,Z?null:sys.turn,null,tap);if(Z)loss=loss.filter(x=>x.id.slice(0,10)>=Z.from);
+  return {loss,find:function*(){if(!first)return {n:0,tried:0,list:[]};const {n,tried,all}=yield* K.steps(first);return {n,tried,list:all.slice(0,KEEP)}}};
+}
+const kuseNext=K=>K.list.find(x=>!K.rows[kuseId(x)]);
+function* kuseRound(sys,key,row){
+  const L=sys.state.loop,P=L.params,Z=zenOf(sys),size=modelSize(sys);if(!kuseOf(sys))return null;let K=L.kuse;const still=()=>scanKey(sys,'model')===key&&L.kuse===K&&zenOf(sys)===Z;
+  if(!K||K.key!==key||(Z?K.zen!==Z.key:size>=K.size+P.rescanMin)){
+    const B=yield* kusePass(sys,sys.cfg),F=yield* B.find();if(!still())return {rest:false};
+    // 同じ計算で出る「今の外れ具合」は、このあと案と比べるのに使う
+    if(Z)sys._zen={key:Z.key+noComb(sys.cfg),loss:B.loss,by:new Map(B.loss.map(x=>[x.id,x.raw]))};
+    // 前に確かめて良くならなかったものは、予想の形が同じ間は、くせがもっとはっきりするまで、もう一度は確かめない
+    const rows=K?.key===key?K.rows:{};for(const y of F.list)if(Math.abs(y.z)>=Math.abs(rows[kuseId(y)]?.s??99)+.5)delete rows[kuseId(y)];
+    K=L.kuse={key,...(Z?{zen:Z.key}:{}),size,at:sys.now(),...F,rows,open:true};sys._kuse={K,base:B.loss,ref:B.loss};
+    return log(sys,'meta','model','くせ探し：過去の'+num(F.n)+'レースで、材料の掛け合わせ'+num(F.tried)+'通りを一度に調べた。'+(F.list.length?'残っているくせ '+F.list.length+'個：'+F.list.map(y=>nameOf(y.pair)).join('、')+(kuseNext(K)?'。1つずつ足して確かめる':'（どれも、確かめ済み）'):'はっきり残っているくせは無かった'))}
+  if(!K.open)return null;
+  const x=(K.draft?.changes.length||0)<P.draftMax?kuseNext(K):null;
+  if(x){
+    const id=kuseId(x),m=modelMoves(K.draft?.value||sys.cfg,P.width,[x.pair]).find(y=>y.id===id);if(!m){K.rows[id]={z:0,gain:0,s:x.z};return {rest:false}}
+    // 起動し直した後は、比べる相手を計算し直す
+    if(sys._kuse?.K!==K){const B=(yield* kusePass(sys,sys.cfg)).loss,R=K.draft?(yield* kusePass(sys,K.draft.value)).loss:B;if(!still())return {rest:false};sys._kuse={K,base:B,ref:R}}
+    const M=sys._kuse,own=!!(Z||sys.pol.noOdds),C=yield* kusePass(sys,m.value),s=measureModel(M.ref,C.loss,null,own),ok=!s.same&&s.z>=P.pickZ&&s.half.every(h=>h>0),F=ok?yield* C.find():null;if(!still())return {rest:false};
+    K.rows[id]={z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),s:x.z};
+    if(ok){K.draft={...row(measureModel(M.base,C.loss,null,own)),value:m.value,changes:[...(K.draft?.changes||[]),m.change]};M.ref=C.loss;K.first||=K.list;K.list=F.list}
+    return {rest:false,text:m.change}}
+  // 確かめ終わった
+  const D=K.draft,n=Object.keys(K.rows).length;K.open=false;if(K.first)K.list=K.first;delete K.draft;delete K.first;if(!K.list.length)return null;
+  if(!D)return log(sys,'meta','model','くせ探し：見つけたくせを足して確かめたが、予想全体では良くならなかった。今のやり方のまま、ほかの案を調べる');
+  const change=(D.changes.length>1?'まとめ案（'+D.changes.length+'個）：':'')+D.changes.join('／');
+  if(sure(P,D,n)&&!watching(sys,'model')&&!refused(sys,'model',D.value))return useFirst(sys,'model',D.value,change,D);
+  return log(sys,'meta','model','くせ探し：見つけたくせを足すと、'+gainText('model',D,sys)+'が、偶然と見分けられるほどではない。今のやり方のまま、ほかの案を調べる');
 }
 //  使い始めるときは、その作り方で過去の全レースを学び直してからにする（値だけ先に変えると、学んだ数値と合わず、かえって外れるため）。
 //  ここでは「次に使う作り方」として置き、腕試し（fune/index.mjs）が学び直してから takeNext で入れ替える
@@ -138,7 +186,7 @@ const round3=x=>+x.toPrecision(3);
 function* wander(sys){
   const L=sys.state.loop,P=L.params,X=P.wander,W=L.wander||(L.wander={n:0,by:{}}),ids=evalIds(sys),kinds=ids.length>=P.yardMin?(sys.pol.noOdds?['policy']:['policy','buy']):[];W.n++;
   const Z=zenOf(sys),off=waitZen(sys)||L.next;if(!kinds.length&&off)return {rest:true};
-  const kind=!off&&(!kinds.length||W.n%(Z?X.zenEvery:X.modelEvery)===0)?'model':kinds[W.n%kinds.length],key=scanKey(sys,kind),size=kind==='model'?modelSize(sys):ids.length,moves={model:modelMoves,buy:buyMoves,policy:policyMoves}[kind];
+  const kind=!off&&(!kinds.length||W.n%(Z?X.zenEvery:X.modelEvery)===0)?'model':kinds[W.n%kinds.length],key=scanKey(sys,kind),size=kind==='model'?modelSize(sys):ids.length,moves=moveOf(sys,kind);
   let w=W.by[kind];if(!w||w.key!==key)w=W.by[kind]={key,n:0,elite:[]};const why=reasons(sys,kind),r=rng((W.n*2654435761)>>>0),stem=id=>id.replace(/[+-]$/,'').split('.').slice(0,2).join('.');
   // 結果が増えたら、良い案を新しい記録で測り直す。元の案が無ければ、今の値から始める
   const old=w.elite.find(e=>e.size!==size),pool=w.elite.filter(e=>e.used.length<X.most),from=old||(pool.length&&r()<X.elite?pool[Math.floor(r()*pool.length)]:null);
@@ -273,10 +321,12 @@ function* scan(sys,kind){
   const causes=reasons(sys,kind),why=causeKey(causes),found=!!why&&B?.key===key&&B.step==='済み'&&why!==B.cause&&size>=B.n+P.cause.rest;
   const again=found||B&&B.key===key&&B.step==='済み'&&size>=B.n+Math.max(P.rescanMin,P.rescan*B.n);
   if(!B||B.key!==key||B.step==='待ち'||again){if(again)tuneWidth(sys,B);B=T[kind]={key,n:size,step:'調べる',rows:{},at:sys.now(),...(why?{cause:why}:{})};if(found)metaNote(sys,(kind==='model'?'外れの原因':'計画と実績のはっきりした差')+'が見つかったので、近い案から調べ直す：'+causes.map(say).join('／'))}
-  if(B.step==='済み')return null;
-  const moves=v=>({model:modelMoves,buy:buyMoves,policy:policyMoves})[kind](v,P.width);
-  const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);return yield* tryModel(sys,value)};
   const row=s=>({z:+s.z.toFixed(2),gain:+s.gain.toFixed(5),mean:s.mean,sd:s.sd,n:s.n,half:s.half.map(x=>+x.toFixed(4)),...(s.same?{same:true}:{}),...(EV?{base:s.base,cand:s.cand,buys:[s.buysBase,s.buysCand],hits:s.hits.map(x=>+x.toFixed(4)),won:s.won,...(s.own?{own:s.own}:{}),...(s.wide?{wide:true}:{}),...(!s.same&&s.n<P.yardMin?{few:true}:{})}:{})});
+  // くせ探し（6.62.0）：予想の形か、比べるレースが変わるたびに、残っているくせを先に探す
+  if(!EV){const e=yield* kuseRound(sys,key,row);if(e)return e;if(T[kind]!==B||keyNow()!==key)return {rest:false}}
+  if(B.step==='済み')return null;
+  const moves=v=>moveOf(sys,kind)(v,P.width);
+  const measure=function*(value){if(kind==='policy')return measurePolicy(sys,value,ids);if(kind==='buy')return yield* measureBuy(sys,value,ids);return yield* tryModel(sys,value)};
   if(B.step==='調べる'){
     const M=byCause(moves(now()),causes);B.total=M.length;
     for(const m of M){if(B.rows[m.id])continue;
@@ -319,11 +369,17 @@ function tuneWidth(sys,B){
     const old=P.width[v]??widthOf(v),next=old<1?Math.min(.2,Math.max(.01,old*f)):Math.min(P.widthMax,Math.max(P.widthMin,1+(old-1)*f));if(Math.abs(next-old)>1e-9){P.width[v]=+next.toFixed(3);n++}}
   if(n)metaNote(sys,KIND[Object.keys(KIND).find(k=>sys.state.loop.scan?.[k]===B)||'model']+'の案の動かす幅を、変数'+n+'個で直した（どちらに動かしても悪ければ狭く、片方がはっきり良ければ広く）');
 }
+// くせ探しの様子（画面用）：調べた数・残っているくせ（確かめた結果つき）・自分で見つけて足した材料
+export function kuseView(sys){
+  const K=sys.state.loop.kuse,add=(sys.cfg.stat?.kake||[]).map(nameOf);if(!K)return add.length?{n:0,tried:0,list:[],add}:null;
+  return {n:K.n,tried:K.tried,at:K.at,list:(K.first||K.list).map(x=>({name:nameOf(x.pair),up:x.z>0,state:!K.rows[kuseId(x)]?(K.open?'これから確かめる':'ほかのくせを直すと、消えた'):K.rows[kuseId(x)].z>=1?'足すと良くなりそう':'足しても良くならない'})),add};
+}
 // いまループが何をしているか（画面に出す短い文）
 export function loopStatus(sys){
   const L=sys.state.loop,P=loopParams(L.params),S=L.scan||{},M=S.model,out=[];
   const Z=zenOf(sys),z=Z?'過去の'+Z.n.toLocaleString('ja-JP')+'レースで、':'';
   if(L.next)out.push('良い作り方が見つかりました。学び直してから使い始めます');else if(waitZen(sys))out.push('予想の案を比べるために、過去のレースを用意しています');else
+  if(L.kuse?.open&&kuseNext(L.kuse))out.push(z+'くせ探しで見つけた、残っているくせを足して、予想が良くなるかを確かめています');else
   if(M?.step==='調べる')out.push(z+'予想の案を1つずつ調べています。'+(M.total?M.total+'通りのうち'+Object.keys(M.rows).length+'通りが済みました':''));else if(M?.step==='まとめる')out.push(z+'良さそうな予想の案を重ねて、まとめ案を作っています');
   if(S.policy?.step==='待ち')out.push((sys.sport?'買い方の案は、結果の出たレースが':sys.pol.noOdds?'買い方の案は、結果と締切後のオッズがそろったレースが':'買い方と見込みの案は、締切前と締切後のオッズがそろったレースが')+P.yardMin+'レースたまったら調べ始めます（いま'+S.policy.n+'レース）');
   else if(S.buy?.step==='調べる')out.push('買う側の見込みの案を調べています');

@@ -53,10 +53,11 @@ export function features(race,keep=START.keep){
   const wet=kind!=='良';return {n:R.map(r=>r.n),wet,X:R.map((_,i)=>[...base.map(c=>c[i]),...WET.map(j=>wet?base[j][i]:0)])};
 }
 // 1組の予想：重みの平均 mu と精度 P
-export function fresh(p=START){const q={...START,...p},on=[...Array(D).keys()].map(j=>!q.off.includes(j<B?j:WET[j-B])&&(j<B||q.wet));
-  const mu=Float64Array.from({length:D},(_,j)=>on[j]&&j<B?PRIOR[j]*q.scale:0),P=Array.from({length:D},(_,j)=>{const r=new Float64Array(D);r[j]=on[j]?(j<B?LAM[j]:25)*q.lam:1e9;return r});
+//  kake（6.62.0）：くせ探しで足した掛け合わせ。項目のうしろに並び、初めの重みは0
+export function fresh(p=START){const q={...START,...p};if(!q.kake?.length)delete q.kake;const N=D+(q.kake?.length||0),on=[...Array(N).keys()].map(j=>j>=D||!q.off.includes(j<B?j:WET[j-B])&&(j<B||q.wet));
+  const mu=Float64Array.from({length:N},(_,j)=>on[j]&&j<B?PRIOR[j]*q.scale:0),P=Array.from({length:N},(_,j)=>{const r=new Float64Array(N);r[j]=on[j]?(j<B?LAM[j]:25)*q.lam:1e9;return r});
   return {p:q,mu,P}}
-export const strength=(m,F)=>F.X.map(x=>{let v=0;for(let j=0;j<D;j++)v+=m.mu[j]*x[j];return v});
+export const strength=(m,F)=>F.X.map(x=>{let v=0;for(let j=0;j<m.mu.length;j++)v+=m.mu[j]*x[j];return v});
 const soft=(s,on,g)=>{let mx=-1e9;for(let i=0;i<s.length;i++)if(on[i]&&s[i]*g>mx)mx=s[i]*g;let t=0;const p=s.map((v,i)=>on[i]?(v=>(t+=v,v))(Math.exp(v*g-mx)):0);return p.map(v=>v/t)};
 // 3着までに入る3人の組の確率（順番は問わない）：[[車番の組, 確率], …]
 export function trioProbs(s,ns,p){
@@ -77,7 +78,7 @@ export function solve(H,g){const n=g.length,L=H.map(r=>Float64Array.from(r)),x=F
 // 結果で学ぶ（ベイズの逐次更新）。finish：[{n}…] 着順（3着までしか分からないときは3人。全員の着順が後から届いたら、本体がそのレースから学び直す）
 export function learn(m,F,finish){
   const order=finish.map(f=>F.n.indexOf(f.n));if(order.slice(0,3).some(i=>i<0)||order.length<3)return;
-  const deep=Math.min(Math.round(m.p.depth),F.n.length-1,order.length),N=F.n.length,th=Float64Array.from(m.mu);let H=null;
+  const deep=Math.min(Math.round(m.p.depth),F.n.length-1,order.length),N=F.n.length,D=m.mu.length,th=Float64Array.from(m.mu);let H=null;
   const grad=()=>{const s=F.X.map(x=>{let v=0;for(let j=0;j<D;j++)v+=th[j]*x[j];return v}),on=Array(N).fill(true),g=new Float64Array(D);H=Array.from({length:D},()=>new Float64Array(D));
     for(let t=0;t<deep;t++){const i=order[t];if(i<0)break;const gm=t===0?1:t===1?m.p.g2:m.p.g3,k=t<3?1:m.p.deep,q=soft(s,on,gm),e=new Float64Array(D);
       for(let r=0;r<N;r++)if(q[r])for(let j=0;j<D;j++)e[j]+=q[r]*F.X[r][j];

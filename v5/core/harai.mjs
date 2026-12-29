@@ -2,12 +2,12 @@
 //  もとは「予想どおりに売れたら」の目安（払い戻される割合÷来る見込み）。そこからのずれを、組の3人の項目（得点・印・着順など）の平均と、ラインのつながりで直す。
 //  使い道は1つだけ：予想では穴なのに、みんなも買っていて安くなりそうな組を、買う組から外す（policy.mjs の ownPay）。予想（来る見込み）には使わない。
 //  各レースの値は、それより前の結果だけで出す。学びの強さは3通りを並べ、これまでいちばん外れの小さいものを使う（人が決めない）
-import {statFeatures,solve} from './stat.mjs';
+import {statFeatures,solve,PAY_W} from './stat.mjs';
 import {sportOf} from './engines.mjs';
 const LAMS=[5,20,80];
 // 組ごとの項目の表。1つめ＝いつも1、2つめ＝来にくさ、その後ろ＝3人の項目の平均、（競輪だけ）ラインのつながり
 function tableOf(ctx,q){
-  const S=sportOf(ctx.race),R=ctx.race.riders,X=S?.riderX?S.riderX(ctx):ctx.statX||(ctx.statX=statFeatures(ctx.race,ctx.weather)),at=new Map(R.map((r,i)=>[r.n,i])),W=X[0].length,line=S?null:R.map(r=>r.lineSize>1?r.line:'x'+r.n);
+  const S=sportOf(ctx.race),R=ctx.race.riders,X=S?.riderX?S.riderX(ctx):ctx.statX||(ctx.statX=statFeatures(ctx.race,ctx.weather)),at=new Map(R.map((r,i)=>[r.n,i])),W=S?X[0].length:PAY_W,line=S?null:R.map(r=>r.lineSize>1?r.line:'x'+r.n);
   return ctx.combos.map((c,i)=>{const I=c.map(n=>at.get(n)),v=new Float64Array(2+W+(S?0:2));v[0]=1;v[1]=Math.log(1/Math.max(q[i],1e-7))-3;for(let j=0;j<W;j++)v[2+j]=(X[I[0]][j]+X[I[1]][j]+X[I[2]][j])/3;
     if(line){const k=new Set(I.map(a=>line[a])).size;v[2+W]=k===1?1:0;v[3+W]=k===2?1:0}return v});
 }

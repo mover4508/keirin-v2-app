@@ -32,7 +32,7 @@ test('計画：原因に近い案から先に並べ替える。案は減らず�
 });
 test('ループ：外れの原因が新しく見つかったら、結果が2割たまるのを待たずに、近い案から調べ直す。同じ原因では何度も調べ直さない',()=>{
   const W=world(40,{seed:12}),s=new System(emptyState('2026-12-06T00:00:00Z'),{now:()=>'2026-12-20T00:00:00Z'});s.append('import',{from:'試験',races:W.slice(0,25)});s.rebuild();
-  const L=s.state.loop,set=()=>{L.scan={...(L.scan||{}),model:{key:scanKey(s,'model'),n:25,step:'済み',rows:{},result:'良い案なし'}}};set();
+  const L=s.state.loop,set=()=>{L.scan={...(L.scan||{}),model:{key:scanKey(s,'model'),n:25,step:'済み',rows:{},result:'良い案なし'}};L.kuse={key:scanKey(s,'model'),size:1e9,n:0,tried:0,list:[],rows:{},open:false}};set(); // くせ探し（6.62.0）は済んだことにする
   const found=[{name:'単騎',kind:'種類',n:30,exp:18,p:1e-4,over:false}];let C=found;s.gaiin=()=>({causes:C});
   assert.equal(s.exploreOnce().rest,true,'結果が増えるまでは調べ直さない');
   s.append('import',{from:'試験',races:W.slice(25)});s.rebuild();for(const k of ['policy','buy'])L.scan[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}};C=[];assert.equal(s.exploreOnce().rest,true,'原因が無ければ、いつもどおり待つ');

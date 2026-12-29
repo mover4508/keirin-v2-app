@@ -5,6 +5,7 @@
 //  ・同じレースを2回学ばないように、作り手の記録と重なる古いレースが多い人（控えから戻した人など）には使わない
 //  ・いちど出した数値のファイルは、書き換えも消しもしない（その数値で始めた人の予想が変わってしまうため）。作り直すときは、番号（日付）を変えて足す
 import {canonical} from './sha256.mjs';
+import {nameOf} from './kuse.mjs';
 import {Memory,newStats,useMask} from './engines.mjs';
 import {fold,unfold} from './utsushi.mjs';
 import {Hist} from './ranked.mjs';
@@ -19,7 +20,8 @@ const back=o=>!o||typeof o!=='object'?o:Array.isArray(o)?o.map(back):Array.isArr
 const shape=o=>!o||typeof o!=='object'?'':ArrayBuffer.isView(o)?'f'+o.length:Array.isArray(o)?'['+o.length+(o.length?shape(o[0]):'')+']':o instanceof Map?'m':Object.keys(o).sort().map(k=>k+shape(o[k])).join();
 // 荒れの見込みは「穴とみなす境目」で値の大きさが変わるので、境目が同じときだけ、並べて比べる相手にする
 const polSign=pol=>canonical({ana:pol?.ownAna??null,own:!!pol?.noOdds});
-const signs=B=>({pol:polSign(B.pol),stat:canonical(B.cfg.stat||{})+canonical(B.cfg.sport||''),meta:canonical(B.cfg.meta||{})+useMask(B.cfg).map(Number).join('')});
+//  kake（6.62.0、くせ探しで足した項目）は別の印にする：足しても、前に学んだ数値は使い続けられるため（grow）
+const signs=B=>({pol:polSign(B.pol),...(({kake,...stat})=>({stat:canonical(stat)+canonical(B.cfg.sport||''),...(kake?.length?{kake:kake.map(nameOf).join('|')}:{})}))(B.cfg.stat||{}),meta:canonical(B.cfg.meta||{})+useMask(B.cfg).map(Number).join('')});
 const last=h=>{const c=new h.constructor(),n=h.all.length;h.all.slice(Math.max(0,n-LAST)).forEach(v=>c.all.push(v));for(const [k,v] of h.by){const L=v.slice(Math.max(0,v.length-LAST));c.by.set(k,new v.constructor());for(const x of L)c.by.get(k).push(x)}return c};
 // 学んだ状態から、まとめた数だけを取り出す
 export function makeTane(B,{id,sport=null,races,until}){
@@ -30,14 +32,14 @@ export function makeTane(B,{id,sport=null,races,until}){
 export function plant(B,T,only=null){
   if(!T)return B;const P=back(T.parts),S=signs(B),got=[],put=(k,f)=>{if(only&&!only.includes(k))return;f();got.push(k)};
   put('mem',()=>{const stats=B.mem.stats;B.mem=unfold(P.mem);if(stats)B.mem.stats=stats});
-  if(S.stat===T.signs.stat){const now=newStats(B.cfg),L=P.stats.map(unfold);for(const x of L)x?.grow?.();if(L.length===now.length&&L.every((x,i)=>shape(x)===shape(now[i])))put('stats',()=>{B.mem.stats=L})}
+  if(S.stat===T.signs.stat){const now=newStats(B.cfg),L=P.stats.map(unfold);for(const x of L)x?.grow?.(B.cfg.stat?.kake);if(L.length===now.length&&L.every((x,i)=>shape(x)===shape(now[i])))put('stats',()=>{B.mem.stats=L})}
   if(S.meta===T.signs.meta)put('meta',()=>{B.meta=unfold(P.meta)});
   if(B.kiki){const x=unfold(P.kiki);if(shape(x.L)===shape(B.kiki.L))put('kiki',()=>{B.kiki=x});
     put('harai',()=>{B.harai=unfold(P.harai)});put('minna',()=>{B.minna=unfold(P.minna)});if(S.pol===T.signs.pol)put('hist',()=>{B.hist.are=unfold(P.histA)})}
   B.planted={id:T.id,got};return B;
 }
 // 学んだ数値が、今の作り方と合っているか（6.57.0）。合わなければ、学び直しがいる
-export const fits=(T,B)=>{const S=signs(B);return S.stat===T.signs.stat&&S.meta===T.signs.meta};
+export const fits=(T,B)=>{const S=signs(B);return S.stat===T.signs.stat&&S.meta===T.signs.meta&&(S.kake||'')===(T.signs.kake||'')};
 // 買い方の試算（explore.mjs の policyOutcome）も、本番と同じ所から始める
 export const startHist=(T,pol)=>T&&polSign(pol)===T.signs.pol?unfold(back(T.parts.histA)):new Hist();
 // この記録で使ってよいか：最初の出来事に番号と指紋があり、作り手の記録と重なる古いレースが OLD 未満

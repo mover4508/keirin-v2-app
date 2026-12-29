@@ -5,6 +5,7 @@
 //  id：変数の名前＋向き。W：変数ごとの動かす幅（ループが自分で直す。無ければ初めの幅）
 import {enginesOf,sportOf,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
+import {nameOf} from './kuse.mjs';
 import {withPolicyDefaults,STAR_BASES,OWN_ANA_MIN} from './policy.mjs';
 
 const sig=x=>+x.toPrecision(4),r10=x=>Math.round(10*x)/10;
@@ -17,7 +18,8 @@ export const SCOPES=['全体','車立','グレード','種別','日目']; // 区
 export const widthOf=v=>v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:v==='aimFav'?.5:v==='aimVote'?.05:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
-export function modelMoves(cfg,W={}){
+//  kuse：くせ探し（6.62.0、kuse.mjs）が見つけた、材料に足す掛け合わせ
+export function modelMoves(cfg,W={},kuse=[]){
   const c=withDefaults(cfg),engines=enginesOf(c),Sp=sportOf(c),out=[],put=(id,change,edit)=>{const v=structuredClone(c);edit(v);out.push({id,change,value:v})};
   const name=id=>'「'+engines[id-1].name+'」',w=id=>W[id]??widthOf(id);
   // 大きさを何倍・何分の1にする（ok：意味のある範囲か）
@@ -40,6 +42,10 @@ export function modelMoves(cfg,W={}){
   scale('stat.lam2','統計の模型の2段目（ラインの結びつき）の事前の強さ',c.stat.lam2,(x,v)=>{x.stat.lam2=v});
   scale('stat.lamT','統計の模型の確率の鋭さの事前の強さ',c.stat.lamT,(x,v)=>{x.stat.lamT=v});
   if(Sp?.moves)Sp.moves(c,{put,scale});else put('stat.depth','統計の模型が使う着順 '+(c.stat.depth>=9?'全部→上位3着':'上位'+c.stat.depth+'着→全部'),x=>{x.stat.depth=c.stat.depth>=9?3:99});
+  if(!Sp||Sp.kuse){const K=c.stat.kake||[],has=new Set(K.map(nameOf));K.forEach((p,i)=>put('stat.kake-'+nameOf(p),'自分で足した材料「'+nameOf(p)+'」を外す',x=>{x.stat.kake=K.filter((_,j)=>j!==i);if(!x.stat.kake.length)delete x.stat.kake}));
+    // 外してあった材料が見つかったときは、足すのではなく、また使うようにする
+    for(const p of kuse){const i=p[1]==null&&Sp?Sp.kuse.names.indexOf(p[0]):-1;if(i>=0&&i<Sp.kuse.base){if(c.stat.off.includes(i))put('stat.kake+'+nameOf(p),'外してあった材料「'+p[0]+'」を、また使う（くせ探し）',x=>{x.stat.off=c.stat.off.filter(j=>j!==i)})}
+      else if(!has.has(nameOf(p)))put('stat.kake+'+nameOf(p),'材料に「'+nameOf(p)+'」を足す（くせ探し）',x=>{x.stat.kake=[...K,p]})}}
   // メタループ
   const m={...grid,...c.meta},list=a=>a.join('・');
   for(const k of Sp?Sp.scopes:SCOPES){const on=m.scope.includes(k);if(on&&m.scope.length<2)continue;put('scope.'+k,'学習者の分け方'+(on?'から「'+(Sp?.scopeName?.[k]||k)+'」を外す':'に「'+(Sp?.scopeName?.[k]||k)+'」を戻す'),x=>{x.meta.scope=on?m.scope.filter(s=>s!==k):[...m.scope,k]})}

@@ -20,7 +20,9 @@ const OLD={rankBasis:'割安',ptsCap:2,anaQ:2/3,addMin:0,bigMin:0},old=races=>{c
 const add=(s,races)=>{s.append('import',{from:'試験',races});s.rebuild();s.clock.now=races.at(-1).close};
 // 調べ終わったことにする種類（見込みの案は、only が無ければいつも済みにする）
 // 自己点検（6.51.0）も済んだことにする。点検そのものは tenken.test.mjs で試す
-const skip=(s,...kinds)=>{s.state.loop.tenken={n:1e9,ver:s.ver,bad:{},did:[],log:[]};const S=s.state.loop.scan||(s.state.loop.scan={});for(const k of new Set([...kinds,'buy']))S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}}};
+const skip=(s,...kinds)=>{s.state.loop.tenken={n:1e9,ver:s.ver,bad:{},did:[],log:[]};const S=s.state.loop.scan||(s.state.loop.scan={});for(const k of new Set([...kinds,'buy']))S[k]={key:scanKey(s,k),n:1e9,step:'済み',rows:{}};
+  // くせ探し（6.62.0）も済んだことにする。くせ探しそのものは kuse.test.mjs で試す
+  s.state.loop.kuse={key:scanKey(s,'model'),size:1e9,n:0,tried:0,list:[],rows:{},open:false}};
 const drain=g=>{let x;while(!(x=g.next()).done);return x.value};
 
 // ── 案の一覧
@@ -171,7 +173,7 @@ test('採用の余裕：新しい結果で戻り、上限がある。1回の判�
 });
 test('ループ：予想の案は1周に1つずつ調べ、良い手を重ねてまとめ案にする。途中で止めても続きから進む',()=>{
   const s=make(world(25,{seed:12})),L=s.state.loop;
-  assert.equal(s.exploreOnce().category,undefined);const B=L.scan.model;assert.equal(Object.keys(B.rows).length,1);assert.equal(B.total,modelMoves(s.cfg).length);assert.equal(L.scan.policy.step,'待ち','比べられるレースが30に満たないうちは、買い方の案は調べない');assert.match(loopStatus(s).join(),/予想の案を1つずつ調べています。\d+通りのうち1通りが済みました/);
+  assert.match(s.exploreOnce().text,/^くせ探し：過去の\d+レースで、材料の掛け合わせ/,'はじめに、残っているくせを探す');assert.equal(s.exploreOnce().category,undefined);const B=L.scan.model;assert.equal(Object.keys(B.rows).length,1);assert.equal(B.total,modelMoves(s.cfg).length);assert.equal(L.scan.policy.step,'待ち','比べられるレースが30に満たないうちは、買い方の案は調べない');assert.match(loopStatus(s).join(),/予想の案を1つずつ調べています。\d+通りのうち1通りが済みました/);
   s.exploreOnce();assert.equal(Object.keys(B.rows).length,2);
   // 残りは調べ終わったことにし、良い手を2つ用意する（値は試験用）
   const M=modelMoves(s.cfg),bad={z:-1,gain:-.1,mean:-.1,sd:.1,n:60,half:[-.1,-.1]};for(const m of M)B.rows[m.id]={change:m.change,...bad};

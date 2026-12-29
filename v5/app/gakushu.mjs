@@ -74,6 +74,10 @@ export function gakushu(m,{S}){
 
   const p1=group('kiroku','学習の記録','');
   const B=G.loop.board||{},done=Object.values(B).reduce((a,x)=>a+(x?.done||0),0);if(Object.values(B).some(Boolean))fold(p1,'g-board','調べた案',{note:num(done)+'通り',lazy:b=>board(b,B,oto)});
+  // くせ探し（6.62.0）：いまの予想に残っているくせを、材料の掛け合わせから自動で探す
+  if(G.loop.kuse){const K=G.loop.kuse;fold(p1,'g-kuse','くせ探し',{note:K.list.length?'残り '+K.list.length+'個':'残りなし',lazy:b=>{b.append(el('p',null,K.n?'過去の'+num(K.n)+'レースで、材料の組み合わせ'+num(K.tried)+'通りを一度に調べ、予想に残っているくせを探しました。'+(K.list.length?'':'はっきりしたくせは、残っていません。'):'次に調べます。'),
+    el('p','note','くせ＝「この条件の'+(S.sport==='fune'?'艇':S.sport==='keiba'?'馬':'人')+'は、予想より多く（少なく）来る」というずれです。前半のレースでも後半のレースでもはっきり出たものだけを選び、足して良くなったときだけ使います。'));
+    for(const x of K.list)b.append(item(el('span','tag',x.up?'多く来る':'少なく来る'),x.name.replace('×',' と '),x.state));if(K.add.length)b.append(el('h4',null,'自分で見つけて足した材料'),el('p',null,K.add.map(x=>x.replace('×',' と ')).join('・')))}})}
   fold(p1,'g-loop','学習のループの記録',{note:num(G.loop.rounds)+'周',lazy:b=>loop(b,S)});
   if(G.vars?.length)fold(p1,'g-vars','変数の一覧',{note:G.vars.length+'個',lazy:b=>{b.append(el('p','note','値は、記録から計算するか、学習のループが新しい結果で確かめて決めます。手では変えられません。固定は1点100円だけです。'));
     for(const x of G.vars)b.append(item(x.how.replace(/（.*$/,''),x.name+'：'+x.value));
