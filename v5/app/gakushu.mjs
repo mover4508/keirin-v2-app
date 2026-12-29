@@ -2,7 +2,7 @@
 import {el,add,pct,yen,signed,num,hm,md,fold,section,panel,stats,facts,table,OLD,sportName} from './parts.mjs';
 import {zu,lap,bars,columns,sides,katachi} from './charts.mjs';
 import {verdict,mostMiss} from './gaiin.mjs';
-import {kyogi} from './kyogi.mjs';
+import {kyogi,naosu} from './kyogi.mjs';
 import {ways,redoFacts,rulesNote,rulesBox,lookback} from './susumekata.mjs';
 
 const CATS=['①必要なもの','②増やすべきもの','③直すべきもの','④調整すべきもの','⑤削除すべきもの','⑥メタループ'];
@@ -127,6 +127,8 @@ export function gakushu(m,{S}){
 
   const p3=group('shikumi','しくみ','');
   fold(p3,'g-engine',G.weights.length+'エンジンの重み',{lazy:b=>{const A=[...G.groups].sort((x,y)=>y.w-x.w),W=G.weights,one=v=>v.toFixed(1)+'％',row=w=>({name:w.name,value:100*w.w});
+    // まだ1レースも予想していないとき（中央競馬の初めの開催の前など）は、0％を並べない（6.65.0）
+    if(!(A[0]?.w>0)){b.append(el('p',null,'まだ並べられません。はじめの予想のあとに、ここに出ます。'));return}
     b.append(zu('いちばん頼りにしているのは「'+A[0].group+'」（'+P(100*A[0].w)+'）',bars(A.map((g,i)=>({name:g.group,value:100*g.w,now:!i})),{slim:true,format:P}),{how:'エンジンは、出走表などから3人の組を評価する計算です。種類ごとに、どれだけ頼りにしているかを足しました。どれも市場を使いません。'}),
       zu('頼りにしている順',bars(W.slice(0,10).map(row),{slim:true,max:100*W[0].w,format:one})));
     if(W.length>10)fold(b,'g-engine-more','ほかの'+(W.length-10)+'エンジン',{cls:'plain',lazy:x=>x.append(bars(W.slice(10).map(row),{slim:true,max:100*W[0].w,format:one}),el('p','note','重み0は、ほかと重なる分を引く役のものです。'))})}});
@@ -165,16 +167,16 @@ function loop(b,S){
   const G=S.learning;
   b.append(el('p','note','案を1つずつ調べ、良い手を重ねた案だけを新しい結果で確かめます。調べ終わったら、結果が増えるまで休みます。回数に上限はありません。'),table(['記録の種類','件数'],CATS.map(c=>[c,num(G.loop.counts[c]||0)]),{num:[1]}));
   if(G.adoptions.length){b.append(el('h4',null,'使い始めた案'));for(const a of G.adoptions)b.append(item(hm(a.at),a.change))}
-  b.append(el('h4',null,'新しい順'));for(const e of now(G.loop.log).slice(0,20))b.append(item(e.category,e.kind+'：'+e.text));
+  b.append(el('h4',null,'新しい順'));for(const e of now(G.loop.log).slice(0,20))b.append(item(e.category,e.kind+'：'+naosu(e.text,S.sport)));
 }
-function kubunBox(b,S){
+function kubunBox(b,S){const W=kyogi(S);
   const K=S.kubun,yn=x=>x==null?'—':yen(x),M=K.M[2],n=M.reduce((a,x)=>a+x,0),all=K.M.reduce((a,x)=>a+x[2],0)/K.n,rel=K.rel?.find(x=>x.type==='荒れ');
   if(!n){b.append(el('p','note','「荒れ」と見たレースの結果が、まだありません。'));return}
   b.append(zu('「荒れ」と見たレースは、10回に'+(10*M[2]/n).toFixed(1)+'回、本当に荒れました',bars([{name:'「荒れ」と見たレース',sub:num(M[2])+'／'+num(n),value:100*M[2]/n,now:true},{name:'全部のレース',sub:num(Math.round(all*K.n))+'／'+num(K.n),value:100*all,now:false}],{max:60,format:P}),{how:'どちらも、結果が荒れた割合です。差が、荒れを見分ける力です。'}),
     el('p','note',''+(S.learning.pol?.noOdds?'荒れたかどうかは、3連複の払戻が'+yen(K.line||900)+'以上かで決めます。':'荒れたかどうかは、3連複の払戻が、それまでの記録の上位3分の1に入ったかで決めます。')+''+(rel?.payMed?'「荒れ」と見たレースの払戻のまん中は'+yen(rel.payMed)+'です。':'')+(K.live.n?'実際に予想した分では、'+K.live.n+'レースのうち'+K.live.ok+'レースが荒れました。':'')));
   if(S.learning.pol?.noOdds&&K.came!=null)b.append(el('p','note','予想で来にくい組（穴）が来たのは'+num(K.came)+'回で、見込みは'+num(K.exp)+'回でした。'+(K.cheap?'このうち'+num(K.cheap)+'回は、払戻が'+yen(K.line||900)+'より安い組でした。みんなも買っていた組です。オッズを見ないので、買う前に全部は見分けられません。':'')));
   if(K.scale?.rows?.length){const pr=K.scale.by==='荒れの見込み',rt=x=>x==null?'—':pr?Math.round(100*x)+'％':yen(x);
-    b.append(el('h4',null,'「荒れ」とみなす境目'),table(['車立て',(pr?'荒れの見込み':'1番人気の配当'),'結果の払戻'],K.scale.rows.map(x=>[x.field+'車',x.typeCuts?rt(x.typeCuts[1])+'以上':'—',x.payCuts?yn(x.payCuts[1])+'以上':'—']),{num:[1,2]}))}
+    b.append(el('h4',null,'「荒れ」とみなす境目'),table([W.no==='車'?'車立て':W.no+'の数',(pr?'荒れの見込み':'1番人気の配当'),'結果の払戻'],K.scale.rows.map(x=>[x.field+W.no,x.typeCuts?rt(x.typeCuts[1])+'以上':'—',x.payCuts?yn(x.payCuts[1])+'以上':'—']),{num:[1,2]}))}
 }
 function parallel(b,S){
   const V=S.vt;

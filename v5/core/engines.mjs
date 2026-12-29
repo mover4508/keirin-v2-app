@@ -14,6 +14,9 @@ import {KAU} from './closing.mjs';
 //  レース（race.sport）と予想の値（cfg.sport）の印で選ぶ。印が無ければ競輪。部品：engines・defaults・stats（統計の模型）・prepare（材料）・remember（結果で覚える）・rate（払い戻される割合）
 export const SPORTS=new Map();
 export const sportOf=x=>{if(!x?.sport)return null;const S=SPORTS.get(x.sport);if(!S)throw Error('この競技の部品が入っていません：'+x.sport);return S};
+// 本体が作る文の、競技ごとの言葉（6.65.0）：no＝数え方、hito＝入れなかった番号の呼び方、hyo＝表の名前、kie＝出られなくなった人
+//  前は、競艇や競馬の説明でも「6車の出走表」「2車一致」「入れなかった車」と出ていた
+export const kotobaOf=x=>({no:'車',hito:'車',hyo:'出走表',kie:'欠車',...(sportOf(x)?.kotoba||{})});
 export const enginesOf=x=>sportOf(x)?.engines||engines;
 export const defaultsOf=x=>sportOf(x)?.defaults||defaults;
 export const defaults=Object.freeze({

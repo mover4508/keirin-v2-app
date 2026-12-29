@@ -29,6 +29,7 @@ const autoLib=await import('./auto/index.mjs').catch(e=>{console.log('オート�
 // 競艇版（6.53.0）。オートと同じ形の受け渡し。失敗しても、ほかの競技は止めない
 const funeLib=await import('./fune/index.mjs').catch(e=>{console.log('競艇：読み込めません：',e.message);return null});
 const keibaLib=await import('./keiba/index.mjs').catch(e=>{console.log('中央競馬：読み込めません：',e.message);return null});
+const yobuLib=await import('./fune/yobu.mjs').catch(e=>{console.log('別の働き手：読み込めません：',e.message);return null});
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
@@ -149,7 +150,7 @@ async function loopTick(){
 setTimeout(loopTick,LOOP_MS);
 // オートの学習のループ（6.45.0）：競輪と同じもの。競輪の番と重ならないように、同じ順番待ちには入れず、少しずつ計算して合間をあける
 async function subTick(name,sub,I,again){
-  try{const auto=sub();if(auto&&!auto.sys.blank){const cur=auto.sys,e=await cur.explore(breath);if(cur===auto.sys){I.last=e.busy||0;I.rest=!!e.rest&&!e.wander;I.every=Math.max(I.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,I.last/shareOf(cur));
+  try{const auto=sub();if(auto&&(!auto.sys.blank||auto.sys.zen)){const cur=auto.sys,e=await cur.explore(breath);if(cur===auto.sys){I.last=e.busy||0;I.rest=!!e.rest&&!e.wander;I.every=Math.max(I.rest?Math.max(LOOP_MS,Math.min(60e3,LOOP_MS*4)):LOOP_MS,I.last/shareOf(cur));
     if(e.adopt){await serial(()=>{auto.save();auto.saveLoop()});log(name+'の学習のループ：',e.text)}else if((!e.rest||e.wander)&&Date.now()-I.saved>(e.wander?600e3:60e3)){auto.saveLoop();I.saved=Date.now()}}}}
   catch(e){log(name+'の学習のループ：',e.message);I.every=Math.max(LOOP_MS,60e3)}
   finally{setTimeout(again,I.every)}
@@ -244,14 +245,16 @@ setTimeout(()=>{try{fs.unlinkSync(BEFORE)}catch{}},60e3).unref();
 // 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log,hoka:x=>createHoka({home:HOME,now,log,...x})});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
+// 別の働き手（6.65.0、fune/yobu.mjs）：競艇・中央競馬の腕試しと学び直しは、別のプログラムで計算する。1度に1つだけ
+const HATA=yobuLib?.createHataraku({home:HOME,root:ROOT,spawn,node:process.execPath})||null,hatarakuOf=key=>HATA?.of(key)||null;
 // オートレース版（6.27.0）：記録は auto フォルダに分ける。受け口は、受け取るたびに「いちばん新しい控え」を上書きするので、オートの控えを送ったら、競輪の控えを送り直す
 //  はじめての人（競輪もオートも記録が無く、オートの様子の控えも無い）は、「自動取得を入れる」を押すまで、オートのサイトへも取りに行かない（6.51.0）。前から使っている人の入・切は変えない
 const autoFirst=!fs.existsSync(path.join(HOME,'auto','toru.json'))&&!sys.races.size&&!fetcher.cfg()?.enabled;
 let auto=null;try{auto=autoLib?.createAuto({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(auto&&autoFirst&&!auto.sys.races.size)auto.set(false);if(auto?.begin(newest('auto')))log('オート：はじめの学び（'+auto.sys.tane.races+'レース分）から始めます');if(auto&&!process.env.KEIRIN_NO_FETCH)auto.start();if(auto){setTimeout(()=>serial(auto.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+5e3).unref();setInterval(()=>serial(auto.saveStash),30*60e3).unref()}}catch(e){log('オート：起動できません：',e.message)}
 // 競艇版（6.53.0）：記録は fune フォルダに分ける。はじめは「切」。押した人だけ、学び始める
-let fune=null;try{fune=funeLib?.createFune({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(fune&&!process.env.KEIRIN_NO_FETCH)fune.start();if(fune){setTimeout(()=>serial(fune.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+9e3).unref();setInterval(()=>serial(fune.saveStash),30*60e3).unref()}}catch(e){log('競艇：起動できません：',e.message)}
+let fune=null;try{fune=funeLib?.createFune({hataraku:hatarakuOf('fune'),jidou:true,home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(fune&&!process.env.KEIRIN_NO_FETCH)fune.start();if(fune){setTimeout(()=>serial(fune.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+9e3).unref();setInterval(()=>serial(fune.saveStash),30*60e3).unref()}}catch(e){log('競艇：起動できません：',e.message)}
 // 中央競馬版（6.55.0）：記録は keiba フォルダに分ける。はじめは「切」
-let keiba=null;try{keiba=keibaLib?.createKeiba({home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(keiba&&!process.env.KEIRIN_NO_FETCH)keiba.start();if(keiba){setTimeout(()=>serial(keiba.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+13e3).unref();setInterval(()=>serial(keiba.saveStash),30*60e3).unref()}}catch(e){log('中央競馬：起動できません：',e.message)}
+let keiba=null;try{keiba=keibaLib?.createKeiba({hataraku:hatarakuOf('keiba'),home:HOME,now,log,run:fn=>serial(fn),settings:()=>fetcher.cfg(),notify:(t,b)=>{const c=fetcher.cfg();if(c?.notify!==false&&!c?.kiroku)defaultNotify(t,b)},shared:fs.existsSync(path.dirname(SHARED))?SHARED:null,send:async(name,text)=>{const cfg=backup.refresh();return cfg?sendDrive(cfg,name,text):null},after:()=>backup.run('手動')})||null;if(keiba&&!process.env.KEIRIN_NO_FETCH)keiba.start();if(keiba){setTimeout(()=>serial(keiba.saveStash),+(process.env.KEIRIN_STASH_MS||60e3)+13e3).unref();setInterval(()=>serial(keiba.saveStash),30*60e3).unref()}}catch(e){log('中央競馬：起動できません：',e.message)}
 // 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
 const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
 const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();
@@ -321,7 +324,8 @@ answer=async(req,res)=>{
         const what=SUB[2];
         if(req.method==='GET'&&what==='summary'){checkSoon();return send(res,200,autoSummary_())}
         // 入・切はオートだけ。決める時刻・記録だけ・通知は、競輪と共通の設定
-        if(req.method==='POST'&&what==='fetch'){const {enabled,...rest}=JSON.parse(await readBody(req,1e4));if(typeof enabled==='boolean')auto.set(enabled);if(Object.keys(rest).length)fetcher.set(rest);const s=autoSummary_();return send(res,200,{fetch:s.fetch,summary:s})}
+        if(req.method==='POST'&&what==='fetch'){const {enabled,nen,...rest}=JSON.parse(await readBody(req,1e4));if(typeof enabled==='boolean')auto.set(enabled);if(typeof nen==='boolean')auto.setNen?.(nen); // nen：過去の成績を1年分に増やす（6.65.0、競艇）
+          if(Object.keys(rest).length)fetcher.set(rest);const s=autoSummary_();return send(res,200,{fetch:s.fetch,summary:s})}
         if(req.method==='POST'&&what==='run'){await auto.tick();const s=autoSummary_();return send(res,200,{fetch:s.fetch,summary:s})}
         if(req.method==='POST'&&what==='backup'){await auto.backup(true);return send(res,200,{ok:true})}
         if(req.method==='GET'&&what==='export')return send(res,200,auto.exportText());
@@ -392,5 +396,5 @@ if(COMMAND&&fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-schedul
 process.on('uncaughtException',e=>log('想定外の失敗：',e?.stack||e));
 process.on('unhandledRejection',e=>log('想定外の失敗：',e?.stack||e));
 // 終わる合図（止める・更新・スマホの片づけ）が来たら、保存に失敗しても（空きが無いなど）、必ず終わる（6.63.0。前は、保存に失敗すると終わらず、動き続けて、次の起動が「すでに起動しています」になっていた）
-const owaru=say=>()=>{try{save(true);markAlive(true);if(say)log(say)}catch(e){log('終わる前の保存に失敗しました：',e.message)}process.exit(0)};
+const owaru=say=>()=>{HATA?.stop();try{save(true);markAlive(true);if(say)log(say)}catch(e){log('終わる前の保存に失敗しました：',e.message)}process.exit(0)};
 process.on('SIGINT',owaru('記録を保存して終了します'));process.on('SIGTERM',owaru());

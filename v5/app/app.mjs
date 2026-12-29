@@ -132,6 +132,11 @@ function today(m){
   // 穴・大穴専用（6.23.0）：荒れそうにないレースは画面に出さず、調べた数だけを添える
   {const L=list.filter(v=>!v.past),k=L.filter(v=>v.tickets.length).length;if(L.length&&S.fetch?.all)s.append(el('p','note',(S.sport==='keiba'?'今日の':'全国の')+S.fetch.all+'レースから、'+(S.learning?.pol?.pickUma?'穴のうまみが大きい':'荒れそうな')+k+'レースを選びました。'));else if(L.length)s.append(el('p','note',L.length+'レースを調べて、荒れそうなのは'+(k?k+'レースでした。':'まだありません。')))}
 }
+// 過去の成績を1年分に増やしている間（6.65.0、競艇）：進み具合を出す。そろったら、何も出さない
+function nenBox(m){
+  const F=S.fetch,N=F?.nen;if(S.sport!=='fune'||!auto()||!N||N.done||F.study)return;
+  const p=panel(section(m,'1年分の成績を集めています'),'pad'),k=Math.floor(100*N.got/Math.max(1,N.of)),d=Math.max(1,Math.ceil((N.of-N.got)/130));const bar=el('div','nagasa'),i=el('i');i.style.width=Math.max(4,k)+'%';bar.append(i);p.append(add(el('div','susumi'),el('b',null,k+'％'),el('span',null,'あと'+d+'日ほど')),bar,el('p','note','毎日のレースに使わなかった分の通信で、少しずつ集めています。予想は、いつもどおり続きます。そろうと、自動で学び直します。学ぶ日数が多いほど、予想は正確になります。'));
+}
 // 全競技の今日（6.64.0）：ほかの競技の次の締切と、今日の収支。押すと、その競技に切り替わる。1つの競技だけを使っている人には出さない
 function zenkyogi(m){
   const Z=S.zentai,L=(Z?.rows||[]).filter(r=>r.on||r.today.n||r.today.left);if(L.length<2)return;
@@ -159,7 +164,7 @@ function yoso(m){
   {const pre=(S.osusume||[]).filter(x=>Date.parse(x.close)>t),L=[...up.slice(1).map(v=>[closeAt(v)??Infinity,p=>raceRow(p,v,S,t)]),...pre.map(x=>[Date.parse(x.close),p=>preRow(p,x,t)])].sort((a,b)=>a[0]-b[0]);
     if(L.length){const s=section(m,S.sport?'今日のおすすめ':'このあとのおすすめ',{aside:L.length+'レース'}),p=panel(s);for(const [,f] of L)f(p);
       if(pre.length){const more=(S.fetch?.kouho||0)-pre.length;s.append(el('p','note',(more>0?'このほかに、締切前に見きわめる候補が'+more+'レースあります。':'')+(kyogi(S).shita||'')))}}}
-  if(!fresh){today(m);zenkyogi(m)}
+  if(!fresh){today(m);nenBox(m);zenkyogi(m)}
   if(wait.length){const p=panel(section(m,'結果待ち',{aside:wait.length+'レース'}));for(const v of wait)raceRow(p,v,S,t)}
   if(!auto()&&S.drafts.length){const s=section(m,'受け取り途中');for(const d of S.drafts)s.append(el('p','msg'+(d.error?' due':''),d.id.replace(/\|/g,' ')+'：'+(d.error?'読み取れませんでした（'+d.error+'）':(d.has.join('・')||'なし')+'を受け取り済み。残りの表を貼ってください。')))}
   const more=panel(section(m,''));

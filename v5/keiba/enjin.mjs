@@ -21,11 +21,16 @@ export function table(race){
   return R.map((_,i)=>Float64Array.from(C,c=>c[i]));
 }
 // くせ探し（6.62.0、core/kuse.mjs）の素材：いまの材料に、1頭ごと・レースごとの値を足したもの。名前は控えに残るので変えない。分からない値は0＝ふつう
-export const SOZAI=[...ITEMS,'芝','距離の長さ','重い馬場','頭数の多さ','クラスの高さ','3歳以下','7歳以上','牝馬','外の3分の1','内の3分の1','いちばん外','前走1着','前走10着から下','前走から2週以内','前走から3か月以上','走った数が少ない','減量のある重量','馬体重が大きい','馬体重10kg以上の増減','近走の着順が一番','時計が一番','騎手が一番','先行力が一番'];
+export const SOZAI=[...ITEMS,'芝','距離の長さ','重い馬場','頭数の多さ','クラスの高さ','3歳以下','7歳以上','牝馬','外の3分の1','内の3分の1','いちばん外','前走1着','前走10着から下','前走から2週以内','前走から3か月以上','走った数が少ない','減量のある重量','馬体重が大きい','馬体重10kg以上の増減','近走の着順が一番','時計が一番','騎手が一番','先行力が一番',
+  // 6.65.0（利用者の指示「予想に利用できる情報は、全て利用」）：成績に書いてあるのに、使っていなかったもの
+  '関西の馬','遠征の馬','騎手の乗り替わりの差','負担重量の変化','前走で、最後に着順を上げた','同じコースでの成績','父の産駒の成績','ブリンカー'];
+// 父とブリンカーは、出馬表にしか書いていない。過去の成績表には無いので、これからのレースだけで確かめる（late）
+const LATE=SOZAI.indexOf('父の産駒の成績'),kichi=r=>r.riders.some(b=>b.d?.sr!=null||b.bl);
 export function sozai(c){
   if(c.Q)return c.Q;const r=c.race,R=r.riders,X=c.X,B=x=>x?1:0,hi=Math.max(...R.map(b=>b.n)),lv={未勝利:0,'1勝クラス':1,'2勝クラス':2,'3勝クラス':3,オープン:4}[r.grade],top=j=>{const m=Math.max(...X.map(x=>x[j]));return i=>B(m>0&&X[i][j]===m)},A=top(J.近走の着順),T=top(J.時計の速さ),K=top(J.騎手の強さ),F=top(J.先行力),kg=R.map(b=>b.kg).filter(Boolean),km=kg.length?Math.max(...kg):null;
   const race=[B(r.surf==='芝'),r.dist?(r.dist-1600)/500:0,B(/重|不良/.test(r.going||'')),(R.length-14)/3,lv==null?0:(lv-1)/1.5];
-  return c.Q=R.map((b,i)=>Float64Array.from([...X[i],...race,B(b.age&&b.age<=3),B(b.age>=7),B(b.sex==='牝'),B(b.n>2*hi/3),B(b.n<=hi/3),B(b.n===hi),B(b.last?.[0]===1),B(b.last?.[0]>=10),B(b.d?.iv!=null&&b.d.iv<=15),B(b.d?.iv>=90),B((b.d?.n??0)<=2),B(b.kg&&km&&km-b.kg>=3),B(b.bw>=500),B(b.bd!=null&&Math.abs(b.bd)>=10),A(i),T(i),K(i),F(i)]));
+  return c.Q=R.map((b,i)=>Float64Array.from([...X[i],...race,B(b.age&&b.age<=3),B(b.age>=7),B(b.sex==='牝'),B(b.n>2*hi/3),B(b.n<=hi/3),B(b.n===hi),B(b.last?.[0]===1),B(b.last?.[0]>=10),B(b.d?.iv!=null&&b.d.iv<=15),B(b.d?.iv>=90),B((b.d?.n??0)<=2),B(b.kg&&km&&km-b.kg>=3),B(b.bw>=500),B(b.bd!=null&&Math.abs(b.bd)>=10),A(i),T(i),K(i),F(i),
+    B(b.d?.we),B(b.d?.en),b.d?.jd!=null?8*b.d.jd:0,b.d?.kd!=null?Math.max(-2,Math.min(2,b.d.kd/2)):0,b.d?.ca!=null?2*b.d.ca:0,b.d?.sc!=null?1.5*b.d.sc:0,b.d?.sr!=null?8*b.d.sr:0,B(b.bl)]));
 }
 // 順番に決まる模型：1着・2着・3着…を、強さの割合で順に選ぶ。下の着順ほど差がつきにくいので、強さを弱めて見る（6.53.0の競艇と同じ考え方）
 const START={g2:.85,g3:.75,depth:5,scale:1,off:[]};
@@ -110,7 +115,7 @@ export const keibaDefaults=Object.freeze({
   stat:{lams:[.5,1,4],...START},
   k:{floor:.01,capTop3:.95,consTop36:25,consPow36:2,selfBands:10}
 });
-SPORTS.set('keiba',{name:'中央競馬',ude:true,rate:.75,engines:keibaEngines,defaults:keibaDefaults,scopes:['全体','グレード'],scopeName:{グレード:'クラス'},
+SPORTS.set('keiba',{name:'中央競馬',kotoba:{no:'頭',hito:'馬',hyo:'出馬表',kie:'取消'},ude:true,rate:.75,engines:keibaEngines,defaults:keibaDefaults,scopes:['全体','グレード'],scopeName:{グレード:'クラス'},
   // 荒れそうなレースは、朝に、その日の全部のレースの中から先に選ぶ。頭数が多く、いちばん来やすい組でも十数回に1回なので、穴の境目を30回に1回（払戻の目安 約2,250円）、大穴を200回に1回にする
   //  ownEdge 0：みんなの選び方の先読み（6.50.0、競輪のもの）は、組が多い競馬では当てにならないほど来にくい組へ寄ってしまうので、初めは使わない。腕試しと学習のループが、良ければ使い始める
   pol:{areAll:true,ownAna:30,ownBig:200,ownAdd:.015,ownEdge:0},
@@ -121,6 +126,6 @@ SPORTS.set('keiba',{name:'中央競馬',ude:true,rate:.75,engines:keibaEngines,d
     for(const v of [S.depth-1,S.depth+1])if(v>=3&&v<=8)put('stat.depth.'+v,'統計の模型が学ぶ着順 '+S.depth+'着まで→'+v+'着まで',x=>{x.stat.depth=v});
     for(let j=0;j<D;j++){const off=S.off.includes(j);put('stat.off.'+j,'統計の模型で「'+ITEMS[j]+'」を'+(off?'使う':'使わない'),x=>{x.stat.off=off?S.off.filter(i=>i!==j):[...S.off,j].sort((a,b)=>a-b)})}},
   vars(c){const S=c.stat;return [{name:'統計の模型',value:'初めの重みの信じ方'+S.lams.join('・')+'／2着・3着の決まり方'+S.g2+'・'+S.g3+'／'+S.depth+'着まで学ぶ／使わない項目 '+(S.off.map(j=>ITEMS[j]).join('・')||'なし')+'／自分で見つけて足した材料 '+((S.kake||[]).map(nameOf).join('・')||'なし'),how:'学習のループ'}]},
-  kuse:{names:SOZAI,base:ITEMS.length,rows:sozai},
+  kuse:{names:SOZAI,base:ITEMS.length,rows:sozai,late:{from:LATE,has:kichi}},
   riderX:c=>c.X,prepare,shapes:shapesOf,
   remember(c,top,add){for(const r of c.riders){const hit=top.has(r.n)?1:0;for(const f of Object.values(K))add(f(c,r),hit)}}});

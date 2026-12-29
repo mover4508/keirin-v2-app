@@ -10,7 +10,7 @@ import {Taisen} from '../core/taisen.mjs';
 import {makeTane} from '../core/tane.mjs';
 import {writeAtomic} from '../store.mjs';
 import {sumOf} from '../tane.mjs';
-import {parseB,parseK,resultK} from './yomi.mjs';
+import {parseB,parseK,resultK,maeOf} from './yomi.mjs';
 import {Techo} from './techo.mjs';
 import {studyRace,toRace} from './hontai.mjs';
 const br=(x,q=5)=>zlib.brotliCompressSync(Buffer.from(x),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:q}}),un=b=>zlib.brotliDecompressSync(b,{maxOutputLength:200e6}).toString('utf8');
@@ -29,7 +29,7 @@ export function createTechoFile(dir,Kind=Techo){
 }
 // 競技ごとの読み方（6.55.0。競馬は keiba/index.mjs が渡す）。read：その日の成績 K と、番組 C（無ければ null）
 const hit=f=>{try{return f()}catch{return null}};
-export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,rev:5,marks:{進入が変わったレース:r=>r.riders.some(x=>x.co),準優勝戦と優勝戦:r=>/優勝/.test(r.title||'')},read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null,I:kako.tyoku?.(day)||null}:null}};
+export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,rev:6,mae:maeOf,marks:{進入が変わったレース:r=>r.riders.some(x=>x.co),準優勝戦と優勝戦:r=>/優勝/.test(r.title||'')},read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null,I:kako.tyoku?.(day)||null}:null}};
 // その日の直前情報（I）から、1レース分を取り出す。無ければ null
 export const tyokuIn=(G,venue,no)=>G?.I?.[venue+'|'+no]||null;
 // days：古い順。cfg・pol：今の版の初めの値。only：手帳だけを作り直すとき
@@ -38,8 +38,8 @@ export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setI
   for(const day of days){
     const G=X.read(kako,day),K=G?.K;if(!K){done++;continue}
     if(!only&&G.C){const C=G.C;
-      for(const p of C.places)for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length)continue;
-        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no)});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
+      for(const p of C.places)for(const race of p.races){const kp=K.places.find(q=>q.code===p.code),k=kp?.races.find(q=>q.no===race.no);if(!k?.boats.length)continue;
+        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no),mae:X.mae?.(kp,race.no)});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
       used++}
     T.add(K,G.C);last=day;done++;say({done,of:days.length,races:n});await breath();
   }

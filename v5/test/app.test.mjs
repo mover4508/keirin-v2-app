@@ -25,7 +25,9 @@ async function open({mode='',summary=null,state=null,read=true,auto=null,fune=nu
     close(){for(const [k,d] of Object.entries(keep)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k]}}};
 }
 const allTabs=a=>Object.fromEntries(TABS.map(t=>{a.go(t);a.scr.openAll(a.main);return [t,{text:a.main.textContent,folds:[...a.main.walk()].filter(x=>x.tagName==='DETAILS'&&x.open).length}]}));
-const clean=text=>{assert.doesNotMatch(text,/undefined|NaN|\[object|null/,'中身の無い言葉が画面に出ていない');assert.doesNotMatch(text,/でたらめ/,'システムがいい加減だと読める言葉を使わない（6.41.1）')};
+const clean=text=>{assert.doesNotMatch(text,/undefined|NaN|\[object|null/,'中身の無い言葉が画面に出ていない');assert.doesNotMatch(text,/でたらめ/,'システムがいい加減だと読める言葉を使わない（6.41.1）');
+  // 6.65.0：丸めていない数・無限大・英語のサイト名・意味の無い境目が、画面に出ていない（12/29に、本物の記録で全部の画面を読んで見つけたもの）
+  assert.deepEqual(text.match(/.{0,40}\d\.\d{6,}.{0,20}/g)||[],[],'丸めていない数');assert.doesNotMatch(text,/∞|Infinity/);assert.doesNotMatch(text,/Open-Meteo/);assert.doesNotMatch(text,/境目 0%/)};
 
 test('画面：記録が無くても、5つのタブを描ける',async()=>{
   const a=await open();
@@ -157,6 +159,14 @@ test('画面：全競技の今日は、次の締切と収支を競技ごとに�
     await see({at:k(-2),race:'住之江5R',close:k(-1),left:8},/この前に、\d\d:\d\dごろ、住之江5Rを買うか決めます。[^]*競艇次の予想は \d\d:\d\d残り8レース/);await see({at:k(15),race:'住之江5R',close:k(20),left:8},new RegExp('競艇次は \\d\\d:\\d\\d '+v0.venue+v0.round+'R残り8レース'),/この前に/)}
   {const one={...Z,rows:Z.rows.map(r=>r.k==='keirin'?r:{...r,on:false,today:{...r.today,n:0},all:{...r.all,n:0}})},q={...K,zentai:one},c=await open({mode:'server',summary:q});try{assert.doesNotMatch(c.go('yoso'),/全競技/);assert.doesNotMatch(c.go('seiseki'),/全競技/)}finally{c.close()}}
   const scr=screen(),keep=globalThis.document,Nk=globalThis.Node;globalThis.document=scr.document;globalThis.Node=scr.Node;try{const {detail}=await import('../app/race.mjs'),v=s0.races.find(r=>r.round===1&&r.venue==='戸田'),t=detail(v,S,Date.parse(clock),{open:true}).textContent;assert.match(t,/チルトを上げた艇：.*6番（\+3\.0）。外からまくる作戦/);assert.match(t,/部品を替えた艇：1番（ギヤ・キャリボ）。/)}finally{globalThis.document=keep;globalThis.Node=Nk}
+});
+// 6.65.0：競艇の1年分を集めている間の進み具合。設定から止められる。そろったら出さない
+test('画面：競艇の1年分の成績を集めている間は、進み具合とあと何日かを出す。学び始めの間・止めた人・そろった人・ほかの競技には出さない。設定から止められる',async()=>{
+  const {createFune}=await import('../fune/index.mjs'),{default:fsx}=await import('node:fs'),{default:osx}=await import('node:os'),{default:px}=await import('node:path'),clock='2026-12-29T03:00:00Z',A=createFune({home:fsx.mkdtempSync(px.join(osx.tmpdir(),'keirin-ui-')),now:()=>clock,days:3});A.set(true);
+  const base={server:{mode:'ターマックス'},backup:{files:[]},auto:true,fune:true,rules:[]},s0=A.summary(),see=async(f,...re)=>{const S={...s0,...base,fetch:{...s0.fetch,study:null,...f}},a=await open({mode:'server',summary:S,fune:S});try{const t=a.go('yoso').replace(/\u200b/g,''),h=a.go('hozon');for(const [w,r,on] of re)assert.equal(r.test(w==='予想'?t:h),on,w+' '+r);clean(t);clean(h)}finally{a.close()}},N={done:null,off:false,days:95,of:640,got:160};
+  await see({nen:N},['予想',/1年分の成績を集めています25％あと4日ほど/,true],['予想',/予想は、いつもどおり続きます/,true],['設定',/過去の成績を1年分に増やす集めています（25％）/,true]);await see({nen:{...N,done:clock,days:365}},['予想',/1年分の成績/,false],['設定',/そろいました（365日分）/,true]);await see({nen:{...N,done:clock,off:true}},['予想',/1年分の成績/,false],['設定',/5日ほどかけて集めます/,true]);
+  await see({nen:N,study:{got:3,of:90,days:45}},['予想',/1年分の成績を集めています/,false]);await see({nen:null},['予想',/1年分の成績/,false]);
+  await see({nen:N},['設定',/ボートキャスト（公式の映像サービス）：候補のレースのオリジナル展示/,true]);
 });
 // 6.55.0：中央競馬の5つの画面。学び始め・開催の無い日・おすすめ・馬の表・言葉のちがい
 test('画面：中央競馬。学び始めの様子・開催の無い日・今日のおすすめ・馬の表（騎手・馬体重・前走）。5つの画面が、どれも開く',async()=>{

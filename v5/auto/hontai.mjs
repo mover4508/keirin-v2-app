@@ -7,7 +7,7 @@ import {ownCuts,withPolicyDefaults,ownAre,decide} from '../core/policy.mjs';
 import {AUTO,autoKinds} from '../core/gaiin.mjs';
 import {SPORTS} from '../core/engines.mjs';
 import {kindOf} from './yosoku.mjs';
-import {SITE} from './yomi.mjs';
+import {SITE,baOf} from './yomi.mjs';
 const RATE=SPORTS.get('auto').rate;
 
 // 採点の物差し：オッズを取らないので、実際の払戻だけで数える（value＝買った組の、実際の払戻）。運のばらつきが大きいので、見込みとしては画面に出さない
@@ -24,8 +24,9 @@ export class PayYard{
 export const finishOf=L=>(L||[]).map(f=>({rank:String(f.rank),n:+f.n,...(f.time!=null?{time:f.time}:{})}));
 // 記録（kiroku.mjs）の1レースを、本体のレースの形にする。欠車の選手は外す
 export function toRace(r){
-  return {id:r.id,sport:'auto',source:'v5',venue:r.place,date:r.date,round:r.no,grade:kindOf(r.track),div:'',track:r.track||null,distance:r.distance||null,...(r.air?{air:r.air}:{}),gaps:r.gaps,
-    riders:r.riders.filter(x=>!x.gone),odds:[],at:r.cardAt,close:r.close,groups:[],scratched:r.riders.filter(x=>x.gone).map(x=>({n:x.n,name:x.name||''})),weather:null,fetched:{site:SITE}};
+  return {id:r.id,sport:'auto',source:'v5',venue:r.place,date:r.date,round:r.no,grade:kindOf(r.track),div:'',track:r.track||null,distance:r.distance||null,...(r.air?{air:r.air}:{}),...(r.cls?{cls:r.cls}:{}),gaps:r.gaps,
+    riders:r.riders.filter(x=>!x.gone).map(({pc,...x})=>pc?{...x,ji:pc===baOf(r.place)?1:0}:x), // ji：地元（所属の場）の選手か（6.65.0）
+    odds:[],at:r.cardAt,close:r.close,groups:[],scratched:r.riders.filter(x=>x.gone).map(x=>({n:x.n,name:x.name||''})),weather:null,fetched:{site:SITE}};
 }
 export class AutoSystem extends System{
   get sport(){return 'auto'}

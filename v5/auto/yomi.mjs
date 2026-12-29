@@ -7,6 +7,8 @@ export const HOST='https://autorace.jp';
 export const SITE='オートレース公式サイト';
 export const PLACES=[{code:2,name:'川口',slug:'kawaguchi'},{code:3,name:'伊勢崎',slug:'isesaki'},{code:4,name:'浜松',slug:'hamamatsu'},{code:5,name:'飯塚',slug:'iizuka'},{code:6,name:'山陽',slug:'sanyou'},{code:12,name:'川口（2回目）',slug:'kawaguchi'}];
 export const placeOf=code=>PLACES.find(p=>p.code===+code)||null;
+// 場の番号を、所属と比べられる番号にそろえる（「川口（2回目）」の12は、川口の2と同じ場。6.65.0）
+export const baOf=x=>{const p=typeof x==='string'?PLACES.find(q=>q.name===x):placeOf(x);return p?PLACES.find(q=>q.slug===p.slug).code:null};
 export const PATHS={today:'/race_info/XML/Hold/Today',info:'/race_info/OtherRaceInfo',card:'/race_info/Program',result:'/race_info/RaceResult'};
 export const pageURL=(slug,day,no)=>HOST+'/race_info/Program/'+slug+'/'+day+'_'+no;
 
@@ -62,11 +64,12 @@ export function rider(o,car){
 }
 // 選手ごとの表（6.29.0）：出走表には、選手の番号ごとに、過去走（10走・良5走・湿5走・斑5走）、90日の平均、180日の2連対率、通算の成績が付いている。1人分にまとめる
 const TRACK=c=>+c===0?'良':+c===1?'湿':'斑',str=v=>v==null?'':String(v).trim();
-// 過去走の1行：[日付, 場, レース, 着順, 試走, 競走タイム, スタート, 走路, 事故]
+// 過去走の1行：[日付, 場, レース, 着順, 試走, 競走タイム, スタート, 走路, 事故, レースの種類]
+//  レースの種類（6.65.0）：1＝予選、3＝一般戦、7＝準決勝、8＝優勝戦など（12/25の本物で、番号と名前・日程を見比べた）。前の版で残した走りには無い
 export function runRow(o){
   const d=/^\d{4}-\d{2}-\d{2}/.exec(str(o?.raceDate))?.[0];if(!d||o.situationCode==null)return null;
   const time=v=>{const n=numOf(v);return between(n,2.9,4.9)?n:null},st=numOf(o.stTime),ord=numOf(o.order);
-  return [d,numOf(o.placeCode)||0,numOf(o.raceNo)||0,ord>=1&&ord<=8?ord:null,time(o.trialTime),time(o.raceTime),between(st,0,.9)?st:null,TRACK(o.situationCode),o.accidentName?1:0];
+  return [d,numOf(o.placeCode)||0,numOf(o.raceNo)||0,ord>=1&&ord<=8?ord:null,time(o.trialTime),time(o.raceTime),between(st,0,.9)?st:null,TRACK(o.situationCode),o.accidentName?1:0,...(between(numOf(o.raceClassCode),1,9)?[numOf(o.raceClassCode)]:[])];
 }
 export const runKey=x=>x[0]+'|'+x[1]+'|'+x[2];
 function detail(b,r,code){
@@ -79,7 +82,7 @@ function detail(b,r,code){
   // 6.41.0：同じデータに載っていたのに、使っていなかった項目。取りに行く回数は増えない
   //  mk＝記者の予想印［良走路用・湿走路用］（4＝◎、3＝○、2＝▲、1＝△、0＝印なし。その走路の印が、レースの中で1つも無ければ付けない）・sc＝走路ごとの調子の印・cl＝車の級・w3＝通算の3連対率・fi＝90日の間に優勝戦へ進んだ回数
   const sc={良:'latest5GoodTrackList',湿:'latest5WetTrackList',斑:'latest5SpotsTrackList'},S=Object.fromEntries(Object.entries(sc).map(([t,k])=>[t,numOf(at(k)?.stateCode)]).filter(([,v])=>between(v,1,9)));if(Object.keys(S).length)r.sc=S;
-  put('w3',W?.rate3,0,100);put('fi',L90?.advanceFinalCount,0,60);
+  put('w3',W?.rate3,0,100);put('fi',L90?.advanceFinalCount,0,60);put('rc',L90?.runCount,0,200);
   return r;
 }
 // 記者の予想印（6.41.0）：0＝◎・1＝○・2＝▲・3＝△・空欄＝印なし（12/25の本物で、当日のほかの項目と見比べて確かめた）。印の無い走路の分は、付けない
@@ -123,7 +126,9 @@ export function parseToday(json,day){
 }
 // 出走表：いちばん項目の多い「車番ごとの並び」。名前とハンデがそろっているもの
 export function parseCard(json){
-  const b=bodyOf(json),L=listsOf(b).map(x=>({...x,riders:x.list.map(o=>{const r=rider(o,x.car),code=o.playerCode??o.player_code;const q=code!=null&&str(code)?detail(b,r,code):r,cl=numOf(o.bikeClass);if(between(cl,1,2))q.cl=cl;return q})})).filter(x=>x.riders.filter(r=>r.name).length>=x.riders.length*.7);
+  const b=bodyOf(json),L=listsOf(b).map(x=>({...x,riders:x.list.map(o=>{const r=rider(o,x.car),code=o.playerCode??o.player_code;const q=code!=null&&str(code)?detail(b,r,code):r,cl=numOf(o.bikeClass);if(between(cl,1,2))q.cl=cl;
+    // 6.65.0（利用者の指示「予想に利用できる情報は、全て利用」）：所属の場 pc・期 ki・再試走 rt も読む
+    const pc=baOf(numOf(o.placeCode)),ki=numOf(o.graduationCode);if(pc)q.pc=pc;if(between(ki,1,99))q.ki=ki;if(numOf(o.trialRetryCode)>0)q.rt=1;return q})})).filter(x=>x.riders.filter(r=>r.name).length>=x.riders.length*.7);
   if(!L.length)throw Error('出走表の選手の並びが見つかりません');
   const score=x=>x.riders.reduce((a,r)=>a+Object.keys(r.x).length+(r.hande!=null?20:0)+(r.trial!=null?20:0),0);L.sort((a,c)=>score(c)-score(a));
   const riders=L[0].riders.sort((a,c)=>a.n-c.n);
@@ -138,7 +143,8 @@ export function parseCard(json){
 export function parseInfo(json){const b=bodyOf(json),race=isObj(b)&&b.raceSituationCode!=null?{situationCode:b.raceSituationCode}:b;
   // 気温・湿度・走路の温度（記録だけ。効くかどうかは、たまってから調べる）
   const air=isObj(b)?Object.fromEntries([['気温','temp'],['湿度','humid'],['走路','roadtemp']].map(([k,q])=>[k,numOf(b[q])]).filter(([,v])=>v!=null)):{};
-  return {races:numOf(b?.finalRaceNo),track:trackOf(race),distance:distOf(b),time:timeOf(b),air:Object.keys(air).length?air:null}}
+  const cls=numOf(b?.classCode); // レースの種類（過去走の raceClassCode と同じ番号。6.65.0）
+  return {races:numOf(b?.finalRaceNo),...(between(cls,1,9)?{cls}:{}),track:trackOf(race),distance:distOf(b),time:timeOf(b),air:Object.keys(air).length?air:null}}
 const key3=a=>[...a].sort((x,y)=>x-y).join('-');
 // 組と値を集める：①名前が車番の入れ子（{"1":{"2":{"3":12.3}}}）②1行に車番が3つと値 ③「1-2-3」のような文字
 function trios(node){

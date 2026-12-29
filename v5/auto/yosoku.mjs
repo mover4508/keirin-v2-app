@@ -19,14 +19,20 @@ const centered=(v,sign,lim)=>{const a=v.filter(ok);if(!a.length)return v.map(()=
 export const kindOf=t=>t==='良'||!t?'良':t==='湿'?'湿':'斑';
 
 // 選手の過去走から出す値。runs：[日付,場,レース,着順,試走,競走タイム,スタート,走路,事故] の並び（新しい順でなくてよい）
-export function derive(r,runs,kind,gaps,date){
+//  6.65.0：place（場の番号）を渡すと、過去走に書いてあるのに使っていなかったことも出す（くせ探しの素材。enjin.mjs）：l1＝直前の着・lc＝直前のレースの種類・bad＝7着より下と事故の多さ・vd＝この場での着が、ほかの場より良いか・sv＝スタートのばらつき・gv＝試走と本番の差のばらつき
+const yure=(a,m)=>{if(a.length<3)return null;const x=mean(a);return (Math.sqrt(mean(a.map(v=>(v-x)**2)))*a.length+m*4)/(a.length+4)};
+function kuwashiku(L,same,place){
+  if(!L.length)return {};const c=x=>x[3]>=1&&x[3]<=8?x[3]:8,A=L.slice(0,10),H=L.slice(0,20).filter(x=>place!=null&&x[1]%10===place%10).map(c),O=L.slice(0,20).filter(x=>place!=null&&x[1]%10!==place%10).map(c),n=Math.min(H.length,O.length),r3=x=>+x.toFixed(3),sv=yure(A.map(x=>x[6]).filter(x=>x>0&&x<.9),.04),gv=yure(same.slice(0,12).map(x=>x[5]-x[4]),.025);
+  return {l1:c(L[0]),...(L[0][9]?{lc:L[0][9]}:{}),bad:r3(A.filter(x=>c(x)>=7).length/(A.length+2)),...(n?{vd:r3((mean(O)-mean(H))*n/(n+4))}:{}),...(sv!=null?{sv:r3(sv)}:{}),...(gv!=null?{gv:r3(gv)}:{})};
+}
+export function derive(r,runs,kind,gaps,date,place=null){
   const L=[...(runs||[])].sort((a,b)=>b[0].localeCompare(a[0])||b[2]-a[2]),T=L.filter(x=>x[4]>2.9&&x[5]>2.9&&x[5]<4.6),G=gaps[kind],same=T.filter(x=>x[7]===kind);
   const o=L.filter(x=>x[3]>=1&&x[3]<=8).map(x=>x[3]),st=L.map(x=>x[6]).filter(x=>x>0&&x<.9),avg=a=>a.length?mean(a):null;
   const level=k=>{const a=T.filter(x=>x[7]===k).map(x=>x[5]);return a.length?{n:a.length,m:mean(a)}:null};
   // 同じ走路の平均タイム。その走路の走りが少なければ、ほかの走路のタイムから、走路ごとの平均の差で直した値へ寄せる
   const all=T.map(x=>x[5]-gaps[x[7]].t),base=all.length?mean(all)+G.t:null,lv=level(kind);
   return {gapSum:same.reduce((a,x)=>a+x[5]-x[4],0),gapN:same.length,race:lv?(lv.m*lv.n+(base??lv.m)*3)/(lv.n+3):base,trialAve:same.length?mean(same.map(x=>x[4])):null,
-    st:st.length?mean(st.slice(0,10)):null,form:avg(o.slice(0,5)),trend:o.length>=6?mean(o.slice(3,9))-mean(o.slice(0,3)):null,rest:L.length&&date?Math.max(0,(Date.parse(date)-Date.parse(L[0][0]))/864e5):null,acc:L.length?L.filter(x=>x[8]).length/L.length:null,runs:L.length};
+    st:st.length?mean(st.slice(0,10)):null,form:avg(o.slice(0,5)),trend:o.length>=6?mean(o.slice(3,9))-mean(o.slice(0,3)):null,rest:L.length&&date?Math.max(0,(Date.parse(date)-Date.parse(L[0][0]))/864e5):null,acc:L.length?L.filter(x=>x[8]).length/L.length:null,runs:L.length,...(place!=null?kuwashiku(L,same,place):{})};
 }
 // 走路ごとの「試走と本番の差」とばらつき・平均タイム。初めの値を30走分として、本物の過去走で直す
 export class Gaps{

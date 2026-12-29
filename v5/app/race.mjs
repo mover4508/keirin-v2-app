@@ -1,5 +1,6 @@
 // レースの見せ方（6.16.0）：買い目・要点・結果・くわしい数字。1行（raceRow）を押すと、その場で中身（detail）が開く。
 import {el,add,pct,yen,signed,hm,jstDay,ago,oneIn,caps,lineup,fold,facts,table,OLD} from './parts.mjs';
+import {naosu} from './kyogi.mjs';
 
 export const nameOf=v=>v.venue+' '+v.round+'R';
 export const closeAt=v=>v.close?Date.parse(v.close):null;
@@ -60,8 +61,8 @@ export function detail(v,S,now,{open=false,withKumi=true}={}){
     ['結果',v.resultAna&&v.type==='荒れ'?(v.resultAna==='荒れず'?'荒れませんでした（見立てと違う）':v.resultAna==='荒れる手前の穴'?'穴の組でしたが、荒れるほどではありませんでした':'荒れました：'+v.resultAna+'（見立てどおり）'):null],
     ['選び方',v.tickets.length&&v.rank?(v.rank==='割安'?'穴の組の中で、100円あたりの見込みが高い順':(v.rank==='両方'?'穴の組の中で、来やすくて、'+(v.noOdds?'当たると払戻も大きそうな順':'払戻も割安な順'):'穴の組の中で、来やすい順')+(v.add?'。2点目からは、来る見込みが約'+Math.round(1/v.add)+'回に1回より高い組だけ':'')+(v.add&&v.tickets.some(t=>t.kind==='大穴')?'。見込みの良い大穴も1点':'')):null],
     ['天気',v.weather?.sky&&v.sport!=='fune'?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':'')+(v.sport==='keiba'?'':'（予報）'):null],
-    [v.sport==='keiba'?'取消・除外':'欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
-    [v.noOdds?'決めた時刻':'オッズ',v.noOdds?(v.before>=0?'締切の'+v.before+'分前':'締切のあと（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):v.source==='v5'&&v.before!=null?(v.before>=0?'締切の'+v.before+'分前の値':'締切のあとの値（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):null]]));
+    [{keiba:'取消・除外',fune:'欠場'}[v.sport]||'欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],
+    [v.noOdds?'決めた時刻':'オッズ',v.noOdds?(v.before>=0?'締切の'+ago(v.before)+'前':'締切のあと（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):v.source==='v5'&&v.before!=null?(v.before>=0?'締切の'+v.before+'分前の値':'締切のあとの値（成績に数えません）')+(v.repaste?'・'+v.repaste+'回決め直し':''):null]]));
   if(v.riders)riders(c,v);
   if(v.review?.length&&v.status!=='結果待ち'){const box=fold(c,'why|'+v.id,v.status==='的中'?'勝因と敗因':'敗因と勝因',{open,cls:'plain'});
     for(const r of v.review){const x=el('div','why');x.append(r.skip?el('b',null,'見送り'):add(el('p','win'),caps(r.k),el('span',null,r.hit?'当たり':'外れ')),add(el('p'),el('b','plus','勝因'),r.plus),add(el('p'),el('b','minus','敗因'),r.minus));box.append(x)}
@@ -78,6 +79,11 @@ function boats(c,v){
   if(v.co)c.append(add(el('p','note'),el('span',null,'進入が変わりました。内側から '),caps(v.co,'small'),el('span',null,' の順で予想しています。')));
   // 直前の変化（6.64.0）：チルトを上げた艇と、部品を替えた艇があるときだけ出す
   {const T=v.riders.filter(r=>r.ti>0),B=v.riders.filter(r=>r.bu?.length);if(T.length)c.append(el('p','note','チルトを上げた艇：'+T.map(r=>r.n+'番（+'+r.ti.toFixed(1)+'）').join('、')+'。外からまくる作戦のことが多いです。'));if(B.length)c.append(el('p','note','部品を替えた艇：'+B.map(r=>r.n+'番（'+r.bu.join('・')+'）').join('、')+'。'))}
+  // 一周・まわり足の展示、きょうの1走目、モーターの勢い（6.65.0）：はっきりしている艇だけを、文で出す
+  {const best=(k,nm)=>{const L=v.riders.filter(r=>r[k]>0).sort((a,b)=>a[k]-b[k]);return L.length>=4?nm+L[0].n+'番（'+L[0][k].toFixed(2)+'秒）':null},Z=[best('lp','一周 '),best('ma','まわり足 ')].filter(Boolean),O=v.riders.filter(r=>r.o1),M=v.riders.filter(r=>r.mr>=.07).sort((a,b)=>b.mr-a.mr),L=v.riders.filter(r=>r.mr<=-.07).sort((a,b)=>a.mr-b.mr),no=A=>A.map(r=>r.n+'番').join('・');
+    if(Z.length)c.append(el('p','note','オリジナル展示でいちばん速い艇：'+Z.join('、')+'。'));
+    if(O.length)c.append(el('p','note','きょうの1走目が'+(O.some(r=>r.o1===2)?'6着か事故':'6着')+'だった艇：'+no(O)+'。続けて悪いことが多いので、低く見ています。'));
+    if(M.length||L.length)c.append(el('p','note','モーターの勢い：'+[M.length?'良いのは'+no(M):null,L.length?'悪いのは'+no(L):null].filter(Boolean).join('、')+'。'))}
   if(!v.tenji)c.append(el('p','note','展示タイムが出る前の予想です。'));
   if(v.refund?.length)c.append(el('p','note',v.refund.join('・')+'番の艇はフライングや欠場などのため、この艇が入った組は返還です（買ったお金が戻ります）。'))}
 // 中央競馬の馬の表：馬・騎手・馬体重・これまでの着順（6.55.0）。狭い画面でも読めるように、名前の下に騎手と重さを入れる
@@ -115,14 +121,14 @@ function moreOf(box,v){
   if(v.votes!=null&&v.source==='v5')more.push('予想したときの票数 '+v.votes.toLocaleString('ja-JP')+'票。');
   if(v.lateRepaste)more.push('締切のあとの貼り直し'+v.lateRepaste+'回は数えていません。');
   if(v.recalc)more.push('今の方式で予想し直すと、'+(v.recalc.tickets.length?v.recalc.tickets.map(t=>t.k).join('　')+(v.recalc.hit?'（当たり）':''):'買いません')+'。');
-  if(v.vt?.set){const z=v.vt,t=z.set.tickets;more.push('検証用の並行記録（購入とは別）：荒れ見込み'+p(z.are)+'・大穴'+p(z.oana)+'。'+(t.length?t.map(x=>x.k+'（'+x.odds+'倍）').join('・'):'合う組なし')+(z.label?'。結果は'+({穴:'「穴」',大穴:'「大穴」'}[z.label]||'荒れず')+(t.length?(z.hit?'で当たり':'で外れ'):''):'')+'。')}
+  if(v.vt?.set){const z=v.vt,t=z.set.tickets;more.push('検証用の並行記録（購入とは別）：荒れ見込み'+p(z.are)+'・大穴'+p(z.oana)+'。'+(t.length?t.map(x=>x.k+'（'+Number(x.odds).toFixed(1)+'倍）').join('・'):'合う組なし')+(z.label?'。結果は'+({穴:'「穴」',大穴:'「大穴」'}[z.label]||'荒れず')+(t.length?(z.hit?'で当たり':'で外れ'):''):'')+'。')}
   else if(v.vt?.state==='未判定')more.push('検証用の並行記録：未判定（'+v.vt.why+'）。');
   if(v.version)more.push('Ver.'+v.version+'で予想しました。');
   const ul=el('ul','plain');for(const t of more)ul.append(el('li',null,t));box.append(ul);
   if(v.top?.length){box.append(el('h4',null,'予想の上位5組（全組の中で）'));
     box.append(v.noOdds?table(['組','来る見込み'],v.top.map(x=>[caps(x.k,'small'),pct(x.q)]),{num:[1]}):table(['組','予想','市場','オッズ'],v.top.map(x=>[caps(x.k,'small'),pct(x.q),pct(x.pm),Number(x.odds).toFixed(1)+'倍']),{num:[1,2,3]}))}
   if(v.ooda){box.append(el('h4',null,'決めるまでの流れ'));
-    box.append(facts([...Object.entries(v.ooda).filter(([,t])=>!OLD.test(t)),['よく効いた手がかり',v.lead?.length?v.lead.filter(x=>!OLD.test(x.name)).map(x=>x.name+' '+pct(x.w)).join('・'):null]],'stack'))}
+    box.append(facts([...Object.entries(v.ooda).filter(([,t])=>!OLD.test(t)).map(([k,t])=>[k,naosu(t,v.sport)]),['よく効いた手がかり',v.lead?.length?v.lead.filter(x=>!OLD.test(x.name)).map(x=>x.name+' '+pct(x.w)).join('・'):null]],'stack'))}
 }
 // 下見の1行（オート。6.52.0）：まだ決まっていないので、押しても開かない
 export function preRow(parent,x,now){

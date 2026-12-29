@@ -84,8 +84,10 @@ export function parseCard(html){
     for(const tr of rows(t)){const c=cells(tr);if(tr===h||c.length<5)continue;const at=i=>i<0||!c[i]?'':textOf(c[i]),n=num(/(?:^|\s)(\d{1,2})(?=\s|$)/.exec(at(C.n))?.[1]);if(!n||riders.some(r=>r.n===n))continue;
       const N=at(C.name),A=at(C.sj),links=byTag(c[C.name],'a'),nm=links.map(a=>textOf(a)).find(x=>/[ァ-ヴー]{2}/.test(x))||N.split(' ').find(x=>/^[ァ-ヴーヽヾ]{2,}$/.test(x))||'',wt=C.bw>=0?at(C.bw):(/(\d{3})\s*kg\s*(\([^)]*\))?/.exec(N)?.[0]||''),jk=/\d{2}\.\d\s*kg\s*(.*)$/.exec(A)?.[1]?.replace(/\s+\d{2,3}(\s*[A-Z](\s*,\s*[A-Z])*)?\s*$/,'')||'',tr1=/(?:^|\s)([^\s()]+(?:\s[^\s()]+)?)\s*\((?:栗東|美浦|[^)]{2,4})\)\s*父/.exec(N)?.[1]||'',
         gone=/出走取消|競走除外|取消|除外/.test([C.w,C.n,C.name,C.sj].map(at).join(' '));
-      const past=C.p.map(i=>parsePast(at(i))).filter(Boolean);
-      riders.push({n,w:wakuOf(at(C.w)),id:horseId(c[C.name]),h:umaOf(nm),name:nm.replace(/^(マルチ|マルガイ|カクガイ|カクチ|マルゲ|ブリンカー着用)\s*/,'').slice(0,20),...sexAge(A),kg:num(/(\d{2}\.\d)\s*kg/.exec(A)?.[1]),jn:clean(jk).replace(/^[▲△☆◇★◆]\s*/,'').slice(0,14)||null,jk:hashOf(jk),tk:hashOf(tr1),...body(wt),past,...(gone?{gone:true}:{})})}}
+      const past=C.p.map(i=>parsePast(at(i))).filter(Boolean),
+        // 6.65.0：ブリンカー bl・所属 ts（1＝栗東、0＝美浦）・父 sr と母の父 bs（どちらも、元に戻せない印）。過去の成績表（PDF）には、父は勝ち馬の分しか書いていないので、ここから先のレースでためて学ぶ
+        ts=/\((栗東|美浦)\)/.exec(N)?.[1],sr=/[)）]\s*父\s*[:：]\s*([^\s(（:：]{2,})/.exec(N)?.[1],bs=/母の父\s*[:：]\s*([^\s)）:：]{2,})/.exec(N)?.[1];
+      riders.push({n,w:wakuOf(at(C.w)),id:horseId(c[C.name]),h:umaOf(nm),name:nm.replace(/^(マルチ|マルガイ|カクガイ|カクチ|マルゲ|ブリンカー着用)\s*/,'').slice(0,20),...sexAge(A),kg:num(/(\d{2}\.\d)\s*kg/.exec(A)?.[1]),jn:clean(jk).replace(/^[▲△☆◇★◆]\s*/,'').slice(0,14)||null,jk:hashOf(jk),tk:hashOf(tr1),...body(wt),...(/ブリンカー/.test(at(C.n)+' '+N)?{bl:1}:{}),...(ts?{ts:ts==='栗東'?1:0}:{}),...(sr?{sr:hashOf(sr)}:{}),...(bs?{bs:hashOf(bs)}:{}),past,...(gone?{gone:true}:{})})}}
   if(riders.length<2)throw Error('出馬表の馬の行が見つかりません');
   return {...H,riders:riders.sort((a,b)=>a.n-b.n)};
 }

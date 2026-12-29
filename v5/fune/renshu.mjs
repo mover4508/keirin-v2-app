@@ -13,6 +13,7 @@ import {canonical} from '../core/sha256.mjs';
 import {FUNE_X,tyokuIn} from './manabi.mjs';
 import {makeTane} from '../core/tane.mjs';
 import {Taisen} from '../core/taisen.mjs';
+//  days（6.65.0から：本当の戻りを数える日数。それより前の日は、学ぶだけに使う）
 //  keep・up（6.63.0）：うまみの物差しで選ぶとき、当たりの回数がこの割合より減る案は使わない（今の買い方とも、版の初めの買い方ともくらべる。少しずつ何度も減って、当たらなくなるのを防ぐ）・見込みの戻りがこの円より上がる案だけを使う
 //   6.64.0：当たりは、本当の回数だけでなく、見込みの回数（確率の合計 hope。運でゆれない）でも見る
 export const REN={rev:3,warm:10,min:300,every:7,again:6,z:3,keep:.9,up:1,share:1/3,cap:54,days:120};
@@ -61,6 +62,8 @@ export function erabuAn(rows,{M=null,m0=null,hits=0,hope=0}={}){
   const sure=rows.filter(x=>x.z>=REN.z&&x.first>0&&x.second>0&&x.hit>=20).sort((a,b)=>b.z-a.z)[0];if(sure||m0==null)return sure||null;
   const x=rows.filter(x=>x.mikomi-m0>=REN.up&&x.hit>=REN.keep*hits&&x.hit>=20&&!(x.hope<REN.keep*hope)&&x.z>-1).sort((a,b)=>b.mikomi-a.mikomi)[0];return x?{...x,uma:true,z:M.z}:null;
 }
+// 1日分の小さな並びを、1つの長い並びにまとめる（6.65.0）。中身は同じで、1つずつの入れ物の分のメモリ（1レースおよそ1KB）が要らなくなる
+const matome=list=>{const S=list.flatMap(x=>[[x,'q0'],[x,'yen0'],[x,'edge0'],[x.lite,'q'],[x.lite,'yen'],[x.lite,'edge']]).filter(([o,k])=>o[k]),A=new Float32Array(S.reduce((a,[o,k])=>a+o[k].length,0));let i=0;for(const [o,k] of S){const n=o[k].length;A.set(o[k],i);o[k]=A.subarray(i,i+n);i+=n}return list};
 const sum=(L,f)=>L.reduce((a,x)=>a+f(x),0);
 export function tally(L){const n=L.length,pts=sum(L,x=>x.n),back=sum(L,x=>x.back),R=pts?back/pts:0,v=sum(L,x=>(x.back-R*x.n)**2);return {n,pts,uma:pts?r1(sum(L,x=>x.uma||0)/pts):null,hit:L.filter(x=>x.hit).length,hope:r1(sum(L,x=>x.p)),stake:100*pts,back,rate:r1(R),se:pts?r1(Math.sqrt(v)/pts):null}}
 // 案と今の買い方の差：100円あたりの戻りの差が、レースごとのばらつきに比べてどれだけ大きいか
@@ -71,15 +74,15 @@ export async function renshu({kako,days,cfg,pol,now=()=>new Date().toISOString()
   for(const day of days){
     const G=X.read(kako,day),K=G?.K,C=G?.C;if(!K){done++;continue}
     if(C){const list=[],count=used>=warm;
-      for(const p of C.places)for(const race of p.races){const kr=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!kr?.boats.length||race.riders.length<X.min||X.skip?.(race))continue;
-        const res=resultK(kr),r=studyRace({day,venue:p.venue,race,k:kr,res,techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no)});if(!r)continue;
+      for(const p of C.places)for(const race of p.races){const kp=K.places.find(q=>q.code===p.code),kr=kp?.races.find(q=>q.no===race.no);if(!kr?.boats.length||race.riders.length<X.min||X.skip?.(race))continue;
+        const res=resultK(kr),r=studyRace({day,venue:p.venue,race,k:kr,res,techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no),mae:X.mae?.(kp,race.no)});if(!r)continue;
         const m0=count?look(B,toRace({day,venue:p.venue,race,techo:T,fan:kako.fan,at:r.close})):null;learnOne(B,r,false);seen++;const d=B.derived.get(r.id);
         if(count&&d?.lite){const L=d.lite,y=L.keys.indexOf(L.result.k),refund=res.finish.filter(f=>/^([FLK欠]|取消|除外)/.test(String(f.rank))).map(f=>f.n);if(refund.length)L.result={...L.result,refund};
           // 比べるのに要るものだけを残す（スマホの記憶を使いすぎないため）
           const {keys,q,yen,edge,result}=L,odds=ODDS[keys.length]||(ODDS[keys.length]=new Uint8Array(keys.length).fill(1));const F=x=>x?Float32Array.from(x):null;list.push({q0:F(m0.q),yen0:F(m0.ctx.yen),edge0:F(m0.ctx.edge),lite:{keys,odds,q:F(q),free:true,result,...(yen?{yen:F(yen)}:{}),...(edge?{edge:F(edge)}:{})}});const m=Math.min(.95,100*rate/res.pay);loss.n++;loss.own-=Math.log(L.q[y]);loss.odds-=Math.log(m);if(L.q[y]>m)loss.win++;for(const [name,f] of Object.entries(X.marks||{}))if(f(r)){const g=part[name]||(part[name]={n:0,own:0,odds:0});g.n++;g.own-=Math.log(L.q[y]);g.odds-=Math.log(m)}
           L.q.forEach((q,i)=>{const j=BANDS.findIndex((_,b)=>1/q<BANDS[b+1]);if(j<0)return;const b=band[j];b.n++;b.hope+=q;if(i===y){b.hit++;b.back+=res.pay}})}
         B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);if(++k%3===0){say({done,of:days.length});await breath()}}
-      if(count&&list.length)D.push({day,list});used++}
+      if(count&&list.length)D.push({day,list:matome(list)});used++}
     T.add(K,C);last=day;done++;say({done,of:days.length});await breath();
   }
   // 学び直しの数値：数えた日もふくめて、全部のレースで学び終えたもの
