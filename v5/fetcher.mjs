@@ -369,12 +369,15 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   function status(){
     const sys=getSys(),list=Object.values(st.races),day=jstDay(now()),today=list.filter(x=>x.date===day);
-    const next=jobs()[0]||null,yet=today.filter(x=>x.close&&Date.parse(x.close)>Date.parse(now())&&!x.predAt&&!x.off).sort((a,b)=>Date.parse(a.close)-Date.parse(b.close)),upcoming=yet.length?Date.parse(yet[0].close)-st.cfg.leadFirst*60e3:null;
+    const next=jobs()[0]||null,t=Date.parse(now()),C=x=>Date.parse(x.close),yet=today.filter(x=>x.close&&C(x)>t&&!x.predAt&&!x.off).sort((a,b)=>C(a)-C(b)),upcoming=yet.length?C(yet[0])-st.cfg.leadFirst*min:null;
+    // まだ買うか決まっていない、今日のこれからのレース（6.64.1）：最初の予想がまだ・締切前の最後の決め直しがまだ（ここで「荒れ」に変わって、買うことがある）・締切の時刻がまだ分からない
+    const mada=today.filter(x=>!x.updAt&&!x.off&&!(x.cardFails>=3)&&(!x.close||t<C(x)-min)),when=x=>Math.max(t,C(x)-(x.predAt||sys.races.has(x.id)?st.cfg.leadLast:st.cfg.leadFirst)*min),saki=mada.filter(x=>x.close).sort((a,b)=>when(a)-when(b)||C(a)-C(b))[0];
     return {cfg:st.cfg,last:st.last,pausedUntil:st.pausedUntil,rest:st.rest||null,count:st.count,site:K.SITE,
       today:{races:today.length,withClose:today.filter(x=>x.close).length,predicted:today.filter(x=>sys.races.get(x.id)?.frozen).length,results:list.filter(x=>sys.races.get(x.id)?.result&&x.resultAt).length,skipped:today.filter(x=>x.skip).length},
       next:next?{kind:next.kind,at:new Date(Math.max(next.due,Date.parse(now()))).toISOString(),race:next.x.venue+next.x.round+'R'}:upcoming?{kind:'first',at:new Date(upcoming).toISOString()}:null,
       // 次に予想するレース（6.16.0。予想タブのいちばん上に「次の予想は◯時◯分」と出す）
-      nextFirst:yet.length?{at:new Date(Math.max(upcoming,Date.parse(now()))).toISOString(),race:yet[0].venue+yet[0].round+'R',left:yet.length}:null,
+      //  6.64.1：前は、最初の予想だけを数えていて、最後の決め直しや、時刻の分からないレースが残っていても「終わりました」と出ていた
+      nextFirst:mada.length?{at:saki?new Date(when(saki)).toISOString():null,race:saki?saki.venue+saki.round+'R':null,left:mada.length}:null,
       // 中止（6.26.1）：today＝今日の中止の数、all＝今日の開催が全部中止、races＝予想した後に中止になったレース
       off:off(day,today),
       fill:{left:fills().length,failed:Object.values(st.fill||{}).filter(f=>f.n>=FILL.tries).length},

@@ -18,7 +18,7 @@ import {createFetcher,defaultNotify} from './fetcher.mjs';
 import {createHoka} from './hoka.mjs';
 import {lookNew,viaMerge,HOME_REPO} from './miharu.mjs';
 import {matome,dayBefore} from './matome.mjs';
-import {zentai,hitotsu} from './zentai.mjs';
+import {zentai,hitotsu,yotei} from './zentai.mjs';
 import {packEvents,unpack} from './pack.mjs';
 import {readState,writeState,writeAtomic,addJournal,readStash,writeStash,codeOf,sha} from './store.mjs';
 import {loadTane,newest} from './tane.mjs';
@@ -266,7 +266,7 @@ function morning(){const t=jst(),day=t.slice(0,10),h=+t.slice(11,13);if(h<7||h>=
 setInterval(morning,+(process.env.KEIRIN_MATOME_MS||5*60e3)).unref();
 // 4つの競技のまとめ（6.64.0、zentai.mjs）。記録が増えたときだけ、数え直す
 const ZEN=new Map(),zenOf=(k,s,day)=>{const key=day+'|'+s.state.events.length,c=ZEN.get(k);if(c?.s===s&&c.key===key)return c.x;const x=hitotsu([...s.races.values()].map(r=>s.viewOf(r)),day);ZEN.set(k,{s,key,x});return x};
-const zenbu=()=>{const day=jst().slice(0,10);try{return zentai({day,t:Date.parse(now()),kinds:[['keirin','競輪',sys,()=>fetcher.cfg()?.enabled],...[['auto','オート',auto],['fune','競艇',fune],['keiba','中央競馬',keiba]].map(([k,n,x])=>[k,n,x?.sys,()=>x.T.status().on])].filter(([,,s])=>s).map(([k,name,s,on])=>({k,name,on:on(),x:zenOf(k,s,day)}))})}catch(e){log('全競技のまとめ：',e.message);return null}};
+const zenbu=()=>{const day=jst().slice(0,10);try{return zentai({day,t:Date.parse(now()),kinds:[['keirin','競輪',sys,()=>fetcher.status()],...[['auto','オート',auto],['fune','競艇',fune],['keiba','中央競馬',keiba]].map(([k,n,x])=>[k,n,x?.sys,()=>x.fetch()])].filter(([,,s])=>s).map(([k,name,s,f])=>{const F=f();return {k,name,on:F.cfg?.enabled,plan:yotei(F),x:zenOf(k,s,day)}})})}catch(e){log('全競技のまとめ：',e.message);return null}};
 // 競輪とオートの画面に、共通で渡すもの
 const common=()=>({zentai:zenbu(),matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,fune:!!fune,keiba:!!keiba,rules:rules(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
   // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている

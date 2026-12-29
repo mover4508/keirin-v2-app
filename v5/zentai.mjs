@@ -10,8 +10,13 @@ export function hitotsu(views,day){
     else if(v.status==='結果待ち'&&v.date===day){today.left++;if(v.close)ahead.push({venue:v.venue,round:v.round,close:v.close})}}
   return {today,all,ahead:ahead.sort((a,b)=>Date.parse(a.close)-Date.parse(b.close))};
 }
-// kinds：[{k,name,on:自動取得が入か,x:hitotsu の答え}]、t：今
+// これからの予定（6.64.1）：取得の様子（どの競技も同じ形）から、まだ買うか決まっていないレース・開催の無い日・休みを取り出す
+//  前は「締切前の買い目が無い」だけで「今日は終わりました」と出していた。締切が近づいてから買うか決める競技では、これからのレースがあるのに終わったことになっていた
+export const yotei=F=>F&&{next:F.nextFirst||null,known:F.known??!!F.today?.races,none:F.off?!!F.off.all:!!F.known&&Array.isArray(F.places)&&!F.places.length,nextDay:F.nextDay||null,rest:F.pausedUntil||null,study:!!F.study,ng:!!F.noB,
+  // pick：開催は分かったが、今日のレースをまだ選び終わっていない（競艇・中央競馬の朝）
+  pick:'all' in F&&F.all==null&&!!F.known&&!(Array.isArray(F.places)&&!F.places.length)&&!F.noB};
+// kinds：[{k,name,on:自動取得が入か,x:hitotsu の答え,plan:yotei の答え}]、t：今
 export function zentai({day,t,kinds}){
-  const rows=kinds.map(({k,name,on,x})=>({k,name,on:!!on,today:x.today,all:x.all,next:x.ahead.find(r=>Date.parse(r.close)>t)||null}));
+  const rows=kinds.map(({k,name,on,x,plan=null})=>({k,name,on:!!on,today:x.today,all:x.all,plan,next:x.ahead.find(r=>Date.parse(r.close)>t)||null}));
   return {day,rows,today:rows.reduce((a,r)=>add(a,r.today),{...zero(),left:0}),all:rows.reduce((a,r)=>add(a,r.all),zero())};
 }

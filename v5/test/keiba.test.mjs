@@ -1,4 +1,5 @@
 // 中央競馬版の試験（6.55.0）。データはすべて作り物（test/keiba-world.mjs・test/keiba-site.mjs）
+import {mihari,ima} from './ima.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -61,9 +62,10 @@ test('1日の通し：公式に載っている1か月の結果で学び始め、
   // 開催の無い日：一覧を1回見るだけ。次の開催日を出す
   Z.at('2026-12-29T21:30:00Z');const n2=Z.seen.length,kinds=n=>Z.seen.slice(n).map(Z.kind).filter(k=>k!=='year');await x.go(2*60*4);assert.deepEqual(kinds(n2),['robots','dli','drl','dde'],'一覧を見て、次の開催の出馬表を1つだけ試しに読む（下見、6.56.0）');assert.ok(A.T.samples().some(s=>s.name==='ok-card.json'));{const f=A.summary().fetch;assert.deepEqual([f.known,f.places,f.nextDay],[true,[],'2027-01-02'])}
   Z.at('2026-12-31T21:30:00Z');{const n=Z.seen.length;await x.go(2*60*3);assert.deepEqual(kinds(n),['robots','dli'],'1回読めたら、下見はもう行わない')}
-  // 開催の日
-  Z.at('2027-01-01T21:30:00Z');const n3=Z.seen.length,day='2027-01-02',R=()=>[...A.sys.races.values()].filter(r=>r.date===day);await x.go(2*60*2);assert.equal(R().length,8,'新馬を除いた22レースの3分の1');assert.ok(R().every(r=>r.frozen.type==='荒れ'&&r.frozen.tickets.length>=1&&r.frozen.tickets.length<=3&&r.frozen.noOdds&&r.round!==5));assert.equal(A.summary().pending.length,8);
-  await x.go(2*60*13);const V=R();assert.ok(V.every(r=>r.versions.length>=1&&r.riders.every(q=>q.bw>0)&&r.going&&r.result?.kind==='normal'),'馬体重を見て決め直し、結果が入る');assert.ok(V.every(r=>r.scratched.length===1&&r.result.finish.length===r.riders.length));assert.ok(V.every(r=>{const m=(Date.parse(r.close)-Date.parse(r.at))/6e4;return m>1&&m<=5.6}),'締切の5分前に決める');
+  assert.match(ima(A,Z.now()).text,/次の開催は 1月2日/);
+  // 開催の日。朝に選んでいる間も、まだ決めていないレースがある間も、「終わりました」と出さない（6.64.1）
+  Z.at('2027-01-01T21:30:00Z');const n3=Z.seen.length,day='2027-01-02',R=()=>[...A.sys.races.values()].filter(r=>r.date===day);for(let i=0;i<2*60*2;i++){await x.go(1);if(A.fetch().known)mihari(A,Z.now(),0,A.fetch().all==null)}assert.equal(R().length,8,'新馬を除いた22レースの3分の1');assert.ok(R().every(r=>r.frozen.type==='荒れ'&&r.frozen.tickets.length>=1&&r.frozen.tickets.length<=3&&r.frozen.noOdds&&r.round!==5));assert.equal(A.summary().pending.length,8);
+  await x.go(2*60*13);assert.match(ima(A,Z.now()).text,/今日は終わりました/);const V=R();assert.ok(V.every(r=>r.versions.length>=1&&r.riders.every(q=>q.bw>0)&&r.going&&r.result?.kind==='normal'),'馬体重を見て決め直し、結果が入る');assert.ok(V.every(r=>r.scratched.length===1&&r.result.finish.length===r.riders.length));assert.ok(V.every(r=>{const m=(Date.parse(r.close)-Date.parse(r.at))/6e4;return m>1&&m<=5.6}),'締切の5分前に決める');
   const N={};for(const q of Z.seen.slice(n3))N[Z.kind(q)]=(N[Z.kind(q)]||0)+1;assert.ok(Z.seen.length-n3<=95&&N.dde===24+8&&N.sde===24&&N.dli===1&&N.robots===1,JSON.stringify(N));assert.ok(Z.seen.every(q=>q.url.startsWith('https://www.jra.go.jp/'))&&!Z.seen.some(q=>/accessO|odds/i.test(q.url)),'オッズは取りに行かない');assert.ok(Z.seen.filter(q=>q.method==='POST').every(q=>/^cname=pw01(sli|dli|srl|drl)/.test(q.body)));
   assert.equal(x.told.length,8);assert.match(x.told[0],/いま買えます：中央競馬 .+R 締切\d\d:\d\d・\d点\d00円/);assert.equal(A.techo.days.at(-1),day);assert.ok(Math.max(...x.waits)<=CFG.gap);
   const s=A.summary();assert.equal(s.sport,'keiba');assert.equal(s.stats.live.n,8);assert.equal(broken(s.kimari),0);assert.equal(A.sys.marketFree().ok,true);assert.equal(A.sys.verify().ok,true);assert.deepEqual(A.T.status().errors,[]);assert.ok(A.sys.inputHealth().list[0].rows.every(q=>q.rate>.9),JSON.stringify(A.sys.inputHealth().list[0].rows));
@@ -84,4 +86,11 @@ test('うまくいかないとき：断られたら休む。読んではいけ�
 test('腕試し：競馬でも、本当の払戻で確かめる。穴の境目に合わせた区切りと案。新馬と障害は数えない',async t=>{
   const K=createKako(tmp(t)),days=W.days.filter(d=>d<SAT).slice(-14);for(const d of days)K.put('K',d,Y.packK(d,dayK(d).places));const s=S(),x=await renshu({kako:K,days,cfg:s.cfg,pol:s.pol,now:()=>T0,warm:4,min:100,X:KEIBA_X,breath:async()=>{}});
   assert.equal(x.days,10);assert.equal(x.n,220,'10日×24レースから、新馬を除いた数');assert.equal(x.now.n,80);assert.ok(x.now.pts<=240);assert.equal(x.bands[2].from,30);assert.ok(x.plans.some(p=>/→50回に1回/.test(p.change))&&x.plans.every(p=>!/[a-zA-Z]/.test(p.change)));assert.ok(Math.abs(x.now.hope-x.now.hit)<12);
+});
+// 6.64.1：締切前の見きわめ（候補）を使ったときの中央競馬。候補が残っているうちは「終わりました」と出さない
+test('締切前の見きわめ（中央競馬）：候補は下見に出し、馬体重を見て、基準に届いたレースだけを買う。候補が残っている間は、終わったことにしない',async t=>{
+  const {useKako}=await import('../core/loop.mjs'),x=make(t),{A,S:Z}=x;A.set(true);await x.go(130);assert.ok(A.sys.tane);useKako(A.sys,{...A.sys.pol,pickMin:60,pickSure:2},'試し',{n:300,base:1,cand:1.1,z:4});Z.at('2027-01-01T21:30:00Z');await x.go(2*60*2);
+  const day='2027-01-02',R=()=>[...A.sys.races.values()].filter(r=>r.date===day),K=()=>Object.values(A.T._st().races).filter(q=>q.date===day);assert.equal(R().length,2);assert.equal(K().filter(q=>q.kouho).length,6);assert.ok(A.summary().osusume.length>=5);assert.equal(A.fetch().nextFirst.left,6);
+  const said=new Set();for(let i=0;i<2*60*13;i++){await x.go(1);const t0=Date.parse(Z.now());if(i%4===0)said.add(mihari(A,Z.now(),K().filter(q=>q.kouho&&!q.done&&Date.parse(q.close)>t0).length).replace(/ .*/,''))}
+  assert.ok(said.has('今日は終わりました')&&(said.has('次の予想は')||said.has('次は')),[...said].join('｜'));const L=R();assert.ok(L.length>=2&&L.length<=8);assert.ok(L.filter(r=>r.pick).every(r=>r.pick==='締切前'&&r.riders.every(b=>b.bw>0)));assert.ok(K().every(q=>q.done));assert.equal(x.told.length,L.length);assert.deepEqual(A.T.status().errors,[]);
 });
