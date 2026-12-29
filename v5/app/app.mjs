@@ -109,7 +109,8 @@ function hero(m,v){
     // 1年分の成績を集めている間（6.60.0、競馬）
     if(F.year&&!F.year.done)s.append(el('p','note center','1年分の成績を集めています：'+Math.floor(100*F.year.got/Math.max(1,F.year.of))+'％'),el('p','note center','そろうと、全部のレースで学び直します。'));return}
   if(F.study){const X=F.study,k=X.now;say('過去の成績を',k?'学んでいます':'集めています',k?num(k.races)+'レースまで学びました':X.got+'／'+X.of+'個');s.append(el('p','note center','はじめの1回だけです。'+(S.sport==='keiba'&&!k&&X.of-X.got+F.count.n>380?'1日400回までなので、2日ほどかかります。':'終わるまで'+(S.sport==='keiba'?'40':'20')+'分ほどかかります。')+'このまま置いておいて大丈夫です。'));return}
-  if(S.sport&&!F.known){say('今日の開催を','調べています',kyogi(S).yoasa);return}
+  // まだ今日の開催を調べていない間（6.66.1）：調べ始める時刻より前は「朝7時に調べます」。前は、夜中に「調べています」「朝7時から調べ始めます」と、逆のことを並べていた
+  if(S.sport&&!F.known){const h=kyogi(S).asa;if(F.count?.n>=F.cfg.dailyMax)say('今日は','お休み','続きはあす、自動で始めます');else if(+hm(new Date(now()).toISOString()).slice(0,2)<h)say('今日の開催は','朝'+h+'時に','調べます');else say('今日の開催を','調べています','しばらくお待ちください');return}
   if(F.off?.all){const V=F.off.venues;say('今日のレースは','すべて中止',V.length?V.length+'場・'+F.off.n+'レースとも開催なし':'どの場も開催なし');s.append(el('p','note center','次に開催がある日は、自動で予想を始めます。'));return}
   if(N?.at)say('次の予想は',hm(N.at),N.race+'から（残り'+N.left+'レース）');
   else if(N)say('このあとも','予想します','残り'+N.left+'レースの時刻を調べています');

@@ -363,6 +363,10 @@ answer=async(req,res)=>{
     return send(res,200,body,TYPES[path.extname(file)]||'application/octet-stream',path.extname(file)==='.woff2'?{'Cache-Control':'private, max-age=31536000, immutable'}:{});
   }catch(e){send(res,400,{error:e.message})}
 };
+// 終わる合図（止める・更新・スマホの片づけ）が来たら、保存に失敗しても（空きが無いなど）、必ず終わる（6.63.0。前は、保存に失敗すると終わらず、動き続けて、次の起動が「すでに起動しています」になっていた）
+//  6.66.1：「起動しました」より先に受け付ける。前は、起動してすぐの、ごく短い間に合図が来ると、終わる前の保存をせずに終わっていた
+const owaru=say=>()=>{HATA?.stop();try{save(true);markAlive(true);if(say)log(say)}catch(e){log('終わる前の保存に失敗しました：',e.message)}process.exit(0)};
+process.on('SIGINT',owaru('記録を保存して終了します'));process.on('SIGTERM',owaru());
 for(const [req,res] of early.splice(0))answer(req,res);
 {
   log('競輪予想 Ver.'+VERSION+' を起動しました → http://127.0.0.1:'+PORT);
@@ -392,9 +396,6 @@ function heartbeat(){const t=Date.now(),gap=t-awake,from=new Date(awake).toISOSt
 markAlive();setInterval(heartbeat,ALIVE_MS).unref();
 // 見回りの予約（6.23.0）：画面から更新した直後にも頼んでおく（keirin と打ち直さなくてよいように）
 if(COMMAND&&fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler')))try{spawn('bash',[COMMAND,'yoyaku'],{stdio:'ignore',detached:true}).on('error',()=>{}).unref()}catch{}
-// 想定外の失敗でもサーバーを落とさない（記録して動き続ける）
+// 想定外の失敗でもサーバーを落とさない（記録して動き続ける）。起動の途中の失敗は、ここに来る前なので、これまでどおり終わる（更新の見張りが、動かない版に気づけるように）
 process.on('uncaughtException',e=>log('想定外の失敗：',e?.stack||e));
 process.on('unhandledRejection',e=>log('想定外の失敗：',e?.stack||e));
-// 終わる合図（止める・更新・スマホの片づけ）が来たら、保存に失敗しても（空きが無いなど）、必ず終わる（6.63.0。前は、保存に失敗すると終わらず、動き続けて、次の起動が「すでに起動しています」になっていた）
-const owaru=say=>()=>{HATA?.stop();try{save(true);markAlive(true);if(say)log(say)}catch(e){log('終わる前の保存に失敗しました：',e.message)}process.exit(0)};
-process.on('SIGINT',owaru('記録を保存して終了します'));process.on('SIGTERM',owaru());
