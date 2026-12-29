@@ -141,14 +141,14 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   }
   function fetchView(){
     const F=T.status(),c=settings(),day=new Date(Date.parse(now())+9*3600e3).toISOString().slice(0,10),L=[...sys.races.values()].filter(r=>r.date===day),cfg={enabled:F.on,notify:c.notify!==false,kiroku:c.kiroku!==false,leadFirst:60,leadLast:F.leadLast,gapMs:CFG.gap,dailyMax:CFG.dailyMax};
-    return {site:Y.site,cfg,places:F.places?.map(name=>({name})),known:F.known,study:F.study?{...F.study,now:prog}:null,all:F.all,kouho:F.kouho||0,today:{races:L.length,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:null,nextDay:F.nextDay||null,
+    return {site:Y.site,cfg,places:F.places?.map(name=>({name})),known:F.known,noB:!!F.noB,study:F.study?{...F.study,now:prog}:null,all:F.all,kouho:F.kouho||0,today:{races:L.length,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:F.yet?{at:F.yet.at,race:F.yet.race,close:F.yet.close,left:F.yet.n}:null,nextDay:F.nextDay||null,
       done:F.sure,undone:F.unsure,noEx:F.noEx,pausedUntil:F.rest,count:{n:F.count},year:F.year||null,fill:{left:0},errors:F.errors,trouble:F.on?F.errors.map(e=>e.text+'。'):[],ban:F.ban};
   }
   // 画面に渡す腕試し：案は、100円あたりの戻りが大きい順に6つまで（点数や組が今と同じになる案は省く）
   const renView=()=>{if(renNow&&!R)return {now:renNow};if(!R||R.few)return null;const seen=new Set([[R.now.pts,R.now.back].join()]);return {at:R.at,from:R.from,to:R.to,days:R.days,now:R.now,halves:R.halves,bands:R.bands,ana:Math.max(12,...R.bands.map(b=>b.from).filter(f=>f<=sys.pol.ownAna)),loss:R.loss,good:R.good?.change||null,modosu:R.modosu?{from:R.modosu.from.mikomi??R.modosu.from.rate,to:R.modosu.to.mikomi??R.modosu.to.rate}:null,mono:R.mono?.z>=REN.z?R.mono:null,mae:R.mae?{rate:R.mae.rate,loss:R.mae.loss,x:R.mae.x!==R.x}:null,again:!!sys.turn,until:sys.turn?.until||null,
     plans:[...R.plans].sort((a,b)=>b.rate-a.rate).filter(p=>{const k=[p.pts,p.back].join();return !seen.has(k)&&seen.add(k)}).slice(0,6).map(({change,n,hit,pts,rate,se,z,mikomi})=>({change,n,hit,pts,rate,se,z,mikomi})),tried:R.plans.length}};
   const timers=[];putZen();
-  return {T,rec,backup,quiet:T.quiet,get sys(){return sys},get techo(){return techo},
+  return {T,rec,backup,quiet:T.quiet,fetch:fetchView,get sys(){return sys},get techo(){return techo},
     renshu:renshuTick,zairyo,zenbu:zenTick,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),osusume:T.osusume(),runs:techo?{people:techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/(techo.w||5),0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
     set:on=>T.set(on),tick:()=>T.tick(),import:restore,exportText:()=>whole({}),save:()=>H.save(sys),saveLoop:()=>H.saveLoop(sys),saveStash:()=>H.stash(sys),
     start(){T.start();const b=setInterval(()=>backup().then(()=>zairyo()),10*60e3),r=setInterval(()=>renshuTick().then(()=>zenTick()),10*60e3),z=setTimeout(()=>zenTick(),90e3);z.unref?.();timers.push(z);for(const x of [b,r]){x.unref?.();timers.push(x)}},stop(){T.stop();timers.forEach(clearInterval)}};

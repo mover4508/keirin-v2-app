@@ -71,11 +71,11 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
   function fetchView(){
     const F=T.status(),c=settings(),day=new Date(Date.parse(now())+9*3600e3).toISOString().slice(0,10),L=[...sys.races.values()].filter(r=>r.date===day);
     return {site:'オートレース公式サイト',cfg:{enabled:F.on,notify:c.notify!==false,kiroku:c.kiroku!==false,leadFirst:CFG.lead,leadLast:F.leadLast,gapMs:CFG.gap,dailyMax:CFG.dailyMax},places:F.places,known:F.known,
-      today:{races:F.races,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:F.next?{at:F.next.at,race:F.next.race,left:F.left}:null,
+      today:{races:F.races,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:F.yet?{at:F.yet.at,race:F.yet.race,left:F.yet.n}:null,
       done:F.sure,undone:F.unsure,pausedUntil:F.rest,count:{n:F.count},fill:{left:F.lacking},errors:F.errors,trouble:F.on?F.errors.map(e=>e.text+'。'):[]};
   }
   const timers=[];
-  return {K,T,rec,backup,quiet:T.quiet,get sys(){return sys},
+  return {K,T,rec,backup,quiet:T.quiet,fetch:fetchView,get sys(){return sys},
     summary:()=>({...sys.screen(),fetch:fetchView(),osusume:T.osusume(1-sys.pol.typeQ[1]),runs:{people:K.runs.size,n:[...K.runs.values()].reduce((a,m)=>a+m.size,0)},store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
     // はじめて使う人だけ：作り手の記録で学んだ数値から始める（6.52.0）
     begin:id=>{if(K.races.size||!sys.begin(id))return false;H.save(sys);return true},

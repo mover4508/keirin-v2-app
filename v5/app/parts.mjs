@@ -13,6 +13,11 @@ export const md=day=>{const d=new Date(day+'T00:00:00Z');return (d.getUTCMonth()
 export const ago=min=>min<60?min+'分':Math.floor(min/60)+'時間'+(min%60?min%60+'分':'');
 // 実際に買ったレース（Ver.5以降・買い目あり・結果あり）の集計
 export function tally(list){const x={n:0,hit:0,stake:0,back:0};for(const v of list){if(v.source!=='v5'||!v.tickets.length||!['的中','不的中'].includes(v.status))continue;x.n++;x.hit+=v.status==='的中'?1:0;x.stake+=v.stake;x.back+=v.back}x.net=x.back-x.stake;return x}
+// 締切前の買い目が無いとき、いま何をしているか（6.64.1）。「終わりました」は、これから決めるレースも、結果待ちも無いときだけ
+//  hour：いまの時（日本時間）。朝の8時より前は、まだ開催を調べる時刻ではない
+export const zenIma=(r,hour=12)=>{const P=r.plan||{},N=P.next,T=r.today;return !r.on?'自動取得は切':P.rest?hm(P.rest)+'まで休み':P.study?'過去の成績を\u200b学んでいます':N?.at?'次の予想は '+hm(N.at):N?'このあとも\u200b予想します':T.left?'結果待ち '+T.left+'レース':P.ng?'番組表を\u200b取れませんでした':P.none?(P.nextDay?'次の開催は '+(+P.nextDay.slice(5,7))+'月'+(+P.nextDay.slice(8,10))+'日':'今日は\u200b開催なし'):!P.known?(hour<8?'開催は\u200b朝に調べます':'今日の開催を\u200b調べています'):P.pick?'今日のレースを\u200b選んでいます':T.n?'今日は\u200b終わりました':'買うレースは\u200bありませんでした'};
+// 締切前に見きわめる候補（競艇・中央競馬）のほうが、次の買い目より先に締め切られるか（6.64.1）。先なら、そちらを「次」として出す
+export const sakini=(N,close)=>!!(N?.close&&close&&Date.parse(N.close)<Date.parse(close));
 // 確率を「約◯回に1回」に（はじめての人にも伝わる言い方）
 export const oneIn=p=>p>0?'約'+Math.max(1,Math.round(1/p)).toLocaleString('ja-JP')+'回に1回':'—';
 

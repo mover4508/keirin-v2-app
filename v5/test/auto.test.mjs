@@ -9,6 +9,7 @@ import * as J from '../auto/jikan.mjs';
 import * as Y from '../auto/yosoku.mjs';
 import {Kiroku,check} from '../auto/kiroku.mjs';
 import {createToru,CFG,closeISO} from '../auto/toru.mjs';
+import {mihari,ima} from './ima.mjs';
 import {createAuto,createHokan,pack,unpackAuto,DRIVE_NAME} from '../auto/index.mjs';
 import {AutoSystem,autoState,toRace} from '../auto/hontai.mjs';
 import {autoEngines} from '../auto/enjin.mjs';
@@ -126,7 +127,10 @@ function site({races=3,kinds={},real=true}={}){
 }
 const make1=(t,o={})=>{const home=o.home||tmp(t),S=site(o),told=[],A=createAuto({home,now:S.now,fetchImpl:S.f,sleep:async()=>{},notify:(a,b)=>told.push([a,b]),...o.with});return {home,S,A,told,K:A.K,T:A.T,async go(n){for(let i=0;i<n;i++){await A.T.tick();S.step(30)}}}};
 test('自動取得：朝に開催を調べ、試走タイムが出てから予想し、締切前に決め直し、結果で学ぶ。1日の量と間隔を守る',async t=>{
-  const waits=[],x=make1(t,{with:{sleep:async ms=>{waits.push(ms)}}}),{S,A,K,T}=x;await x.go(8*60);
+  const waits=[],x=make1(t,{with:{sleep:async ms=>{waits.push(ms)}}}),{S,A,K,T}=x;
+  // 1日の間、まだ決めていないレースがあるうちは「終わりました」と出さない（6.64.1。12/29の夜、利用者が見つけた）
+  const said=new Set();for(let i=0;i<8*60;i++){await x.go(1);const t0=Date.parse(S.now()),mada=Object.values(T._st().races).filter(r=>!r.last&&!r.done&&(r.close?Date.parse(r.close)-6e4>t0:(r.tries||0)<3)).length;said.add(mihari(A,S.now(),mada).replace(/[\d:]+.*/,''))}
+  assert.ok(said.has('次の予想は ')&&[...said].some(x=>x.startsWith('次は ')),[...said].join('｜'));assert.match(ima(A,S.now()).text,/今日は終わりました|買うレースはありませんでした/);
   const R=[...K.races.values()],V=[...A.sys.races.values()];assert.equal(R.length,6);assert.deepEqual(T.status().places.map(p=>p.name),['飯塚','川口'],'今日の開催だけ（次回・明日・昨日・中止の場は数えない）');assert.deepEqual(T.status().errors,[]);
   assert.equal(V.length,6);assert.ok(V.every(r=>r.result?.kind==='normal'&&r.riders.every(q=>q.trial>0)),'全部、試走タイムを見て予想し、結果が入る');assert.ok(V.every(r=>r.versions.length===1&&r.versions[0].frozen&&r.frozen),'予想と決め直しの2回');
   assert.ok(V.every(r=>Date.parse(r.at)<Date.parse(r.close)&&Date.parse(r.close)-Date.parse(r.at)<=5*6e4),'最後の予想は締切の5分以内');assert.ok(V.every(r=>r.frozen.version===VERSION&&r.frozen.noOdds));

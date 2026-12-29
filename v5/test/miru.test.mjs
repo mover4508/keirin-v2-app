@@ -22,7 +22,9 @@ import {System,emptyState} from '../core/system.mjs';
 import {Kuse,nameOf} from '../core/kuse.mjs';
 import {sha256} from '../core/sha256.mjs';
 import {rng} from '../core/explore.mjs';
-import {zentai,hitotsu} from '../zentai.mjs';
+import {zentai,hitotsu,yotei} from '../zentai.mjs';
+import {zenIma} from '../app/parts.mjs';
+import {mihari,ima,OWARI} from './ima.mjs';
 
 const T0='2026-12-28T00:00:00Z',tmp=t=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-miru-'));t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return d},go=g=>{let x;while(!(x=g.next()).done);return x.value};
 const S=()=>new FuneSystem(funeState(T0),{now:()=>T0});
@@ -63,7 +65,9 @@ test('1日の通し：朝は12レースだけを決め、残りの候補は下�
   const x=await hajime(t),R=()=>[...x.A.sys.races.values()].filter(r=>r.date===DAY),K=()=>Object.values(x.A.T._st().races).filter(q=>q.date===DAY),m=x.A.summary();
   assert.equal(R().length,12);assert.ok(R().every(r=>!r.pick));assert.equal(K().length,24,'72レースの3分の1');assert.equal(K().filter(q=>q.kouho).length,12);assert.equal(m.osusume.length,6,'下見は、近い順に6つまで');assert.equal(m.fetch.kouho,12);assert.ok(m.osusume.every((v,i)=>v.t.length>=1&&(!i||v.close>=m.osusume[i-1].close)&&Date.parse(v.at)===Date.parse(v.close)-5*6e4));assert.equal(m.pending.length,12);
   // 途中で起動し直しても、候補はそのまま
-  x.A=x.mk();assert.equal(x.A.summary().fetch.kouho,12);const n0=x.X.seen.length;await x.go(2*60*17);
+  x.A=x.mk();assert.equal(x.A.summary().fetch.kouho,12);const n0=x.X.seen.length;
+  // 1日の間、候補が残っているうちは「終わりました」と出さない（6.64.1）
+  {const said=new Set();for(let i=0;i<2*60*17;i++){await x.go(1);const t0=Date.parse(x.X.now());if(i%4===0)said.add(mihari(x.A,x.X.now(),K().filter(q=>q.kouho&&!q.done&&Date.parse(q.close)>t0).length,x.A.fetch().all==null).replace(/ .*/,''))}assert.ok(said.has('次は')&&said.has('今日は終わりました'),[...said].join('｜'))}
   const L=R(),add=L.filter(r=>r.pick),look=K();assert.ok(add.length>=1&&add.length<=11,'買うのは、候補の一部：'+add.length);assert.ok(add.every(r=>r.pick==='締切前'&&!r.versions?.length&&r.riders.every(b=>b.ex>0)&&r.frozen.tickets.some(k=>k.q*k.yen>=SEN-1)&&r.result),JSON.stringify(add.map(r=>r.frozen.uma)));assert.ok(add.every(r=>{const v=(Date.parse(r.close)-Date.parse(r.at))/6e4;return v>1&&v<=5.6}));
   const by=(u,L=x.X.seen.slice(n0))=>L.filter(q=>q.url.includes(u)).length;assert.ok(by('beforeinfo')>=24&&by('beforeinfo')<=26,String(by('beforeinfo')));assert.ok(by('raceresult')>=L.length&&by('raceresult')<=L.length+3,'結果を見に行くのは、買ったレースだけ：'+by('raceresult')+'／'+L.length);assert.ok(look.every(q=>q.done));assert.equal(x.told.length,L.length,'知らせるのは、買うレースだけ');
   assert.equal(x.A.summary().osusume.length,0);assert.equal(x.A.summary().fetch.kouho,0);assert.equal(x.A.sys.verify().ok,true);assert.deepEqual(x.A.T.status().errors.filter(e=>e.key!=='fan'),[]);assert.equal(x.A.sys.view(add[0]).pick,'締切前');assert.equal(x.A.summary().races.filter(v=>v.date===DAY&&['的中','不的中'].includes(v.status)).length,L.filter(r=>r.result.kind==='normal').length);
@@ -138,4 +142,12 @@ test('腕試し：使っている案より、版の初めの買い方のほう�
   const log=[],A=createFune({home,now:()=>T0,days:3,log:x=>log.push(String(x)),ren:{warm:4,min:100,breath:async()=>{}}});await A.rec.study(DAYS);adoptEv(A.sys,{...A.sys.pol,ownUma:0,addBack:0,pickUma:false,pickMin:0,ownAdd:.001,ptsCap:9});const pol=A.sys.pol,x=await A.renshu();
   if(x.modosu){assert.deepEqual(A.sys.pol,S().pol);assert.ok(log.some(q=>/版の初めの買い方に戻した（過去の[\d,]+レースの腕試しで、100円あたりの見込みが \d+円→\d+円/.test(q)),log.join('\n'));const z=A.sys.state.loop.post[0];assert.deepEqual([z.done,z.ok,z.state,z.by],[true,false,'悪い','腕試し']);assert.equal(A.sys.adoptions.at(-1).change,'戻した：版の初めの買い方');assert.equal('value' in x.modosu,false);assert.notDeepEqual(x.now.pts,x.modosu.from.pts);assert.equal(A.sys.verify().ok,true);assert.equal(modoKako(A.sys,S().pol,{n:1,base:1,cand:1}),null,'もう戻っていれば、何もしない')}
   else assert.fail('戻らなかった：'+JSON.stringify([pol.ptsCap,x.now,x.mono]));
+});
+test('いま何をしているかの言葉：これから決めるレースがあれば「次の予想は」。開催の無い日・休み・調べる前・番組表が無い日も、「終わりました」とは言わない',()=>{
+  const F=(o={})=>({cfg:{enabled:true},known:true,places:[{name:'試'}],nextFirst:null,...o}),row=(f,today={},on=true)=>({on,today:{n:0,hit:0,stake:0,back:0,left:0,...today},plan:yotei(f),next:null}),say=(f,t,on)=>zenIma(row(f,t,on)).replace(/\u200b/g,''),N={at:'2026-12-29T11:05:00Z',race:'試7R',left:5};
+  assert.equal(say(F({nextFirst:N}),{n:2}),'次の予想は 20:05');assert.equal(say(F({nextFirst:{at:null,race:null,left:3}}),{n:2}),'このあとも予想します');assert.equal(say(F({nextFirst:N}),{n:2,left:1}),'次の予想は 20:05');assert.equal(say(F(),{n:2,left:1}),'結果待ち 1レース');
+  assert.equal(say(F(),{n:2}),'今日は終わりました');assert.equal(say(F()),'買うレースはありませんでした');assert.equal(say(F({places:[],nextDay:'2027-01-05'})),'次の開催は 1月5日');assert.equal(say(F({places:[]})),'今日は開催なし');assert.equal(say(F({known:false,places:null})),'今日の開催を調べています');assert.equal(zenIma(row(F({known:false,places:null})),6).replace(/\u200b/g,''),'開催は朝に調べます');assert.equal(say(F({all:null})),'今日のレースを選んでいます');assert.equal(say(F({all:null,places:undefined})),'今日のレースを選んでいます');assert.equal(say(F({all:216}),{n:3}),'今日は終わりました');assert.equal(say(F({all:null,places:[]})),'今日は開催なし');assert.equal(say(F({places:undefined,noB:true})),'番組表を取れませんでした');
+  assert.equal(say(F({pausedUntil:'2026-12-29T12:00:00Z'}),{n:2}),'21:00まで休み');assert.equal(say(F({study:{got:1}})),'過去の成績を学んでいます');assert.equal(say(F({nextFirst:N}),{},false),'自動取得は切');
+  // 競輪の取得の様子は、少し形がちがう：全部中止の日・まだ一覧が無い朝
+  const K=o=>({cfg:{enabled:true},today:{races:12},nextFirst:null,off:null,...o});assert.equal(say(K(),{n:4}),'今日は終わりました');assert.equal(say(K({off:{all:true}})),'今日は開催なし');assert.equal(say(K({off:{all:false}}),{n:1}),'今日は終わりました');assert.equal(say(K({today:{races:0}})),'今日の開催を調べています');assert.equal(yotei(null),null);assert.ok(OWARI.test('今日は終わりました'));
 });
