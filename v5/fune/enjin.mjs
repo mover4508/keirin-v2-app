@@ -192,7 +192,7 @@ SPORTS.set('fune',{name:'競艇',kotoba:{no:'艇',hito:'艇',hyo:'番組表',kie
   //  6.63.0：うまみの大きいレースから選び、2点目からは、うまみが75円以上の組だけを足す（根拠は CHANGES.md。過去36日の1,296レースで、100円→90円が107円に。前半111円・後半103円。当たりの運を除くと84円→95円）
   //  6.64.0：朝に決めるのは12レースまで。ほかの候補は、締切前の展示タイムまで見て、うまみが82円以上の組があるレースだけを買う。同じ36日で、100円→107円が111円に（運を除くと95円→98円）。
   //   買うレースは1日36→22、当たるレースは10.6％→12.7％、続けて外れるのは最長60→36レース
-  pol:{areAll:true,ownUma:.75,addBack:75,pickUma:true,pickMin:82,pickSure:12},
+  pol:{areAll:true,ownUma:1,addBack:90,pickUma:true,pickMin:90,pickSure:0}, // 6.66.0：戻りの見込みが100円を超える組だけ（renshu.mjs の sen100。過去49日・7,511レースで90円）。前は ownUma .75・addBack 75・pickMin 82・pickSure 12
   stats:cfg=>{const {lams,...o}=cfg.stat;return [...lams.map(lam=>new FuneStat({...o,lam})),new FuneStat({...o,lam:1,depth:2})]},
   moves(c,{put,scale}){
     const S=c.stat,st=(k,label,ok)=>scale('stat.'+k,'統計の模型の'+label,S[k],(x,v)=>{x.stat[k]=v},ok);

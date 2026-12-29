@@ -14,6 +14,7 @@ import {payOf} from '../core/system.mjs';
 import {useKako} from '../core/loop.mjs';
 import {canonical} from '../core/sha256.mjs';
 import {TANE,plant} from '../core/tane.mjs';
+import {rng} from '../core/explore.mjs';
 import {look,newBrain} from '../core/brain.mjs';
 import {coursesOf,studyRace,toRace} from '../fune/hontai.mjs';
 import {FuneStat,ITEMS,table} from '../fune/enjin.mjs';
@@ -37,6 +38,13 @@ test('腕試し：点数に天井は無い・同じ案は1つ。返還は、使�
   const L=play(D,P,{share:.5});assert.equal(L.length,1);assert.equal(L[0].back,2000);assert.equal(L[0].hit,true);const T=tally(L);assert.equal(T.pts,2);assert.equal(T.rate,1000);assert.equal(T.hit,1);
   const F=play([{day:'a',list:[{q0:[.6,.2,.08,.05],lite:lite('1-2-3',300,undefined,{refund:[5]})}]}],P,{share:1});assert.equal(F[0].hit,false);assert.equal(F[0].back,payOf({kind:'normal',k:'1-2-3',pay:300,refund:[5]},[{k:'1-2-5'},{k:'2-3-4'}]).back);
   const a=[...Array(10)].map((_,i)=>({day:'d'+i,n:1,back:80+i})),b=a.map(x=>({...x,back:x.back+50+(x.back%2?6:-6)}));assert.equal(versus(a,a).z,0);assert.equal(versus(a,b).diff,50);assert.ok(versus(a,b).z>5);assert.equal(versus(a,[]).z,0);
+});
+test('差の確かさ（6.66.0）：外れた数点を減らしただけの案を「はっきり良い」と言わない。当たりの差がたくさんある案は、前と同じく見分ける',()=>{
+  // 40日×10レース。1レース1点、当たる見込み8％・当たれば1,100円。初めの12日には、外れた2点目（見込み5％）が1つずつ付いている
+  const r=rng(11),A=[...Array(400)].map((_,i)=>{const hit=r()<.08,two=i%10===3&&i<120;return {day:'d'+String(Math.floor(i/10)).padStart(2,'0'),k:i%10,n:two?2:1,back:hit?1100:0,hit,p:two?.13:.08,uma:two?143:88}});
+  const B=A.map(x=>x.n===2?{...x,n:1,p:.08,uma:88}:x),sute=x=>x.map(({k,...o})=>o),v=versus(A,B);assert.ok(v.diff>0);assert.ok(versus(sute(A),sute(B)).z>2.5,'日ごとのばらつきだけで見ると、確かに見える '+JSON.stringify(versus(sute(A),sute(B))));assert.ok(v.z>0&&v.z<1.5,JSON.stringify(v));assert.equal(versus(B,A).diff,-v.diff);assert.ok(Math.abs(versus(B,A).z+v.z)<.02);
+  // ほんとうに当たりが3倍の案：当たりの数がそろえば、はっきり良いと出る
+  const C=A.map(x=>{const hit=x.hit||r()<.17;return {...x,p:.25,uma:275,hit,back:hit?1100:0}});assert.ok(versus(A,C).z>3,JSON.stringify(versus(A,C)));
 });
 test('腕試し：手のあいた時に自動で行い、7日に1回。起動し直しても残る。はっきり良い買い方だけを使い始め、同じ種類の確かめが終わるまで次は使わない',async t=>{
   const home=tmp(t),dir=path.join(home,'fune');let clock=T0;fill(dir);const mk=()=>createFune({home,now:()=>clock,days:3,ren:{warm:4,min:100,breath:async()=>{}}}),A=mk();assert.equal(await A.renshu(),null,'まだ学び始めていない');assert.equal(A.summary().renshu,null);
