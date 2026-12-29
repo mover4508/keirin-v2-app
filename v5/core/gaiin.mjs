@@ -46,7 +46,7 @@ const HANDE=/^((use|beta|sharpen)\.(4|5|15|20|24)(?!\d)|stat\.off\.2$)/,SHISO=/^
 const BAN=/^((use|sharpen)\.(19|20|23)(?!\d)|stat\.off\.[012]$)/,KINSO=/^((use|beta|sharpen)\.(6|7|10|17|18|21|26)(?!\d)|stat\.off\.(8|9|10|11)$)/,ASHI=/^((use|beta|sharpen)\.(4|5|12|15|24)(?!\d)|stat\.off\.(13|14)$)/,KISHU=/^((use|beta|sharpen)\.(9|14|26|28)(?!\d)|stat\.off\.(21|22|23)$)/,KANKAKU=/^((use|sharpen)\.27(?!\d)|stat\.off\.20$)/;
 const WAKU=/^((use|beta|sharpen)\.(5|15|19|20|23|24)(?!\d)|stat\.(g2|g3|off\.(19|22)$))/,JITSU=/^((use|beta|sharpen)\.(7|8|11|17|21|22)(?!\d)|stat\.off\.(5|6|7|8)$)/,TENJI=/^((use|beta|sharpen)\.(6|13|25|26)(?!\d)|stat\.off\.16$)/,MOTOR=/^((use|beta|sharpen)\.(9|14|28)(?!\d)|stat\.off\.(9|10)$)/;
 // 計画と実績の差（system.mjs の aims）に近い、買い方の変数
-const DORE=/^(ownAdd|ownAna|ownEdge|ownPay|ptsCap)/,DONO=/^(typeQ|typeWin|minN)/;
+const DORE=/^(ownAdd|ownAna|ownEdge|ownPay|ownUma|ptsCap)/,DONO=/^(typeQ|typeWin|minN)/;
 export const RELATED={当たりが計画より少ない:DORE,穴の組が見込みより来ない:DONO,荒れるレースを見分けられていない:DONO,'得点1・2位':SHARP,得点の低い人:LOW,ラインの先頭:LINE,番手:LINE,三番手:LINE,単騎:/^(k\.solo14|line|stat\.lam2)/,いちばん強いライン:LINE,印のない人:LOW,近走が良い:FORM,近走が悪い:FORM,'25歳以下':LOW,'1番車':SHARP,一人違い:SHARP,二人以上違い:SHARP,荒れなかった:SHARP,当たり:SHARP,
   // オート（6.45.0）：番号は auto/enjin.mjs のエンジンと、統計の模型の項目
   ハンデ0m:HANDE,いちばん重いハンデ:HANDE,試走がいちばん速い:SHISO,試走が遅い半分:SHISO,S級:KAKU,B級:KAKU,'内の車番（1〜3）':KURUMA,'外の車番（7・8）':KURUMA,近ごろ良い:CHIKA,近ごろ悪い:CHIKA,

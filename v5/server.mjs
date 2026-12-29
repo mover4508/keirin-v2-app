@@ -74,7 +74,7 @@ const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))
 // 控え（backup.mjs）：全部の控えと、増えた分だけの控え（差分）。自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
 const backup=createBackup({home:HOME,shared:SHARED,getSys:()=>sys,driveConfig,send:sendDrive,log,extra:()=>({自動取得:fetcher.diag(),サーバーの停止:stops.slice(0,10)}),
   // 重くなっていないかを、次の作業のときに読めるようにする（6.20.0）
-  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length,見回り:COMMAND?fs.existsSync(path.join(HOME,'mimawari')):null,更新:{自動:upd.auto,前回:upd.last,動かなかった版:upd.bad,見つけた版:update.available?update.latest:null,確かめた:update.checked,止めた理由:update.hold||update.error||null,待ち始め:update.wait},起動し直し:ochita.slice(0,5)}})});
+  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length,見回り:COMMAND?fs.existsSync(path.join(HOME,'mimawari')):null,更新:{自動:upd.auto,前回:upd.last,動かなかった版:upd.bad,見つけた版:update.available?update.latest:null,確かめた:update.checked,止めた理由:update.hold||update.error||null,見張り:upd.guard?(upd.guard.ok?'動く':upd.guard.why):null,待ち始め:update.wait},起動し直し:ochita.slice(0,5)}})});
 try{sys=fs.existsSync(STATE)?new System(loadState(),{weather:forecast,now,stash}):new System(emptyState(now()),{weather:forecast,now})}
 catch(e){log('記録を読めません：',e.message,'→ 元のファイルは state.broken.json に残します');
   if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));
@@ -178,7 +178,7 @@ const REPO=path.dirname(ROOT);
 const UPD=path.join(HOME,'koushin.json'),BEFORE=path.join(HOME,'koushin-mae'),upd={auto:true,bad:null,last:null,...(()=>{try{return JSON.parse(fs.readFileSync(UPD,'utf8'))}catch{return {}}})()};
 const saveUpd=()=>{try{writeAtomic(UPD,JSON.stringify(upd))}catch(e){log('更新の設定を書けません：',e.message)}};
 const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,hold:null,sha:null,wait:null,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
-const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
+const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout,maxBuffer:64e6},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
 const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
 let checking=null,lastTry=0;
 // 画面を開いたときにも確かめる（前に確かめてから3分たっていれば。通信できなかったときも3分は待つ）。合流してすぐに「更新する」が出るように（6.3.3、6.6.0で10分→3分。保存タブの「新しい版を確かめる」ですぐにも確かめられる）
@@ -194,6 +194,8 @@ async function checkUpdate(){
   // 自動で切り替える前の見張り（6.31.0）：新しい接続先や危ない命令が増えていれば、自動では入れない
   if(newer)try{const w=await lookNew(git,'HEAD',sha),m=process.env.KEIRIN_UPDATE_ANY==='1'?null:await viaMerge(git,'HEAD',sha);if(m)w.unshift(m);if(w.length)hold=w.join('／')}catch(e){hold=e.message}
   Object.assign(update,{latest:v,available:newer,checked:new Date().toISOString(),error:null,hold,sha});
+  // 見張りが、このスマホで本当に動くかを、版ごとに1回だけ確かめて、控えに残す（6.61.0。スマホの中だけで失敗していても、前は気づけなかった）
+  if(!newer&&upd.guard?.v!==VERSION){let why=null;try{if((await lookNew(git,'HEAD','HEAD',{all:true})).length)why='同じ版どうしなのに、ちがいが出ました'}catch(e){why=e.message}upd.guard={v:VERSION,ok:!why,why};saveUpd();if(why)log('新しい版の見張りが、このスマホでは動きません：'+why)}
   if(hold&&upd.told!==v){upd.told=v;saveUpd();log('新しい版（Ver.'+v+'）は、自動では入れません：'+hold);defaultNotify('新しい版を、自動では入れませんでした','Ver.'+v+'：'+hold)}
 }
 setTimeout(checkSoon,5000);setInterval(checkSoon,10*60e3).unref(); // 6.59.0で、30分→10分ごと（合流してから入るまでを短くする。1回の通信は数KB）

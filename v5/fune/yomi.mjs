@@ -28,6 +28,8 @@ export function parseB(text,day){
   return {day,places:out.filter(p=>p.races.length),n};
 }
 // ── 競走成績
+// レースのタイム「1.47.6」→ 秒（6.61.0）
+const sec=x=>{const m=/^(\d)\.(\d\d)\.(\d)$/.exec(x||'');return m?+(60*m[1]+ +m[2]+m[3]/10).toFixed(1):null};
 const BOAT=/^\s{1,4}(\S{1,3})\s+([1-6])\s+(\d{4})\s+(\D+?)\s+(\d{1,3})\s+(\d{1,3})\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+(\S+))?/;
 export function parseK(text,day){
   const out=[];let place=null,race=null,kind='';
@@ -37,7 +39,7 @@ export function parseK(text,day){
     if(m=/^\s*(\d{1,2})R\s+.*H(\d{3,4})m\s*(.*)$/.exec(raw)){const w=/^(\S+)\s+風\s*(\D*?)\s*(\d+)m\s+波\s*(\d+)cm/.exec(m[3])||[];race={no:+m[1],dist:+m[2],sky:w[1]||null,dir:w[2]?.trim()||null,wind:num(w[3]),wave:num(w[4]),boats:[],wins:[],void:false};place.races.push(race);kind='';continue}
     if(!race)continue;
     if(/不成立|中止/.test(raw)&&!BOAT.test(raw)){if(/3連複|レース|^\s*(不成立|中止)/.test(raw))race.void=true;continue}
-    if(m=BOAT.exec(raw)){const rank=/^0?[1-6]$/.test(m[1])?+m[1]:null,st=/^(F?)(\d?\.\d\d)$/.exec(m[9]);race.boats.push({n:+m[2],code:m[3],rank,note:rank?null:m[1],ex:num(m[7]),course:/^[1-6]$/.test(m[8])?+m[8]:null,st:st?(st[1]?-1:1)*+st[2]:null});continue}
+    if(m=BOAT.exec(raw)){const rank=/^0?[1-6]$/.test(m[1])?+m[1]:null,st=/^(F?)(\d?\.\d\d)$/.exec(m[9]);race.boats.push({n:+m[2],code:m[3],rank,note:rank?null:m[1],ex:num(m[7]),course:/^[1-6]$/.test(m[8])?+m[8]:null,st:st?(st[1]?-1:1)*+st[2]:null,t:sec(m[10])});continue}
     if(m=/^\s+(単勝|複勝|2連単|2連複|拡連複|3連単|3連複)(.*)$/.exec(raw)){kind=m[1];m=/^\s+([1-6]-[1-6]-[1-6])\s+(\d+)/.exec(m[2]);if(kind==='3連複'&&m)race.wins.push({k:key(m[1].split('-')),pay:+m[2]});continue}
     if(kind==='3連複'&&(m=/^\s+([1-6]-[1-6]-[1-6])\s+(\d+)/.exec(raw)))race.wins.push({k:key(m[1].split('-')),pay:+m[2]});
   }

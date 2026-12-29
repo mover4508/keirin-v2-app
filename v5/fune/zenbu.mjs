@@ -11,7 +11,7 @@ export async function createZenbu({kako,days,X,warm=10,breath=()=>new Promise(r=
     if(G.C){if(used===warm)from=day;used++;
       for(const p of G.C.places)for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length||race.riders.length<X.min||X.skip?.(race))continue;
         const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T});if(!r)continue;delete r.fetched;for(const b of r.riders){delete b.name;delete b.jn;delete b.code}races.push(r);if(races.length%40===0)await breath()}}
-    T.add(K);await breath();
+    T.add(K,G.C);await breath();
   }
   const n=from?races.filter(r=>r.date>=from).length:0;
   return n<ZEN.min?null:{key:[X.key,X.rev,L[0],L.at(-1),races.length].join('|'),races,n,from,until:L.at(-1)};

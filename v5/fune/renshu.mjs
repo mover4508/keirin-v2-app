@@ -54,7 +54,7 @@ export async function renshu({kako,days,cfg,pol,now=()=>new Date().toISOString()
           L.q.forEach((q,i)=>{const j=BANDS.findIndex((_,b)=>1/q<BANDS[b+1]);if(j<0)return;const b=band[j];b.n++;b.hope+=q;if(i===y){b.hit++;b.back+=res.pay}})}
         B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);if(++k%3===0){say({done,of:days.length});await breath()}}
       if(count&&list.length)D.push({day,list});used++}
-    T.add(K);last=day;done++;say({done,of:days.length});await breath();
+    T.add(K,C);last=day;done++;say({done,of:days.length});await breath();
   }
   // 学び直しの数値：数えた日もふくめて、全部のレースで学び終えたもの
   const learned=()=>{if(!id||seen<(X.least||200))return {};const G=newBrain({cfg,pol});G.tai=new Taisen();const t=B.tai;B.tai=G.tai;const tane=JSON.parse(JSON.stringify(makeTane(B,{id,sport:X.key,races:seen,until:last})));B.tai=t;return {tane,techo:T}};
