@@ -32,8 +32,9 @@ test('起動：記録を読み終わる前に開いても断らず、読み終�
 });
 
 test('終わる合図：保存先が使えないときでも、必ず終わる（6.63.0）',async t=>{
+  // 保存先の場所に、同じ名前のファイルを置いて、使えなくする（消すだけだと、動いているサーバーが作り直すことがある）
   for(const sig of ['SIGTERM','SIGINT']){const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=await freePort(),child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'600000',KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PREFIX:''}});let out='';child.stdout.on('data',d=>out+=d);t.after(()=>child.kill('SIGKILL'));
-    for(let i=0;i<500&&!/起動しました/.test(out);i++)await wait(20);assert.match(out,/起動しました/);fs.rmSync(home,{recursive:true,force:true});const end=new Promise(ok=>child.on('exit',ok));child.kill(sig);assert.equal(await Promise.race([end,wait(8000).then(()=>'終わらない')]),0);assert.match(out,/終わる前の保存に失敗しました/)}
+    for(let i=0;i<500&&!/起動しました/.test(out);i++)await wait(20);assert.match(out,/起動しました/);for(let i=0;i<100;i++)try{fs.rmSync(home,{recursive:true,force:true});fs.writeFileSync(home,'');break}catch{await wait(20)}const end=new Promise(ok=>child.on('exit',ok));child.kill(sig);assert.equal(await Promise.race([end,wait(8000).then(()=>'終わらない')]),0);assert.match(out,/終わる前の保存に失敗しました/)}
 });
 
 test('命令（keirin）：入口が開いてから画面を開き、止められる',{skip:!['bash','pgrep','pkill','nohup','seq'].every(c=>{try{execFileSync('sh',['-c','command -v '+c],{stdio:'pipe'});return true}catch{return false}})},async t=>{
