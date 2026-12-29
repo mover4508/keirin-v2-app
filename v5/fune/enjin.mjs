@@ -9,14 +9,14 @@ import {WIN1} from './techo.mjs';
 import {withKake,nameOf,narabe} from '../core/kuse.mjs';
 
 // 項目（1艇ごと）。レースの中の平均との差で見る。分からない値は0＝ふつう
-export const ITEMS=['2枠','3枠','4枠','5枠','6枠','全国勝率','当地勝率','全国2連対率','級','モーター','ボート','平均スタート','同じ枠での成績','枠のわりの良さ','近ごろの着順','今節の着順','展示タイム','体重','年齢','1枠の人の強さ','1枠と風','1枠と波','場の1コースの強さ','外枠のスタート','内へ動いた','外へ動いた','準優勝戦と優勝戦の1枠','1枠と、レースの番号','1コースで勝つ割合','すぐ内の艇より早いスタート','女子で、男女いっしょのレース','モーターの展示タイム','今節のレースのタイム','これまでの相手の強さ','6枠と、同じ枠での成績','展示タイムと波','6枠と波'];
+export const ITEMS=['2枠','3枠','4枠','5枠','6枠','全国勝率','当地勝率','全国2連対率','級','モーター','ボート','平均スタート','同じ枠での成績','枠のわりの良さ','近ごろの着順','今節の着順','展示タイム','体重','年齢','1枠の人の強さ','1枠と風','1枠と波','場の1コースの強さ','外枠のスタート','内へ動いた','外へ動いた','準優勝戦と優勝戦の1枠','1枠と、レースの番号','1コースで勝つ割合','すぐ内の艇より早いスタート','女子で、男女いっしょのレース','モーターの展示タイム','今節のレースのタイム','これまでの相手の強さ','6枠と、同じ枠での成績','展示タイムと波','6枠と波','半年のコースの3着まで','半年の外の3着まで'];
 //  進入コース（6.56.0）：枠の有利・不利は、実際に走るコースで決まる。スタート展示で並びが変わったら、2枠〜6枠の項目も、枠番ではなくコースで見る。
 //  動いた艇は、助走が短くなるなどの損得があるので、別の項目で学ぶ（初めは0）
 export const pos=r=>r.co||r.n;
 const D=ITEMS.length,J=Object.fromEntries(ITEMS.map((n,i)=>[n,i]));
 // 初めの重み（結果で直る）と、それをどれだけ信じるか
 //  6.57.0で足した4つは、初めの重みを0にして、結果だけで決める（効かなければ0のまま）
-const PRIOR=[-1.2,-1.35,-1.5,-2,-2.6,.35,.05,0,.15,.12,0,.15,.3,.2,.1,.1,.25,.05,0,.1,-.05,-.03,3,.05,0,0,0,0,0,0,0,0,0,0,0,0,0],LAM=PRIOR.map((_,j)=>j<5?4:20),LAMK=20; // LAMK：自動で足した掛け合わせの、初めの0をどれだけ信じるか
+const PRIOR=[-1.2,-1.35,-1.5,-2,-2.6,.35,.05,0,.15,.12,0,.15,.3,.2,.1,.1,.25,.05,0,.1,-.05,-.03,3,.05,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],LAM=PRIOR.map((_,j)=>j<5?4:20),LAMK=20; // LAMK：自動で足した掛け合わせの、初めの0をどれだけ信じるか
 // 女子とみられる軽い人（6.61.0）：最低体重は女子47kg・男子52kgなので、51kg以上を0、47kg以下を1とする。女子どうし（軽い人が5人以上）のレースでは0
 export const JOSHI=R=>R.filter(r=>r.w&&r.w<=50).length>=5?R.map(()=>0):R.map(r=>r.w?Math.max(0,Math.min(1,(51-r.w)/4)):0);
 const CLS={A1:3,A2:2,B1:1,B2:0},zero=n=>new Float64Array(n);
@@ -29,15 +29,19 @@ export function table(race){
     mid(col(r=>r.ks?.length?r.ks.reduce((a,b)=>a+b,0)/r.ks.length:null),-.7),ex,mid(col(r=>r.w),-.3),mid(col(r=>r.age),-.08),R.map((r,i)=>pos(r)===1?win[i]:0),R.map(r=>pos(r)===1&&wind!=null?(wind-3)/3:0),R.map(r=>pos(r)===1&&wave!=null?(wave-3)/3:0),R.map(r=>pos(r)===1?race.in||0:0),R.map((r,i)=>pos(r)>=4?st[i]:0),R.map(r=>r.co?Math.max(0,r.n-r.co):0),R.map(r=>r.co?Math.max(0,r.co-r.n):0),
     R.map(r=>pos(r)===1?last:0),R.map(r=>pos(r)===1?no:0),R.map(r=>pos(r)===1&&r.d?.w1!=null?5*(r.d.w1-WIN1):0),R.map((r,i)=>inner[i]>=0&&r.d?.st!=null&&R[inner[i]].d?.st!=null?Math.max(-2,Math.min(2,33*(R[inner[i]].d.st-r.d.st))):0),JOSHI(R),
     // 6.61.0：本物の5,446レースで、初めの重みを0から学ばせて効き目を確かめたもの
-    mid(col(r=>r.d?r.d.mx||0:null),1),mid(col(r=>r.d?r.d.ts||0:null),1),mid(col(r=>r.d?.op),1),R.map((r,i)=>pos(r)===6?c3[i]:0),ex.map(v=>v*nami),R.map(r=>pos(r)===6?nami:0)];
+    mid(col(r=>r.d?r.d.mx||0:null),1),mid(col(r=>r.d?r.d.ts||0:null),1),mid(col(r=>r.d?.op),1),R.map((r,i)=>pos(r)===6?c3[i]:0),ex.map(v=>v*nami),R.map(r=>pos(r)===6?nami:0),
+    // 6.63.0：選手の期別成績（半年分、kibetsu.mjs の kiOf）。手帳（45日分）では1つのコースに数走しかないので、足りなかった所
+    mid(col(r=>r.k?.c3??null),1),mid(col(r=>r.k?.out??null),1)];
   return R.map((_,i)=>Float64Array.from(C,c=>c[i]));
 }
 // くせ探し（6.62.0、core/kuse.mjs）の素材：いまの材料に、1艇ごと・レースごとの値を足したもの。この中の掛け合わせから、残っているくせを自動で見つけて、材料に足す（cfg.stat.kake）
 //  名前は、控えに残る値なので変えない（変えると、足した材料が効かなくなる）。分からない値は0＝ふつう
-export const SOZAI=[...ITEMS,'1コース','内の艇の勝率','内の艇のスタート','内の艇の展示','外の艇の勝率','外の艇のスタート','外の艇の展示','1コースの艇の勝率','風','波','雨','時刻','レース番号','A1','B2','手帳なし','今節まだ','今節の1着の数','今節の直前が1着','今節の直前が6着','展示が一番','勝率が一番','30歳未満','50歳以上','57kg以上','軽い人','女子戦の勝率の人','モーターの2連対率','今節の走った数'];
+export const SOZAI=[...ITEMS,'1コース','内の艇の勝率','内の艇のスタート','内の艇の展示','外の艇の勝率','外の艇のスタート','外の艇の展示','1コースの艇の勝率','風','波','雨','時刻','レース番号','A1','B2','手帳なし','今節まだ','今節の1着の数','今節の直前が1着','今節の直前が6着','展示が一番','勝率が一番','30歳未満','50歳以上','57kg以上','軽い人','女子戦の勝率の人','モーターの2連対率','今節の走った数','半年のコースの1着','半年のコースのスタート','半年のコースのスタート順','能力指数','能力指数の伸び','フライングの回数','1着と3着の開き'];
+const KI=['c1','st','rk','ab','up','f','w']; // 期別成績のうち、材料に直には入れていないもの（6.63.0）
 export function sozai(c){
   if(c.Q)return c.Q;const r=c.race,R=r.riders,X=c.X,at=new Map(R.map(b=>[pos(b),b])),ex=Math.min(...R.map(b=>b.ex||99)),bw=Math.max(...R.map(b=>b.win||0)),W=b=>b?.win?b.win-5.3:0,S=b=>b?.d?.st!=null?30*(b.d.st-.165):0,E=(b,o)=>b?.ex&&o?.ex?20*(o.ex-b.ex):0,one=at.get(1),t=r.close?new Date(Date.parse(r.close)+9*36e5).getUTCHours():14,wind=r.weather?.wind,wave=r.weather?.wave,B=x=>x?1:0,light=R.filter(b=>b.w&&b.w<=50).length;
-  return c.Q=R.map((b,i)=>{const p=pos(b),a=at.get(p-1),o=at.get(p+1),ks=b.ks||[],L=ks.at(-1);return Float64Array.from([...X[i],B(p===1),W(a),S(a),E(b,a),W(o),S(o),E(b,o),W(one),wind==null?0:(wind-3)/3,wave==null?0:(wave-3)/3,B(/雨/.test(r.weather?.sky||'')),(t-14)/3,r.round?(r.round-6.5)/5.5:0,B(b.cls==='A1'),B(b.cls==='B2'),B(!b.d?.n),B(!ks.length),ks.filter(x=>x===1).length,B(L===1),B(L>=6),B(b.ex&&b.ex===ex),B(b.win&&b.win===bw),B(b.age&&b.age<30),B(b.age>=50),B(b.w>=57),B(b.w&&b.w<=50),B(b.w&&b.w<=50&&light>=5),b.m2?(b.m2-33)/8:0,(ks.length-3)/3])});
+  const ki=Object.fromEntries(KI.map(k=>[k,mid(R.map(b=>b.k?.[k]??null),1)]));
+  return c.Q=R.map((b,i)=>{const p=pos(b),a=at.get(p-1),o=at.get(p+1),ks=b.ks||[],L=ks.at(-1);return Float64Array.from([...X[i],B(p===1),W(a),S(a),E(b,a),W(o),S(o),E(b,o),W(one),wind==null?0:(wind-3)/3,wave==null?0:(wave-3)/3,B(/雨/.test(r.weather?.sky||'')),(t-14)/3,r.round?(r.round-6.5)/5.5:0,B(b.cls==='A1'),B(b.cls==='B2'),B(!b.d?.n),B(!ks.length),ks.filter(x=>x===1).length,B(L===1),B(L>=6),B(b.ex&&b.ex===ex),B(b.win&&b.win===bw),B(b.age&&b.age<30),B(b.age>=50),B(b.w>=57),B(b.w&&b.w<=50),B(b.w&&b.w<=50&&light>=5),b.m2?(b.m2-33)/8:0,(ks.length-3)/3,...KI.map(k=>ki[k][i])])});
 }
 // 順番に決まる模型：1着・2着・3着を、強さの割合で順に選ぶ。2着・3着は差がつきにくいので、強さを g2・g3 倍に弱める
 //  nokori（6.61.0）：1コースの艇は、逃げられないと、2着・3着にも残りにくい（まくられたり差されたりすると、うしろまで下がる）。2着・3着を選ぶときだけ、1コースの強さをこの分だけ下げる
@@ -170,7 +174,8 @@ export const funeDefaults=Object.freeze({
 });
 SPORTS.set('fune',{name:'競艇',rate:.75,engines:funeEngines,defaults:funeDefaults,scopes:['全体','グレード'],scopeName:{グレード:'番組の強さ'},
   // 選んだレースは全部買う：荒れそうなレースは、毎朝、全国のレースの中から先に選んでいる（toru.mjs）
-  pol:{areAll:true,ownUma:.5},
+  //  6.63.0：うまみの大きいレースから選び、2点目からは、うまみが75円以上の組だけを足す（根拠は CHANGES.md。過去36日の1,296レースで、100円→90円が107円に。前半111円・後半103円。当たりの運を除くと84円→95円）
+  pol:{areAll:true,ownUma:.75,addBack:75,pickUma:true},
   stats:cfg=>{const {lams,...o}=cfg.stat;return [...lams.map(lam=>new FuneStat({...o,lam})),new FuneStat({...o,lam:1,depth:2})]},
   moves(c,{put,scale}){
     const S=c.stat,st=(k,label,ok)=>scale('stat.'+k,'統計の模型の'+label,S[k],(x,v)=>{x.stat[k]=v},ok);

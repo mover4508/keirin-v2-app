@@ -186,7 +186,7 @@ ul.plain li:first-child{border-top:0}
 .stat span{display:block;font-size:.76rem;color:var(--usu);white-space:nowrap}.stat b{font-size:1.18rem;white-space:nowrap}
 .stat.plus b{color:var(--plus)}.stat.minus b{color:var(--minus)}
 .bigno{font-size:2.65rem;font-weight:700;line-height:1.15;letter-spacing:-.01em;margin:2px 0 6px}
-.tablewrap{overflow-x:auto}
+.tablewrap{overflow-x:auto}.tablewrap.semai th,.tablewrap.semai td{padding-left:4px;padding-right:4px}.chi{display:block;font-size:.76rem;color:var(--usu);white-space:nowrap}
 table{width:100%;border-collapse:collapse;font-size:.86rem;line-height:1.5}
 th,td{padding:10px 8px;text-align:left;vertical-align:middle}td{word-break:auto-phrase}
 th{font-size:.76rem;font-weight:400;color:var(--usu);white-space:nowrap}

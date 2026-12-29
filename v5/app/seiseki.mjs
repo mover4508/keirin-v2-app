@@ -83,14 +83,17 @@ function kako(m,S){
   if(!K.at){b.append(el('p','note','いま計算しています（'+K.now.done+'／'+(K.now.of||'—')+'日）。終わると、ここに出ます。'));return}
   const N=K.now,y=Math.round(N.rate);
   add(b,add(el('p','told'),el('b',null,'100円が約'+y+'円に'),el('span',null,num(N.n)+'レースで'+num(N.hit)+'回当たり（'+oneIn(N.hit/N.n)+'）')),
+    N.mikomi!=null?el('p','note','当たりの運を除いた見込みは、約'+Math.round(N.mikomi)+'円です。こちらのほうが、これからの目安になります。'):null,
     el('p','note','今の買い方を、過去'+K.days+'日のレースに当てはめて、本当の払戻で計算しました。予想に使ったのは、そのレースより前の成績だけです。実際に買った成績ではありません。'),
     K.mae?.rate>=0?el('p','note','前回の計算では、約'+Math.round(K.mae.rate)+'円でした。'):null,
     K.good?el('p','note','はっきり良い買い方が見つかったので、使い始めました：'+K.good):null);
   fold(p,'s-kako1','来やすさごとの戻り',{lazy:x=>add(x,zu(best(ANA(K)),bars(ANA(K).map(q=>({name:q.to?q.from+'〜'+q.to+'回に1回':q.from+'回に1回より来にくい',sub:'当たり'+num(q.hit)+'（見込み'+num(Math.round(q.hope))+'）',value:q.rate})),{goal:100}),
     {how:'穴と大穴の組を、予想の来やすさで分けて、100円ずつ全部買ったらいくら戻ったか。',keys:[['s1','100円あたりの戻り'],['goal','100円（元どおり）']]}))});
-  if(K.plans.length)fold(p,'s-kako2','ほかの買い方と比べる',{lazy:x=>x.append(table(['買い方','当たり','100円が'],[['今の買い方',N],...K.plans.map(q=>[q.change,q])].map(([k,q])=>[k,q.hit+'／'+num(q.n),Math.round(q.rate)+'円']),{num:[1,2]}),
-    el('p','note',num(K.tried)+'通りを、同じレースで比べました。運だけでも±'+Math.round(2*(N.se||0))+'円くらいは動くので、前半でも後半でも、はっきり良い買い方だけを使い始めます。'))});
+  if(K.plans.length)fold(p,'s-kako2','ほかの買い方と比べる',{lazy:x=>x.append(table(['買い方','当たり','100円が',...(K.mono?['運を除く']:[])],[['今の買い方',N],...K.plans.map(q=>[wakeru(q.change),q])].map(([k,q])=>[k,num(q.hit)+'回',Math.round(q.rate)+'円',...(K.mono?[q.mikomi==null?'—':Math.round(q.mikomi)+'円']:[])]),{num:K.mono?[1,2,3]:[1,2],cls:K.mono?'semai':''}),
+    el('p','note',num(K.tried)+'通りを、同じレースで比べました。運だけでも±'+Math.round(2*(N.se||0))+'円くらいは動くので、前半でも後半でも、はっきり良い買い方だけを使い始めます。'),K.mono?el('p','note','「運を除く」は、買った組のうまみ（来る見込み×払戻の見込み）から出した見込みです。うまみが大きい組ほど、本当に戻りも大きいことを、'+num(K.mono.n)+'レースで確かめました。この見込みが上がり、当たりが1割より減らない買い方も、使い始めます。'):null)});
 }
+// 案の名前と、動かした値（75円以上→83円以上）を、2行に分ける
+const wakeru=s=>{const i=s.lastIndexOf(' ');return i>0&&s.slice(i).includes('→')?add(el('span'),s.slice(0,i),el('span','chi',s.slice(i+1))):s};
 const ANA=K=>K.bands.filter(q=>q.from>=(K.ana||12)&&q.n>=100); // 穴と大穴専用なので、来やすい組は出さない
 const best=B=>{const t=[...B].sort((a,b)=>b.rate-a.rate)[0];return t?'いちばん戻ったのは、'+(t.to?t.from+'〜'+t.to+'回に1回の組':t.from+'回に1回より来にくい組')+'の'+Math.round(t.rate)+'円':'まだ比べられません'};
 function missed(M){const T={};for(const x of [M.keirin,M.auto,M.fune,M.keiba].filter(Boolean))for(const [k,n] of Object.entries(x.miss||{}))T[k]=(T[k]||0)+n;const L=Object.entries(T).sort((a,b)=>b[1]-a[1]);return L.length?['外れの中身',L.map(([k,n])=>k+' '+n+'回').join('、')]:null}

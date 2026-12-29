@@ -70,7 +70,7 @@ test('材料（6.61.0）：女子で男女いっしょのレース・モータ�
 test('組の並べ方（6.61.0）：来る見込みに、払戻の見込みを少し混ぜる。0なら今までと同じ。来にくすぎる組は先に来ない。競輪・オートは0のまま',()=>{
   const keys=['a','b','c','d','e'],q=[.5,.08,.075,.07,.01],yen=[150,700,1500,900,90000],ctx={keys,odds:keys.map(()=>1),yen,free:true},go=o=>decide(ctx,q,'荒れ',withPolicyDefaults({areAll:true,ownEdge:0,...o})).tickets.map(t=>t.k);
   assert.deepEqual(go({}),['b','c','d']);assert.deepEqual(go({ownUma:.5}),['c','b','d']);assert.deepEqual(go({ownUma:1,ptsCap:2}),['c','d'],'60回に1回より来にくい組は、払戻が高くても先に来ない');assert.deepEqual(decide({...ctx,yen:null},q,'荒れ',withPolicyDefaults({areAll:true,ownUma:.5,ownEdge:0})).tickets.map(t=>t.k),['b','c','d'],'見込みがまだ無いとき');
-  assert.equal(withPolicyDefaults({}).ownUma,0);assert.equal(new FuneSystem(funeState(T0),{now:()=>T0}).pol.ownUma,.5);const M=policyMoves({areAll:true,ownUma:.5}).filter(m=>/^ownUma/.test(m.id));assert.deepEqual(M.map(m=>m.value.ownUma),[.75,.25]);
+  assert.equal(withPolicyDefaults({}).ownUma,0);assert.equal(new FuneSystem(funeState(T0),{now:()=>T0}).pol.ownUma,.75);const M=policyMoves({areAll:true,ownUma:.5}).filter(m=>/^ownUma/.test(m.id));assert.deepEqual(M.map(m=>m.value.ownUma),[.75,.25]);
 });
 test('過去の全レース：先の結果を混ぜず、名前を持たず、数え始めの日より前は学ぶだけ。少なければ使わない',async t=>{
   const K=fill(tmp(t),DAYS),Z=await createZenbu({kako:K,days:DAYS,X:FUNE_X,warm:5});assert.ok(Z.n>300&&Z.n<Z.races.length);assert.equal(Z.from,DAYS[5]);assert.equal(Z.until,DAYS.at(-1));assert.ok(!/"name"|"code"/.test(JSON.stringify(Z.races)));assert.ok(Z.races.every((r,i)=>!i||r.date>=Z.races[i-1].date));

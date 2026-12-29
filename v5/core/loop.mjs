@@ -249,8 +249,8 @@ function useFirst(sys,kind,value,change,x){
 export function useKako(sys,value,change,x){
   sys.state.loop.params=loopParams(sys.state.loop.params);
   if(watching(sys,'policy')||same('policy',value,sys.pol))return null;const L=sys.state.loop;L.trials=L.trials.filter(t=>!(t.kind==='policy'&&(alike(t.change,change)||same('policy',t.value,value))));
-  adopt(sys,'policy',value,change,{n:x.n,base:x.base,cand:x.cand,gain:+(x.cand-x.base).toFixed(4),z:x.z,first:true,kako:true},true,{first:true});
-  return log(sys,'tune','policy','まず使い始めた：'+change+'（過去の'+x.n.toLocaleString('ja-JP')+'レースの本当の払戻で、回収率 '+r1(x.base)+'％→'+r1(x.cand)+'％。前半でも後半でも良かったので使い、新しい結果で悪ければ戻す）',{adopt:true});
+  adopt(sys,'policy',value,change,{n:x.n,base:x.base,cand:x.cand,gain:+(x.cand-x.base).toFixed(4),z:x.z,first:true,kako:true,...(x.uma?{uma:true}:{})},true,{first:true});
+  return log(sys,'tune','policy','まず使い始めた：'+change+'（過去の'+x.n.toLocaleString('ja-JP')+'レース'+(x.uma?'で、買う組のうまみから見込んだ戻り '+r1(x.base)+'％→'+r1(x.cand)+'％。うまみの大きい組ほど本当に戻りが大きいことは、差÷ばらつき'+x.z+'で確かめてある。':'の本当の払戻で、回収率 '+r1(x.base)+'％→'+r1(x.cand)+'％。前半でも後半でも良かったので使い、')+'新しい結果で悪ければ戻す）',{adopt:true});
 }
 function adopt(sys,kind,value,change,evidence,watch=true,mark={}){
   const L=sys.state.loop,prev=structuredClone(valueOf(sys,kind)),old=fullOf(kind,prev);
@@ -366,7 +366,7 @@ function tuneWidth(sys,B){
   const P=sys.state.loop.params,by=new Map();
   for(const [id,x] of Object.entries(B.rows||{})){const m=/^(.+)([+-])$/.exec(id);if(m&&!x.same){const a=by.get(m[1])||{};a[m[2]]=x;by.set(m[1],a)}}
   let n=0;for(const [v,a] of by){if(!a['+']||!a['-'])continue;const best=Math.max(a['+'].z,a['-'].z),f=best>=P.pickZ?1.5:best<0?1/1.5:1;if(f===1)continue;
-    const old=P.width[v]??widthOf(v),next=old<1?Math.min(.2,Math.max(.01,old*f)):Math.min(P.widthMax,Math.max(P.widthMin,1+(old-1)*f));if(Math.abs(next-old)>1e-9){P.width[v]=+next.toFixed(3);n++}}
+    const old=P.width[v]??widthOf(v),next=old<1?Math.min(.2,Math.max(.01,old*f)):Math.min(P.widthMax,Math.max(Math.min(P.widthMin,widthOf(v)),1+(old-1)*f));if(Math.abs(next-old)>1e-9){P.width[v]=+next.toFixed(3);n++}}
   if(n)metaNote(sys,KIND[Object.keys(KIND).find(k=>sys.state.loop.scan?.[k]===B)||'model']+'の案の動かす幅を、変数'+n+'個で直した（どちらに動かしても悪ければ狭く、片方がはっきり良ければ広く）');
 }
 // くせ探しの様子（画面用）：調べた数・残っているくせ（確かめた結果つき）・自分で見つけて足した材料

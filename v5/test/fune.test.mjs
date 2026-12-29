@@ -67,11 +67,11 @@ function site(w,{robots='',down=null,noK=false,fan='',mada=[],noEx=false}={}){ /
   return {f,seen,now:()=>clock,at:x=>{clock=x},step(s){clock=new Date(Date.parse(clock)+s*1e3).toISOString()}};
 }
 const make=(t,{home,w=W,days=8,site:o={},...x}={})=>{const h=home||tmp(t),S=site(w,o),told=[],waits=[],A=createFune({home:h,now:S.now,fetchImpl:S.f,sleep:async ms=>{waits.push(ms)},notify:(a,b)=>told.push(a+' '+b),days,settings:()=>({kiroku:false,leadLast:5}),...x});return {home:h,S,A,told,waits,async go(n,sec=30){for(let i=0;i<n;i++){await A.tick();S.step(sec)}}}};
-test('1日の通し：公式のファイルで学び始め、全国のレースから荒れそうな3分の1を選び、展示を見て決め直し、結果で学ぶ。通信はごく少ない',async t=>{
+test('1日の通し：公式のファイルで学び始め、全国のレースから穴のうまみの大きい3分の1を選び、展示を見て決め直し、結果で学ぶ。通信はごく少ない',async t=>{
   const x=make(t),{A,S}=x;S.at('2026-12-28T13:00:00Z');await x.go(3);assert.equal(S.seen.length,0,'押すまで、何も取りに行かない');A.set(true);await x.go(1);assert.ok(A.summary().fetch.study.of===16,'学び始めの様子を出す');
   await x.go(12);assert.equal(A.summary().fetch.study,null);assert.ok(A.sys.tane.races>=250);assert.equal(A.sys.blank,true,'まだ予想が無ければ、記録は空（控えを上書きしない）');assert.ok(S.seen.length<=2*8+3+3,'過去のファイルは1日2つ、1回だけ。そのあと、期別成績の一覧と1つ');
   // 次の日の朝から夜まで
-  S.at('2026-12-28T20:20:00Z');const n0=S.seen.length;await x.go(2*60*3);const day='2026-12-29',R=()=>[...A.sys.races.values()].filter(r=>r.date===day),first=R();assert.equal(first.length,12,'36レースの3分の1');assert.ok(first.every(r=>r.frozen.type==='荒れ'&&r.frozen.tickets.length>=1&&r.frozen.tickets.length<=3&&r.frozen.noOdds),'選んだレースは、どれも見送らない');assert.ok(A.summary().fetch.nextFirst===null&&A.summary().pending.length===12,'朝から、おすすめが並ぶ');
+  S.at('2026-12-28T20:20:00Z');const n0=S.seen.length;await x.go(2*60*3);const day='2026-12-29',R=()=>[...A.sys.races.values()].filter(r=>r.date===day),first=R();assert.equal(first.length,12,'36レースの3分の1');assert.ok(first.every(r=>r.frozen.type==='荒れ'&&r.frozen.tickets.length>=1&&r.frozen.tickets.length<=3&&r.frozen.noOdds),'選んだレースは、どれも見送らない');assert.ok(first.every(r=>r.frozen.uma>0&&r.frozen.addBack===75));assert.ok(A.summary().fetch.nextFirst===null&&A.summary().pending.length===12,'朝から、おすすめが並ぶ');
   await x.go(2*60*17);const V=R();assert.ok(V.every(r=>r.versions.length===1&&r.riders.every(q=>q.ex>0)&&r.weather.wind!=null&&r.result?.kind==='normal'),'展示タイムを見て決め直し、結果が入る');assert.ok(V.every(r=>{const m=(Date.parse(r.close)-Date.parse(r.at))/6e4;return m>1&&m<=5.6}),'締切の5分前に決める');
   const by=u=>S.seen.slice(n0).filter(q=>q.url.includes(u)).length;assert.ok(by('beforeinfo')<=14&&by('raceresult')<=16&&by('/od2/')<=3&&by('robots')<=4,JSON.stringify([by('beforeinfo'),by('raceresult'),by('/od2/'),by('robots')]));assert.ok(!S.seen.some(q=>/odds/.test(q.url)),'オッズは取りに行かない');
   // 選手の期別成績（6.61.0）：一覧のページと、いちばん新しい1つだけ。1回だけ

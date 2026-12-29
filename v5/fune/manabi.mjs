@@ -27,7 +27,7 @@ export function createTechoFile(dir,Kind=Techo){
 }
 // 競技ごとの読み方（6.55.0。競馬は keiba/index.mjs が渡す）。read：その日の成績 K と、番組 C（無ければ null）
 const hit=f=>{try{return f()}catch{return null}};
-export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,rev:4,marks:{進入が変わったレース:r=>r.riders.some(x=>x.co),準優勝戦と優勝戦:r=>/優勝/.test(r.title||'')},read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null}:null}};
+export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,rev:5,marks:{進入が変わったレース:r=>r.riders.some(x=>x.co),準優勝戦と優勝戦:r=>/優勝/.test(r.title||'')},read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null}:null}};
 // days：古い順。cfg・pol：今の版の初めの値。only：手帳だけを作り直すとき
 export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setImmediate(r)),say=()=>{},only=false,X=FUNE_X}){
   const {Techo,studyRace,resultK}=X,T=new Techo(),B=newBrain({cfg,pol});let n=0,done=0,used=0,last=null;
@@ -35,7 +35,7 @@ export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setI
     const G=X.read(kako,day),K=G?.K;if(!K){done++;continue}
     if(!only&&G.C){const C=G.C;
       for(const p of C.places)for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length)continue;
-        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
+        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
       used++}
     T.add(K,G.C);last=day;done++;say({done,of:days.length,races:n});await breath();
   }

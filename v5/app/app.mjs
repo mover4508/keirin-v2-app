@@ -126,7 +126,7 @@ function today(m){
   const buy=list.filter(v=>v.tickets.length).length;
   s.append(stats([['荒れのレース',buy+'R'],['当たり',T.n?T.hit+'／'+T.n:'—'],['収支',T.n?signed(T.net):'—',T.n?(T.net>=0?'plus':'minus'):'']]));
   // 穴・大穴専用（6.23.0）：荒れそうにないレースは画面に出さず、調べた数だけを添える
-  {const L=list.filter(v=>!v.past),k=L.filter(v=>v.tickets.length).length;if(L.length&&S.fetch?.all)s.append(el('p','note',(S.sport==='keiba'?'今日の':'全国の')+S.fetch.all+'レースから、荒れそうな'+k+'レースを選びました。'));else if(L.length)s.append(el('p','note',L.length+'レースを調べて、荒れそうなのは'+(k?k+'レースでした。':'まだありません。')))}
+  {const L=list.filter(v=>!v.past),k=L.filter(v=>v.tickets.length).length;if(L.length&&S.fetch?.all)s.append(el('p','note',(S.sport==='keiba'?'今日の':'全国の')+S.fetch.all+'レースから、'+(S.learning?.pol?.pickUma?'穴のうまみが大きい':'荒れそうな')+k+'レースを選びました。'));else if(L.length)s.append(el('p','note',L.length+'レースを調べて、荒れそうなのは'+(k?k+'レースでした。':'まだありません。')))}
 }
 // はじめての人（6.51.0）：記録が無く、自動取得もまだなら、することを1つだけ見せる。表を貼る欄は、下にたたむ
 const newcomer=()=>!!S.fetch&&!auto()&&!S.races.length&&!S.drafts.length;
