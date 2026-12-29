@@ -76,7 +76,9 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     let info=null;const race=raceOf(x);if(!race){x.last=now();x.lastNg=true;return}
     const url=pageURL('beforeinfo',x.code,x.date,x.no);await may(url);const html=await get(url);try{info=parseInfo(html)}catch(e){sample('info',html,e.message);throw e}
     if(info.ready&&info.wind!=null)good('info',html);
-    if(!info.ready){x.wait=(x.wait||0)+1;if(x.wait<2&&Date.parse(x.close)-Date.parse(now())>2.5*min){x.next=new Date(Date.parse(now())+min).toISOString();return}info=null;x.noEx=true}
+    if(!info.ready){x.wait=(x.wait||0)+1;if(x.wait<2&&Date.parse(x.close)-Date.parse(now())>2.5*min){x.next=new Date(Date.parse(now())+min).toISOString();return}
+      // 見本を残す（6.62.0）：12/29の唐津は2レースとも、締切まで展示タイムが読めなかった。本当に出ていないのか、ページの作りがちがうのかを、次の版で見分けるため
+      sample('mada',html,'締切の前に、展示タイムが読めませんでした（'+x.venue+x.no+'R）');info=null;x.noEx=true}
     if(Date.parse(now())>=Date.parse(x.close)){x.last=now();x.lastNg=true;return}
     const out=await rec.yosou({day:x.date,venue:x.venue,race,info}),v=out?.race,T=v?.tickets||[];x.last=now();x.next=null;
     if(T.length&&!v.result&&!x.told){notify('いま買えます：競艇 '+x.venue+x.no+'R','締切'+hmOf(x.close)+'・'+T.length+'点'+100*T.length+'円　'+T.map(p=>p.k).join('　'));x.told=true}

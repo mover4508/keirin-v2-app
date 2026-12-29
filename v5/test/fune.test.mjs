@@ -57,13 +57,13 @@ test('返還：フライング・欠場の艇が入った組は、買ったお�
   const race={close:'2026-12-20T03:00:00Z',at:'2026-12-20T02:00:00Z',frozen:{},riders:[1,2,3,4,5,6].map(n=>({n}))},R=resultOf(race,{state:'確定',k:'1-2-3',pay:900,finish:[{n:1,rank:1},{n:2,rank:2},{n:3,rank:3},{n:4,rank:'F'},{n:5,rank:'S0'},{n:6,rank:'K0'}]},'x');assert.deepEqual([R.kind,R.k,R.refund],['normal','1-2-3',[4,6]]);
 });
 // 作り物のサイト
-function site(w,{robots='',down=null,noK=false,fan='',mada=[]}={}){ // fan：期別成績の一覧のページ（null＝無い）、mada：まだ置かれていないファイル
+function site(w,{robots='',down=null,noK=false,fan='',mada=[],noEx=false}={}){ // fan：期別成績の一覧のページ（null＝無い）、mada：まだ置かれていないファイル、noEx：展示タイムが、いつまでも出ない
   const seen=[];let clock='2026-12-28T05:30:00Z';const res=(url,s,b)=>({ok:s<400,status:s,url,text:async()=>String(b),arrayBuffer:async()=>b});
   const f=async url=>{seen.push({at:clock,url});const u=new URL(url);if(down)return res(url,down,'だめ');if(u.pathname==='/robots.txt')return res(url,robots?200:404,robots);
     let m;if(m=/^\/od2\/([BK])\/(\d{6})\/[bk](\d\d)(\d\d)(\d\d)\.lzh$/.exec(u.pathname)){const d='20'+m[3]+'-'+m[4]+'-'+m[5];return m[1]==='K'&&(noK||Date.parse(d+'T14:30:00Z')>Date.parse(clock))?res(url,404,''):res(url,200,w.zip(m[1],d))}
     if(u.pathname.endsWith('/extra/data/download.html'))return res(url,fan===null?404:200,fan||w.fanPage());if(m=/\/fan(\d{4})\.lzh$/.exec(u.pathname))return mada.includes(m[1])?res(url,404,''):res(url,200,w.fanZip());
     const q=u.searchParams,h=q.get('hd'),d=h.slice(0,4)+'-'+h.slice(4,6)+'-'+h.slice(6),x=w.at(d,q.get('jcd'),+q.get('rno')),c=Date.parse(d+'T'+x.close+':00+09:00'),t=Date.parse(clock);
-    return res(url,200,u.pathname.endsWith('beforeinfo')?w.info(d,q.get('jcd'),+q.get('rno'),t>c-14*6e4):w.result(d,q.get('jcd'),+q.get('rno'),t>c+10*6e4))};
+    return res(url,200,u.pathname.endsWith('beforeinfo')?w.info(d,q.get('jcd'),+q.get('rno'),!noEx&&t>c-14*6e4):w.result(d,q.get('jcd'),+q.get('rno'),t>c+10*6e4))};
   return {f,seen,now:()=>clock,at:x=>{clock=x},step(s){clock=new Date(Date.parse(clock)+s*1e3).toISOString()}};
 }
 const make=(t,{home,w=W,days=8,site:o={},...x}={})=>{const h=home||tmp(t),S=site(w,o),told=[],waits=[],A=createFune({home:h,now:S.now,fetchImpl:S.f,sleep:async ms=>{waits.push(ms)},notify:(a,b)=>told.push(a+' '+b),days,settings:()=>({kiroku:false,leadLast:5}),...x});return {home:h,S,A,told,waits,async go(n,sec=30){for(let i=0;i<n;i++){await A.tick();S.step(sec)}}}};
@@ -99,6 +99,10 @@ test('選手の期別成績（6.61.0）：公式の決まりどおりに切り�
   const d=make(t,{site:{robots:'User-agent: *\nDisallow: /owpc/pc/extra/'}});d.A.set(true);await d.go(20);assert.ok(!d.S.seen.some(q=>/extra\/data/.test(q.url)));assert.equal(d.A.T.status().rest,null,'読んではいけない所なら行かない。ほかの用事は休まない');
   // 学ぶ材料の控えに入れ、戻したスマホでは取り直さない
   const up=[],e=make(t,{days:11,send:async(n,x)=>{up.push([n,x]);return {ok:true}}});e.A.set(true);await e.go(20);assert.ok(e.A.T.status().fan);await e.A.zairyo(true);const z=JSON.parse(up.find(x=>/zairyo/.test(x[0]))[1]);assert.ok(z.期別);const g=make(t,{home:tmp(t)});g.A.import(z);assert.deepEqual(g.A.T.status().fan,e.A.T.status().fan);assert.deepEqual(g.A.T.fan.newest.who,R.who);
+});
+test('展示タイムがいつまでも出ないとき（6.62.0）：締切の前に、朝の材料のまま決める。あとで見分けられるように、ページの見本を1つ残す',async t=>{
+  const x=make(t,{site:{noEx:true}});x.A.set(true);await x.go(14);x.S.at('2026-12-28T20:20:00Z');await x.go(2*60*20);const R=[...x.A.sys.races.values()].filter(r=>r.date==='2026-12-29');assert.equal(R.length,12);assert.ok(R.every(r=>r.riders.every(b=>b.ex==null)&&r.frozen.tickets.length&&r.result&&Date.parse(r.at)<Date.parse(r.close)));
+  const s=JSON.parse(x.A.T.samples().find(s=>s.name==='ng-mada.json').text);assert.match(s.bad,/展示タイムが読めませんでした（.+R）/);assert.ok(s.text.length>100);assert.deepEqual(x.A.T.status().errors,[]);
 });
 test('うまくいかないとき：断られたら休む。読んではいけない所には行かない。結果のページが読めなくても、翌朝の成績で片づく。控えは空なら送らない',async t=>{
   const a=make(t,{site:{down:403}});a.A.set(true);await a.go(60);assert.equal(a.S.seen.length,1);assert.ok(a.A.T.status().rest);
