@@ -6,7 +6,7 @@ import {Kuse,withKake,narabe,danOf,nameOf} from '../core/kuse.mjs';
 import {StatModel,STAT_FEATURES,RIN_SOZAI,rinSozai,statFeatures,PAY_W} from '../core/stat.mjs';
 import {OtoStat,SOZAI as OTO} from '../auto/enjin.mjs';
 import {FuneStat,SOZAI as FUNE,ITEMS} from '../fune/enjin.mjs';
-import {KeibaStat,SOZAI as KEIBA} from '../keiba/enjin.mjs';
+import {KeibaStat,SOZAI as KEIBA,ITEMS as KITEMS} from '../keiba/enjin.mjs';
 import {context,sportOf,newStats,withDefaults} from '../core/engines.mjs';
 import {System,emptyState,loopParams} from '../core/system.mjs';
 import {scanKey,loopStatus,kuseView} from '../core/loop.mjs';
@@ -55,9 +55,11 @@ test('足した掛け合わせの列：知らない名前は0。学んだ数値�
 
 // ── 4つの競技の素材
 //  [名前の並び, いま材料に入っている数, 6.62.0で入っていた数, 6.62.0の素材の数（うしろの分）, 前の分の指紋, うしろの分の指紋]
-const sozaiOf={競輪:[RIN_SOZAI,STAT_FEATURES.length,26,38,'7794f3bb1e88','47049a40ef8a'],オート:[OTO,21,21,27,'550ff1cf8797','9275b2bebce4'],競艇:[FUNE,ITEMS.length,37,29,'46a03e93c785','2bc84c29b28b'],中央競馬:[KEIBA,26,26,23,'ce2c73f43571','825033a1282a']};
+const sozaiOf={競輪:[RIN_SOZAI,STAT_FEATURES.length,26,38,'7794f3bb1e88','47049a40ef8a'],オート:[OTO,21,21,27,'550ff1cf8797','9275b2bebce4'],競艇:[FUNE,ITEMS.length,37,29,'46a03e93c785','2bc84c29b28b'],中央競馬:[KEIBA,KITEMS.length,39,29,'bedcd7901821','b25771c2d993']};
+//  6.67.0：中央競馬の「前走から2週以内」「関西の馬」は、うしろの分から、いつも使う項目へ移した（名前は同じなので、学んだ数値も、足した材料も、そのまま続く）
 test('素材の名前は、あとから変えない（足した材料は、名前で控えに残るため）。増やすときは、うしろに足す',()=>{
   for(const [k,[names,base,b0,n,x,y]] of Object.entries(sozaiOf)){const h=a=>sha256(a.join('|')).slice(0,12);assert.equal(new Set(names).size,names.length,k+'に同じ名前がある');assert.ok(names.every(x=>!/[.×|]/.test(x)||STAT_FEATURES.includes(x)),k);assert.deepEqual([h(names.slice(0,b0)),h(names.slice(base,base+n))],[x,y],k+'の素材の名前か並びが変わった');assert.ok(!/オッズ|人気|票/.test(names.join()),k+'の素材に市場が入っている')}
+  for(const x of ['前走から2週以内','関西の馬'])assert.ok(KITEMS.includes(x),x);assert.equal(sha256(KITEMS.slice(0,26).join('|')).slice(0,12),'ce2c73f43571','はじめの26項目は、6.55.0から同じ並び');
 });
 test('競輪の素材：名前と数がそろい、どれも数。直近の着×差しの多さが、材料に入っている。払戻とみんなの見方が使う項目の数は、はじめの学びと同じ',()=>{
   const r=world(3,{seed:4})[1];r.riders[2].recent=[1,7,7];r.riders[3].linePos=3;const c=context({...r,scratched:[]},{...r.weather,wind:5}),Q=rinSozai(c),at=n=>RIN_SOZAI.indexOf(n);assert.ok(Q.every(q=>q.length===RIN_SOZAI.length&&[...q].every(Number.isFinite)));assert.equal(Q[2][at('直前が1着')],1);assert.equal(Q[3][at('3番手')],1);assert.equal(Q[0][at('風')],1.5);assert.equal(PAY_W,25);

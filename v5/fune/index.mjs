@@ -70,14 +70,14 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   //   次に使う作り方が決まった（loop.next）・学んだ数値が、今の作り方と合わない（6.57.0）
   //   競艇の期別成績が新しくなった（6.63.0。予想の材料が増えるので、それを使って学び直す）
   const fanId=()=>T.fan?.newest?.id||null;
-  const next=()=>sys.state.loop.next||null,misfit=()=>{const T=evNow()&&TANE.get(evNow().id);return !!T&&!fits(T,sys.brain)},base=()=>typeof ren.warm==='function'?ren.warm(kakoDays().length):ren.warm??REN.warm,warm=()=>Math.max(base(),kakoDays().length-REN.days),enough=()=>kakoDays().length>=warm()+3,
+  const next=()=>sys.state.loop.next||null,misfit=()=>{const T=evNow()&&TANE.get(evNow().id);return !!T&&!fits(T,sys.brain)},base=()=>typeof ren.warm==='function'?ren.warm(kakoDays().length):ren.warm??REN.warm,warm=()=>Math.max(base(),kakoDays().length-(X.renDays||REN.days)),enough=()=>kakoDays().length>=warm()+3,
     // 過去の日が、前の腕試しのときから大きく増えた（6.60.0。競馬の1年分の成績など）
     //  競艇の1年分を集めている間は待つ（6.65.0。少し増えるたびに、何度も学び直さない）
     grown=()=>!!R?.k&&!T.atsumeru?.()&&kakoDays().length>=1.2*R.k+3;
   // 別の働き手（6.65.0、hataraki.mjs。サーバーが hataraku を渡したとき）：続けて止められたら、次は新しい130日分だけで行う
   let komatta=0;const yaru=async a=>{
     if(!hataraku)return renshu(a);const days=komatta>=2?a.days.slice(-130):a.days;
-    try{const r=await hataraku({id:a.id,days,cfg:a.cfg,pol:a.pol,at:now(),warm:days===a.days?a.warm:Math.max(REN.warm,days.length-REN.days),min:a.min??null},a.say);komatta=0;return {...r,...(r.techo?{techo:X.Techo.from(r.techo)}:{})}}
+    try{const r=await hataraku({id:a.id,days,cfg:a.cfg,pol:a.pol,at:now(),warm:days===a.days?a.warm:Math.max(REN.warm,days.length-(X.renDays||REN.days)),min:a.min??null},a.say);komatta=0;return {...r,...(r.techo?{techo:X.Techo.from(r.techo)}:{})}}
     catch(e){komatta++;throw e}};
   const renDue=()=>{if(sys.blank&&!evNow()||renNow||hataraku?.busy||Date.parse(now())-renTry<(next()?.5:REN.again)*3600e3||!enough())return false;
     return !R||!!next()||misfit()||grown()||R.x!==X.rev||(R.fan||null)!==fanId()||lost()||ago(R.at)>=REN.every*864e5||(R.pol!==canonical(sys.pol)&&ago(R.at)>=864e5)||(R.few&&ago(R.at)>=864e5)};
@@ -97,7 +97,7 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
     catch(e){log(name+'：過去のレースの用意：'+e.message)}finally{zenNow=false}return zen;
   }
   async function renshuTick(){
-    if(!renDue()||zenNow||!T.quiet(300))return null;renTry=Date.parse(now());renNow={done:0,of:0};const fan0=fanId(),pol=sys.pol,was=canonical(pol),same=!!next()&&!!R&&!R.few&&!grown()&&R.x===X.rev&&(R.fan||null)===fanId()&&ago(R.at)<REN.every*864e5&&!lost()&&!misfit(),nx=same?next():null,cfg=nx?withDefaults({...nx.value,comb:sys.cfg.comb}):sys.cfg;let t0=Date.now();
+    if(!renDue()||zenNow||!T.quiet(300))return null;await T.junbi?.();if(!renDue())return null;renTry=Date.parse(now());renNow={done:0,of:0};const fan0=fanId(),pol=sys.pol,was=canonical(pol),same=!!next()&&!!R&&!R.few&&!grown()&&R.x===X.rev&&(R.fan||null)===fanId()&&ago(R.at)<REN.every*864e5&&!lost()&&!misfit(),nx=same?next():null,cfg=nx?withDefaults({...nx.value,comb:sys.cfg.comb}):sys.cfg;let t0=Date.now();
     const rest=async()=>{const used=Date.now()-t0;await(ren.breath?ren.breath():new Promise(r=>setTimeout(r,Math.min(500,used))));t0=Date.now()};
     try{const D=same?kakoDays().filter(d=>d<=R.to):kakoDays(),old=R,id=key+'-'+(D.at(-1)||'').replace(/-/g,'')+'-'+now().slice(0,16).replace(/\D/g,''),mae=R&&!R.few?{at:R.at,x:R.x||null,from:R.from,to:R.to,n:R.n,loss:R.loss,rate:R.now.rate,mikomi:R.now.mikomi??null,hit:R.now.hit,races:R.now.n}:R?.mae||null,{tane,techo:book,...x}=await yaru({id,kako,days:D,cfg,pol,now,breath:rest,say:p=>{renNow=p},warm:warm(),min:ren.min,X});
       // 次に使う作り方（前の腕試しから7日たっていたら、先に今の作り方で腕試しをし直し、次の回で比べる）：同じレースで、本番と同じ通しの予想でも良くなったときだけ、学び直した数値と一緒に入れ替える

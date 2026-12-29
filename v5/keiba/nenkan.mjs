@@ -63,3 +63,18 @@ export function matomeru(meets,kako){
     days.push(day)}
   return {days,alias:alias.size,races:meets.reduce((a,m)=>a+m.races.length,0)};
 }
+// 前の走りとつなぐ（6.67.0）：古い版で読んだ成績には、馬の印（名前から作った、元に戻せない印）が無く、公式の番号しか無い。
+//  その日は「走ったことの無い馬」ばかりに見えて、予想の材料がほとんど空になっていた（本物では、12月12日から27日までの6日・2,776頭）。
+//  ①番号と印の両方がある日から、対応を作る（別の日で確かめて、721頭が全部合っていた）②それでも分からない馬は、調教師・性別・年齢・前走の馬体重（今日の体重−増減）が合う馬が1頭だけのとき（99.6％合っていた）
+//  公式の年度別の成績があとから届けば、matomeru が正しい印に置き換える。答え：つないだ頭数
+export async function tsunagu(kako,breath=async()=>{}){
+  const id=new Map(),last=new Map(),used=new Set(),ix=new Map(),key=(b,w)=>[b.tk,b.sex,b.age,w].join('|');let n=0,i=0;
+  const put=b=>{const o=last.get(b.h);if(o)ix.get(o)?.delete(b.h);if(!b.bw)return;const k=key(b,b.bw);last.set(b.h,k);(ix.get(k)||ix.set(k,new Set()).get(k)).add(b.h)};
+  for(const day of kako.list('K')){
+    if(++i%10===0)await breath();let K;try{K=readK(kako.get('K',day),day)}catch{continue}const B=K.places.flatMap(p=>p.races.flatMap(r=>r.boats||[]));let ch=false;
+    for(const b of B)if(!b.h&&b.id){let h=id.get(b.id);if(!h&&b.bw&&b.bd!=null){const L=[...(ix.get(key(b,b.bw-b.bd))||[])].filter(x=>!used.has(x));if(L.length===1)h=L[0]}if(h){b.h=h;n++;ch=true}}
+    for(const b of B)if(b.h){if(b.id){id.set(b.id,b.h);used.add(b.h)}put(b)}
+    if(ch)kako.put('K',day,packK(day,K.places));
+  }
+  return n;
+}

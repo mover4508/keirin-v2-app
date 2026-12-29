@@ -9,7 +9,10 @@ import {withKake,nameOf,narabe} from '../core/kuse.mjs';
 
 // 項目（1頭ごと）。レースの中の平均との差で見る。分からない値は0＝ふつう。右は、初めの重み（結果で直る）
 const SPEC=[['内の馬番',.03],['芝で内',.06],['ダートで外',.08],['負担重量',.05],['若さ',.08],['牡馬',.08],['馬体重',.05],['馬体重の変わり方',.06],['前走の着順',.22],['前走の着差',.18],['近走の着順',.35],['いちばん良い走り',.18],['時計の速さ',.3],['上がりの速さ',.2],['先行力',.2],
-  ['近い距離での成績',.15],['同じ芝・ダートでの成績',.15],['同じ競馬場での成績',.05],['悪い馬場での成績',.08],['距離の変わり方',.05],['間隔のあき方',.1],['騎手の強さ',.3],['調教師の強さ',.15],['同じ騎手',.05],['相手の強さの変化',.25],['走ったことがない',-.1]];
+  ['近い距離での成績',.15],['同じ芝・ダートでの成績',.15],['同じ競馬場での成績',.05],['悪い馬場での成績',.08],['距離の変わり方',.05],['間隔のあき方',.1],['騎手の強さ',.3],['調教師の強さ',.15],['同じ騎手',.05],['相手の強さの変化',.25],['走ったことがない',-.1],
+  // 6.67.0：1年分の成績（3,026レース）で、先の月の外れが減ったものだけ
+  ['力の点',.5],['クラスで直した着差',.2],['力のある馬での騎手の差',-.2],['距離をのばす',-.15],['前走から2週以内',-.1],
+  ['番付',.15],['勝った数',0],['走った数',0],['騎手の腕',.1],['調教師の腕',.1],['前走の騎手との腕の差',.05],['同じ芝・ダートでの最高の走り',.1],['関西の馬',.05]];
 export const ITEMS=SPEC.map(x=>x[0]);
 const PRIOR=SPEC.map(x=>x[1]),D=ITEMS.length,J=Object.fromEntries(ITEMS.map((n,i)=>[n,i])),LAM=20,zero=n=>new Float64Array(n);
 const mid=(v,s)=>{const k=v.filter(x=>x!=null&&Number.isFinite(x));if(k.length<2)return v.map(()=>0);const m=k.reduce((a,b)=>a+b,0)/k.length;return v.map(x=>x==null||!Number.isFinite(x)?0:Math.max(-3,Math.min(3,(x-m)*s)))};
@@ -17,20 +20,23 @@ export function table(race){
   const R=race.riders,col=f=>R.map(f),d=k=>r=>r.d?.[k],turf=race.surf==='芝',dirt=race.surf==='ダ',wet=/重|不良/.test(race.going||''),hi=Math.max(...R.map(r=>r.n)),pos=r=>hi>1?2*(r.n-1)/(hi-1)-1:0,neg=f=>r=>{const v=f(r);return v==null?null:-v};
   const C=[mid(col(r=>-pos(r)),1),mid(col(r=>turf?-pos(r):0),1),mid(col(r=>dirt?pos(r):0),1),mid(col(r=>r.kg),.4),mid(col(r=>r.age?-Math.min(r.age,9):null),.4),mid(col(r=>r.sex?(r.sex==='牝'?-1:0):null),1),mid(col(r=>r.bw||null),.03),mid(col(r=>r.bd==null?null:-Math.min(Math.abs(r.bd),24)),.08),
     mid(col(d('lr')),1.2),mid(col(neg(d('lx'))),1),mid(col(d('ar')),1.5),mid(col(neg(d('bx'))),1.2),mid(col(d('sp')),1.2),mid(col(d('ag')),.8),mid(col(d('fr')),1.2),mid(col(d('sd')),1.2),mid(col(d('ss')),1.2),mid(col(d('sv')),1.2),mid(col(r=>wet?r.d?.wet:0),1.2),
-    mid(col(r=>r.d?.dd==null?null:-Math.min(Math.abs(r.d.dd),800)/400),1),mid(col(r=>r.d?.iv==null?null:-Math.min(Math.max(0,r.d.iv-70),200)/100),1),mid(col(d('jk')),6),mid(col(d('tk')),6),mid(col(d('sj')),1),mid(col(d('up')),.6),mid(col(r=>r.d?.n?0:1),1)];
+    mid(col(r=>r.d?.dd==null?null:-Math.min(Math.abs(r.d.dd),800)/400),1),mid(col(r=>r.d?.iv==null?null:-Math.min(Math.max(0,r.d.iv-70),200)/100),1),mid(col(d('jk')),6),mid(col(d('tk')),6),mid(col(d('sj')),1),mid(col(d('up')),.6),mid(col(r=>r.d?.n?0:1),1),
+    mid(col(d('pt')),1),mid(col(d('pa')),1),null,mid(col(r=>r.d?.dd==null?null:Math.max(0,Math.min(800,r.d.dd))/400),1),mid(col(r=>r.d?.iv!=null&&r.d.iv<=15?1:0),1),
+    mid(col(d('bn')),1),mid(col(d('wc')),.8),mid(col(d('rc')),.3),mid(col(d('ja')),2),mid(col(d('ta')),2),mid(col(d('jx')),2),mid(col(d('ps')),1),mid(col(d('we')),1)];
+  C[J.力のある馬での騎手の差]=mid(C[J.騎手の強さ].map((x,i)=>x*C[J.力の点][i]),1);
   return R.map((_,i)=>Float64Array.from(C,c=>c[i]));
 }
 // くせ探し（6.62.0、core/kuse.mjs）の素材：いまの材料に、1頭ごと・レースごとの値を足したもの。名前は控えに残るので変えない。分からない値は0＝ふつう
-export const SOZAI=[...ITEMS,'芝','距離の長さ','重い馬場','頭数の多さ','クラスの高さ','3歳以下','7歳以上','牝馬','外の3分の1','内の3分の1','いちばん外','前走1着','前走10着から下','前走から2週以内','前走から3か月以上','走った数が少ない','減量のある重量','馬体重が大きい','馬体重10kg以上の増減','近走の着順が一番','時計が一番','騎手が一番','先行力が一番',
+export const SOZAI=[...ITEMS,'芝','距離の長さ','重い馬場','頭数の多さ','クラスの高さ','3歳以下','7歳以上','牝馬','外の3分の1','内の3分の1','いちばん外','前走1着','前走10着から下','前走から3か月以上','走った数が少ない','減量のある重量','馬体重が大きい','馬体重10kg以上の増減','近走の着順が一番','時計が一番','騎手が一番','先行力が一番',
   // 6.65.0（利用者の指示「予想に利用できる情報は、全て利用」）：成績に書いてあるのに、使っていなかったもの
-  '関西の馬','遠征の馬','騎手の乗り替わりの差','負担重量の変化','前走で、最後に着順を上げた','同じコースでの成績','父の産駒の成績','ブリンカー'];
+  '遠征の馬','騎手の乗り替わりの差','負担重量の変化','前走で、最後に着順を上げた','同じコースでの成績','父の産駒の成績','ブリンカー'];
 // 父とブリンカーは、出馬表にしか書いていない。過去の成績表には無いので、これからのレースだけで確かめる（late）
 const LATE=SOZAI.indexOf('父の産駒の成績'),kichi=r=>r.riders.some(b=>b.d?.sr!=null||b.bl);
 export function sozai(c){
   if(c.Q)return c.Q;const r=c.race,R=r.riders,X=c.X,B=x=>x?1:0,hi=Math.max(...R.map(b=>b.n)),lv={未勝利:0,'1勝クラス':1,'2勝クラス':2,'3勝クラス':3,オープン:4}[r.grade],top=j=>{const m=Math.max(...X.map(x=>x[j]));return i=>B(m>0&&X[i][j]===m)},A=top(J.近走の着順),T=top(J.時計の速さ),K=top(J.騎手の強さ),F=top(J.先行力),kg=R.map(b=>b.kg).filter(Boolean),km=kg.length?Math.max(...kg):null;
   const race=[B(r.surf==='芝'),r.dist?(r.dist-1600)/500:0,B(/重|不良/.test(r.going||'')),(R.length-14)/3,lv==null?0:(lv-1)/1.5];
-  return c.Q=R.map((b,i)=>Float64Array.from([...X[i],...race,B(b.age&&b.age<=3),B(b.age>=7),B(b.sex==='牝'),B(b.n>2*hi/3),B(b.n<=hi/3),B(b.n===hi),B(b.last?.[0]===1),B(b.last?.[0]>=10),B(b.d?.iv!=null&&b.d.iv<=15),B(b.d?.iv>=90),B((b.d?.n??0)<=2),B(b.kg&&km&&km-b.kg>=3),B(b.bw>=500),B(b.bd!=null&&Math.abs(b.bd)>=10),A(i),T(i),K(i),F(i),
-    B(b.d?.we),B(b.d?.en),b.d?.jd!=null?8*b.d.jd:0,b.d?.kd!=null?Math.max(-2,Math.min(2,b.d.kd/2)):0,b.d?.ca!=null?2*b.d.ca:0,b.d?.sc!=null?1.5*b.d.sc:0,b.d?.sr!=null?8*b.d.sr:0,B(b.bl)]));
+  return c.Q=R.map((b,i)=>Float64Array.from([...X[i],...race,B(b.age&&b.age<=3),B(b.age>=7),B(b.sex==='牝'),B(b.n>2*hi/3),B(b.n<=hi/3),B(b.n===hi),B(b.last?.[0]===1),B(b.last?.[0]>=10),B(b.d?.iv>=90),B((b.d?.n??0)<=2),B(b.kg&&km&&km-b.kg>=3),B(b.bw>=500),B(b.bd!=null&&Math.abs(b.bd)>=10),A(i),T(i),K(i),F(i),
+    B(b.d?.en),b.d?.jd!=null?8*b.d.jd:0,b.d?.kd!=null?Math.max(-2,Math.min(2,b.d.kd/2)):0,b.d?.ca!=null?2*b.d.ca:0,b.d?.sc!=null?1.5*b.d.sc:0,b.d?.sr!=null?8*b.d.sr:0,B(b.bl)]));
 }
 // 順番に決まる模型：1着・2着・3着…を、強さの割合で順に選ぶ。下の着順ほど差がつきにくいので、強さを弱めて見る（6.53.0の競艇と同じ考え方）
 const START={g2:.85,g3:.75,depth:5,scale:1,off:[]};
@@ -55,9 +61,10 @@ addKind('KeibaStat',KeibaStat);
 // ── 材料（レースの中で1回だけ作る）
 const order=(R,v)=>{const s=R.map((r,i)=>[v[i],r.n]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]);return new Map(s.map((x,i)=>[x[1],i+1]))},pick=(X,j)=>X.map(x=>x[j]);
 const band=k=>k<=1?'1':k<=2?'2':k<=3?'3':k<=5?'4〜5':k<=8?'6〜8':k<=12?'9〜12':'13〜',third=(n,f)=>n<=f/3?'内':n<=2*f/3?'中':'外',distOf=m=>m==null?'不明':m<=1400?'短':m<=1800?'中':m<=2200?'中長':'長',lvOf=v=>v==null?'不明':v>=1.5?'高':v>=.5?'やや高':v>-.5?'中':v>-1.5?'やや低':'低';
-const BASE=[[J.近走の着順,.45],[J.騎手の強さ,.3],[J.時計の速さ,.25]];
+// 6.67.0：見立ての土台を、近走の着順から「力の点」に替えた（本物の1年分で、全体の外れが 4.699→4.690）
+const BASE=[[J.力の点,.9],[J.騎手の強さ,.45],[J.時計の速さ,.3],[J.若さ,.4]];
 function prepare(c){
-  const R=c.riders,X=table(c.race);c.X=X;c.ix=new Map(R.map((r,i)=>[r.n,i]));c.hi=Math.max(...R.map(r=>r.n));c.arR=order(R,pick(X,J.近走の着順));c.spR=order(R,pick(X,J.時計の速さ));c.frR=order(R,pick(X,J.先行力));c.jkR=order(R,pick(X,J.騎手の強さ));
+  const R=c.riders,X=table(c.race);c.X=X;c.ix=new Map(R.map((r,i)=>[r.n,i]));c.hi=Math.max(...R.map(r=>r.n));c.arR=order(R,pick(X,J.力の点));c.spR=order(R,pick(X,J.時計の速さ));c.frR=order(R,pick(X,J.先行力));c.jkR=order(R,pick(X,J.騎手の強さ));
   c.course=(c.race.surf||'不明')+'|'+distOf(c.race.dist);c.baseX=X.map(x=>BASE.reduce((a,[j,w])=>a+w*x[j],0));
   // 力の断層：見立ての高い順に並べて、いちばん差の大きい所（上から8番目まで）で上と下に分ける
   {const v=R.map((r,i)=>[r.n,c.baseX[i]]).sort((a,b)=>b[1]-a[1]);let at=1,best=-1;for(let i=1;i<Math.min(v.length,9);i++){const d=v[i-1][1]-v[i][1];if(d>best){best=d;at=i}}c.gap=new Map(v.map(([n],i)=>[n,(i<at?'上':'下')+'|'+(at<=2?'1〜2':at<=4?'3〜4':'5〜')]))}
@@ -74,7 +81,7 @@ export const keibaEngines=[
   {id:2,group:'較正',name:'予想の自己較正（競馬場ごと）',run:(c,m,cfg)=>selfCal(c,m,cfg,(i,d)=>'C2|'+c.race.venue+'|'+d,d=>m.ratio('C1|'+d,cfg.smooth))},
   {id:3,group:'較正',name:'予想の自己較正（クラスごと）',run:(c,m,cfg)=>selfCal(c,m,cfg,(i,d)=>'C3|'+c.race.grade+'|'+c.field+'|'+d,d=>m.ratio('C1|'+d,cfg.smooth))},
   {id:4,group:'展開',name:'展開の読み（コースと先行力）',run:L(K.展開)},
-  {id:5,group:'展開',name:'組の形（前へ行く馬と、近走の良い馬の数）',run:(c,m,cfg)=>{const b=baseOf(c,m,cfg),S=shapesOf(c);return normalize(Array.from(b.q,(p,i)=>p*m.ratio('K|'+S[i],cfg.smooth)))}},
+  {id:5,group:'展開',name:'組の形（前へ行く馬と、力のある馬の数）',run:(c,m,cfg)=>{const b=baseOf(c,m,cfg),S=shapesOf(c);return normalize(Array.from(b.q,(p,i)=>p*m.ratio('K|'+S[i],cfg.smooth)))}},
   {id:6,group:'馬',name:'力の断層',run:L(K.断層)},
   {id:7,group:'馬',name:'近走の着順',run:P('近走の着順',7)},
   {id:8,group:'馬',name:'近い距離での成績',run:P('近い距離での成績',8)},
@@ -90,12 +97,12 @@ export const keibaEngines=[
   {id:18,group:'派生',name:'いちばん良い走り',run:P('いちばん良い走り',18)},
   {id:19,group:'学習',name:'競馬場と馬番',run:L(K.場番,K.馬番)},
   {id:20,group:'学習',name:'コースと馬番',run:L(K.番コース,K.馬番)},
-  {id:21,group:'学習',name:'近走の順位',run:L(K.近走順)},
+  {id:21,group:'学習',name:'力の順位',run:L(K.近走順)},
   {id:22,group:'学習',name:'相手の強さの変化の組',run:L(K.クラス)},
   {id:23,group:'学習',name:'馬番',run:L(K.馬番)},
   {id:24,group:'学習',name:'馬場と先行力',run:L(K.馬場脚)},
   {id:25,group:'学習',name:'時計の順位',run:L(K.時計順)},
-  {id:26,group:'学習',name:'近走の順位と騎手',run:L(K.近走騎手,K.近走順)},
+  {id:26,group:'学習',name:'力の順位と騎手',run:L(K.近走騎手,K.近走順)},
   {id:27,group:'学習',name:'間隔',run:L(K.間隔)},
   {id:28,group:'学習',name:'騎手の順位',run:L(K.騎手順)},
   {id:29,group:'独自',name:'性別と年齢',run:L(K.性齢)},
