@@ -175,6 +175,9 @@ test('サーバー：止まっていた間を記録する（6.12.3）',async t=>
   const mark=path.join(path.dirname(A),'tometa');fs.writeFileSync(mark,'');s2.c.kill('SIGTERM');await new Promise(r=>s2.c.on('exit',r));assert.equal(JSON.parse(fs.readFileSync(A,'utf8')).why,'stop');fs.rmSync(mark);
   const s3=await start();t.after(()=>s3.c.kill('SIGKILL'));
   S=await sum();assert.equal(S.server.stops.length,2,'すぐ起動し直したとき（3分以内）は数えない');
+  // 落ちて、すぐ起動し直したとき（6.59.0）：理由の手がかりを残す
+  const O=()=>JSON.parse(fs.readFileSync(path.join(home,'ochita.json'),'utf8'));assert.equal(O().length,1,'終了の記録が無かった、初めの1回だけ。止める合図で終わったときは数えない');s3.c.kill('SIGKILL');await new Promise(r=>s3.c.on('exit',r));fs.writeFileSync(path.join(home,'server.log'),'1:00:00 競輪予想 Ver.0 を起動しました\nTypeError: 古い失敗\n2:00:00 競輪予想 Ver.1 を起動しました\nRangeError: ためし\n2:10:00 サーバーが止まりました（終了コード 1）。3秒後に起動し直します\n');
+  const s4=await start();t.after(()=>s4.c.kill('SIGKILL'));await sum();const o=O();assert.equal(o.length,2);assert.match(o[0].手がかり,/RangeError: ためし.*終了コード 1/);assert.ok(!/古い失敗/.test(o[0].手がかり));
 });
 // 6.53.0：競艇版。押すまで何も取りに行かない。記録は別のフォルダ。合言葉の無い相手には渡さない
 test('サーバー：競艇版の受け渡し（合言葉つき・はじめは切・入れても、ほかの競技は変わらない）',async t=>{
