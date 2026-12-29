@@ -76,6 +76,8 @@ function boats(c,v){
   if(v.wind!=null||v.wave!=null)c.append(el('p','note',[v.wind!=null?'風'+v.wind+'m':'',v.wave!=null?'波'+v.wave+'cm':''].filter(Boolean).join('・')));
   // 進入コース（6.56.0）：スタート展示で並びが変わったレースだけ、内側から順に出す
   if(v.co)c.append(add(el('p','note'),el('span',null,'進入が変わりました。内側から '),caps(v.co,'small'),el('span',null,' の順で予想しています。')));
+  // 直前の変化（6.64.0）：チルトを上げた艇と、部品を替えた艇があるときだけ出す
+  {const T=v.riders.filter(r=>r.ti>0),B=v.riders.filter(r=>r.bu?.length);if(T.length)c.append(el('p','note','チルトを上げた艇：'+T.map(r=>r.n+'番（+'+r.ti.toFixed(1)+'）').join('、')+'。外からまくる作戦のことが多いです。'));if(B.length)c.append(el('p','note','部品を替えた艇：'+B.map(r=>r.n+'番（'+r.bu.join('・')+'）').join('、')+'。'))}
   if(!v.tenji)c.append(el('p','note','展示タイムが出る前の予想です。'));
   if(v.refund?.length)c.append(el('p','note',v.refund.join('・')+'番の艇はフライングや欠場などのため、この艇が入った組は返還です（買ったお金が戻ります）。'))}
 // 中央競馬の馬の表：馬・騎手・馬体重・これまでの着順（6.55.0）。狭い画面でも読めるように、名前の下に騎手と重さを入れる
@@ -98,7 +100,7 @@ function moreOf(box,v){
   const more=[],r=x=>yen(Math.round(x)),p=x=>Math.round(100*x)+'％',A=v.anaFrom;
   if(v.past)more.push('前の版（6.44.0まで）の予想です。どのレースも見送らずに買っていました。');
   if(v.noOdds&&v.type==='荒れ'){
-    if(v.are!=null&&v.bounds)more.push('穴の組のどれかが来る見込みは'+p(v.are)+'。'+(v.sport==='keiba'?'その日のレースから堅そうなものを外し、穴の組が当たりやすそうな順に選びました。':v.sport==='fune'?(v.uma!=null?'買う組のうまみ（来る見込み×払戻の見込み）は100円あたり約'+v.uma+'円で、その日の全国のレースの中で上位でした。':'その日の全国のレースを並べた上位に入ったので、選びました。'):'これまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。'));
+    if(v.are!=null&&v.bounds)more.push('穴の組のどれかが来る見込みは'+p(v.are)+'。'+(v.sport==='keiba'?'その日のレースから堅そうなものを外し、穴の組が当たりやすそうな順に選びました。':v.sport==='fune'?(v.uma!=null?'買う組のうまみ（来る見込み×払戻の見込み）は100円あたり約'+v.uma+'円で、'+(v.pick==='締切前'?'締切前の展示タイムまで見て、基準に届いたので、買うことにしました。':'その日の全国のレースの中で上位でした。'):'その日の全国のレースを並べた上位に入ったので、選びました。'):'これまでのレースを並べた上位（'+p(v.bounds[1])+'以上）に入るので「荒れ」と見ました。'));
     if(v.tickets.length)more.push('オッズは見ずに、予想だけで選んでいます。どれか当たる見込み '+pct(v.pAny)+'。'+(v.stars?'自信度 ★'+v.stars+'（5がいちばん当たりやすい）。':''));
     if(v.cut)more.push('みんなが選びすぎる組・来ても安くなりそうな組を、'+v.cut+'組外しました。');
     more.push('「当たると」の金額は、予想どおりに売れた場合の目安です。本当の払戻は、結果が出るまで分かりません。')}

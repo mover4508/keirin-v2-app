@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {writeAtomic} from '../store.mjs';
 import {createHokan} from '../auto/index.mjs';
 import {look} from '../core/brain.mjs';
-import {ownAre,decide} from '../core/policy.mjs';
+import {ownAre,decide,kimeru} from '../core/policy.mjs';
 import {TANE,fits} from '../core/tane.mjs';
 import {sumOf} from '../tane.mjs';
 import {FuneSystem,funeState,idOf} from './hontai.mjs';
@@ -16,7 +16,7 @@ import {createToru,CFG} from './toru.mjs';
 import {renshu,REN,erabuOf} from './renshu.mjs';
 import {canonical} from '../core/sha256.mjs';
 import {withDefaults} from '../core/engines.mjs';
-import {useKako,takeNext,dropNext} from '../core/loop.mjs';
+import {useKako,modoKako,takeNext,dropNext} from '../core/loop.mjs';
 import {createZenbu} from './zenbu.mjs';
 import {SITE} from './yomi.mjs';
 export const DRIVE_NAME='keirin-v5_fune.json',PACK='keirin-fune-pack',FORMAT='keirin-fune';
@@ -39,12 +39,12 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   for(const f of taneFiles())try{if(!putTane(JSON.parse(fs.readFileSync(path.join(dir,f),'utf8'))))log(name+'：学んだ数値の中身が合いません（'+f+'）')}catch{}
   const kako=createKako(dir),TFile=createTechoFile(dir,X.Techo),H=createHokan(dir,{now,log,Kind,empty:Y.empty,name,src:Y.src});let sys=H.load(),techo=TFile.load(),prog=null;
   try{Object.assign(st,JSON.parse(fs.readFileSync(SENT,'utf8')));if(st.zairyo&&!st.zaiN)st.zaiN=kako.list('K').length}catch{}
-  const breath=()=>new Promise(r=>setImmediate(r));
+  const breath=()=>new Promise(r=>setImmediate(r)),R0=x=>x.mono&&x.now.mikomi!=null?x.n:x.now.n;
   const cardOf=day=>{try{return X.read(kako,day)?.C||null}catch{return null}};
   const rec={
     ready:()=>!!sys.taneEv||!sys.blank,lastDay:()=>techo?.days.at(-1)||null,
     // 今日の全レースに、荒れの見込みを付ける（記録には残さない）
-    async cards(day,C){const out=[];for(const p of C.places)for(const race of p.races){if(race.riders.length<X.min||X.skip?.(race))continue;try{const r=toRace({day,venue:p.venue,race,techo,fan:T.fan,at:now()}),{ctx,q}=look(sys.brain,r);out.push({id:r.id,code:p.code,venue:p.venue,race,close:r.close,are:ownAre(q,sys.pol),...(({P,uma})=>({p:P,uma}))(decide(ctx,q,'荒れ',sys.pol))})}catch(e){log(name+'：'+p.venue+race.no+'R：'+e.message)}if(out.length%6===0)await breath()}return out},
+    async cards(day,C){const out=[];for(const p of C.places)for(const race of p.races){if(race.riders.length<X.min||X.skip?.(race))continue;try{const r=toRace({day,venue:p.venue,race,techo,fan:T.fan,at:now()}),{ctx,q}=look(sys.brain,r);out.push({id:r.id,code:p.code,venue:p.venue,race,close:r.close,are:ownAre(q,sys.pol),...(({P,uma,tickets})=>({p:P,uma,t:tickets.map(x=>x.k)}))(decide(ctx,q,'荒れ',sys.pol))})}catch(e){log(name+'：'+p.venue+race.no+'R：'+e.message)}if(out.length%6===0)await breath()}return out},
     yosou:d=>run(async()=>{const r=await sys.yosou({...d,techo,fan:T.fan});H.save(sys);return r}),
     kekka:(id,R)=>run(()=>{const r=sys.kekka(id,R);H.save(sys);return r}),
     // 1日分の成績：手帳に足し、結果がまだのレースを片づける
@@ -93,17 +93,22 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
       // 次に使う作り方（前の腕試しから7日たっていたら、先に今の作り方で腕試しをし直し、次の回で比べる）：同じレースで、本番と同じ通しの予想でも良くなったときだけ、学び直した数値と一緒に入れ替える
       if(nx&&!nx.back&&(x.few||x.loss.own>=old.loss.own)){await run(()=>{const e=dropNext(sys,'通しで予想し直すと、外れ具合が'+old.loss.own+'→'+x.loss?.own+'で、良くならなかった');H.saveLoop(sys);if(e)log(name+'：'+e.text)});return R}
       if(nx){let ok=false;await run(()=>{if(next()?.at!==nx.at)return;const e=takeNext(sys,D.at(-1));ok=true;if(tane)naosu(tane,book);H.save(sys);H.saveLoop(sys);if(e)log(name+'：'+e.text)});if(!ok)return null}
-      R={...x,k:kakoDays().length,pol:was,x:X.rev,...(fan0?{fan:fan0}:{}),mae};writeAtomic(RF,JSON.stringify(R));
+      // 使っている案より、版の初めの買い方のほうが良かったとき（6.64.0）：先に戻す。このあとの数（now・plans）は、戻した買い方のもの
+      const md=x.modosu;if(md)delete x.modosu;let use=was;
+      if(md&&canonical(sys.pol)===was)await run(()=>{const g=t=>(t.mikomi??t.rate)/100,e=modoKako(sys,md.value,{n:R0(x),base:g(md.from),cand:g(md.to)});if(e){use=canonical(sys.pol);H.save(sys);H.saveLoop(sys);log(name+'：'+e.text)}});
+      R={...x,...(md?{modosu:{from:md.from,to:md.to}}:{}),k:kakoDays().length,pol:use,x:X.rev,...(fan0?{fan:fan0}:{}),mae};writeAtomic(RF,JSON.stringify(R));
       log(name+'：腕試し：'+(R.few?'過去のレースがまだ足りません':'過去'+R.days+'日・'+R.now.n+'レースで、100円あたり'+Math.round(R.now.rate)+'円'));
-      if(R.good&&canonical(sys.pol)===was)await run(()=>{const g=R.plans.find(p=>p.id===R.good.id),e=useKako(sys,R.good.value,R.good.change,R.good.uma?{n:R.n,base:R.good.base/100,cand:R.good.cand/100,z:R.good.z,uma:true}:{n:R.now.n,base:R.now.rate/100,cand:g.rate/100,z:g.z});if(e){H.save(sys);H.saveLoop(sys);log(name+'：'+e.text)}});
+      if(R.good&&canonical(sys.pol)===use)await run(()=>{const g=R.plans.find(p=>p.id===R.good.id),e=useKako(sys,R.good.value,R.good.change,R.good.uma?{n:R.n,base:R.good.base/100,cand:R.good.cand/100,z:R.good.z,uma:true}:{n:R.now.n,base:R.now.rate/100,cand:g.rate/100,z:g.z});if(e){H.save(sys);H.saveLoop(sys);log(name+'：'+e.text)}});
       if(tane&&!nx)await run(()=>naosu(tane,book));
       return R}
     catch(e){log(name+'：腕試し：'+e.message);return null}finally{renNow=null}
   }
-  const T=Y.toru({erabu:(L,n)=>erabuOf(X,sys.pol)(L,n),dir,kako,rec,settings,now,log,notify,fetchImpl,sleep,days}),size=()=>sys.blank?0:sys.state.events.length;kako.fan=T.fan||null;
+  const T=Y.toru({erabu:(L,n)=>erabuOf(X,sys.pol)(L,n),asa:i=>kimeru(sys.pol,i),dir,kako,rec,settings,now,log,notify,fetchImpl,sleep,days}),size=()=>sys.blank?0:sys.state.events.length;kako.fan=T.fan||null;
   const digest=()=>{const S=sys.summary(),L=S.stats.live;return {版:S.version,レース:S.counts.races,成績:{レース:L.n,当たり:L.hit,使った円:L.stake,戻った円:L.back},予想の点数:S.learning.loss.points&&Math.round(S.learning.loss.points.all),学習のループ:{周:S.learning.loop.rounds,様子:S.learning.loop.status,使い始めた案:S.learning.adoptions.length}}};
-  const whole=extra=>pack({format:FORMAT,at:now(),要約:digest(),予想:{events:sys.state.events,loop:sys.state.loop},tane:TANE.get(evNow()?.id)||null,...(sys.againEv?{hajime:TANE.get(sys.taneEv?.id)||null}:{}),...extra});
-  // 控え：ドライブへは12時間に1回まで（1日およそ36レース×1.2KB。100日で1回4MBほど×2回＝1日8MBほどが、古い控えとしてゴミ箱へ行く）
+  // 直前情報（6.64.0、競艇）：取り直せない物なので、月に1回の「学ぶ材料の控え」より後の分を、いつもの控えにも入れる（1日およそ3KB）
+  const tyokuNew=()=>{const from=st.zairyo?new Date(Date.parse(st.zairyo)+9*3600e3-864e5).toISOString().slice(0,10):'',L=kako.list('I').filter(d=>d>=from).map(d=>[d,kako.tyoku(d)]).filter(([,x])=>x);return L.length?{直前情報:Object.fromEntries(L)}:{}};
+  const whole=extra=>pack({format:FORMAT,at:now(),要約:digest(),...tyokuNew(),予想:{events:sys.state.events,loop:sys.state.loop},tane:TANE.get(evNow()?.id)||null,...(sys.againEv?{hajime:TANE.get(sys.taneEv?.id)||null}:{}),...extra});
+  // 控え：ドライブへは12時間に1回まで（1日およそ22レース×1.2KB。100日で1回3MBほど×2回＝1日5MBほどが、古い控えとしてゴミ箱へ行く）
   let saving=null;const writeSent=()=>writeAtomic(SENT,JSON.stringify({local:st.local,drive:st.drive,error:st.error,sentN:st.sentN,kinds:st.kinds,size:st.size,zairyo:st.zairyo||null,zaiN:st.zaiN||null,zaiFan:st.zaiFan||null}));
   async function backup(force=false){
     if(saving)return saving;
@@ -122,28 +127,29 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   const ZAI='keirin-zairyo',zaiName=Y.drive.replace('.json','_zairyo.json');let zaiTry=0;
   async function zairyo(force=false){
     const L=kako.list('K');if(!send||!sys.taneEv||L.length<10||!force&&(!T.quiet(300)||Date.parse(now())-zaiTry<24*3600e3||st.zairyo&&ago(st.zairyo)<30*864e5&&L.length<1.2*(st.zaiN||L.length)+3&&(T.fan?.newest?.id||null)===(st.zaiFan||null)))return null;zaiTry=Date.parse(now());
-    const pick=k=>Object.fromEntries(kako.list(k).map(d=>[d,kako.raw(k,d).toString('base64')])),text=JSON.stringify({format:ZAI,sport:key,説明:name+'の公式の過去の成績（学ぶ材料）の控え。自分だけで使うもの。人に渡さない',at:now(),K:pick('K'),B:pick('B'),...(T.fan?.newest?{期別:T.fan.raw().toString('base64')}:{})});
+    const pick=k=>Object.fromEntries(kako.list(k).map(d=>[d,kako.raw(k,d).toString('base64')])),text=JSON.stringify({format:ZAI,sport:key,説明:name+'の公式の過去の成績（学ぶ材料）の控え。自分だけで使うもの。人に渡さない',at:now(),K:pick('K'),B:pick('B'),...(kako.list('I').length?{I:pick('I')}:{}),...(T.fan?.newest?{期別:T.fan.raw().toString('base64')}:{})});
     try{const r=await send(zaiName,text);if(r?.ok){st.zairyo=now();st.zaiN=L.length;st.zaiFan=T.fan?.newest?.id||null;writeSent();after();log(name+'：学ぶ材料の控え：'+L.length+'日分（'+Math.round(text.length/1e5)/10+'MB）')}return r||null}catch(e){log(name+'：学ぶ材料の控え：'+e.message);return null}
   }
-  function putZairyo(j){if(j.sport!==key)throw Error(name+'の材料ではありません');let n=0;for(const k of ['K','B'])for(const [d,b] of Object.entries(j[k]||{}))if(/^\d{4}-\d\d-\d\d$/.test(d)&&!kako.has(k,d))try{kako.putRaw(k,d,Buffer.from(String(b),'base64'));n+=k==='K'?1:0}catch{}if(j.期別&&T.fan)try{T.fan.putRaw(Buffer.from(String(j.期別),'base64'))}catch{}return n}
+  function putZairyo(j){if(j.sport!==key)throw Error(name+'の材料ではありません');let n=0;for(const k of ['K','B','I'])for(const [d,b] of Object.entries(j[k]||{}))if(/^\d{4}-\d\d-\d\d$/.test(d)&&!kako.has(k,d))try{kako.putRaw(k,d,Buffer.from(String(b),'base64'));n+=k==='K'?1:0}catch{}if(j.期別&&T.fan)try{T.fan.putRaw(Buffer.from(String(j.期別),'base64'))}catch{}return n}
   function restore(j){
     if(j?.format===ZAI)return putZairyo(j);
     const json=unpack(j);if(json?.format!==FORMAT||!Array.isArray(json.予想?.events))throw Error(name+'の控えではありません');
     for(const T of [json.hajime,json.tane])if(T)keepTane(T);
+    for(const [d,x] of Object.entries(json.直前情報||{}))if(/^\d{4}-\d\d-\d\d$/.test(d)&&!kako.has('I',d))try{kako.put('I',d,JSON.stringify(x))}catch{}
     const like={format:sys.state.format,sport:key,events:json.予想.events,loop:json.予想.loop};sys=sys.blank?Kind.restore(like,{now}):Kind.merge(like,sys.state,{now}).sys;
     putZen();if(!sys.integrity.ok)throw Error('控えの記録が書き換えられています（'+sys.integrity.message+'）');H.rewrite(sys);H.saveLoop(sys);return sys.state.events.length;
   }
   function fetchView(){
     const F=T.status(),c=settings(),day=new Date(Date.parse(now())+9*3600e3).toISOString().slice(0,10),L=[...sys.races.values()].filter(r=>r.date===day),cfg={enabled:F.on,notify:c.notify!==false,kiroku:c.kiroku!==false,leadFirst:60,leadLast:F.leadLast,gapMs:CFG.gap,dailyMax:CFG.dailyMax};
-    return {site:Y.site,cfg,places:F.places?.map(name=>({name})),known:F.known,study:F.study?{...F.study,now:prog}:null,all:F.all,today:{races:L.length,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:null,nextDay:F.nextDay||null,
+    return {site:Y.site,cfg,places:F.places?.map(name=>({name})),known:F.known,study:F.study?{...F.study,now:prog}:null,all:F.all,kouho:F.kouho||0,today:{races:L.length,predicted:L.filter(r=>r.frozen).length,results:L.filter(r=>r.result).length},next:F.next?{at:F.next.at,race:F.next.race}:null,nextFirst:null,nextDay:F.nextDay||null,
       done:F.sure,undone:F.unsure,noEx:F.noEx,pausedUntil:F.rest,count:{n:F.count},year:F.year||null,fill:{left:0},errors:F.errors,trouble:F.on?F.errors.map(e=>e.text+'。'):[],ban:F.ban};
   }
   // 画面に渡す腕試し：案は、100円あたりの戻りが大きい順に6つまで（点数や組が今と同じになる案は省く）
-  const renView=()=>{if(renNow&&!R)return {now:renNow};if(!R||R.few)return null;const seen=new Set([[R.now.pts,R.now.back].join()]);return {at:R.at,from:R.from,to:R.to,days:R.days,now:R.now,halves:R.halves,bands:R.bands,ana:Math.max(12,...R.bands.map(b=>b.from).filter(f=>f<=sys.pol.ownAna)),loss:R.loss,good:R.good?.change||null,mono:R.mono?.z>=REN.z?R.mono:null,mae:R.mae?{rate:R.mae.rate,loss:R.mae.loss,x:R.mae.x!==R.x}:null,again:!!sys.turn,until:sys.turn?.until||null,
+  const renView=()=>{if(renNow&&!R)return {now:renNow};if(!R||R.few)return null;const seen=new Set([[R.now.pts,R.now.back].join()]);return {at:R.at,from:R.from,to:R.to,days:R.days,now:R.now,halves:R.halves,bands:R.bands,ana:Math.max(12,...R.bands.map(b=>b.from).filter(f=>f<=sys.pol.ownAna)),loss:R.loss,good:R.good?.change||null,modosu:R.modosu?{from:R.modosu.from.mikomi??R.modosu.from.rate,to:R.modosu.to.mikomi??R.modosu.to.rate}:null,mono:R.mono?.z>=REN.z?R.mono:null,mae:R.mae?{rate:R.mae.rate,loss:R.mae.loss,x:R.mae.x!==R.x}:null,again:!!sys.turn,until:sys.turn?.until||null,
     plans:[...R.plans].sort((a,b)=>b.rate-a.rate).filter(p=>{const k=[p.pts,p.back].join();return !seen.has(k)&&seen.add(k)}).slice(0,6).map(({change,n,hit,pts,rate,se,z,mikomi})=>({change,n,hit,pts,rate,se,z,mikomi})),tried:R.plans.length}};
   const timers=[];putZen();
   return {T,rec,backup,quiet:T.quiet,get sys(){return sys},get techo(){return techo},
-    renshu:renshuTick,zairyo,zenbu:zenTick,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),runs:techo?{people:techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/(techo.w||5),0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    renshu:renshuTick,zairyo,zenbu:zenTick,summary:()=>({...sys.screen(),renshu:renView(),fetch:fetchView(),osusume:T.osusume(),runs:techo?{people:techo.who.size,n:X.count?X.count(techo):[...techo.who.values()].reduce((a,x)=>a+x.length/(techo.w||5),0)}:null,store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
     set:on=>T.set(on),tick:()=>T.tick(),import:restore,exportText:()=>whole({}),save:()=>H.save(sys),saveLoop:()=>H.saveLoop(sys),saveStash:()=>H.stash(sys),
     start(){T.start();const b=setInterval(()=>backup().then(()=>zairyo()),10*60e3),r=setInterval(()=>renshuTick().then(()=>zenTick()),10*60e3),z=setTimeout(()=>zenTick(),90e3);z.unref?.();timers.push(z);for(const x of [b,r]){x.unref?.();timers.push(x)}},stop(){T.stop();timers.forEach(clearInterval)}};
 }

@@ -18,6 +18,8 @@ const br=(x,q=5)=>zlib.brotliCompressSync(Buffer.from(x),{params:{[zlib.constant
 export function createKako(dir){
   const D=path.join(dir,'kako'),f=(k,day)=>path.join(D,k+day+'.br');fs.mkdirSync(D,{recursive:true,mode:0o700});
   return {has:(k,day)=>fs.existsSync(f(k,day)),put:(k,day,text)=>writeAtomic(f(k,day),br(text)),get:(k,day)=>un(fs.readFileSync(f(k,day))),raw:(k,day)=>fs.readFileSync(f(k,day)),putRaw(k,day,b){un(b);writeAtomic(f(k,day),b)},
+    // 直前情報（6.64.0）：見に行ったレースの分を、1日1つのファイル（I）にためる。取り直せない物なので、控えにも入れる
+    tyoku(day){try{return JSON.parse(un(fs.readFileSync(f('I',day))))}catch{return null}},tameru(day,id,x){if(!x)return;const T=this.tyoku(day)||{};T[id]=x;writeAtomic(f('I',day),br(JSON.stringify(T)))},
     list(k){return fs.readdirSync(D).filter(x=>x[0]===k&&/^\w\d{4}-\d\d-\d\d\.br$/.test(x)).map(x=>x.slice(1,11)).sort()},clean(day,keep=130){const lim=new Date(Date.parse(day)-keep*864e5).toISOString().slice(0,10);for(const x of fs.readdirSync(D))if(x.slice(1,11)<lim)try{fs.unlinkSync(path.join(D,x))}catch{}}};
 }
 // 手帳の置き場所。壊れていたら、無いものとして作り直す
@@ -27,7 +29,9 @@ export function createTechoFile(dir,Kind=Techo){
 }
 // 競技ごとの読み方（6.55.0。競馬は keiba/index.mjs が渡す）。read：その日の成績 K と、番組 C（無ければ null）
 const hit=f=>{try{return f()}catch{return null}};
-export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,rev:5,marks:{進入が変わったレース:r=>r.riders.some(x=>x.co),準優勝戦と優勝戦:r=>/優勝/.test(r.title||'')},read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null}:null}};
+export const FUNE_X={key:'fune',Techo,studyRace,toRace,resultK,min:6,rev:5,marks:{進入が変わったレース:r=>r.riders.some(x=>x.co),準優勝戦と優勝戦:r=>/優勝/.test(r.title||'')},read(kako,day){const K=hit(()=>parseK(kako.get('K',day),day));return K?{K,C:kako.has('B',day)?hit(()=>parseB(kako.get('B',day),day)):null,I:kako.tyoku?.(day)||null}:null}};
+// その日の直前情報（I）から、1レース分を取り出す。無ければ null
+export const tyokuIn=(G,venue,no)=>G?.I?.[venue+'|'+no]||null;
 // days：古い順。cfg・pol：今の版の初めの値。only：手帳だけを作り直すとき
 export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setImmediate(r)),say=()=>{},only=false,X=FUNE_X}){
   const {Techo,studyRace,resultK}=X,T=new Techo(),B=newBrain({cfg,pol});let n=0,done=0,used=0,last=null;
@@ -35,7 +39,7 @@ export async function study({kako,days,cfg,pol,id,breath=()=>new Promise(r=>setI
     const G=X.read(kako,day),K=G?.K;if(!K){done++;continue}
     if(!only&&G.C){const C=G.C;
       for(const p of C.places)for(const race of p.races){const k=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!k?.boats.length)continue;
-        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
+        const r=studyRace({day,venue:p.venue,race,k,res:resultK(k),techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no)});if(!r)continue;learnOne(B,r,false);n++;if(n%4===0){B.derived.clear();if(B.loss.length>2000)B.loss.splice(0,B.loss.length-1000);say({done,of:days.length,races:n});await breath()}}
       used++}
     T.add(K,G.C);last=day;done++;say({done,of:days.length,races:n});await breath();
   }

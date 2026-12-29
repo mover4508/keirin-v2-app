@@ -50,7 +50,7 @@ test('腕試し：手のあいた時に自動で行い、7日に1回。起動し
   const h=plans(s.pol).find(p=>p.id==='ptsCap.1');assert.equal(useKako(s,h.value,h.change,{n:1260,base:.7,cand:.9,z:3.4}),null,'新しい結果で確かめるまで、次は使わない');assert.ok(s.state.loop.post.at(-1).first);
 });
 test('過去の成績の置き場所：130日分まで残し、日付の一覧を返す',t=>{
-  const K=createKako(tmp(t));for(const d of ['2026-08-01','2026-08-25','2026-12-27'])K.put('K',d,'a');K.put('B','2026-12-27','b');K.clean('2026-12-28');assert.deepEqual(K.list('K'),['2026-08-25','2026-12-27']);assert.deepEqual(K.list('B'),['2026-12-27']);void parseK;void createTechoFile;assert.equal(REN.cap,36);
+  const K=createKako(tmp(t));for(const d of ['2026-08-01','2026-08-25','2026-12-27'])K.put('K',d,'a');K.put('B','2026-12-27','b');K.clean('2026-12-28');assert.deepEqual(K.list('K'),['2026-08-25','2026-12-27']);assert.deepEqual(K.list('B'),['2026-12-27']);void parseK;void createTechoFile;assert.equal(REN.cap,54);
 });
 // 6.56.0
 test('進入コース：スタート展示で並びが変わったら、枠番ではなくコースで見る。学ぶときは成績の並び。変わる世界では、外れが減る',async t=>{

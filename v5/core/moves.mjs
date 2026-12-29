@@ -96,6 +96,9 @@ export function policyMoves(pol,W={}){
     // 2点目からの条件（うまみ）と、買うレースの選び方（6.63.0）
     if(p.ptsCap>1){const f=1+(w('addBack')-1)*.2,b=Math.round(p.addBack),say=v=>v>0?v+'円以上':'なし';for(const [d,v] of b>0?[['+',Math.max(b+1,Math.round(b*f))],['-',Math.min(b-1,Math.round(b/f))],['.0',0]]:[['.65',65],['.75',75]])if(d==='.0'||v>0)put('addBack'+d,'2点目からの、うまみの条件 '+say(b)+'→'+say(v),{addBack:v})}
     if(p.areAll)put('pickUma.'+!p.pickUma,'買うレースの選び方 '+(p.pickUma?'うまみの大きい順→元の順（荒れそうな順）':'元の順（荒れそうな順）→うまみの大きい順'),{pickUma:!p.pickUma});
+    // 締切前の見きわめ（6.64.0）：うまみの基準と、朝に決めるレースの数
+    if(p.areAll){const b=p.pickMin,f=1+(w('pickMin')-1)*.05,say=v=>v>0?v+'円以上':'なし';for(const [d,v] of b>0?[['+',Math.max(b+1,Math.round(b*f))],['-',Math.min(b-1,Math.round(b/f))],['.0',0]]:[['.80',80]])if(d==='.0'||v>0)put('pickMin'+d,'締切前に見きわめる、うまみの基準 '+say(b)+'→'+say(v),{pickMin:v});
+      if(b>0){const s=p.pickSure,g=1+(w('pickSure')-1)*.5;for(const [d,v] of [['+',Math.max(s+1,Math.round(s*g))],['-',Math.min(s-1,Math.round(s/g))]])if(v>=0)put('pickSure'+d,'朝に決めるレースの数 '+s+'→'+v,{pickSure:v})}}
     if(!p.areAll)for(const v of [p.minN.hist*2,Math.round(p.minN.hist/2)])if(v>=1&&v!==p.minN.hist)put('minN.hist.'+v,'区分を記録の割合で決め始める件数 '+p.minN.hist+'R→'+v+'R',{minN:{...p.minN,hist:v}});
     return out}
   // どのレースを買うか

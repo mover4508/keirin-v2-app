@@ -6,9 +6,11 @@ import {settled} from '../core/brain.mjs';
 import {FUNE,funeKinds} from '../core/gaiin.mjs';
 import {SPORTS} from '../core/engines.mjs';
 import {AutoSystem} from '../auto/hontai.mjs';
-import {SITE} from './yomi.mjs';
+import {SITE,tyokuOf} from './yomi.mjs';
 import {kiOf} from './kibetsu.mjs';
 import {since} from '../core/kimari.mjs';
+import {look} from '../core/brain.mjs';
+import {decide,kimeru} from '../core/policy.mjs';
 export const closeISO=(day,hm)=>new Date(Date.parse(day+'T'+hm+':00+09:00')).toISOString();
 export const idOf=(day,venue,no)=>[day,venue,no].join('|');
 // 番組の強さ：全国勝率の平均で3つに分ける
@@ -17,15 +19,17 @@ const gradeOf=R=>{const w=R.map(r=>r.win).filter(x=>x>0),m=w.length?w.reduce((a,
 //  進入コース（6.56.0）：競艇は、枠番のとおりに並ぶとは限らない。スタート展示で分かった並び（学ぶときは、成績に書いてある並び）を co に入れる。
 //  全員分がそろい、1つずつちがう数のときだけ使う。枠番のとおりなら、入れない（co が無い＝枠番のとおり、または、まだ分からない）
 export const coursesOf=(riders,c)=>{const L=riders.map(r=>c?.[r.n]);return L.length>=4&&L.every(x=>x>=1&&x<=6)&&new Set(L).size===L.length&&riders.some(r=>c[r.n]!==r.n)?c:null};
+//  直前の様子（6.64.0）：tyoku（yomi.mjs の tyokuOf の形）から、チルト ti・展示のスタート es（フライングはマイナス）・替えた部品の数 pt（名前は bu）・新しいプロペラ np・調整した重さ aw を、艇ごとに入れる
+export const chokuzen=(n,t)=>{if(!t)return {};const o={};if(t.t?.[n]!=null)o.ti=t.t[n];if(t.s?.[n]!=null)o.es=t.s[n];if(t.a?.[n]!=null)o.aw=t.a[n];if(t.e){o.pt=t.b?.[n]?.length||0;o.np=t.p?.[n]?1:0;if(o.pt)o.bu=t.b[n]}return o};
 //  fan（6.63.0）：選手の期別成績の置き場所（kibetsu.mjs の createFan）。そのレースの日より前に終わった期間のものだけを使い、k に入れる（無ければ入れない）
-export function toRace({day,venue,race,techo,fan=null,info=null,at}){
-  const F=fan?.at(day),ki=(r,c)=>{const k=F?kiOf(F,r.code,c):null;return k?{k}:{}},co=coursesOf(race.riders,info?.course),riders=race.riders.map(({from,bo,...r})=>({...r,...(co?{co:co[r.n]}:{}),...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),d:techo?techo.of(r.code,r.n,co?.[r.n],{venue,day,mo:r.mo}):null,...ki(r,co?.[r.n]||r.n)}));
+export function toRace({day,venue,race,techo,fan=null,info=null,tyoku=tyokuOf(info?.adj?info:null),at}){
+  const F=fan?.at(day),ki=(r,c)=>{const k=F?kiOf(F,r.code,c):null;return k?{k}:{}},co=coursesOf(race.riders,info?.course),riders=race.riders.map(({from,bo,...r})=>({...r,...(co?{co:co[r.n]}:{}),...(info?.ex?.[r.n]!=null?{ex:info.ex[r.n]}:{}),...chokuzen(r.n,tyoku),d:techo?techo.of(r.code,r.n,co?.[r.n],{venue,day,mo:r.mo}):null,...ki(r,co?.[r.n]||r.n)}));
   return {id:idOf(day,venue,race.no),sport:'fune',source:'v5',venue,date:day,round:race.no,grade:gradeOf(riders),div:'',title:race.title||null,riders,odds:[],at,close:closeISO(day,race.close),groups:[],scratched:[],
     in:techo?techo.inOf(venue):0,weather:info&&(info.wind!=null||info.wave!=null)?{sky:info.sky||null,wind:info.wind,wave:info.wave,source:SITE}:null,fetched:{site:SITE}};
 }
 // 競走成績の1レースから、学びに使うレース（結果つき）。展示タイム・風・波は、成績に書いてある、そのレースの本当の値
-export function studyRace({day,venue,race,k,res,techo,fan=null}){
-  const info={ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),course:Object.fromEntries(k.boats.map(b=>[b.n,b.course])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,fan,info,at:closeISO(day,race.close)});
+export function studyRace({day,venue,race,k,res,techo,fan=null,tyoku=null}){
+  const info={ex:Object.fromEntries(k.boats.map(b=>[b.n,b.ex])),course:Object.fromEntries(k.boats.map(b=>[b.n,b.course])),wind:k.wind,wave:k.wave,sky:k.sky},r=toRace({day,venue,race,techo,fan,info,tyoku,at:closeISO(day,race.close)});
   if(r.riders.length<5||res.state!=='確定'||!hasCombo(r,res.k)||!(res.pay>=100)||res.wins)return null;
   return {...r,result:{kind:'normal',k:res.k,pay:res.pay,finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
 }
@@ -41,7 +45,7 @@ export class FuneSystem extends AutoSystem{
   defaultChanges(){this.state.loop.applied??=[];const b=!this.state.events.some(e=>e.type==='predict');if(b)this.watchBlank();else this.watchChanges(this.mine)}
   watchBlank(){const st=this.state;const ev=st.events;st.events=[];try{this.watchChanges(this.mine)}finally{st.events=ev}}
   get mine(){return c=>c.both||c.sport===this.sport}
-  // 1日に最大36レースあるので、画面へ送る一覧は直近5日分にする（スマホの電池のため）
+  // 1日に最大54レース（ふつうは22ほど、6.64.0）あるので、画面へ送る一覧は直近5日分にする（スマホの電池のため）
   screen(days=5){return super.screen(days)}
   async autoRace(){throw Error('競艇では使いません')}
   follow(){return 0}
@@ -52,6 +56,8 @@ export class FuneSystem extends AutoSystem{
     if(old?.result)return {id:r.id,state:'記録済み',race:this.view(old)};
     if(Date.parse(now)>=Date.parse(r.close))return {id:r.id,state:'締切後',race:old?this.view(old):null};
     if(r.riders.length<5)return {id:r.id,state:'対象外',reason:r.riders.length+this.tate};
+    // 締切前の見きわめ（6.64.0）：朝に決めなかった候補は、うまみが基準に届いたときだけ買って、記録に残す
+    if(d.kouho&&!old){const {ctx,q}=look(this.brain,r),{best}=decide(ctx,q,'荒れ',this.pol);if(!kimeru(this.pol,Infinity,best))return {id:r.id,state:'見きわめで外れ',uma:Math.round(best)};r.pick='締切前'}
     return this.fix(r,old,now);
   }
   kekka(id,res){
@@ -66,7 +72,7 @@ export class FuneSystem extends AutoSystem{
   }
   view(r){
     const v=super.view(r);v.sport='fune';v.title=r.title||null;delete v.track;delete v.distance;
-    v.riders=r.riders.map(x=>({n:x.n,name:x.name||null,cls:x.cls||null,win:x.win??null,m2:x.m2??null,ex:x.ex??null,st:x.d?.st??null}));v.tenji=r.riders.some(x=>x.ex!=null);if(r.riders.some(x=>x.co))v.co=[...r.riders].sort((a,b)=>(a.co||a.n)-(b.co||b.n)).map(x=>x.n);v.wind=r.weather?.wind??null;v.wave=r.weather?.wave??null;
+    v.riders=r.riders.map(x=>({n:x.n,name:x.name||null,cls:x.cls||null,win:x.win??null,m2:x.m2??null,ex:x.ex??null,st:x.d?.st??null,...(x.ti!=null?{ti:x.ti}:{}),...(x.bu?{bu:x.bu}:{})}));v.tenji=r.riders.some(x=>x.ex!=null);if(r.riders.some(x=>x.co))v.co=[...r.riders].sort((a,b)=>(a.co||a.n)-(b.co||b.n)).map(x=>x.n);v.wind=r.weather?.wind??null;v.wave=r.weather?.wave??null;
     if(r.result?.refund?.length)v.refund=r.result.refund;return v;
   }
   get sources(){return '番組表・展示タイム・風と波・これまでの成績'}

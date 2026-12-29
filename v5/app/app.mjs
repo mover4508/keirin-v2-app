@@ -128,6 +128,15 @@ function today(m){
   // 穴・大穴専用（6.23.0）：荒れそうにないレースは画面に出さず、調べた数だけを添える
   {const L=list.filter(v=>!v.past),k=L.filter(v=>v.tickets.length).length;if(L.length&&S.fetch?.all)s.append(el('p','note',(S.sport==='keiba'?'今日の':'全国の')+S.fetch.all+'レースから、'+(S.learning?.pol?.pickUma?'穴のうまみが大きい':'荒れそうな')+k+'レースを選びました。'));else if(L.length)s.append(el('p','note',L.length+'レースを調べて、荒れそうなのは'+(k?k+'レースでした。':'まだありません。')))}
 }
+// 全競技の今日（6.64.0）：ほかの競技の次の締切と、今日の収支。押すと、その競技に切り替わる。1つの競技だけを使っている人には出さない
+function zenkyogi(m){
+  const Z=S.zentai,L=(Z?.rows||[]).filter(r=>r.on||r.today.n||r.today.left);if(L.length<2)return;
+  const p=panel(section(m,'全競技の今日')),t=now(),net=x=>x.back-x.stake,cash=x=>el('span','rr strong'+(x.n?(net(x)>=0?' plus':' minus'):''),x.n?signed(net(x)):'—'),hits=x=>x.n?x.n+'レースで\u200b'+(x.hit?x.hit+'回当たり':'当たり無し'):''; // \u200b：せまい画面では、ここで折り返す
+  for(const r of L){const T=r.today,here=r.k===(S.sport||'keirin'),b=el('button','zen'+(here?' here':'')),n=r.next&&Date.parse(r.next.close)>t?r.next:null;b.type='button';if(here)b.setAttribute('aria-current','true');
+    b.append(el('b',null,r.k==='keiba'?'競馬':r.name),add(el('span','rm'),el('span',null,n?'次は '+hm(n.close)+' '+n.venue+n.round+'R':T.left?'結果待ち '+T.left+'レース':!r.on?'自動取得は切':T.n?'今日は\u200b終わりました':'買うレースは\u200bまだありません'),hits(T)?el('small',null,hits(T)):null),cash(T));
+    b.onclick=()=>here?scrollTo(0,0):pickKind(r.k);p.append(b)}
+  p.append(add(el('div','zen sum'),el('b',null,'合計'),add(el('span','rm'),el('span',null,hits(Z.today)||'結果はまだありません')),cash(Z.today)));
+}
 // はじめての人（6.51.0）：記録が無く、自動取得もまだなら、することを1つだけ見せる。表を貼る欄は、下にたたむ
 const newcomer=()=>!!S.fetch&&!auto()&&!S.races.length&&!S.drafts.length;
 function hajime(m){
@@ -145,8 +154,8 @@ function yoso(m){
   // 今日のおすすめ（6.52.0）：予想した分（決め直し待ち・決まった分）と、オートは試走タイムが出る前の「下見」を、締切の順に1つの一覧で見せる
   {const pre=(S.osusume||[]).filter(x=>Date.parse(x.close)>t),L=[...up.slice(1).map(v=>[closeAt(v)??Infinity,p=>raceRow(p,v,S,t)]),...pre.map(x=>[Date.parse(x.close),p=>preRow(p,x,t)])].sort((a,b)=>a[0]-b[0]);
     if(L.length){const s=section(m,S.sport?'今日のおすすめ':'このあとのおすすめ',{aside:L.length+'レース'}),p=panel(s);for(const [,f] of L)f(p);
-      if(pre.length)s.append(el('p','note','「下見」は、試走タイムが出る前の見立てです。試走を見た予想で、組が変わったり、買わないことになったりします。買うのは、決まってからにしてください。'))}}
-  if(!fresh)today(m);
+      if(pre.length){const more=(S.fetch?.kouho||0)-pre.length;s.append(el('p','note',(more>0?'このほかに、締切前に見きわめる候補が'+more+'レースあります。':'')+(kyogi(S).shita||'')))}}}
+  if(!fresh){today(m);zenkyogi(m)}
   if(wait.length){const p=panel(section(m,'結果待ち',{aside:wait.length+'レース'}));for(const v of wait)raceRow(p,v,S,t)}
   if(!auto()&&S.drafts.length){const s=section(m,'受け取り途中');for(const d of S.drafts)s.append(el('p','msg'+(d.error?' due':''),d.id.replace(/\|/g,' ')+'：'+(d.error?'読み取れませんでした（'+d.error+'）':(d.has.join('・')||'なし')+'を受け取り済み。残りの表を貼ってください。')))}
   const more=panel(section(m,''));

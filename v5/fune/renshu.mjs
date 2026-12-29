@@ -5,16 +5,17 @@
 //  ・6.56.0：最後まで学び終えた数値（tane）と手帳も返す。index.mjs が、それで「学び直し」をする（買わなかったレースもふくめて、全部のレースから学んだ数値に入れ替える）
 //  ・買い方の案も、同じレースで比べる。前半でも後半でも良く、はっきり度3以上のものだけを使い始める（使い始めたあとは、いつもの後検証で確かめる）
 import {newBrain,learnOne,look} from '../core/brain.mjs';
-import {ownAre,decide,withPolicyDefaults} from '../core/policy.mjs';
+import {ownAre,decide,kimeru,withPolicyDefaults} from '../core/policy.mjs';
 import {policyMoves} from '../core/moves.mjs';
 import {sportOf} from '../core/engines.mjs';
 import {payOf} from '../core/system.mjs';
 import {canonical} from '../core/sha256.mjs';
-import {FUNE_X} from './manabi.mjs';
+import {FUNE_X,tyokuIn} from './manabi.mjs';
 import {makeTane} from '../core/tane.mjs';
 import {Taisen} from '../core/taisen.mjs';
 //  keep・up（6.63.0）：うまみの物差しで選ぶとき、当たりの回数がこの割合より減る案は使わない（今の買い方とも、版の初めの買い方ともくらべる。少しずつ何度も減って、当たらなくなるのを防ぐ）・見込みの戻りがこの円より上がる案だけを使う
-export const REN={rev:2,warm:10,min:300,every:7,again:6,z:3,keep:.9,up:1,share:1/3,cap:36,days:120};
+//   6.64.0：当たりは、本当の回数だけでなく、見込みの回数（確率の合計 hope。運でゆれない）でも見る
+export const REN={rev:3,warm:10,min:300,every:7,again:6,z:3,keep:.9,up:1,share:1/3,cap:54,days:120};
 export const FUNE_BANDS=[1,4,8,12,20,35,60,120,Infinity];
 const r1=x=>Math.round(x*10)/10,r4=x=>+x.toFixed(4);
 // 比べる買い方の案：学習のループと同じ案（1つずつ動かしたもの）に、幅を広げたものを足す。点数に天井は無い（6.63.0。前は、ここで比べるのは3点までの案だけだった。固定は1点100円だけ、という利用者の決まりに合わせた）
@@ -36,7 +37,8 @@ export const byAre=(L,n)=>[...L].sort((a,b)=>b.are-a.are).slice(0,n),byUma=(L,n)
 export const erabuOf=(X,pol)=>pol.pickUma?byUma:X?.erabu||byAre;
 export function play(days,pol,{share=REN.share,cap=REN.cap,erabu=null}={}){
   const E=erabuOf({erabu},pol),out=[];for(const D of days){const L=E(D.list.map(x=>({x,are:ownAre(x.q0,pol),...(E===byAre?{}:(({P,uma})=>({p:P,uma}))(decide({keys:x.lite.keys,odds:x.lite.odds,free:true,yen:x.yen0,edge:x.edge0},x.q0,'荒れ',pol)))})),Math.min(cap,Math.ceil(D.list.length*share)));
-    for(const {x} of L){const T=decide(x.lite,x.lite.q,'荒れ',pol).tickets,r=payOf(x.lite.result,T),at=T.map(t=>x.lite.keys.indexOf(t.k));out.push({day:D.day,n:T.length,back:r.back,hit:r.hit,p:Math.min(1,at.reduce((a,i)=>a+x.lite.q[i],0)),uma:x.lite.yen?at.reduce((a,i)=>a+x.lite.q[i]*x.lite.yen[i],0):0})}}
+    // 朝に決めるレースと、締切前に見きわめるレース（6.64.0、kimeru）
+    for(const [i,{x}] of L.entries()){const {tickets:T,best}=decide(x.lite,x.lite.q,'荒れ',pol);if(!kimeru(pol,i,best))continue;const r=payOf(x.lite.result,T),at=T.map(t=>x.lite.keys.indexOf(t.k));out.push({day:D.day,n:T.length,back:r.back,hit:r.hit,p:Math.min(1,at.reduce((a,i)=>a+x.lite.q[i],0)),uma:x.lite.yen?at.reduce((a,i)=>a+x.lite.q[i]*x.lite.yen[i],0):0})}}
   return out;
 }
 // うまみの物差し（6.63.0）：「うまみ（来る見込み×払戻の見込み）が大きい穴ほど、本当に戻りも大きいか」を、数えた全部のレースの、穴の組の全部で測る。
@@ -50,11 +52,14 @@ export function monosashi(days,pol){
   each((ok,q,yen,y,pay)=>{let g=0;for(let i=0;i<q.length;i++)if(ok(i)){const x=q[i]*yen[i]-X;g+=q[i]*x*((i===y?pay:0)-Y-b*x)}v+=g*g});const se=Math.sqrt(v)/a;
   return {n,x:r1(X),y:r1(Y),b:+b.toFixed(3),se:+se.toFixed(3),z:se>0?+(b/se).toFixed(2):0};
 }
+//  6.64.0：傾きは、穴とみなす範囲ごとに測り直す（ものさし hakari）。同じうまみでも、10〜12回に1回の組は、12〜24回に1回の組より戻りが低い（うまみ76円以上で、78円と104円）ので、
+//   12回に1回までの組で測った線を、10回に1回までの買い方に当てはめると、良く見えすぎる
+export const hakari=days=>{const M=new Map();return p=>{const k=p.ownAna+'|'+p.ownBig;if(!M.has(k))M.set(k,monosashi(days,p));return M.get(k)}};
 export const mikomi=(M,uma)=>M&&M.z>=REN.z&&uma!=null?r1(M.y+M.b*(uma-M.x)):null;
 // 使い始める案：①本当の戻りで、前半でも後半でも、はっきり良いもの。無ければ ②うまみの物差しがはっきりしているとき、見込みの戻りがいちばん上がるもの（当たりの回数が大きく減る案・本当の戻りが悪い案は使わない）
-export function erabuAn(rows,{M=null,m0=null,hits=0}={}){
+export function erabuAn(rows,{M=null,m0=null,hits=0,hope=0}={}){
   const sure=rows.filter(x=>x.z>=REN.z&&x.first>0&&x.second>0&&x.hit>=20).sort((a,b)=>b.z-a.z)[0];if(sure||m0==null)return sure||null;
-  const x=rows.filter(x=>x.mikomi-m0>=REN.up&&x.hit>=REN.keep*hits&&x.hit>=20&&x.z>-1).sort((a,b)=>b.mikomi-a.mikomi)[0];return x?{...x,uma:true,z:M.z}:null;
+  const x=rows.filter(x=>x.mikomi-m0>=REN.up&&x.hit>=REN.keep*hits&&x.hit>=20&&!(x.hope<REN.keep*hope)&&x.z>-1).sort((a,b)=>b.mikomi-a.mikomi)[0];return x?{...x,uma:true,z:M.z}:null;
 }
 const sum=(L,f)=>L.reduce((a,x)=>a+f(x),0);
 export function tally(L){const n=L.length,pts=sum(L,x=>x.n),back=sum(L,x=>x.back),R=pts?back/pts:0,v=sum(L,x=>(x.back-R*x.n)**2);return {n,pts,uma:pts?r1(sum(L,x=>x.uma||0)/pts):null,hit:L.filter(x=>x.hit).length,hope:r1(sum(L,x=>x.p)),stake:100*pts,back,rate:r1(R),se:pts?r1(Math.sqrt(v)/pts):null}}
@@ -67,7 +72,7 @@ export async function renshu({kako,days,cfg,pol,now=()=>new Date().toISOString()
     const G=X.read(kako,day),K=G?.K,C=G?.C;if(!K){done++;continue}
     if(C){const list=[],count=used>=warm;
       for(const p of C.places)for(const race of p.races){const kr=K.places.find(q=>q.code===p.code)?.races.find(q=>q.no===race.no);if(!kr?.boats.length||race.riders.length<X.min||X.skip?.(race))continue;
-        const res=resultK(kr),r=studyRace({day,venue:p.venue,race,k:kr,res,techo:T,fan:kako.fan});if(!r)continue;
+        const res=resultK(kr),r=studyRace({day,venue:p.venue,race,k:kr,res,techo:T,fan:kako.fan,tyoku:tyokuIn(G,p.venue,race.no)});if(!r)continue;
         const m0=count?look(B,toRace({day,venue:p.venue,race,techo:T,fan:kako.fan,at:r.close})):null;learnOne(B,r,false);seen++;const d=B.derived.get(r.id);
         if(count&&d?.lite){const L=d.lite,y=L.keys.indexOf(L.result.k),refund=res.finish.filter(f=>/^([FLK欠]|取消|除外)/.test(String(f.rank))).map(f=>f.n);if(refund.length)L.result={...L.result,refund};
           // 比べるのに要るものだけを残す（スマホの記憶を使いすぎないため）
@@ -80,10 +85,14 @@ export async function renshu({kako,days,cfg,pol,now=()=>new Date().toISOString()
   // 学び直しの数値：数えた日もふくめて、全部のレースで学び終えたもの
   const learned=()=>{if(!id||seen<(X.least||200))return {};const G=newBrain({cfg,pol});G.tai=new Taisen();const t=B.tai;B.tai=G.tai;const tane=JSON.parse(JSON.stringify(makeTane(B,{id,sport:X.key,races:seen,until:last})));B.tai=t;return {tane,techo:T}};
   if(loss.n<min)return {rev:REN.rev,at:now(),days:D.length,n:loss.n,few:true,...learned()};
-  const base=play(D,P,E),M=monosashi(D,P),now0=tally(base),h=D[Math.floor(D.length/2)].day,half=L=>[L.filter(x=>x.day<h),L.filter(x=>x.day>=h)],A2=half(base),rows=[];
-  for(const m of plans(P,X.plans)){const L=play(D,m.value,E),B2=half(L),v=versus(base,L);const t=tally(L);rows.push({id:m.id,change:m.change,...t,mikomi:mikomi(M,t.uma),...v,first:versus(A2[0],B2[0]).diff,second:versus(A2[1],B2[1]).diff,value:m.value});await breath()}
+  // 今の買い方（cur）。学習のループが変えていて、版の初めの買い方（P0）のほうが良ければ、そちらに戻す（6.64.0）。くらべ方：うまみの物差しがはっきりしていれば見込みの戻り、そうでなければ、本当の戻りが前半でも後半でも良いこと
+  const H=hakari(D),h=D[Math.floor(D.length/2)].day,half=L=>[L.filter(x=>x.day<h),L.filter(x=>x.day>=h)],P0=withPolicyDefaults(sportOf(B.cfg)?.pol),see=p=>{const L=play(D,p,E),t=tally(L);return {L,t,m:mikomi(H(p),t.uma)}};
+  let cur=P,C0=see(P),modosu=null;const F0=canonical(P0)===canonical(P)?C0:see(P0);
+  if(F0!==C0){const v=versus(C0.L,F0.L),[a,b]=[half(C0.L),half(F0.L)];if(C0.m!=null&&F0.m!=null?F0.m-C0.m>=REN.up:v.z>=1&&[0,1].every(i=>versus(a[i],b[i]).diff>0)){modosu={from:{...C0.t,mikomi:C0.m},to:{...F0.t,mikomi:F0.m},z:v.z,value:P0};cur=P0;C0=F0}}
+  const base=C0.L,M=H(cur),now0=C0.t,A2=half(base),rows=[];await breath();
+  for(const m of plans(cur,X.plans)){const L=play(D,m.value,E),B2=half(L),v=versus(base,L);const t=tally(L);rows.push({id:m.id,change:m.change,...t,mikomi:mikomi(H(m.value),t.uma),...v,first:versus(A2[0],B2[0]).diff,second:versus(A2[1],B2[1]).diff,value:m.value});await breath()}
   // 選ぶレースの数を変えたら（見るだけ。自動では変えない）
-  const picks=[['全部のレース',1,1e9],['上から6分の1',1/6,18],['上から12分の1',1/12,9]].map(([name,share,cap])=>({name,...tally(play(D,P,{...E,share,cap}))}));
-  const m0=mikomi(M,now0.uma),P0=withPolicyDefaults(sportOf(B.cfg)?.pol),hits=Math.max(now0.hit,m0==null||canonical(P0)===canonical(P)?0:tally(play(D,P0,E)).hit),good=erabuAn(rows,{M,m0,hits});
-  return {rev:REN.rev,at:now(),from:D[0].day,to:D.at(-1).day,days:D.length,n:loss.n,all:used,pol:canonical(P),now:{...now0,mikomi:m0},mono:M,halves:A2.map(tally),loss:{own:r4(loss.own/loss.n),odds:r4(loss.odds/loss.n),win:r1(100*loss.win/loss.n)},parts:Object.fromEntries(Object.entries(part).map(([k,g])=>[k,{n:g.n,own:r4(g.own/g.n),odds:r4(g.odds/g.n)}])),bands:band.map((b,i)=>({from:BANDS[i],to:Number.isFinite(BANDS[i+1])?BANDS[i+1]:null,n:b.n,hope:r1(b.hope),hit:b.hit,rate:b.n?r1(b.back/b.n):null})),plans:rows.map(({value,...x})=>x),picks,good:good&&{id:good.id,change:good.change,value:good.value,z:good.z,diff:good.diff,...(good.uma?{uma:true,base:m0,cand:good.mikomi}:{})},...learned()};
+  const picks=[['全部のレース',1,1e9],['上から6分の1',1/6,18],['上から12分の1',1/12,9]].map(([name,share,cap])=>({name,...tally(play(D,cur,{...E,share,cap}))}));
+  const m0=C0.m,most=k=>Math.max(now0[k],m0==null?0:F0.t[k]),good=erabuAn(rows,{M,m0,hits:most('hit'),hope:most('hope')});
+  return {rev:REN.rev,at:now(),from:D[0].day,to:D.at(-1).day,days:D.length,n:loss.n,all:used,pol:canonical(cur),...(modosu?{modosu}:{}),now:{...now0,mikomi:m0},mono:M,halves:A2.map(tally),loss:{own:r4(loss.own/loss.n),odds:r4(loss.odds/loss.n),win:r1(100*loss.win/loss.n)},parts:Object.fromEntries(Object.entries(part).map(([k,g])=>[k,{n:g.n,own:r4(g.own/g.n),odds:r4(g.odds/g.n)}])),bands:band.map((b,i)=>({from:BANDS[i],to:Number.isFinite(BANDS[i+1])?BANDS[i+1]:null,n:b.n,hope:r1(b.hope),hit:b.hit,rate:b.n?r1(b.back/b.n):null})),plans:rows.map(({value,...x})=>x),picks,good:good&&{id:good.id,change:good.change,value:good.value,z:good.z,diff:good.diff,...(good.uma?{uma:true,base:m0,cand:good.mikomi}:{})},...learned()};
 }
