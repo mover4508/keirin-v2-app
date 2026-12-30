@@ -3,6 +3,9 @@
 //  ・直前情報（展示タイム・風・波）と結果のページは、選んだレースだけ、締切の前と後に1回ずつ
 //  読めない所は、あいまいに埋めずに「無い」とする。名前は画面に出すためだけに使い、手帳や学びには登録番号と数字だけを使う
 import {parse,textOf,byTag,byClass,classes,all,cells,clean} from '../core/html.mjs';
+import {haraiOf} from '../core/houshiki.mjs';
+// 方式の名前 → 印（7.0.0、core/houshiki.mjs）
+const SHIKI={単勝:'T',複勝:'F','2連単':'E','2連複':'Q',拡連複:'W','3連単':'S','3連複':'R'};
 export const SITE='ボートレース公式サイト';
 export const PLACES=['','桐生','戸田','江戸川','平和島','多摩川','浜名湖','蒲郡','常滑','津','三国','びわこ','住之江','尼崎','鳴門','丸亀','児島','宮島','徳山','下関','若松','芦屋','福岡','唐津','大村'];
 export const FILES='https://www1.mbrace.or.jp/od2/',PAGES='https://www.boatrace.jp/owpc/pc/race/';
@@ -36,12 +39,13 @@ export function parseK(text,day){
   for(const raw of N(text).split('\n')){
     let m;if(m=/^(\d\d)KBGN/.exec(raw)){const code=+m[1];if(!PLACES[code])throw Error('知らない場です（'+m[1]+'）');place={code,venue:PLACES[code],races:[]};out.push(place);race=null;continue}
     if(/^\d\dKEND/.test(raw)){place=race=null;continue}if(!place)continue;
-    if(m=/^\s*(\d{1,2})R\s+.*H(\d{3,4})m\s*(.*)$/.exec(raw)){const w=/^(\S+)\s+風\s*(\D*?)\s*(\d+)m\s+波\s*(\d+)cm/.exec(m[3])||[];race={no:+m[1],dist:+m[2],sky:w[1]||null,dir:w[2]?.trim()||null,wind:num(w[3]),wave:num(w[4]),boats:[],wins:[],void:false};place.races.push(race);kind='';continue}
+    if(m=/^\s*(\d{1,2})R\s+.*H(\d{3,4})m\s*(.*)$/.exec(raw)){const w=/^(\S+)\s+風\s*(\D*?)\s*(\d+)m\s+波\s*(\d+)cm/.exec(m[3])||[];race={no:+m[1],dist:+m[2],sky:w[1]||null,dir:w[2]?.trim()||null,wind:num(w[3]),wave:num(w[4]),boats:[],wins:[],harai:[],void:false};place.races.push(race);kind='';continue}
     if(!race)continue;
     if(/不成立|中止/.test(raw)&&!BOAT.test(raw)){if(/3連複|レース|^\s*(不成立|中止)/.test(raw))race.void=true;continue}
     if(m=BOAT.exec(raw)){const rank=/^0?[1-6]$/.test(m[1])?+m[1]:null,st=/^(F?)(\d?\.\d\d)$/.exec(m[9]);race.boats.push({n:+m[2],code:m[3],rank,note:rank?null:m[1],ex:num(m[7]),course:/^[1-6]$/.test(m[8])?+m[8]:null,st:st?(st[1]?-1:1)*+st[2]:null,t:sec(m[10])});continue}
-    if(m=/^\s+(単勝|複勝|2連単|2連複|拡連複|3連単|3連複)(.*)$/.exec(raw)){kind=m[1];m=/^\s+([1-6]-[1-6]-[1-6])\s+(\d+)/.exec(m[2]);if(kind==='3連複'&&m)race.wins.push({k:key(m[1].split('-')),pay:+m[2]});continue}
-    if(kind==='3連複'&&(m=/^\s+([1-6]-[1-6]-[1-6])\s+(\d+)/.exec(raw)))race.wins.push({k:key(m[1].split('-')),pay:+m[2]});
+    // 払戻：全部の方式（7.0.0）。拡連複の2つ目からと、同着のときは、組だけの行が続く
+    if((m=/^\s+(単勝|複勝|2連単|2連複|拡連複|3連単|3連複)(.*)$/.exec(raw))&&(kind=m[1])||kind&&(m=[0,0,raw])&&/^\s+[1-6][-\s]/.test(raw)){
+      const h=SHIKI[kind];for(const g of (' '+m[2]).matchAll(h==='T'||h==='F'?/\s([1-6])\s+(\d{3,})/g:/\s([1-6](?:-[1-6]){1,2})\s+(\d{3,})/g)){const c=g[1].split('-').map(Number);if(h==='R'){if(c.length===3)race.wins.push({k:key(c),pay:+g[2]})}else race.harai.push([h,c,+g[2]])}}
   }
   const n=out.reduce((a,p)=>a+p.races.filter(r=>r.boats.length).length,0);if(!n)throw Error('競走成績のレースが見つかりません');
   return {day,places:out,n};
@@ -50,7 +54,7 @@ export function parseK(text,day){
 export function resultK(r){
   const finish=r.boats.map(b=>({n:b.n,rank:b.rank??b.note??'—'}));
   if(r.void||!r.wins.length)return {state:'中止',finish};
-  return {state:'確定',k:r.wins[0].k,pay:r.wins[0].pay,...(r.wins.length>1?{wins:r.wins}:{}),finish};
+  const pays=haraiOf(r.harai);return {state:'確定',k:r.wins[0].k,pay:r.wins[0].pay,...(r.wins.length>1?{wins:r.wins}:{}),...(pays.length?{pays}:{}),finish};
 }
 // その日の、その場の、前のレースまでの結果（6.65.0）：登録番号 → [レース番号, 進入コース, スタート, 着順（1〜6。事故などは7）]。いちばん近い1走
 //  学ぶときに使う。本番では、同じことが直前情報のページの「前走成績」の欄に書いてある（parseInfo の pr）
@@ -92,10 +96,12 @@ export function parseOriten(text){
 }
 // ── 結果のページ：着順と、3連複の払戻
 export function parseResult(html){
-  const D=parse(html),T=textOf(D),finish=[],wins=[];
+  const D=parse(html),T=textOf(D),finish=[],wins=[],harai=[];
   for(const tr of byTag(D,'tr')){const c=cells(tr);if(c.length<3)continue;const n=c.map(colorOf).find(Boolean),r=textOf(c[0]);if(n&&/^([1-6]|[FLKS欠転落沈不失妨エ][^ ]?)$/.test(r)&&!finish.some(f=>f.n===n))finish.push({n,rank:/^[1-6]$/.test(r)?+r:r})}
   for(const b of byTag(D,'tbody'))if(byTag(b,'td').some(x=>textOf(x)==='3連複'))for(const tr of byTag(b,'tr')){const L=byClass(tr,'numberSet1_number').map(x=>num(textOf(x))).filter(Boolean),p=/[¥\\]\s*([\d,]+)/.exec(textOf(tr));if(L.length===3&&p)wins.push({k:key(L),pay:+p[1].replace(/,/g,'')})}
-  if(wins.length)return {state:'確定',k:wins[0].k,pay:wins[0].pay,...(wins.length>1?{wins}:{}),finish};
+  // ほかの方式の払戻（7.0.0）：3連複と同じ形の、方式ごとの小さな表
+  for(const b of byTag(D,'tbody')){const h=SHIKI[byTag(b,'td').map(x=>textOf(x).normalize('NFKC')).find(x=>SHIKI[x])];if(!h||h==='R')continue;for(const tr of byTag(b,'tr')){const L=byClass(tr,'numberSet1_number').map(x=>num(textOf(x))).filter(Boolean),p=/[¥\\]\s*([\d,]+)/.exec(textOf(tr));if(L.length&&p)harai.push([h,L,+p[1].replace(/,/g,'')])}}
+  const pays=haraiOf(harai);if(wins.length)return {state:'確定',k:wins[0].k,pay:wins[0].pay,...(wins.length>1?{wins}:{}),...(pays.length?{pays}:{}),finish};
   if(/レース不成立|レース中止|開催中止|発売中止/.test(T))return {state:'中止',finish};
   return {state:'待ち',finish:[]};
 }

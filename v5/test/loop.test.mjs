@@ -1,4 +1,5 @@
 // 学習のループ（6.18.0）の試験：案の一覧・見込みの物差し・調べる→まとめる→確かめる→使い始める→戻す、と、軽くする仕組み。
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import {System,emptyState,LOOP_DEFAULTS,loopParams,stepsFor} from '../core/system.mjs';
@@ -38,7 +39,7 @@ test('案の一覧：変数を1つだけ動かした案が、もれなく・重�
   assert.ok(!M.some(m=>/^comb/.test(m.id)||canonical(m.value.comb)!==canonical(comb({}))));for(const k of Object.keys(comb({})))assert.ok(K.some(m=>canonical(m.value[k])!==canonical(comb({})[k])),k);
   // 買い方のすべての変数（1点100円・買う区分・買う帯のほか）
   const moved=new Set(P.flatMap(m=>Object.keys(m.value).filter(k=>canonical(m.value[k])!==canonical(withPolicyDefaults({})[k]))));
-  const fixed=new Set(['buyTypes','buyBand','starInit','bigMin','noOdds','ownAna','ownBig','ownAdd','ownEdge','ownPay','ownUma','addBack','pickUma','pickMin','pickSure']);for(const k of Object.keys(policyDefaults))if(!fixed.has(k))assert.ok(moved.has(k),k+'：ループが動かす');
+  const fixed=new Set(['buyTypes','buyBand','starInit','bigMin','noOdds','ownAna','ownBig','ownAdd','ownEdge','ownPay','ownUma','addBack','pickUma','pickMin','pickSure','houA','houGoal','houOff']);for(const k of Object.keys(policyDefaults))if(!fixed.has(k))assert.ok(moved.has(k),k+'：ループが動かす');
   for(const k of ['buyTypes','buyBand','bigMin'])assert.ok(!moved.has(k),k+'：利用者の運用なので動かさない');
 });
 test('案の一覧：でたらめに300手進めても、値は意味のある範囲に収まる（見送りなし・割合は0〜1・整数は1以上）',()=>{

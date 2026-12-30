@@ -12,12 +12,13 @@ import {SITE,HOST,START,links,request,meetsOf,racesOf,parseCard,parseResult,resu
 import {closeOf,idOf} from './hontai.mjs';
 import {parseNenkan,nenkanList,matomeru,tsunagu} from './nenkan.mjs';
 import {tsukaikitta} from '../core/shirase.mjs';
+import {kauText,SHIRASERU} from '../core/houshiki.mjs';
 import zlib from 'node:zlib';
 export const REV=1;
 export const CFG={gap:5000,dailyMax:400,keep:800,again:5,agains:8,dame:8,nashi:30,last:5,after:14,perTick:5,share:1/3,cap:18,min:8,studyDays:3,tries:2,from:'07:00'};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString(),dayOf=iso=>jst(iso).slice(0,10),hmOf=iso=>jst(iso).slice(11,16),keyOf=m=>m.day+'|'+m.code;
-const REPORT='https://'+HOST+'/datafile/seiseki/report/';
+const REPORT='https://'+HOST+'/datafile/seiseki/report/',HV=2; // HV：年度別の成績の読み方の版（2＝方式ごとの払戻も残す。7.0.0）
 const slim=h=>String(h).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'').replace(/\s{2,}/g,' ');
 export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},sleep=ms=>new Promise(r=>setTimeout(r,ms)),notify=()=>{},erabu=(L,n)=>[...L].sort((a,b)=>b.are-a.are).slice(0,n),asa=()=>true}){
   const FILE=path.join(dir,'toru.json'),TF=path.join(dir,'tochu.json'),SAMPLES=path.join(dir,'mihon');
@@ -25,6 +26,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   const fresh=()=>({rev:REV,on:false,day:null,count:{day:null,n:0},errors:[],rest:null,row:0,netN:0,netRest:null,robots:{},ng:{},S:null,D:null,races:{},nextDay:null,Y:null});
   let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),part=(()=>{try{return JSON.parse(fs.readFileSync(TF,'utf8'))}catch{return {}}})(),busy=false,last=0,timer=null,card=null,wrote='';
   if(st.rev!==REV)st={...st,rev:REV,rest:null,row:0,errors:[],ng:{},S:null};
+  if(!st.hou&&rec.hou?.()){st.hou=true;st.picked=null} // 7.0.0に替わった日：今日の残りのレースを、区分と方式の判別でやり直す
   const persist=()=>{try{const s=JSON.stringify(st);if(s!==wrote){writeAtomic(FILE,s);wrote=s}}catch(e){log('中央競馬：',e.message)}},savePart=()=>{try{writeAtomic(TF,JSON.stringify(part))}catch{}};
   const note=(text,key=null)=>{st.errors=[{at:now(),text,key},...st.errors.filter(e=>!key||e.key!==key)].slice(0,12);log('中央競馬：'+text)},clear=key=>{st.errors=st.errors.filter(e=>e.key!==key)};
   const t=()=>Date.parse(now()),later=m=>new Date(t()+m*min).toISOString(),due=x=>!x||Date.parse(x)<=t();
@@ -99,7 +101,11 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   }
   const cardLack=m=>m.L?Object.keys(m.L).map(Number).filter(no=>!m.R[no]&&(m.ng[no]||0)<CFG.tries):[],cardsDone=m=>!!m.L&&!cardLack(m).length;
   async function pickToday(day){
-    const C=loadCard(day);if(!C||st.picked===day)return;const L=await rec.cards(day,C),top=erabu(L,Math.min(CFG.cap,Math.ceil(L.length*CFG.share))),sure=new Set(top.filter((_,i)=>asa(i)).map(x=>x.id));let n=0,k=0;
+    const C=loadCard(day);if(!C||st.picked===day)return;
+    // 7.0.0（利用者の決まり「見送りは無くなります」）：全部のレースを判別して記録し、どれも締切前に見直す
+    if(rec.hou?.()){const L=await rec.asa(day,C);let n=0;for(const x of [...L].sort((a,b)=>a.close.localeCompare(b.close))){if(Date.parse(x.close)<=t())continue;st.races[x.id]={id:x.id,code:x.code,venue:x.venue,no:x.race.no,date:day,close:x.close,first:now(),...(Date.parse(x.close)-t()<CFG.min*min?{asa:true}:{})};n++}
+      st.picked=day;st.all={day,n:C.places.reduce((a,p)=>a+p.races.length,0),venues:C.places.map(p=>p.venue)};log('中央競馬：'+st.all.n+'レースのうち、これから締め切る'+n+'レースを、区分と方式を判別して予想しました');return}
+    const L=await rec.cards(day,C),top=erabu(L,Math.min(CFG.cap,Math.ceil(L.length*CFG.share))),sure=new Set(top.filter((_,i)=>asa(i)).map(x=>x.id));let n=0,k=0;
     for(const x of top.sort((a,b)=>a.close.localeCompare(b.close))){if(Date.parse(x.close)-t()<CFG.min*min)continue;
       // 朝に決めない候補（6.64.0）：記録には残さず、締切前に見きわめる
       if(!sure.has(x.id)){st.races[x.id]={id:x.id,code:x.code,venue:x.venue,no:x.race.no,date:day,close:x.close,kouho:true,t:x.t||[]};k++;continue}
@@ -112,7 +118,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     const html=await open(l);let C;try{C=parseCard(html);if(C.closed)throw Error('出馬表の掲載が終わっています')}catch(e){sample('ng-last',{bad:e.message,text:slim(html).slice(0,250e3)});throw e}
     good('last',html);x.noEx=!C.riders.some(r=>r.bw>0);if(C.start)x.close=closeOf(x.date,C.start);if(t()>=Date.parse(x.close)){x.last=now();x.lastNg=true;return}
     const out=await rec.yosou({day:x.date,venue:x.venue,race,info:C,...(x.kouho?{kouho:true}:{})}),v=out?.race,T=v?.tickets||[];x.last=now();x.next=null;if(x.kouho){if(!T.length){x.done=true;return}x.kouho=false;x.first=now()}
-    if(T.length&&!v.result&&!x.told){notify('いま買えます：中央競馬 '+x.venue+x.no+'R','締切'+hmOf(x.close)+'・'+T.length+'点'+100*T.length+'円　'+T.map(p=>p.k).join('　'));x.told=true}
+    if(T.length&&!v.result&&!x.told&&!(v.hou&&v.stars<SHIRASERU)){notify('いま買えます：中央競馬 '+x.venue+x.no+'R','締切'+hmOf(x.close)+'・'+T.length+'点'+100*T.length+'円　'+kauText(v));x.told=true}
   }
   // 下見（6.56.0）：次の開催の出馬表がのったら、1レースだけ先に読んでみる。読めない所があれば、開催の日より前に分かる（はじめて読めるまで。1日1回・3日まで）
   const tested=()=>fs.existsSync(path.join(SAMPLES,'ok-card.json'));
@@ -137,7 +143,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   async function seeYearOne(x){
     const url=REPORT+x.slice(0,4)+'/'+x+'.pdf';await may(url);const b=await get(url,{bin:true});let m;
     try{m=await parseNenkan(b,breath);if(m.races.length<6&&m.bad.length)throw Error(m.bad[0])}catch(e){if(b.length<1.2e6)sample('ng-pdf',{bad:e.message,url,b64:Buffer.from(b).toString('base64')});throw e}
-    st.Y.row=st.Y.nai=0;if(m.bad.length)st.Y.bad=[...(st.Y.bad||[]),x+'：'+m.bad[0]].slice(-20);writeAtomic(nf(x),zlib.brotliCompressSync(Buffer.from(JSON.stringify(m)),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:5}}));
+    st.Y.row=st.Y.nai=0;m.hv=HV;if(m.bad.length)st.Y.bad=[...(st.Y.bad||[]),x+'：'+m.bad[0]].slice(-20);writeAtomic(nf(x),zlib.brotliCompressSync(Buffer.from(JSON.stringify(m)),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:5}}));
   }
   // 取れなかったPDF（6.67.0）：まだ出ていないもの（404）は、すぐあきらめて、あとで（mada）見に行く。読めないものは2回まで。どちらも、続けて多すぎるときは、作りが変わったとみて、今回はやめる。
   //  ほかのページの失敗とはちがい、3時間休む数には入れない（前は、まだ出ていない分が6つ続くたびに休んで、先へ進めない作りだった）
@@ -150,6 +156,11 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     if(!st.Y||st.Y.done||yearLack().length)return;const M=[];for(const x of st.Y.list)if(hasN(x))try{M.push(JSON.parse(zlib.brotliDecompressSync(fs.readFileSync(nf(x))).toString('utf8')));if(M.length%20===0)await breath()}catch{}
     const today=dayOf(now()),R=matomeru(M.filter(m=>m.day<today),kako);st.Y.done=now();st.Y.races=R.races;st.Y.again=later(CFG.again*24*60);st.tsunagi=null;log('中央競馬：1年分の成績がそろいました（'+R.days.length+'日・'+R.races+'レース）');
   }
+  // 方式ごとの払戻（7.0.0）：前の版で読んだ年度別の成績には、3連複の払戻しか残していない。もう一度、1日の上限の残りで取り直す（新しい年から。読み直すまでは、今ある成績をそのまま使う）
+  function yominaosu(){
+    if(!st.Y||st.Y.hv===HV)return;const L=(st.Y.list||[]).filter(hasN);let n=0;for(const x of L){let m=null;try{m=JSON.parse(zlib.brotliDecompressSync(fs.readFileSync(nf(x))).toString('utf8'))}catch{}if(m?.hv===HV)continue;try{fs.rmSync(nf(x),{force:true});n++}catch{}delete st.Y.ng[x]}
+    st.Y.hv=HV;if(!n)return;st.Y.yn=n;st.Y.list=[...st.Y.list].sort((a,b)=>b.slice(0,4)-a.slice(0,4));st.Y.row=st.Y.nai=0;st.Y.done=null;st.Y.nth=0;log('中央競馬：年度別の成績（'+n+'個）を、単勝・複勝・ワイドなどの払戻も入れて、読み直します');
+  }
   // まだ出ていなかった分だけを、間をあけて見に行く。st.Y.nth：何回目か
   function mada(){
     const Y_=st.Y;if(!Y_?.done||!Y_.two||(Y_.nth||0)>=CFG.agains||!due(Y_.again))return;const L=Y_.list.filter(x=>!hasN(x)&&x.slice(0,4)>=dayOf(new Date(t()-60*864e5).toISOString()).slice(0,4));Y_.again=later(CFG.again*24*60);if(!L.length)return;
@@ -161,7 +172,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     const day=dayOf(now()),h=hmOf(now()),ready=rec.ready(),out=[],D=st.D?.day===day?st.D:null,S=st.S?.list||[],busyDay=!!D?.M.length;
     if(h>=CFG.from&&h<'17:30'&&!D&&due(st.dNext))out.push({kind:'D',rank:2,due:0});
     if(ready&&D&&!D.ready&&!st.ban)for(const m of D.M){if(!m.L){if(due(m.next)&&(m.bad||0)<4)out.push({kind:'dmeet',rank:2,due:1,m})}else for(const no of cardLack(m))out.push({kind:'card',rank:2,due:2+no,m,no})}
-    for(const x of list()){if(x.kouho&&!x.done&&(x.last||x.date!==day||t()>=Date.parse(x.close)-min))x.done=true;if(x.done||x.last||x.date!==day)continue;const c=Date.parse(x.close);if(t()<c-min&&t()>=c-lastMin()*min&&due(x.next)&&!st.ban)out.push({kind:'last',rank:0,due:c,x})}
+    for(const x of list()){if(x.kouho&&!x.done&&(x.last||x.date!==day||t()>=Date.parse(x.close)-min))x.done=true;if(x.done||x.last||x.asa||x.date!==day)continue;const c=Date.parse(x.close);if(t()<c-min&&t()>=c-lastMin()*min&&due(x.next)&&!st.ban)out.push({kind:'last',rank:0,due:c,x})}
     if(st.ban)return out;
     // 結果：今日の終わったレースと、まだ手帳に無い日。買ったレースを先に
     const C=loadCard(day),ended=m=>(C?.places.find(p=>p.code===m.code)?.races||[]).filter(r=>r.start&&t()>=Date.parse(closeOf(day,r.start))+(CFG.after+2)*min).map(r=>r.no),want=ready&&rec.lastDay()?S.filter(m=>m.day>rec.lastDay()):S;
@@ -204,16 +215,18 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
           for(const d of past)if(!kako.has('K',d)&&!open_.includes(d))finishDay(d);
           if(past.length&&!open_.length){const days=kako.list('K').filter(d=>d<day);if(days.length<CFG.studyDays||!await rec.study(days))throw Object.assign(Error('過去の成績が足りず、学び始められませんでした'),{refused:true})}}
         else if(rec.ready())await toTecho();
-        await yearDone();mada();
+        yominaosu();await yearDone();mada();
         if(rec.ready())await pickToday(day)}
     }catch(e){if(e.refused){st.rest=later(180);note(e.message+'。3時間休みます','stop')}else note(e.message,'stop')}
     finally{busy=false;persist()}
   }
   function status(){
-    const day=dayOf(now()),L=list().filter(x=>x.date===day),live=L.filter(x=>Date.parse(x.close)>t()&&!x.done),mada=live.filter(x=>x.kouho),yet=mada.sort((a,b)=>a.close.localeCompare(b.close))[0],D=st.D?.day===day?st.D:null,next=live.filter(x=>!x.last).sort((a,b)=>a.close.localeCompare(b.close))[0],P=(st.S?.list||[]).filter(m=>m.day<day),of=P.reduce((a,m)=>a+(m.k||(m.L?Object.keys(m.L).length:12)),0),got=P.reduce((a,m)=>a+(kako.has('K',m.day)?m.k||12:Object.keys(part[keyOf(m)]||{}).length),0);
-    return {on:st.on,site:SITE,leadLast:lastMin(),unsure:live.filter(x=>x.lastNg&&!x.kouho).map(x=>x.id),sure:live.filter(x=>x.last&&!x.lastNg).map(x=>x.id),noEx:live.filter(x=>x.noEx).map(x=>x.id),known:!!D,places:st.all?.day===day?st.all.venues:D?D.M.map(m=>m.venue):null,all:st.all?.day===day?st.all.n:null,races:L.filter(x=>x.first).length,left:live.length,kouho:mada.length,yet:yet?{n:mada.length,at:new Date(Math.max(t(),Date.parse(yet.close)-lastMin()*min)).toISOString(),race:yet.venue+yet.no+'R',close:yet.close}:null,next:next?{at:new Date(Math.max(t(),Date.parse(next.close)-lastMin()*min)).toISOString(),race:next.venue+next.no+'R'}:null,nextDay:st.nextDay&&st.nextDay>day?st.nextDay:null,
-      study:rec.ready()&&rec.lastDay()?null:{got,of,days:new Set(P.map(m=>m.day)).size},count:used(),max:CFG.dailyMax,year:st.Y&&!st.Y.done&&!st.Y.nth?((of,lack)=>({got:Math.max(0,of-lack),of,...(st.Y.n2?{two:st.Y.two}:{})}))(st.Y.n2||st.Y.list.length,yearLack().length):st.Y?{done:st.Y.done||st.Y.at,of:st.Y.list.length,races:st.Y.races,ng:Object.keys(st.Y.ng).length,bad:st.Y.bad||[]}:null,errors:st.errors.filter(e=>t()-Date.parse(e.at)<2*864e5),rest:st.rest&&Date.parse(st.rest)>t()?st.rest:null,ban:!!st.ban}}
-  const quiet=(sec=120)=>{if(!st.on)return true;if(busy)return false;return !list().some(x=>!x.done&&!x.last&&Date.parse(x.close)-min>t()&&Date.parse(x.close)-lastMin()*min-t()<sec*1e3)};
+    const day=dayOf(now()),L=list().filter(x=>x.date===day),live=L.filter(x=>Date.parse(x.close)>t()&&!x.done),mada=live.filter(x=>x.kouho),yet=mada.sort((a,b)=>a.close.localeCompare(b.close))[0],D=st.D?.day===day?st.D:null,next=live.filter(x=>!x.last&&!x.asa).sort((a,b)=>a.close.localeCompare(b.close))[0],P=(st.S?.list||[]).filter(m=>m.day<day),of=P.reduce((a,m)=>a+(m.k||(m.L?Object.keys(m.L).length:12)),0),got=P.reduce((a,m)=>a+(kako.has('K',m.day)?m.k||12:Object.keys(part[keyOf(m)]||{}).length),0);
+    return {on:st.on,site:SITE,leadLast:lastMin(),asa:live.filter(x=>x.asa).map(x=>x.id),unsure:live.filter(x=>x.lastNg&&!x.kouho).map(x=>x.id),sure:live.filter(x=>x.last&&!x.lastNg).map(x=>x.id),noEx:live.filter(x=>x.noEx).map(x=>x.id),known:!!D,places:st.all?.day===day?st.all.venues:D?D.M.map(m=>m.venue):null,all:st.all?.day===day?st.all.n:null,races:L.filter(x=>x.first).length,left:live.length,kouho:mada.length,yet:yet?{n:mada.length,at:new Date(Math.max(t(),Date.parse(yet.close)-lastMin()*min)).toISOString(),race:yet.venue+yet.no+'R',close:yet.close}:null,next:next?{at:new Date(Math.max(t(),Date.parse(next.close)-lastMin()*min)).toISOString(),race:next.venue+next.no+'R'}:null,nextDay:st.nextDay&&st.nextDay>day?st.nextDay:null,
+      study:rec.ready()&&rec.lastDay()?null:{got,of,days:new Set(P.map(m=>m.day)).size},count:used(),max:CFG.dailyMax,year:st.Y&&!st.Y.done&&!st.Y.nth?((of,lack)=>({got:Math.max(0,of-lack),of,...(st.Y.n2&&!st.Y.yn?{two:st.Y.two}:{}),...(st.Y.yn?{harai:true}:{})}))(st.Y.yn?st.Y.list.length:st.Y.n2||st.Y.list.length,yearLack().length):st.Y?{done:st.Y.done||st.Y.at,of:st.Y.list.length,races:st.Y.races,ng:Object.keys(st.Y.ng).length,bad:st.Y.bad||[]}:null,errors:st.errors.filter(e=>t()-Date.parse(e.at)<2*864e5),rest:st.rest&&Date.parse(st.rest)>t()?st.rest:null,ban:!!st.ban}}
+  const quiet=(sec=120)=>{if(!st.on)return true;if(busy)return false;return !list().some(x=>!x.done&&!x.last&&!x.asa&&Date.parse(x.close)-min>t()&&Date.parse(x.close)-lastMin()*min-t()<sec*1e3)};
   const osusume=(n=6)=>list().filter(x=>x.kouho&&!x.done&&!x.last&&Date.parse(x.close)-min>t()).sort((a,b)=>a.close.localeCompare(b.close)).slice(0,n).map(x=>({id:x.id,venue:x.venue,round:x.no,close:x.close,at:new Date(Date.parse(x.close)-lastMin()*min).toISOString(),t:x.t||[]}));
-  return {tick,status,quiet,samples,osusume,junbi,set(on){st.on=!!on;st.rest=null;persist();return status()},start(every=30e3){timer=setInterval(()=>tick().catch(e=>log('中央競馬：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),25e3).unref?.()},stop(){clearInterval(timer)},_st:()=>st,_jobs:jobs,idOf};
+  // 学ぶ材料の版（7.0.0）：年度別の成績の払戻がそろったら変わる。変わったら、腕試しと学び直しをもう一度行う
+  const zaiId=()=>st.Y?.hv===HV&&st.Y.done?'払戻'+HV+'・'+st.Y.races:null;
+  return {tick,status,quiet,samples,osusume,junbi,zaiId,set(on){st.on=!!on;st.rest=null;persist();return status()},start(every=30e3){timer=setInterval(()=>tick().catch(e=>log('中央競馬：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),25e3).unref?.()},stop(){clearInterval(timer)},_st:()=>st,_jobs:jobs,idOf};
 }

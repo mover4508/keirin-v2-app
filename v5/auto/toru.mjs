@@ -6,6 +6,7 @@ import path from 'node:path';
 import {writeAtomic} from '../store.mjs';
 import {HOST,PATHS,PLACES,placeOf,pageURL,parseToday,parseInfo,parseCard,parseResult,failed,empty} from './yomi.mjs';
 import {tsukaikitta} from '../core/shirase.mjs';
+import {kauText,SHIRASERU} from '../core/houshiki.mjs';
 export const REV=3; // 読み方を直した版。変えたら、前の版の休み・失敗の印を消してやり直す
 export const CFG={on:true,gap:4000,dailyMax:400,lead:15,pre:25,last:5,after:8,again:3,resultTries:8,perTick:4,fullAfter:45,fullTries:4,need:6};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
@@ -87,7 +88,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     if(Date.parse(now())>=Date.parse(x.close)){x.done=true;return false}
     const out=await rec.card({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track,...(x.air?{air:x.air}:{}),...(x.cls?{cls:x.cls}:{}),riders:C.riders});
     // 買い目の知らせ：競輪と同じく、締切前の決め直しが済んだときに1回だけ（買うレースのときだけ）
-    {const v=out?.race,L=v?.tickets||[];if(final&&L.length&&!v.result&&!v.outOfScope&&!x.told){notify('いま買えます：オート '+x.place+x.no+'R','締切'+hmOf(x.close)+'・'+L.length+'点'+100*L.length+'円　'+L.map(p=>p.k).join('　'));x.told=L.map(p=>p.k).join('・')}}
+    {const v=out?.race,L=v?.tickets||[];if(final&&L.length&&!(v.hou&&v.stars<SHIRASERU)&&!v.result&&!v.outOfScope&&!x.told){notify('いま買えます：オート '+x.place+x.no+'R','締切'+hmOf(x.close)+'・'+L.length+'点'+100*L.length+'円　'+kauText(v));x.told=L.map(p=>p.k).join('・')}}
     x[final?'last':'first']=now();if(final)x.first??=now();x.next=null;changed();return true;
   }
   // 下見（6.52.0）：試走タイムが出る前に、荒れそうなレースを先に見せる。1レースに1回だけ（失敗しても、もう1回まで）。だめでも、本番の予想には影響しない
@@ -150,7 +151,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
   function status(){const day=dayOf(now()),L=list().filter(x=>x.date===day),t=Date.parse(now()),mada=L.filter(x=>!x.last&&!x.done&&(x.close?Date.parse(x.close)-min>t:(x.tries||0)<3)),when=x=>Math.max(t,Date.parse(x.close)-(x.first?lastMin():CFG.lead)*min),yet=mada.filter(x=>x.close).sort((a,b)=>when(a)-when(b)||a.close.localeCompare(b.close))[0],up=L.filter(x=>x.close&&Date.parse(x.close)>t&&!x.first&&!x.done).sort((a,b)=>a.close.localeCompare(b.close))[0];
     return {on:st.on,site:HOST,leadLast:lastMin(),lacking:K.lacking(new Date(t+9*3600e3-3*864e5).toISOString().slice(0,10)).length,unsure:L.filter(x=>x.lastNg&&!x.done&&Date.parse(x.close)>t).map(x=>x.id),sure:L.filter(x=>x.last&&!x.lastNg&&!x.done&&Date.parse(x.close)>t).map(x=>x.id),places:st.places,known:!!st.todayAt,races:L.length,timed:L.filter(x=>x.close).length,predicted:L.filter(x=>x.first).length,left:L.filter(x=>x.close&&Date.parse(x.close)>t&&!x.done).length,yet:mada.length?{n:mada.length,at:yet?new Date(when(yet)).toISOString():null,race:yet?yet.place+yet.no+'R':null}:null,next:up?{at:new Date(Math.max(t,Date.parse(up.close)-CFG.lead*min)).toISOString(),race:up.place+up.no+'R'}:null,count:st.count.day===day?st.count.n:0,max:CFG.dailyMax,errors:st.errors.filter(e=>t-Date.parse(e.at)<864e5).slice(0,3),rest:st.rest&&Date.parse(st.rest)>t?st.rest:null}}
   // 今日のおすすめ（下見）：今日の下見を「荒れそう」の順に並べ、上から3分の1。まだ本番の予想をしていない、これからのレースだけを、締切の順に
-  function osusume(share=1/3){const day=dayOf(now()),t=Date.parse(now()),L=list().filter(x=>x.date===day&&x.pre?.t);if(L.length<3)return [];
+  function osusume(share=1/3){const day=dayOf(now()),t=Date.parse(now()),L=list().filter(x=>x.date===day&&x.pre?.t);if(share>=1)return L.filter(x=>!x.first&&!x.done&&Date.parse(x.close)>t).sort((a,b)=>a.close.localeCompare(b.close)).map(x=>({id:x.id,venue:x.place,round:x.no,close:x.close,at:new Date(Date.parse(x.close)-CFG.lead*min).toISOString(),...x.pre}));if(L.length<3)return [];
     return [...L].sort((a,b)=>b.pre.are-a.pre.are).slice(0,Math.ceil(L.length*share)).filter(x=>!x.first&&!x.done&&Date.parse(x.close)>t).sort((a,b)=>a.close.localeCompare(b.close)).map(x=>({id:x.id,venue:x.place,round:x.no,close:x.close,at:new Date(Date.parse(x.close)-CFG.lead*min).toISOString(),t:x.pre.t}))}
   // いま手を止めてよいか（自動の更新の前に見る）
   const quiet=(sec=120)=>{if(!st.on)return true;if(busy)return false;const t=Date.parse(now());return !list().some(x=>x.close&&!x.done&&!x.last&&Date.parse(x.close)-min>t&&Date.parse(x.close)-lastMin()*min-t<sec*1e3)};

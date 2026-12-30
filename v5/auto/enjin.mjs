@@ -35,6 +35,8 @@ export class OtoStat{
   hajime(){const f=fresh(this.m.p);return {mu:f.mu,P:f.P.map((r,i)=>r[i])}}
   kata(c,finish){const F=this.rows(c),O=orderOf(finish,F).map(f=>F.n.indexOf(f.n));return O.length<3?null:{X:F.X,O:O.slice(0,3),G:[1,this.m.p.g2,this.m.p.g3]}}
   probs(c){const F=this.rows(c),P=trioProbs(strength(this.m,F),F.n,this.m.p);return {q:normalize(c.keys.map(k=>P.get(k)||0))}}
+  // 1着・2着・3着を選ぶときの、1人ずつの強さ（7.0.0、core/hou.mjs）
+  tsuyosa(c){const F=this.rows(c),s=strength(this.m,F),at=new Map(F.n.map((n,i)=>[+n,i])),S=c.riders.map(r=>s[at.get(+r.n)]),m=Math.max(...S),f=g=>Float64Array.from(S,v=>Math.exp(g*(v-m)));return [{w:1,a:f(1),b:f(this.m.p.g2),c:f(this.m.p.g3)}]}
   // 3着までしか分からないときも、その3人で学ぶ
   update(c,k,finish){const F=this.rows(c),f=orderOf(finish,F);learn(this.m,F,f.length>=3?f:k.split('-').map(n=>({n:+n})));this.n++}
   summary(){const at=j=>j<BASE.length?j:this.m.mu.length-(this.m.p.kake?.length||0)+j-BASE.length;return {n:this.n,weights:[...BASE,...(this.m.p.kake||[]).map(nameOf)].map((name,i)=>({name,w:this.m.mu[at(i)],sd:1/Math.sqrt(this.m.P[at(i)][at(i)])})),tau:1,trio:[]}}

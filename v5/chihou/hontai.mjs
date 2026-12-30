@@ -19,7 +19,7 @@ export function toRace({day,venue,race,techo,info=null,at}){
 export function studyRace({day,venue,race,k,res,techo}){
   const L=k.boats.filter(b=>!/取消|除外/.test(b.note||'')),info={going:k.going??race.going,sky:k.sky,start:race.start,close:race.close,riders:k.boats.map(b=>({n:b.n,bw:b.bw,bd:b.bd,gone:!L.includes(b)}))};
   if(L.length<5||res.state!=='確定'||!(res.pay>=100)||res.wins)return null;const r=toRace({day,venue,race,techo,info,at:closeOf(day,race)});if(!hasCombo(r,res.k))return null;
-  return {...r,result:{kind:'normal',k:res.k,pay:res.pay,finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
+  return {...r,result:{kind:'normal',k:res.k,pay:res.pay,...(res.pays?{pays:res.pays}:{}),finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
 }
 export class ChihouSystem extends KeibaSystem{
   get sport(){return 'chihou'}

@@ -1,4 +1,5 @@
 // くせ探し（6.62.0、core/kuse.mjs・core/loop.mjs の kuseRound）の試験：隠したくせを自分で見つけ、無いときは見つけず、確かめてから使い始め、またはじめから探す
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -2,7 +2,10 @@
 //  ・オッズ・人気・みんなの予想は、ページにあっても読み取らない（予想に市場を入れない決まり）
 //  ・馬は公式の番号、騎手と調教師は名前を元に戻せない形（印）にして、手帳に使う。画面に出す名前は、その日の出馬表の分だけ。馬主・生産牧場は読まない
 import {parse,byTag,all,kids,hasClass,textOf,clean} from '../core/html.mjs';
-import {hashOf,levelOf} from '../keiba/yomi.mjs';
+import {hashOf,levelOf,topOf} from '../keiba/yomi.mjs';
+import {haraiOf,haraiOk} from '../core/houshiki.mjs';
+// 方式の名前 → 印（7.0.0、core/houshiki.mjs）。枠複・枠単は使わない
+const SHIKI={単勝:'T',複勝:'F',馬複:'Q',馬連:'Q',馬単:'E',ワイド:'W',三連単:'S','3連単':'S'};
 export {allowed} from '../fune/yomi.mjs';
 export {resultOfK} from '../keiba/yomi.mjs';
 export const SITE='楽天競馬',HOST='keiba.rakuten.co.jp';
@@ -64,10 +67,13 @@ export function parseResult(html){
   if(!boats.length){if(H.void||/中止|取り?やめ|不成立/.test(textOf(S||D).slice(0,3000)))return {...base,void:true,boats:[],wins:[]};return {...base,wait:true,boats:[],wins:[]}}
   // 払戻：三連複の行（同着のときは、2つ以上）
   const wins=[];for(const tr of byTag(D,'tr')){const th=kids(tr,'th')[0];if(!th||!/^(三|3)連複$/.test(textOf(th).replace(/\s/g,'')))continue;const c=kids(tr,'td'),k=lines(c[0]||{children:[]}),m=lines(c[1]||{children:[]});k.forEach((x,i)=>{const q=/^(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})$/.exec(x),pay=num(/([\d,]+)\s*円/.exec(m[i]||'')?.[1]);if(q&&pay){const key=[+q[1],+q[2],+q[3]].sort((a,b)=>a-b).join('-');if(!wins.some(w=>w.k===key))wins.push({k:key,pay})}})}
+  // ほかの方式の払戻（7.0.0）
+  const harai=[];for(const tr of byTag(D,'tr')){const th=kids(tr,'th')[0],h=th&&SHIKI[textOf(th).normalize('NFKC').replace(/\s/g,'')];if(!h)continue;const c=kids(tr,'td'),k=lines(c[0]||{children:[]}),m=lines(c[1]||{children:[]});k.forEach((x,i)=>{const y=num(/([\d,]+)\s*円/.exec(m[i]||'')?.[1]);if(/^\d{1,2}(\s*-\s*\d{1,2})*$/.test(x)&&y)harai.push([h,x.split('-').map(Number),y])})}
+  const pays=haraiOf(harai);
   if(!wins.length&&!boats.some(b=>b.rank))return {...base,wait:true,boats:[],wins:[]};
   // 読み違いの見張り：1着から3着までの馬番が、払戻の組と合うか
   const top=boats.filter(b=>b.rank&&b.rank<=3).map(b=>b.n);if(wins.length&&top.length>=3&&!wins.every(w=>w.k.split('-').every(n=>top.includes(+n))))throw Error('着順と払戻の組が合いません');
-  return {...base,boats,wins};
+  return {...base,boats,wins,...(pays.length&&(wins.length!==1||haraiOk(pays,topOf(boats)))?{pays}:{})};
 }
 // 置き場所の文字（JSON）→ 成績 K・出馬表 B。形がこわれていたら、無いものとして扱う
 const shape=(text,kind,day)=>{const j=JSON.parse(text);if(j?.format!=='chihou-'+kind||j.day!==day||!Array.isArray(j.places))throw Error('形がちがいます');return j};

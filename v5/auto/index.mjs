@@ -77,7 +77,7 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
   }
   const timers=[];
   return {K,T,rec,backup,quiet:T.quiet,fetch:fetchView,get sys(){return sys},
-    summary:()=>({...sys.screen(),fetch:fetchView(),osusume:T.osusume(1-sys.pol.typeQ[1]),runs:{people:K.runs.size,n:[...K.runs.values()].reduce((a,m)=>a+m.size,0)},store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    summary:()=>({...sys.screen(),fetch:fetchView(),osusume:T.osusume(sys.hou?1:1-sys.pol.typeQ[1]),runs:{people:K.runs.size,n:[...K.runs.values()].reduce((a,m)=>a+m.size,0)},store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
     // はじめて使う人だけ：作り手の記録で学んだ数値から始める（6.52.0）
     begin:id=>{if(K.races.size||!sys.begin(id))return false;H.save(sys);return true},
     set:on=>T.set(on),tick:()=>T.tick(),import:restore,exportText:()=>pack(K.export({要約:digest(),予想:{events:sys.state.events,loop:sys.state.loop}})),

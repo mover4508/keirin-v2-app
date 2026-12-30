@@ -117,6 +117,8 @@ export class FuneStat{
   // 2着・3着を選ぶときに、1コースから引く分
   sage(c){const v=this.o.nokori??NOKORI;return v&&c.lane?c.lane.map(x=>x===LANE6[0]?v:0):null}
   probs(c){return {q:yure(force(this.rows(c),this.mu),c.lane,this.sway,c.combos,c.ix,this.o.g2,this.o.g3,this.sage(c))}}
+  // 1着・2着・3着を選ぶときの、1艇ずつの強さ（7.0.0、core/hou.mjs）。まとめて来るゆれ（YURE）の分だけ、強さの組を並べる
+  tsuyosa(c){const s=force(this.rows(c),this.mu),off=this.sage(c),w=this.sway,o=this.o;return (w>0?YURE:[[0,1]]).map(([z,p])=>{const u=s.map((v,i)=>v+w*z*c.lane[i]),m=Math.max(...u),f=(g,h)=>Float64Array.from(u,(v,i)=>Math.exp(g*(v-m)-(h&&off?off[i]:0)));return {w:p,a:f(1),b:f(o.g2,1),c:f(o.g3,1)}})}
   update(c,k,finish){
     let O=orderOf(finish,c.ix);if(O.length<3)return;O=O.slice(0,Math.min(this.o.depth,c.X.length-1));
     this.mu=manabu(this.rows(c),O,this.mu,this.P,[1,this.o.g2,this.o.g3],c.lane,this.sway,this.sage(c));this.n++;

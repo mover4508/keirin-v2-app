@@ -1,4 +1,5 @@
 // 6.31.0：競輪の近走（日付・場・種目・着・上がり）。データはすべて作りもの（形は実物と同じ）
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parsePast,datedRuns,runForm,levelOf,hashiriNew} from '../core/kinsou.mjs';

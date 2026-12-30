@@ -34,7 +34,7 @@ export class ChihouStat extends KeibaStat{static kata0={items:ITEMS,prior:PRIOR,
 addKind('ChihouStat',ChihouStat);
 export const chihouDefaults=Object.freeze({...keibaDefaults,sport:'chihou'});
 const S0=SPORTS.get('keiba');
-SPORTS.set('chihou',{...S0,name:'地方競馬',defaults:chihouDefaults,engines:keibaEngines,scopes:['全体','グレード'],scopeName:{グレード:'クラス'},
+SPORTS.set('chihou',{...S0,houX:c=>c.Y,name:'地方競馬',defaults:chihouDefaults,engines:keibaEngines,scopes:['全体','グレード'],scopeName:{グレード:'クラス'},
   // 頭数は平均10頭ほど（120組）。中央競馬（平均14頭・364組）より少ないので、穴の境目は20回に1回、大穴は120回に1回より来にくい組から始める
   pol:{...S0.pol,ownAna:20,ownBig:120,ownAdd:.02},
   stats:cfg=>{const {lams,...o}=cfg.stat;return [...lams.map(lam=>new ChihouStat({...o,lam})),new ChihouStat({...o,lam:1,depth:2})]},

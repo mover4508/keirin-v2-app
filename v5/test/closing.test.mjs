@@ -1,4 +1,5 @@
 // 買う側の見込み（core/closing.mjs、6.21.0で作り直し）の試験：締切までの動き・記録からの学び・来やすさの出し方・買い目と見込みへの使われ方。
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import {Flow,Kau,KAU,closeOdds,closingShares,trust,tanOf,minsOf} from '../core/closing.mjs';

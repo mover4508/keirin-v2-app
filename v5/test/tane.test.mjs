@@ -1,4 +1,5 @@
 // 6.52.0：はじめの学び（はじめて使う人が、作り手の記録で学んだ数値から始める）。名前や記録が混ざらないこと・前から使っている人は何も変わらないこと
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

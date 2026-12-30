@@ -1,4 +1,5 @@
 // 画面の上のお知らせ（6.66.1、core/shirase.mjs）：いまも続いていることだけを出す。データはすべて作り物
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

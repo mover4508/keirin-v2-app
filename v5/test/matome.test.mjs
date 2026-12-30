@@ -1,4 +1,5 @@
 // 6.32.0：昨日のまとめ
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {matome,dayBefore} from '../matome.mjs';

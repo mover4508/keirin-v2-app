@@ -1,4 +1,5 @@
 // 中核の部品の試験（公開されているレースのページだけを使う。個人の記録は使わない）。
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import {world} from './world.mjs';

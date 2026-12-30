@@ -1,4 +1,5 @@
 // 図（6.22.0）：向き・長さ・目安の線・言葉が、渡した数字のとおりか。見た目そのものは確かめない
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

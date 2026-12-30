@@ -7,6 +7,7 @@ import {ownCuts,withPolicyDefaults,ownAre,decide} from '../core/policy.mjs';
 import {AUTO,autoKinds} from '../core/gaiin.mjs';
 import {SPORTS} from '../core/engines.mjs';
 import {kindOf} from './yosoku.mjs';
+import {nameHou} from '../core/houshiki.mjs';
 import {SITE,baOf} from './yomi.mjs';
 const RATE=SPORTS.get('auto').rate;
 
@@ -56,6 +57,7 @@ export class AutoSystem extends System{
   // 下見（6.52.0）：試走タイムが出る前に、荒れそうかと、いまの候補の組だけを出す。記録・成績・学習には入れない
   shitami(r){
     const race=toRace({...r,close:r.close});if(race.riders.length<5||this.races.has(race.id))return null;
+    if(this.hou){const f=this.handan({...race,at:this.now()});return f&&{hou:f.hou,name:nameHou(f.hou,this.sport),type:f.type,kubun:{P:f.kubun.P},P:+f.P.toFixed(4),stars:f.stars,n:race.riders.length,tickets:f.tickets.map(({k,yen})=>({k,yen})),t:f.tickets.map(t=>t.k)}}
     const {ctx,q}=look(this.brain,{...race,at:this.now()}),D=decide(ctx,q,'荒れ',this.pol);
     return D.tickets.length?{are:+ownAre(q,this.pol).toFixed(4),t:D.tickets.map(t=>t.k)}:null;
   }
@@ -119,7 +121,7 @@ function resultOf(race,res,at){
   const wins=(res.wins||[]).filter(w=>hasCombo(race,w.k)&&w.pay>=100),first=race.versions?.length?race.versions[0].at:race.at,late=race.frozen?!race.frozen.past&&Date.parse(first)>=Date.parse(race.close):false,ok=res.state==='確定'&&res.k&&hasCombo(race,res.k)&&res.pay>=100;
   const kind=late?'excluded':wins.length>1?'deadheat':ok?'normal':'excluded';
   return {at,officialClose:race.close,finish:finishOf(res.finish).filter(f=>race.riders.some(r=>r.n===f.n)),source:SITE,kind,reason:late?'締切後の取込':kind==='deadheat'?'同着':kind==='normal'?null:res.state==='中止'?'中止・不成立':res.k&&!hasCombo(race,res.k)?'出走表と合わない':'払戻を読み取れない',
-    ...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{})};
+    ...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{}),...((kind==='normal'||kind==='deadheat')&&res.pays?.length?{pays:res.pays}:{})};
 }
 // 6.44.0までの予想（どのレースも買っていた）を、本体の予想の形にする。買い目・時刻・確率は、そのときのまま
 function oldFrozen(y){

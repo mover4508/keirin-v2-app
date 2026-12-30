@@ -1,4 +1,5 @@
 // 起動まわりの試験（6.21.0）：入口を先に開けてから記録を読む・二重に起動しても記録に触らない・命令（keirin）は入口が開いてから画面を開く・止まっているときの案内
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

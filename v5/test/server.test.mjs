@@ -1,4 +1,5 @@
 // ターマックス用サーバーの試験：不正アクセスの防止と、貼り付け→保存。
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -123,10 +124,10 @@ test('サーバー：loop.json を読み直した後も、既定の変更の後�
   const token=fs.readFileSync(path.join(home,'token'),'utf8').trim();
   const S=await (await fetch('http://127.0.0.1:'+port+'/api/summary',{headers:{'X-Keirin':token}})).json();
   const P=S.summary?.postChecks||S.postChecks;
-  assert.ok(P.some(a=>/買う組の選び方.*6\.50\.0/.test(a.change))&&P.some(a=>a.change.includes('6.40.0')),JSON.stringify(P));
+  assert.ok(P.some(a=>/予想の混ぜ方.*6\.21\.0/.test(a.change)),JSON.stringify(P));assert.ok(!P.some(a=>/買う組の選び方|3連複/.test(a.change)),'前の買い方の変更は、もう点検しない（7.0.0）');
   await new Promise(r=>setTimeout(r,1500));
   const L=JSON.parse(fs.readFileSync(path.join(home,'loop.json'),'utf8'));
-  assert.ok(L.applied?.includes('6.6.0')&&L.post.some(a=>a.change.includes('6.36.0')),'loop.json にも残る');
+  assert.ok(L.applied?.includes('6.6.0')&&L.applied.includes('7.0.0-方式')&&L.houAt&&L.post.some(a=>a.change.includes('6.21.0')),'loop.json にも残る');
 });
 
 // 6.9.1：足した出来事は追記の控えに書き、記録全体は30分ごと。急に止まっても（強制終了）、次の起動で追記の控えからつなぐ

@@ -1,5 +1,5 @@
-/* 競輪場（バンク）を画面にする（6.16.0）。
-   色をつけるのは車番の帽子とバンクの線だけ。ほかは紺と白で静かに置き、買う組に目が行くようにする。
+/* 予想の券を画面にする（7.0.0）。上の半券＝どのレースか・あと何分か、下＝何を買うか。方式の札は、本物の券と同じ白抜き。
+   色をつけるのは車番の帽子と、区分の帯（青の濃さ）だけ。緑と赤は、お金と当たりはずれにだけ使う。ほかは紺と白で静かに置く。
    明るい画面と暗い画面は、スマホの設定に合わせて切り替わる（昼の開催と、夜の開催）。 */
 @font-face{font-family:"Seed";src:url(fonts/seed-400.woff2) format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:"Seed";src:url(fonts/seed-700.woff2) format("woff2");font-weight:700;font-display:swap}
@@ -10,6 +10,7 @@
   --road:#c3cdd8;--field:#e2efe3;--l-in:#14233b;--l-red:#d7303f;--l-yellow:#f5c800;--edge:#fff;
   --s1:#2a6bd8;--s2:#d98e04;--s3:#0e8a6b;--s0:#b4c0cd;--g-plus:#0e8a6b;--g-minus:#d22f3d;--goal:#e5a800;--on-s1:#fff;
   --w1:#fff;--b1:#8c9aab;--w2:#1b1d21;--b2:#1b1d21;
+  --han:#14233b;--han-ji:#fff;--k1:#d6e4fb;--k2:#7fa9ef;--k3:#1f4fb0;--k1-ji:#14233b;--k2-ji:#14233b;--k3-ji:#fff;
 }
 @media (prefers-color-scheme:dark){:root{
   --ji:#0d1728;--men:#15233a;--sumi:#f0f4f9;--usu:#a3b3c8;--keisen:#2a3a55;--oku:#1e2e49;
@@ -17,11 +18,13 @@
   --road:#3a4b66;--field:#17372f;--l-in:#0d1728;--l-red:#f0606b;--l-yellow:#ffcf24;--edge:#5f7391;
   --s1:#5b93f5;--s2:#c9921e;--s3:#2ba57e;--s0:#5c6d86;--g-plus:#2ba57e;--g-minus:#eb6263;--goal:#ffcf24;--on-s1:#0d1728;
   --w1:#fff;--b1:#fff;--w2:#0b0c0e;--b2:#8494ab;
+  --han:#2a4675;--han-ji:#fff;--k1:#2b4370;--k2:#5b86d8;--k3:#a9c6ff;--k1-ji:#fff;--k2-ji:#0d1728;--k3-ji:#0d1728;
 }}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{background:var(--ji);color:var(--sumi);font:400 1rem/1.65 "Seed","Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif;-webkit-text-size-adjust:100%}
 p,dd,li,small,h2,h3,h4{word-break:auto-phrase;text-wrap:pretty}
+i{font-style:normal}
 body{margin:0;min-height:100vh;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 p,h1,h2,h3,h4,ul,ol,dl,dd,figure{margin:0;padding:0}
 ul,ol{list-style:none}
@@ -83,8 +86,10 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .cap{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:.95rem;font-weight:700;line-height:1;background:var(--c);color:var(--t,#fff);box-shadow:inset 0 0 0 1.5px var(--r,transparent)}
 .caps.small .cap{width:22px;height:22px;font-size:.78rem}
 .caps.small{gap:2px}
-/* 細い画面でも、車番・当たりやすさ・払戻が1行に収まるよう、画面の幅に合わせて縮める */
-.caps.big .cap{width:clamp(28px,8.8vw,38px);height:clamp(28px,8.8vw,38px);font-size:clamp(.95rem,4.7vw,1.25rem)}
+/* 券の車番は大きく。細い画面では、幅に合わせて縮める */
+.caps.big .cap{width:clamp(44px,14.4vw,58px);height:clamp(44px,14.4vw,58px);font-size:clamp(1.5rem,7.6vw,2rem)}.caps.big{gap:8px}
+.caps.mid .cap{width:36px;height:36px;font-size:1.15rem}
+.caps .ya{align-self:center;color:var(--usu);font-size:.8em;line-height:1}
 .c1{--c:var(--w1);--t:#1b1d21;--r:var(--b1)}.c2{--c:var(--w2);--r:var(--b2)}.c3{--c:#dc2b32}.c4{--c:#1f5fc4}.c5{--c:#ffd91c;--t:#1b1d21}
 .uma .cap{--c:var(--w1);--t:#1b1d21;--r:var(--b1)} /* 競馬：馬番に決まった色は無いので、どれも白い丸（6.55.0） */
 .uma-na{display:grid;gap:2px}.uma-na small{color:var(--usu);font-size:.78rem;line-height:1.45}
@@ -92,45 +97,58 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .lineup{display:flex;flex-wrap:wrap;gap:6px 10px}
 .lineup .caps{gap:0;padding:2px;border-radius:14px;background:var(--oku)}
 
-/* バンク：締切までの1周 */
+/* バンク：1周で100円の図の土台 */
 .bank{position:relative;margin:0 -6px}
 .bank svg{width:100%;height:auto}
 .bank .field{fill:var(--field)}
 .bank .road{stroke:var(--road)}
 .bank .l-in{stroke:var(--l-in);stroke-width:1.5}.bank .l-red{stroke:var(--l-red);stroke-width:1.5}.bank .l-yellow{stroke:var(--l-yellow);stroke-width:2.5}
-.bank .goal{stroke:var(--edge);stroke-width:6}.bank .mark{stroke:var(--edge);stroke-width:2;stroke-dasharray:4 4}
 .bank text{font-family:inherit}
-.bank .flag{font-size:12.5px;font-weight:700;fill:var(--sumi)}.bank .flag.soft{font-weight:400;fill:var(--usu)}
-.rider circle{fill:var(--c);stroke:var(--r,transparent);stroke-width:1.5}
-.rider text{fill:var(--t,#fff);font-size:16px;font-weight:700}
-.rider{transition:transform 1s linear}
-.infield{position:absolute;left:15%;right:15%;top:21.500%;height:48%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1.25}
+.bank .flag{font-size:12.5px;font-weight:700;fill:var(--sumi)}
+.infield{position:absolute;left:15%;right:15%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1.25}
 .i-top{font-size:1.04rem;font-weight:700}
-.i-big{display:flex;align-items:baseline;gap:3px;margin:3px 0 4px;white-space:nowrap}
-.i-big b{font-size:2.65rem;line-height:1;letter-spacing:-.01em}.i-big b.long{font-size:1.75rem;letter-spacing:0}
-.i-big i{font-style:normal;font-weight:700;font-size:1rem}
+.i-big{display:flex;align-items:baseline;gap:3px;white-space:nowrap}
+.i-big b{line-height:1;letter-spacing:-.01em}
+.i-big i{font-weight:700;font-size:1rem}
 .i-sub{font-size:.86rem;color:var(--usu)}
-.bank.urgent .i-big{color:var(--minus)}
 
-/* 買い目 */
-.phase{display:grid;gap:2px;margin:6px 0 12px;padding:14px 16px;border-radius:16px;background:var(--men);font-size:.92rem;line-height:1.55}
-.phase b{font-size:1.3rem;line-height:1.4}.phase span{color:var(--usu)}
-.phase.fixed{background:var(--ki);color:#14233b}.phase.fixed span{color:inherit}
+/* 予想の券 */
+.fuda{overflow:hidden;border-radius:18px;background:var(--men)}
+.han{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 20px 17px;background:var(--han);color:var(--han-ji)}
+.dore{line-height:1.35}.dore b{display:block;font-size:1.32rem}.dore span{font-size:.84rem;opacity:.86}
+.nokori{display:flex;align-items:baseline;gap:2px;white-space:nowrap;line-height:1}.nokori b{font-size:2.05rem;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.nokori span{font-size:.88rem}.nokori span:first-child{margin-right:4px}
+.nokori.isogi b{padding:2px 7px;border-radius:8px;background:var(--ki);color:#14233b}
+/* 半券の切り取り線：左右の丸い切り欠きと、点線 */
+.mochi{position:relative;padding:20px 20px 18px}
+.han+.mochi::before,.han+.mochi::after{content:"";position:absolute;top:-10px;width:20px;height:20px;border-radius:50%;background:var(--ji)}
+.han+.mochi::before{left:-10px}.han+.mochi::after{right:-10px}
+.han+.mochi{background:linear-gradient(90deg,var(--keisen) 55%,transparent 0) 0 0/11px 2px repeat-x}
+.nani{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.shiki{flex:none;display:inline-block;padding:1px 7px;border-radius:4px;background:var(--tsuyo);color:var(--tsuyo-ji);font-size:.78rem;font-weight:700;line-height:1.6;white-space:nowrap}
+.shiki.big{padding:4px 12px;border-radius:7px;font-size:1.12rem;line-height:1.5}
+.kumis{display:flex;flex-wrap:wrap;gap:10px 18px}
+.nerai{margin-top:12px;font-size:.98rem;line-height:1.6}
+.atari{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:12px}.atari b{font-size:1.16rem;line-height:1.4}
+/* 当たりやすさ：点10個 */
+.ten{display:inline-flex;flex:none;gap:4px}.ten i{width:12px;height:12px;border-radius:50%;background:var(--oku)}.ten i.on{background:var(--s1)}
+.futatsu{display:grid;grid-template-columns:1fr 1fr;margin-top:16px;padding-top:13px;border-top:1px solid var(--keisen);line-height:1.4}.futatsu div+div{padding-left:16px;box-shadow:inset 1px 0 0 var(--keisen)}
+.futatsu dt{font-size:.8rem;color:var(--usu)}.futatsu dd{font-size:1.16rem;font-weight:700;white-space:nowrap}
+.hoshi{display:inline-flex;gap:1px;line-height:1.4}.hoshi i{color:var(--oku)}.hoshi i.on{color:var(--sumi)}
+.k1{background:var(--k1);color:var(--k1-ji)}.k2{background:var(--k2);color:var(--k2-ji)}.k3{background:var(--k3);color:var(--k3-ji)}
+/* 区分：帯の幅＝そうなる見込み */
+.mitate{padding:12px 20px 18px;border-top:1px solid var(--keisen)}.mitate p{margin-bottom:8px;font-size:.88rem}
+.obi{display:flex;gap:2px;border-radius:9px;overflow:hidden}.obi span{display:grid;justify-items:center;min-width:0;padding:7px 2px 6px;line-height:1.25;white-space:nowrap}
+.obi b{font-size:.84rem;font-weight:400}.obi i{font-size:.76rem}.obi .on b{font-weight:700;font-size:.96rem}.obi .on i{font-weight:700}
+.obi span:not(.on){background:var(--oku);color:var(--usu)}
+.kub{display:inline-block;padding:0 8px;border-radius:9px;font-size:.76rem;font-weight:700;line-height:1.65;white-space:nowrap}
+/* 予定や知らせを伝える券 */
+.kara .mochi{display:grid;justify-items:center;gap:2px;padding:30px 20px 28px;text-align:center}.k-top{font-size:.98rem}.k-big{font-size:2.05rem;line-height:1.3;letter-spacing:-.01em}.k-sub{font-size:.9rem;color:var(--usu)}
+.fuda+.note{margin-top:12px}.fuda+.note.center{margin:12px 8px 0}.yousu.buy{color:inherit;font-weight:700}
+.hero>.fold.plain{margin-top:10px;border:0;border-radius:16px;background:var(--men)}.hero>.fold.plain>summary{justify-content:center;padding:12px 16px}.hero>.fold.plain>summary .ft{flex:none}.hero>.fold.plain>.in{padding:2px 16px 18px}
 .ima{padding:1px 8px;border-radius:6px;background:var(--ki);color:#14233b;font-size:.74rem;font-weight:700;line-height:1.6}
-.rider.kari circle{fill:var(--s0);stroke:var(--usu)}
-.kumi{background:var(--men);border-radius:16px;overflow:hidden}
-.kumi li{display:flex;align-items:center;gap:clamp(6px,2.4vw,12px);padding:13px clamp(10px,3.6vw,16px)}
-.kumi li+li,.kumi .total{border-top:1px solid var(--keisen)}
-.kumi li.hit{background:color-mix(in srgb,var(--g-plus) 14%,transparent)}
-.kd{flex:1 1 auto;display:flex;flex-direction:column-reverse;line-height:1.35}
-.kd b{font-size:clamp(.8rem,3.95vw,.98rem);white-space:nowrap}.kd small{font-size:.74rem;color:var(--usu);white-space:nowrap}
-.kd .cheap{color:var(--plus);font-weight:700}
-.kt{display:flex;align-items:center;gap:6px;margin-top:3px}
-.ana{padding:0 7px;border-radius:5px;font-size:.72rem;line-height:1.6;box-shadow:inset 0 0 0 1px var(--usu);color:var(--usu);white-space:nowrap}.ana.big{background:var(--tsuyo);box-shadow:none;color:var(--tsuyo-ji);font-weight:700}
-.kd.r{text-align:right}
-.kumi .total{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:11px clamp(10px,3.6vw,16px);font-size:.88rem}
-.kumi .total span{color:var(--usu)}
-.kumi+.note{margin-top:10px}
+/* 進み具合の帯 */
+.susumi{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.susumi b{font-size:1.4rem}.susumi span{font-size:.84rem;color:var(--usu)}
+.nagasa{height:12px;margin:8px 0 12px;border-radius:6px;background:var(--oku);overflow:hidden}.nagasa i{display:block;height:100%;border-radius:6px;background:var(--s1)}
 
 /* 1行ずつのレース */
 .fold>summary{display:flex;align-items:center;gap:10px;min-height:54px;padding:12px 16px;cursor:pointer;list-style:none}
@@ -140,6 +158,7 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .fold>.in{padding:2px 16px 18px}
 .fold .ft{flex:1;font-weight:700;font-size:.96rem;line-height:1.5}.fold .fn{font-size:.8rem;color:var(--usu)}
 .none{display:flex;align-items:center;gap:10px;min-height:54px;padding:12px 16px;color:var(--usu)}.none .ft{flex:1;font-size:.96rem}.none .fn{font-size:.8rem}
+.fold.motto>summary{justify-content:center}.fold.motto>summary .ft{flex:none;font-size:.92rem}.fold.motto>.in{padding:0}.fold.motto>.in>.fold.race>summary{padding-left:16px!important;padding-right:16px!important}.fold.motto>.in>.fold.race>.in{padding:2px 16px 18px!important}
 .fold.plain{margin-top:12px;border-top:1px solid var(--keisen)}
 .fold.plain>summary{padding:12px 0}.fold.plain>.in{padding:0 0 8px}
 .fold.sub>summary{padding-left:0;padding-right:0}.fold.sub>.in{padding:0}
@@ -150,12 +169,11 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .dayfold>.in{padding-top:0;padding-bottom:6px}
 .dh{flex:1;display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:0 10px;line-height:1.5}
 .dh span:nth-child(2){grid-row:2;font-size:.82rem;color:var(--usu)}.dh .rr{grid-row:1/3;grid-column:2;align-self:center}
-.row{flex:1;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;min-width:0}
+.row{flex:1;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:12px;min-width:0}
 .rt{width:52px;line-height:1.25}.rt b{display:block;font-size:1.1rem}.rt small{font-size:.72rem;color:var(--usu)}
 .rt.past b{color:var(--usu)}
-.shita{padding:14px 16px;border-bottom:1px solid var(--keisen)}.shita:last-child{border-bottom:0}.shita .rr{text-align:right;line-height:1.25;color:var(--usu)}.shita .rr b,.shita .rr small{display:block}.shita .rr small{font-size:.72rem}
-.rm{min-width:0;line-height:1.4}.rn{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.rk{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px}
-.rs{display:block;font-size:.8rem;color:var(--usu)}
+.shita{padding:14px 16px;border-bottom:1px solid var(--keisen)}.shita:last-child{border-bottom:0}.shita .rr{font-size:.8rem}
+.rm{min-width:0;line-height:1.4}.rn{display:flex;align-items:center;gap:2px 8px;flex-wrap:wrap}.rn .rr{margin-left:auto}.rk{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:5px}.row .hoshi{font-size:.8rem}
 .rr{font-size:.86rem;color:var(--usu);text-align:right;white-space:nowrap}.rr.strong{font-size:1rem;font-weight:700;color:inherit}
 /* 全競技の今日（6.64.0）：1行が1つの競技。押すと切り替わる */
 .zen{display:grid;grid-template-columns:4.1em 1fr auto;align-items:center;gap:10px;word-break:keep-all;width:100%;padding:13px 16px;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;line-height:1.45}.zen .rm>span,.zen small{display:block}.zen small{font-size:.78rem;color:var(--usu)}.zen.here{box-shadow:inset 4px 0 0 var(--ki)}.panel>.zen+.zen{border-top:1px solid var(--keisen)}
@@ -164,12 +182,13 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .mark{display:grid;place-items:center;width:52px;height:26px;border-radius:6px;font-size:.8rem;font-weight:700;line-height:1;color:var(--usu);box-shadow:inset 0 0 0 1.5px var(--keisen)}
 .mark.hit{background:var(--g-plus);box-shadow:none;color:#fff}
 .mark.none{font-size:.72rem}
-.kubun{display:inline-block;padding:1px 8px;border-radius:5px;font-size:.76rem;line-height:1.55;box-shadow:inset 0 0 0 1px var(--usu);color:var(--usu)}
-.kubun.k-荒れ{background:var(--tsuyo);box-shadow:none;color:var(--tsuyo-ji)}
-
 /* 中身 */
-.detail .kumi{margin:4px 0 14px;border-radius:12px;background:var(--ji)}
-.detail .phase{margin-top:0;border-radius:12px;background:var(--ji)}.detail .phase.fixed{background:var(--ki)}
+.detail .fuda{box-shadow:inset 0 0 0 1px var(--keisen)}
+.jun{display:flex;flex-wrap:wrap;gap:6px 12px;margin:2px 0 4px;font-size:.84rem}.jun span:not(.caps):not(.cap){margin-right:-8px;color:var(--usu)}
+.haraimodoshi{display:grid;margin-top:10px;font-size:.88rem;line-height:1.5}.haraimodoshi li{display:grid;grid-template-columns:4.6em 1fr auto;gap:8px;padding:5px 0;border-top:1px solid var(--keisen)}.haraimodoshi li>span:first-child{color:var(--usu)}.haraimodoshi .on{font-weight:700}.haraimodoshi .on b::after{content:"　当たり";color:var(--plus)}
+.yotta>.nani{gap:8px 12px}.yotta .obi{margin-top:10px}
+.konkyo p{display:flex;align-items:flex-start;gap:12px;padding:9px 0;line-height:1.5}.konkyo p+p{border-top:1px solid var(--keisen)}.konkyo span span,.konkyo small{display:block}.konkyo small{font-size:.84rem;color:var(--usu)}.konkyo>p>span:last-child>b{display:block;font-size:.94rem}
+.mikurabe td,.mikurabe th{padding-left:5px;padding-right:5px}.mikurabe td:first-child,.mikurabe th:first-child{padding-left:0}.mikurabe td:last-child,.mikurabe th:last-child{padding-right:0}.mikurabe b{font-weight:400}.mikurabe .era{padding:1px 7px;border-radius:4px;background:var(--tsuyo);color:var(--tsuyo-ji);font-weight:700}.kumi-t{white-space:pre-wrap}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;font-size:.9rem;line-height:1.6}
 .facts dt{color:var(--usu);max-width:8.5em}.facts dd{min-width:0;overflow-wrap:anywhere}
 .facts.stack{display:block}.facts.stack dt{max-width:none;margin-top:12px;font-weight:700;color:inherit}
@@ -187,7 +206,13 @@ ul.plain li:first-child{border-top:0}
 .stat{flex:1;padding:12px 6px 13px 16px;line-height:1.35}.stat+.stat{box-shadow:inset 1px 0 0 var(--keisen)}
 .stat span{display:block;font-size:.76rem;color:var(--usu);white-space:nowrap}.stat b{font-size:1.18rem;white-space:nowrap}
 .stat.plus b{color:var(--plus)}.stat.minus b{color:var(--minus)}
-.bigno{font-size:2.65rem;font-weight:700;line-height:1.15;letter-spacing:-.01em;margin:2px 0 6px}
+/* 分けて見る：方式・区分・自信度のどれも、同じ3つの列 */
+.w-head,.w-row{display:grid;grid-template-columns:minmax(5.6em,1.05fr) minmax(8.6em,1.5fr) auto;align-items:center;gap:10px}
+.w-head{padding:12px 0 6px;font-size:.76rem;color:var(--usu)}.w-row{padding:11px 0;border-top:1px solid var(--keisen)}
+.w-na{display:grid;justify-items:start;gap:3px}.w-na small{font-size:.76rem;color:var(--usu)}
+.w-kai{display:grid;gap:4px;line-height:1.2}.w-kai .ten{gap:3px}.w-kai .ten i{width:9px;height:9px}.w-kai b{font-size:.96rem}
+.w-en b{font-size:1.24rem}.w-en small{margin-left:1px;font-size:.76rem}
+.wake+.note{margin-top:4px;padding-top:10px;border-top:1px solid var(--keisen)}
 .tablewrap{overflow-x:auto}.tablewrap.semai th,.tablewrap.semai td{padding-left:4px;padding-right:4px}.chi{display:block;font-size:.76rem;color:var(--usu);white-space:nowrap}
 table{width:100%;border-collapse:collapse;font-size:.86rem;line-height:1.5}
 th,td{padding:10px 8px;text-align:left;vertical-align:middle}td{word-break:auto-phrase}
@@ -210,7 +235,7 @@ tr+tr td{border-top:1px solid var(--keisen)}
 .steps li:not(:last-child)::after{content:"";position:absolute;left:13px;top:34px;bottom:4px;width:2px;background:var(--keisen)}
 .steps+.main+.note{margin-top:14px}
 .steps b,.steps span{display:block}.steps span{font-size:.88rem;line-height:1.65;color:var(--usu)}
-.words dt{margin-top:12px;font-weight:700;font-size:.92rem}.words dd{font-size:.88rem;line-height:1.65;color:var(--usu)}
+.words dt{margin-top:12px;font-weight:700;font-size:.92rem}.words .shiki{font-size:.86rem}.words .kub{font-size:.84rem}.words dt+dd{margin-top:3px}.words dd{font-size:.88rem;line-height:1.65;color:var(--usu)}
 .words+.note{margin:16px 0 4px}
 .plain-ol{counter-reset:o;font-size:.88rem}.plain-ol li{padding:4px 0 4px 1.8em;text-indent:-1.8em;counter-increment:o}.plain-ol li::before{content:counter(o);display:inline-block;width:1.8em;text-indent:0;font-weight:700}
 
@@ -253,7 +278,7 @@ h4+.zu figcaption b{font-size:.96rem}
 .lap .run{stroke:var(--s1)}.lap .run.up{stroke:var(--g-plus)}
 .lap .head-dot{fill:var(--s1)}.lap .head-eye{fill:#fff}
 .lap .l-goal{stroke:var(--goal);stroke-width:5;stroke-linecap:round}
-.lap .infield{top:17%;height:52.5%}
+.lap .infield{top:17%;height:52.5%}.bank.lap+.told{justify-content:center;margin-top:12px}.bank.lap+.told b{font-size:1.16rem}
 .lap .i-big{margin:1px 0 2px}.lap .i-big b{font-size:clamp(2.5rem,12.4vw,3.1rem)}
 
 /* 横の棒 */
@@ -313,7 +338,7 @@ button.col{cursor:pointer}.col.pick{background:var(--oku)}
 .strip{display:flex;justify-content:space-between;margin-top:10px}
 .strip i{flex:none;display:block;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--s0)}.strip i.on{background:var(--g-plus);box-shadow:none}
 .strip-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px;margin-top:8px;font-size:.8rem;line-height:1.5;color:var(--usu)}.strip-foot .legend{margin:0}
-.told{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:20px;font-size:.92rem}.told b{font-size:1rem}.told+.note{margin-top:10px}
+.told{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:20px;font-size:.92rem}.told b{font-size:1rem}.told+.note,.strip+.note{margin-top:10px}.told+.chips{margin-top:14px}.pad>.told:first-child{margin-top:0}.pad>.stats{margin-bottom:0;border-radius:0}.pad>.stats .stat:first-child{padding-left:0}
 
 /* 線（お金の流れ） */
 .flow{position:relative;margin-top:10px}
@@ -351,15 +376,9 @@ button.col{cursor:pointer}.col.pick{background:var(--oku)}
 @media (max-width:379px){th,td{padding-left:6px;padding-right:6px}}
 @media (max-width:350px){main{padding-left:12px;padding-right:12px}th,td{padding-left:3px;padding-right:3px}.panel>.tablewrap th:first-child,.panel>.tablewrap td:first-child{padding-left:12px}.panel>.tablewrap th:last-child,.panel>.tablewrap td:last-child{padding-right:12px}}
 
-/* 競輪とオートレースの切り替え（6.27.0） */
+/* 5つの競技の切り替え */
 .kind{display:flex;gap:4px;width:calc(100% - 36px);max-width:524px;margin:8px auto 0;padding:4px;border-radius:14px;background:var(--oku)}
 .kind[hidden],.tabs[hidden]{display:none}
 .kind button{flex:1 1 0;min-width:0;min-height:44px;padding:0;border:0;border-radius:11px;background:none;color:var(--usu);font:inherit;font-size:clamp(.7rem,3.5vw,.92rem);white-space:nowrap;cursor:pointer} /* 5つのタブが、せまい画面でも1行に収まる大きさ（6.68.0） */
 .kind button[aria-pressed=true]{background:var(--men);color:var(--sumi);font-weight:700}
-.nagasa{height:12px;margin:10px 0 6px;border-radius:6px;background:var(--oku);overflow:hidden}
-.nagasa>i{display:block;height:100%;min-width:12px;border-radius:6px;background:var(--ki)}
-/* 予想の根拠（6.68.0、競馬） */
-.konkyo p{display:flex;align-items:center;gap:10px;margin:0;padding:7px 0;border-bottom:1px solid var(--keisen)}.konkyo p:last-child{border-bottom:0}.konkyo span>b,.konkyo span>small{display:block}.konkyo small{font-size:.82rem;line-height:1.5;color:var(--usu)}
-/* 1年分の成績を集めている間（6.65.0、競艇） */
-.susumi{display:flex;align-items:baseline;justify-content:space-between}.susumi b{font-size:1.5rem;line-height:1.2}.susumi span{font-size:.86rem;color:var(--usu)}
 .pad>.nagasa+.note{margin-top:10px}.pad>.btn+.note,.pad>p+.btn{margin-top:12px}

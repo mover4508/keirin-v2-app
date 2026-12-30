@@ -2,6 +2,7 @@
 // 1レースのページに、出走表・並び予想・3連複オッズ（オッズのページ）・結果と払戻（結果のページ）がまとまっている。
 // 読み取れないときは、理由を付けて止める（推定で埋めない）。読み取った値は、貼り付けと同じ確かめ方（着数と率の一致など）で確かめる。
 import {readZairyo} from './zairyo.mjs';
+import {haraiText,haraiOk} from './houshiki.mjs';
 import {parsePast} from './kinsou.mjs';
 import {parse,all,find,byClass,kids,rows,cells,hasClass,textOf,clean} from './html.mjs';
 import {venues} from './venues.mjs';
@@ -342,7 +343,10 @@ export function parseResult(html){
   const ranked=finish.filter(f=>/^\d+$/.test(f.rank)),cancelled=/レース不成立|競走不成立|レース中止/.test(page)||(!trio.length&&isCancelled(html));
   // 確定：3連複の払戻（または返還・未発売）が出ていれば。着順が読めなくても、払戻が結果を決める
   const state=trioState!=='none'||cancelled?'確定':'待ち';
-  return {site:SITE,state,finish,trio,trioState,cancelled,
+  // ほかの方式の払戻（7.0.0）：払戻の表の「見出し・次の欄」を並べた文字と、結果の欄の文字から拾う。着順と合わないときは使わない
+  const line=all(root,x=>x.tag==='table'&&/refund/.test(String(x.attrs.class||''))).flatMap(t=>rows(t).map(r=>cells(r).map(textOf).join(' '))).join(' '),O=[1,2,3].map(r=>ranked.filter(f=>+f.rank===r)).every(x=>x.length===1)?[1,2,3].map(r=>+ranked.find(f=>+f.rank===r).n):[];let pays=haraiText(line);if(!pays.length)pays=haraiText(textOf(sec));
+  if(trio.length===1&&!haraiOk(pays,O))pays=[];
+  return {site:SITE,state,finish,trio,...(pays.length?{pays}:{}),trioState,cancelled,
     weather:w?{sky:w[1],wind:wind?+wind[1]:null}:null};
 }
 // 貼り付けと同じ形の「元のページ」の文字を作る（出走表の読み取り readCard と、票数・何日目の読み取りがそのまま使える）

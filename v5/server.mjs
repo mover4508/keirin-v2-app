@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 競輪予想 Ver.6 のサーバー（ターマックスで動かす）。記録の形・保存場所はVer.5と同じ。
+// 競輪予想 Ver.7 のサーバー（ターマックスで動かす）。記録の形・保存場所はVer.5と同じ。
 // ・スマホの中だけで動く（127.0.0.1 だけで受け付け、外からはつながらない）。
 // ・画面を閉じていても、学習のループ（メタループ）を回し続ける。
 // ・記録のたびに、スマホ内の控えとグーグルドライブ（受け口を設定した場合）へ保存する。
@@ -260,7 +260,7 @@ if(chihou&&chihouNew&&keiba?.T.status().on)chihou.set(true);
 // 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
 const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
 const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();
-const makeMatome=day=>{let A=[],U=[];try{A=auto?.sys.summary().races||[]}catch{}try{U=fune?.sys.summary().races||[]}catch{}let B=[],C=[];try{B=keiba?.sys.summary().races||[]}catch{}try{C=chihou?.sys.summary().races||[]}catch{}return matome({day,keirin:sys.summary().races,auto:A,fune:U,keiba:B,chihou:C,stops,broken:rules().reduce((a,r)=>a+r.bad.filter(b=>b.date===day).length,0)})};
+const makeMatome=day=>{let A=[],U=[];try{A=auto?.sys.summary().races||[]}catch{}try{U=fune?.sys.summary().races||[]}catch{}let B=[],C=[];try{B=keiba?.sys.summary().races||[]}catch{}try{C=chihou?.sys.summary().races||[]}catch{}return matome({day,keirin:sys.summary().races,auto:A,fune:U,keiba:B,chihou:C,stops,hou:sys.hou,broken:rules().reduce((a,r)=>a+r.bad.filter(b=>b.date===day).length,0)})};
 // 決まりの点検（6.34.0）：予想の決まりと、サイトへの取りに行き方の決まり（間隔と1日の回数）をまとめる
 const rules=()=>{const L=sys.kimari().map(r=>({...r,of:'競輪'}));try{for(const r of auto?.sys.kimari()||[])L.push({...r,of:'オート'})}catch{}try{if(fune&&!fune.sys.blank)for(const r of fune.sys.kimari())L.push({...r,of:'競艇'})}catch{}try{if(keiba&&!keiba.sys.blank)for(const r of keiba.sys.kimari())L.push({...r,of:'中央競馬'})}catch{}try{if(chihou&&!chihou.sys.blank)for(const r of chihou.sys.kimari())L.push({...r,of:'地方競馬'})}catch{}
   const today=jst().slice(0,10),F=fetcher.status(),A=auto?.T.status(),lim=(of,name,n,ok)=>L.push({of,name,n,bad:ok?[]:[{label:'今日',date:today}]});
@@ -269,8 +269,8 @@ const rules=()=>{const L=sys.kimari().map(r=>({...r,of:'競輪'}));try{for(const
 function morning(){const t=jst(),day=t.slice(0,10),h=+t.slice(11,13);if(h<7||h>=12||mat.told===day)return;
   try{const M=makeMatome(dayBefore(day));mat.told=day;mat.last=M||mat.last||null;writeAtomic(MATOME,JSON.stringify(mat));if(M){log(M.title+' '+M.text);if(fetcher.status().cfg?.notify!==false)defaultNotify(M.title,M.text)}}catch(e){log('昨日のまとめ：',e.message)}}
 setInterval(morning,+(process.env.KEIRIN_MATOME_MS||5*60e3)).unref();
-// 4つの競技のまとめ（6.64.0、zentai.mjs）。記録が増えたときだけ、数え直す
-const ZEN=new Map(),zenOf=(k,s,day)=>{const key=day+'|'+s.state.events.length,c=ZEN.get(k);if(c?.s===s&&c.key===key)return c.x;const x=hitotsu([...s.races.values()].map(r=>s.viewOf(r)),day);ZEN.set(k,{s,key,x});return x};
+// 全部の競技のまとめ（6.64.0、zentai.mjs）。記録が増えたときだけ、数え直す
+const ZEN=new Map(),zenOf=(k,s,day)=>{const key=day+'|'+s.state.events.length,c=ZEN.get(k);if(c?.s===s&&c.key===key)return c.x;const x=hitotsu([...s.races.values()].map(r=>s.viewOf(r)),day,s.hou);ZEN.set(k,{s,key,x});return x};
 const zenbu=()=>{const day=jst().slice(0,10);try{return zentai({day,t:Date.parse(now()),kinds:[['keirin','競輪',sys,()=>fetcher.status()],...[['auto','オート',auto],['fune','競艇',fune],['keiba','中央競馬',keiba],['chihou','地方競馬',chihou]].map(([k,n,x])=>[k,n,x?.sys,()=>x.fetch()])].filter(([,,s])=>s).map(([k,name,s,f])=>{const F=f();return {k,name,on:F.cfg?.enabled,plan:yotei(F),x:zenOf(k,s,day)}})})}catch(e){log('全競技のまとめ：',e.message);return null}};
 // 競輪とオートの画面に、共通で渡すもの
 const common=()=>({zentai:zenbu(),matome:mat.last?.day===dayBefore(jst().slice(0,10))?mat.last:null,auto:!!auto,fune:!!fune,keiba:!!keiba,chihou:!!chihou,rules:rules(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
@@ -292,6 +292,8 @@ answer=async(req,res)=>{
       if(origin&&!allowedHost(origin.replace(/^https?:\/\//,'')))return deny(res,'別のサイトからの操作です');
       if(!tokenOK(req.headers['x-keirin']))return deny(res,'許可されていない操作です');
       if(req.method==='GET'&&url.pathname==='/api/summary'){checkSoon();return send(res,200,summary())}
+      // 1レースのくわしい中身（7.0.0）：一覧で押したときに、1レースずつ渡す
+      if(req.method==='GET'&&url.pathname==='/api/race')return send(res,200,sys.detail(url.searchParams.get('id')||''));
       if(req.method==='GET'&&url.pathname==='/api/export')
         // 記録が大きいときは、縮めた形で書き出す（取り込みで、そのまま戻せる）
         return send(res,200,saved.size>20e6?(await packEvents(sys.state.events,{max:Infinity,head:{version:VERSION,exportedAt:now(),integrity:sys.integrity,自己分析:sys.analysis()},tail:{loop:sys.state.loop,drafts:sys.state.drafts}}))[0].text:JSON.stringify(sys.exportJSON()),'application/json; charset=utf-8',{'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('keirin-v5_'+new Date().toISOString().slice(0,10)+'.json')});
@@ -325,6 +327,7 @@ answer=async(req,res)=>{
         const X=SUBS[SUB[1]],auto=X.of(),autoSummary_=()=>autoSummary(auto,X.loop);if(!auto)return send(res,400,{error:X.name+'を起動できていません'});
         const what=SUB[2];
         if(req.method==='GET'&&what==='summary'){checkSoon();return send(res,200,autoSummary_())}
+        if(req.method==='GET'&&what==='race'){const id=url.searchParams.get('id')||'';return send(res,200,auto.detail?auto.detail(id):auto.sys.detail(id))}
         // 入・切はオートだけ。決める時刻・記録だけ・通知は、競輪と共通の設定
         if(req.method==='POST'&&what==='fetch'){const {enabled,nen,...rest}=JSON.parse(await readBody(req,1e4));if(typeof enabled==='boolean')auto.set(enabled);if(typeof nen==='boolean')auto.setNen?.(nen); // nen：過去の成績を1年分に増やす（6.65.0、競艇）
           if(Object.keys(rest).length)fetcher.set(rest);const s=autoSummary_();return send(res,200,{fetch:s.fetch,summary:s})}

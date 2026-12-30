@@ -3,7 +3,10 @@
 //  ・単勝オッズ・人気は、ページにあっても読み取らない（予想に市場を入れない決まり）
 //  ・馬は公式の番号、騎手と調教師は名前を元に戻せない形（印）にして、手帳に使う。画面に出す名前は、その日の出馬表の分だけ
 import {createHash} from 'node:crypto';
-import {parse,byTag,rows,cells,textOf,clean} from '../core/html.mjs';
+import {parse,byTag,byClass,rows,cells,textOf,clean} from '../core/html.mjs';
+import {haraiOf,haraiOk} from '../core/houshiki.mjs';
+// 方式の名前 → 印（7.0.0、core/houshiki.mjs）。枠連は使わない
+const SHIKI={単勝:'T',複勝:'F',馬連:'Q',馬単:'E',ワイド:'W','3連複':'R','3連単':'S'};
 export {allowed} from '../fune/yomi.mjs';
 export const SITE='JRA公式',HOST='www.jra.go.jp',TOP='https://www.jra.go.jp/';
 export const PLACES={1:'札幌',2:'函館',3:'福島',4:'新潟',5:'東京',6:'中山',7:'中京',8:'京都',9:'阪神',10:'小倉'};
@@ -56,14 +59,19 @@ export function parseResult(html){
     boats.push({n,w:wakuOf(at('w')),id:horseId(c[C.name]),h:umaOf(at('name')),...sexAge(at('sa')),kg:num(at('kg')),jk:hashOf(at('j')),tk:hashOf(at('tr')),rank:r?+r[1]:null,note:r?null:note||'中止',time:secOf(at('time')),c:(at('c').match(/\d+/g)||[]).map(Number),a:C.a>=0?secOf(at('a')):null,...body(at('bw'))})}
   if(boats.length<2)throw Error('結果の馬の行が見つかりません');
   const wins=[];for(const m of T.matchAll(/3連複\s*((?:\d{1,2}\s*-\s*\d{1,2}\s*-\s*\d{1,2}\s*[\d,]+\s*円(?:\s*\d+\s*番\s*人気)?\s*)+)/g))for(const w of m[1].matchAll(/(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*([\d,]+)\s*円/g)){const k=[+w[1],+w[2],+w[3]].sort((a,b)=>a-b).join('-');if(!wins.some(x=>x.k===k))wins.push({k,pay:num(w[4])})}
+  // ほかの方式の払戻（7.0.0）：方式の名前の欄（dt）と、組と金額の行（line）
+  const harai=[];for(const dl of byTag(D,'dl')){const h=SHIKI[textOf(byTag(dl,'dt')[0]||{children:[]}).normalize('NFKC').replace(/\s/g,'')];if(!h||h==='R')continue;for(const l of byClass(dl,'line')){const c=(textOf(byClass(l,'num')[0]||{children:[]}).match(/\d+/g)||[]).map(Number),y=num((/([\d,]+)\s*円?/.exec(textOf(byClass(l,'yen')[0]||{children:[]}))||[])[1]);if(c.length&&y)harai.push([h,c,y])}}
+  const pays=haraiOf(harai);
   // 読み違いの見張り：1着から3着までの馬番が、払戻の組と合うか
   const top=boats.filter(b=>b.rank&&b.rank<=3).map(b=>b.n);if(wins.length&&top.length>=3&&!wins.every(w=>w.k.split('-').every(n=>top.includes(+n))))throw Error('着順と払戻の組が合いません');
-  return {...H,boats,wins};
+  return {...H,boats,wins,...(pays.length&&(wins.length!==1||haraiOk(pays,topOf(boats)))?{pays}:{})};
 }
+// 1着から3着の馬番（同着のときは、3頭にならない）
+export const topOf=boats=>{const T=[1,2,3].map(r=>boats.filter(b=>b.rank===r));return T.every(x=>x.length===1)?T.map(x=>x[0].n):[]};
 export function resultOfK(r){
   const finish=(r.boats||[]).map(b=>({n:b.n,rank:b.rank??b.note??'—'}));if(r.wait)return {state:'待ち',finish:[]};
   if(r.void||!r.wins.length)return {state:'中止',finish};
-  return {state:'確定',k:r.wins[0].k,pay:r.wins[0].pay,...(r.wins.length>1?{wins:r.wins}:{}),finish};
+  return {state:'確定',k:r.wins[0].k,pay:r.wins[0].pay,...(r.wins.length>1?{wins:r.wins}:{}),...(r.pays?{pays:r.pays}:{}),finish};
 }
 // ── 前走の1つ分：「2026年11月29日 京都 京阪杯 GIII 5着 17頭14番8番人気 騎手 57.0kg 1200芝 1:08.5 良 105 520kg 2 2 3F 34.3 勝った馬(0.3)」。人気は読まない
 export function parsePast(text){

@@ -1,4 +1,5 @@
 // 年度別全成績のPDF（6.60.0、keiba/nenkan.mjs）。データはすべて作り物（test/keiba-world.mjs・test/keiba-pdf.mjs）
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

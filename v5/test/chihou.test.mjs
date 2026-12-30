@@ -1,4 +1,5 @@
 // 6.68.0：地方競馬（楽天競馬の読み取り・手帳・予想・1日の通し・止まったとき）。データはすべて作り物（test/chihou-world.mjs・chihou-site.mjs）。並びは本物のページと同じ
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -85,7 +86,7 @@ test('昼から始めた日・開催の中止・うまくいかないとき',asy
   const h=make(t);h.A.set(true);h.A.T._st().count={day:'2026-12-29',n:CFG.dailyMax};await h.go(60);assert.equal(h.S.seen.length,0);assert.match(h.A.fetch().trouble[0],/1日に見に行くのは300回まで/);assert.ok(CFG.gap>=61e3&&CFG.dailyMax<=300);
 });
 test('予想の根拠：選んだ組の馬ごとに、ほかの馬より良い所を3つまで。その時のものが記録に残り、画面の言葉がある。ばんえいは、平地と別の根拠',async t=>{
-  const {riyu,matomari,MIN}=await import('../keiba/riyu.mjs'),{KONKYO}=await import('../app/kyogi.mjs');for(const n of ITEMS){const g=matomari(n);assert.ok(g==null||KONKYO[g],n+'→'+g)}assert.equal(matomari('力の点×先行力'),null);assert.deepEqual(['ばんえいのそりの重さ','力の点','騎手の腕','この競馬場での3着まで','前走の着差'].map(matomari),['そり','力','騎手','競馬場','近走']);
+  const {riyu,matomari,MIN}=await import('../core/riyu.mjs'),{KONKYO}=await import('../app/kyogi.mjs');for(const n of ITEMS){const g=matomari(n);assert.ok(g==null||KONKYO[g],n+'→'+g)}assert.equal(matomari('力の点×先行力'),null);assert.deepEqual(['ばんえいのそりの重さ','力の点','騎手の腕','この競馬場での3着まで','前走の着差'].map(n=>matomari(n)),['そり','力','騎手','競馬場','近走']);
   const x=make(t,{site:{at:'2026-12-28T15:01:00Z'}});x.A.set(true);await x.go(60);const L=[...x.A.sys.races.values()];assert.ok(L.length>=2);for(const r of L){const ns=[...new Set(r.frozen.tickets.flatMap(q=>q.k.split('-').map(Number)))].sort((a,b)=>a-b);assert.deepEqual(r.frozen.why.map(w=>w[0]),ns);assert.ok(r.frozen.why.every(([,g])=>g.length<=3&&new Set(g).size===g.length&&g.every(k=>KONKYO[k]&&(isBan(r.venue)||k!=='そり'))));assert.deepEqual(x.A.sys.viewOf(r).why,r.frozen.why)}assert.ok(L.some(r=>r.frozen.why.some(w=>w[1].length>=2)));
   // 重みと材料から出した値と合っている：力の点だけが高い馬は「力」がいちばん
   const S=new ChihouSystem(chihouState(T0),{now:()=>T0}),B=newBrain({cfg:S.cfg,pol:S.pol}),race={id:'a',sport:'chihou',venue:'大井',surf:'ダ',dist:1400,going:'良',riders:Array.from({length:8},(_,i)=>({n:i+1,sex:'牡',age:4,kg:55,d:{n:5,pt:i===2?1.5:0,jk:0,ja:i===4?1:0}})),odds:[],scratched:[]};look(B,race);const w=riyu(B,race,[1,3,5]);assert.deepEqual(w.map(q=>q[0]),[1,3,5]);assert.equal(w[1][1][0],'力');assert.equal(w[2][1][0],'騎手');assert.deepEqual(w[0][1],[],'平均より良い所が無ければ、何も出さない');assert.ok(MIN>0);

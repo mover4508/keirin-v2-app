@@ -1,4 +1,5 @@
 // 6.48.0：ほかのサイトの材料・対戦の学び・材料の学び（ページも名前も、すべて作りもの）
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

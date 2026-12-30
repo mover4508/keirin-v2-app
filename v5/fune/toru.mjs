@@ -15,9 +15,10 @@ import {SITE,fileURL,pageURL,parseB,parseK,resultK,parseInfo,parseResult,parseOr
 import {closeISO,idOf} from './hontai.mjs';
 import {FAN_PAGE,fanLinks,parseFan,createFan} from './kibetsu.mjs';
 import {tsukaikitta} from '../core/shirase.mjs';
+import {kauText,SHIRASERU} from '../core/houshiki.mjs';
 const FANV=2; // 期別成績の取り方の版。変わったら、前の失敗の待ち時間を待たずに、もう一度だけ見に行く
 export const REV=1;
-export const CFG={gap:5000,dailyMax:300,last:5,after:12,resultTries:4,perTick:5,days:45,share:1/3,cap:54,min:8,nen:365,keep:130,nokosu:180,castMs:8000};
+export const CFG={gap:5000,dailyMax:300,last:5,after:12,resultTries:4,perTick:5,days:45,share:1/3,cap:54,miru:54,min:8,nen:365,keep:130,nokosu:180,castMs:8000};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString(),dayOf=iso=>jst(iso).slice(0,10),hmOf=iso=>jst(iso).slice(11,16);
 export const back=(day,n)=>new Date(Date.parse(day)-n*864e5).toISOString().slice(0,10);
@@ -28,6 +29,8 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   const fresh=()=>({rev:REV,on:false,day:null,races:{},count:{day:null,n:0},errors:[],rest:null,row:0,robots:{},need:null,nen:null,ng:{},b:null,bn:0,bNext:null,kNext:null,plain:false,picked:null,netN:0,netRest:null});
   let st=(()=>{try{return {...fresh(),...JSON.parse(fs.readFileSync(FILE,'utf8'))}}catch{return fresh()}})(),busy=false,last=0,timer=null,card=null;
   if(st.rev!==REV)st={...st,rev:REV,rest:null,row:0,errors:[],ng:{},bn:0,bNext:null,kNext:null};
+  // 7.0.0に替わった日：前の買い方で今日のレースを選んであっても、これから締め切るレースを全部、区分と方式の判別でやり直す
+  if(!st.hou&&rec.hou?.()){st.hou=true;st.picked=null}
   const persist=()=>{try{writeAtomic(FILE,JSON.stringify(st))}catch(e){log('競艇：',e.message)}};
   const note=(text,key=null)=>{st.errors=[{at:now(),text,key},...st.errors.filter(e=>!key||e.key!==key)].slice(0,12);log('競艇：'+text)},clear=key=>{st.errors=st.errors.filter(e=>e.key!==key)};
   // 見本：読めなかった物を、種類ごとにいちばん新しい1つ残す（次の版で直すため）。直前情報は、読めた物も1つだけ残す（風向きなど、まだ使っていない材料を、次の版で使えるようにするため。6.57.0）
@@ -86,7 +89,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   // 期別成績は、そのレースの日より前に終わった期間のものしか使えない（先の成績を見てしまうため）。いちばん古い日に使えるものが手元に無ければ、1つ前の期間のものも取る
   const fanLack=()=>nenOn()&&fan.list.length>0&&!fan.at(nenDays().at(-1))&&(st.nen.fanN||0)<4;
   // きょうのレースのために残しておく回数：番組表が来る前は180回（1日に使う分。オリジナル展示を入れて、およそ160回）、来た後は、まだ見に行くレースと、結果を待つレースの分
-  function nokosu(day,h){if(st.picked!==day)return h<'21:00'?CFG.nokosu:10;let n=10;for(const x of list()){if(x.done||x.date!==day)continue;if(!x.last)n+=2.4;n+=x.kouho?.6:2.5}return Math.ceil(n)}
+  function nokosu(day,h){if(st.picked!==day)return h<'21:00'?CFG.nokosu:10;let n=10;for(const x of list()){if(x.done||x.date!==day||x.asa)continue;if(!x.last)n+=2.4;n+=x.kouho?.6:2.5}return Math.ceil(n)}
   // ── 今日の番組表 → 全レースに見込みを付けて、買うレースを選び、予想する
   function loadCard(day){if(card?.day===day)return card;if(!kako.has('B',day))return null;try{return card=parseB(kako.get('B',day),day)}catch{return null}}
   async function pickToday(day){
@@ -97,6 +100,13 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
       const out=await rec.yosou({day,venue:x.venue,race:x.race});if(out?.state!=='予想'&&out?.state!=='更新')continue;
       st.races[x.id]={id:x.id,code:x.code,venue:x.venue,no:x.race.no,date:day,close:x.close,first:now()};n++}
     st.picked=day;st.all={day,n:L.length,venues:C.places.map(p=>p.venue)};log('競艇：全国'+L.length+'レースから、買う'+n+'レースを選んで、予想しました'+(k?'。ほかに、締切前に見きわめる候補が'+k+'レース':''));
+  }
+  // 7.0.0（利用者の決まり「見送りは無くなります」）：全部のレースを朝に判別して、記録する。締切前に見直すのは、点数の高い順に miru レースまで（1日300回の中で、直前情報を見に行ける数）
+  //  本物の60日・6,203レースで、朝のままでも当たりは同じ66％、100円の戻りは93.2円。見直すと94.5円。差は点数の高いレースで大きい（97.1→99.5円）ので、そこを見直す
+  async function pickAll(day){
+    const C=loadCard(day);if(!C||st.picked===day)return;const L=await rec.asa(day,C),t=Date.parse(now()),miru=new Set([...L].sort((a,b)=>b.s-a.s).filter(x=>Date.parse(x.close)-t>=CFG.min*min).slice(0,CFG.miru).map(x=>x.id));let n=0;
+    for(const x of [...L].sort((a,b)=>a.close.localeCompare(b.close))){if(Date.parse(x.close)<=t)continue;st.races[x.id]={id:x.id,code:x.code,venue:x.venue,no:x.race.no,date:day,close:x.close,first:now(),...(miru.has(x.id)?{}:{asa:true})};n++}
+    st.picked=day;st.all={day,n:C.places.reduce((a,p)=>a+p.races.length,0),venues:C.places.map(p=>p.venue)};log('競艇：全国'+st.all.n+'レースのうち、これから締め切る'+n+'レースを、区分と方式を判別して予想しました（締切前に見直すのは'+miru.size+'レース）');
   }
   const raceOf=x=>loadCard(x.date)?.places.find(p=>p.code===x.code)?.races.find(r=>r.no===x.no);
   async function finalize(x){
@@ -113,7 +123,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
       sample('mada',html,'締切の前に、展示タイムが読めませんでした（'+x.venue+x.no+'R）');info=null;x.noEx=true}
     if(Date.parse(now())>=Date.parse(x.close)){x.last=now();x.lastNg=true;return}
     const out=await rec.yosou({day:x.date,venue:x.venue,race,info,...(x.kouho?{kouho:true}:{})}),v=out?.race,T=v?.tickets||[];x.last=now();x.next=null;if(x.kouho){if(!T.length){x.done=true;return}x.kouho=false;x.first=now()}
-    if(T.length&&!v.result&&!x.told){notify('いま買えます：競艇 '+x.venue+x.no+'R','締切'+hmOf(x.close)+'・'+T.length+'点'+100*T.length+'円　'+T.map(p=>p.k).join('　'));x.told=true}
+    if(T.length&&!v.result&&!x.told&&!(v.hou&&v.stars<SHIRASERU)){notify('いま買えます：競艇 '+x.venue+x.no+'R','締切'+hmOf(x.close)+'・'+T.length+'点'+100*T.length+'円　'+kauText(v));x.told=true}
   }
   async function result(x){
     x.rtries=(x.rtries||0)+1;const url=pageURL('raceresult',x.code,x.date,x.no);await may(url);const html=await get(url),R=parseResult(html);
@@ -136,19 +146,21 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     const x=L[0];await may(x.url);const R=parseFan(textOf(await get(x.url,'file')));fan.put({id:x.id,at:now(),...R});log('競艇：前の期間の期別成績を受け取りました（'+R.from+'〜'+R.to+'）');
   }
   function jobs(){
-    const t=Date.parse(now()),day=dayOf(now()),h=hmOf(now()),out=[],ok=x=>!x.next||Date.parse(x.next)<=t,ready=rec.ready();
+    const t=Date.parse(now()),day=dayOf(now()),h=hmOf(now()),out=[],ato=[],ok=x=>!x.next||Date.parse(x.next)<=t,ready=rec.ready();
     if(ready){
       // 前の日までの成績（手帳と、結果がまだのレースのため）。古い日から順に
       if(h>='05:30'&&(!st.kNext||Date.parse(st.kNext)<=t)){const from=rec.lastDay();for(let d=from?back(from,-1):back(day,1),i=0;d<day&&i<days;d=back(d,-1),i++)if((st.ng['K'+d]||0)<6){out.push({kind:'K',day:d,due:0});break}}
       if(h>='07:00'&&h<'21:00'&&!kako.has('B',day)&&st.bn<6&&(!st.bNext||Date.parse(st.bNext)<=t))out.push({kind:'B',day,due:1});
       for(const x of list()){if(x.done)continue;const c=Date.parse(x.close);if(x.kouho&&(x.last||t>=c-min)){x.done=true;continue}
-        if(t<c-min){if(!x.last&&t>=c-lastMin()*min&&ok(x)&&!st.ban)out.push({kind:'last',due:c,x})}
-        else if(t>=c+CFG.after*min&&!x.late&&ok(x)&&!st.ban&&x.date===day)out.push({kind:'result',due:c,x})}
+        if(t<c-min){if(!x.last&&!x.asa&&t>=c-lastMin()*min&&ok(x)&&!st.ban)out.push({kind:'last',due:c,x})}
+        else if(t>=c+CFG.after*min&&!x.late&&ok(x)&&!st.ban&&x.date===day)(x.asa?ato:out).push({kind:'result',due:c,x})}
     }
     if(ready&&!out.length&&h>='05:30'&&(!st.fan?.next||st.fan.v!==FANV||Date.parse(st.fan.next)<=t))out.push({kind:'fan',day,due:9});
     // 1年分に増やす：ほかの用事が無く、3分以内に決めるレースも無いときに、余りの回数だけで
     if(nenOn()&&ready&&rec.lastDay()&&!out.length&&quiet(180,true)&&(!st.nen.next||Date.parse(st.nen.next)<=t)){const room=CFG.dailyMax-(st.count.day===day?st.count.n:0)-nokosu(day,h);
       if(room>=3&&fanLack())out.push({kind:'nenfan',day,due:0});else if(room>0)for(const [k,d] of nenLack().slice(0,Math.min(CFG.perTick,room)))out.push({kind:'nen',k,day:d,due:0})}
+    // 朝の予想のままのレースの結果（7.0.0）：ほかの用事が無く、回数が余っているときだけ見に行く。見に行けなくても、あすの朝に、公式が配っている成績のファイルで全部そろう
+    if(ready&&!out.length&&ato.length&&!nenOn()&&quiet(60,true)&&CFG.dailyMax-(st.count.day===day?st.count.n:0)-nokosu(day,h)>CFG.perTick)out.push(...ato.sort((a,b)=>a.due-b.due).slice(0,2));
     const RANK={last:0,K:1,B:2,result:3,study:5,fan:6,nenfan:7,nen:8};
     // 学び始めのファイルは、今日のレースの分の回数を残して取る
     if(!ready||!rec.lastDay())for(const [k,d] of lack().slice(0,CFG.perTick))out.push({kind:'study',k,day:d,due:0});
@@ -189,14 +201,14 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
       if((!rec.ready()||!rec.lastDay())&&!lack().length&&!st.rest){if(!await rec.study([...wantDays()].filter(d=>kako.has('K',d)).sort())){st.ng={};st.need=null;throw Object.assign(Error('過去の成績が足りず、学び始められませんでした'),{refused:true})}}
       // 学び始めが済んだら、1年分を集め始める（6.65.0）。設定で止めた人（st.nen.off）には、始めない
       if(jidou&&!st.nen&&rec.ready()&&rec.lastDay())setNen(true);
-      if(rec.ready()&&!(hmOf(now())<'08:30'&&rec.lastDay()<back(day,1)&&(st.ng['K'+back(day,1)]||0)<3))await pickToday(day);
+      if(rec.ready()&&!(hmOf(now())<'08:30'&&rec.lastDay()<back(day,1)&&(st.ng['K'+back(day,1)]||0)<3))await (rec.hou?.()?pickAll:pickToday)(day);
     }catch(e){if(e.refused){st.rest=new Date(Date.parse(now())+180*min).toISOString();note(e.message+'。3時間休みます','stop')}else note(e.message,'stop')}
     finally{busy=false;persist()}
   }
-  function status(){const day=dayOf(now()),t=Date.parse(now()),L=list().filter(x=>x.date===day),live=L.filter(x=>Date.parse(x.close)>t&&!x.done),mada=live.filter(x=>x.kouho),yet=mada.sort((a,b)=>a.close.localeCompare(b.close))[0],want=wantDays(),only=rec.ready(),k=only?['K']:['K','B'],got=want.reduce((a,d)=>a+k.filter(q=>kako.has(q,d)||(st.ng[q+d]||0)>=2).length,0),next=live.filter(x=>!x.last).sort((a,b)=>a.close.localeCompare(b.close))[0];
-    return {on:st.on,site:SITE,leadLast:lastMin(),unsure:live.filter(x=>x.lastNg&&!x.kouho).map(x=>x.id),sure:live.filter(x=>x.last&&!x.lastNg).map(x=>x.id),noEx:live.filter(x=>x.noEx).map(x=>x.id),known:kako.has('B',day)||st.bn>=6,noB:!kako.has('B',day)&&st.bn>=6,places:st.all?.day===day?st.all.venues:null,all:st.all?.day===day?st.all.n:null,races:L.filter(x=>x.first).length,left:live.length,kouho:mada.length,yet:yet?{n:mada.length,at:new Date(Math.max(t,Date.parse(yet.close)-lastMin()*min)).toISOString(),race:yet.venue+yet.no+'R',close:yet.close}:null,next:next?{at:new Date(Math.max(t,Date.parse(next.close)-lastMin()*min)).toISOString(),race:next.venue+next.no+'R'}:null,
+  function status(){const day=dayOf(now()),t=Date.parse(now()),L=list().filter(x=>x.date===day),live=L.filter(x=>Date.parse(x.close)>t&&!x.done),naosu=live.filter(x=>!x.asa),mada=live.filter(x=>x.kouho),yet=mada.sort((a,b)=>a.close.localeCompare(b.close))[0],want=wantDays(),only=rec.ready(),k=only?['K']:['K','B'],got=want.reduce((a,d)=>a+k.filter(q=>kako.has(q,d)||(st.ng[q+d]||0)>=2).length,0),next=naosu.filter(x=>!x.last).sort((a,b)=>a.close.localeCompare(b.close))[0];
+    return {on:st.on,site:SITE,leadLast:lastMin(),asa:live.filter(x=>x.asa).map(x=>x.id),unsure:live.filter(x=>x.lastNg&&!x.kouho).map(x=>x.id),sure:live.filter(x=>x.last&&!x.lastNg).map(x=>x.id),noEx:live.filter(x=>x.noEx).map(x=>x.id),known:kako.has('B',day)||st.bn>=6,noB:!kako.has('B',day)&&st.bn>=6,places:st.all?.day===day?st.all.venues:null,all:st.all?.day===day?st.all.n:null,races:L.filter(x=>x.first).length,left:live.length,kouho:mada.length,yet:yet?{n:mada.length,at:new Date(Math.max(t,Date.parse(yet.close)-lastMin()*min)).toISOString(),race:yet.venue+yet.no+'R',close:yet.close}:null,next:next?{at:new Date(Math.max(t,Date.parse(next.close)-lastMin()*min)).toISOString(),race:next.venue+next.no+'R'}:null,
       study:rec.ready()&&rec.lastDay()?null:{got,of:want.length*k.length,days:want.length},count:st.count.day===day?st.count.n:0,max:CFG.dailyMax,fan:fan.newest?{id:fan.newest.id,n:fan.newest.n,bad:fan.newest.bad,to:fan.newest.to}:null,nen:nenView(),cast:st.cast?.day===day?st.cast.n:0,errors:st.errors.filter(e=>t-Date.parse(e.at)<2*864e5),rest:st.rest&&Date.parse(st.rest)>t?st.rest:null,ban:!!st.ban}}
-  function quiet(sec=120,self=false){if(!st.on)return true;if(busy&&!self)return false;const t=Date.parse(now());return !list().some(x=>!x.done&&!x.last&&Date.parse(x.close)-min>t&&Date.parse(x.close)-lastMin()*min-t<sec*1e3)}
+  function quiet(sec=120,self=false){if(!st.on)return true;if(busy&&!self)return false;const t=Date.parse(now());return !list().some(x=>!x.done&&!x.last&&!x.asa&&Date.parse(x.close)-min>t&&Date.parse(x.close)-lastMin()*min-t<sec*1e3)}
   // 締切前に見きわめる候補（6.64.0）。画面に「下見」として、締切の早い順に6つまで見せる（全部並べると長くなるので、残りは数だけ）
   const osusume=(n=6)=>{const t=Date.parse(now());return list().filter(x=>x.kouho&&!x.done&&!x.last&&Date.parse(x.close)-min>t).sort((a,b)=>a.close.localeCompare(b.close)).slice(0,n).map(x=>({id:x.id,venue:x.venue,round:x.no,close:x.close,at:new Date(Date.parse(x.close)-lastMin()*min).toISOString(),t:x.t||[]}))};
   // 1年分に増やす（6.65.0）：入れる・やめる（やめても、取ったファイルは残る）

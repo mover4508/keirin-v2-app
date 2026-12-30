@@ -1,4 +1,5 @@
 // 6.39.0：オッズが見落とした所の学びと、新しい材料（作り物のレースと文）
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

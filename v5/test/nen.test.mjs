@@ -1,4 +1,5 @@
 // 6.65.0：競艇の過去の成績を1年分に増やす（学び始めのあと、自分で始める。ここでは、始める時刻を決めて試す。自動で始まることは joho.test.mjs）。今日の予想のじゃまをしない・上限と間隔を守る・途中から続ける・そろったら自分で学び直す・控え
+import './mae-hou.mjs';
 import test from './mae.mjs';
 import assert from 'node:assert/strict';
 import './fune-mae.mjs'; // 1日の流れは、前の決め方（朝に12レースを決める）で確かめる

@@ -1,4 +1,5 @@
 // 6.51.0：自己点検（決まりと実際の数のずれを、自分で見つけて直す）と、案の公平な比べ方
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {System,emptyState} from '../core/system.mjs';

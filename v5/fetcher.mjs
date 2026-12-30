@@ -8,6 +8,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import * as K from './core/kdreams.mjs';
 import {lacksOf} from './core/system.mjs';
+import {kauText,SHIRASERU} from './core/houshiki.mjs';
 
 // 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
 export const FETCH_DEFAULTS={enabled:false,notify:true,
@@ -207,7 +208,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     else if(out.state==='締切後'||out.state==='対象外'){x.predAt=x.predAt||now();x.updAt=x.updAt||now();x.skip=out.state+(out.reason?'（'+out.reason+'）':'')}
     // 通知（6.38.0で1レース1回に）：買い目が決まって、買ってよくなったときだけ知らせる。前は1時間前にも「おすすめ」と知らせていたが、そのほとんどが後で変わっていた
     const v=out.race,keys=v?.tickets?.map(t=>t.k).join(' ')||'';
-    if(st.cfg.notify&&!st.cfg.kiroku&&phase==='last'&&['予想','更新','記録済み'].includes(out.state)&&v&&!v.result&&!v.outOfScope&&keys&&!x.told){notify('いま買えます：'+r.venue+r.round+'R','締切'+hm(c.close)+'・'+v.tickets.length+'点'+100*v.tickets.length+'円　'+v.tickets.map(t=>t.k).join('　'));x.told=keys}
+    if(st.cfg.notify&&!st.cfg.kiroku&&phase==='last'&&!(v?.hou&&v.stars<SHIRASERU)&&['予想','更新','記録済み'].includes(out.state)&&v&&!v.result&&!v.outOfScope&&keys&&!x.told){notify('いま買えます：'+r.venue+r.round+'R','締切'+hm(c.close)+'・'+v.tickets.length+'点'+100*v.tickets.length+'円　'+kauText(v));x.told=keys}
     return out;
   }
   async function resultOf(r){
@@ -242,14 +243,14 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     for(const r of fills().slice(0,FILL.per)){
       const slug=/kdreams\.jp\/([a-z0-9_-]+)\/racedetail\//.exec(r.sourcePages?.card||'')?.[1]||null,f=(st.fill||(st.fill={}))[r.id]||(st.fill[r.id]={n:0});
       try{const html=await get(K.resultURL({slug,code:r.fetched.code})),res=K.parseResult(html),lu=K.parseLineup(html,r.riders.map(x=>x.n));
-        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,lineup:lu.state,closing:K.closingOdds(html,r.riders.map(x=>x.n))})}
+        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,pays:res.pays,lineup:lu.state,closing:K.closingOdds(html,r.riders.map(x=>x.n))})}
       catch(e){if(e.stop){stop=e;break}f.error=e.message;if(e.net&&!e.http){f.next=new Date(Date.parse(now())+10*min).toISOString();break}f.n++}
       f.next=new Date(Date.parse(now())+(FILL.waits[f.n-1]??FILL.waits.at(-1))*min).toISOString();
     }
     if(got.length){
       const out=await run(async()=>{const x=getSys().autoFill(got);save();return x}),ok=out.filter(x=>x.added.length),ng=out.filter(x=>x.why);
       for(const x of out)if(!x.left?.length)delete st.fill[x.id];
-      if(ok.length)note('補い','並び・着順・締切後のオッズを補いました：'+ok.map(x=>x.id.split('|').slice(1).join('')+'R').join('・')+'（残り'+fills().length+'R）');
+      if(ok.length)note('補い','並び・着順・払戻などを補いました：'+ok.map(x=>x.id.split('|').slice(1).join('')+'R').join('・')+'（残り'+fills().length+'R）');
       for(const x of ng.filter(x=>x.why==='払戻が記録と違う'))note('失敗',x.id.replace(/\|/g,' ')+'R：結果のページの払戻が、記録した払戻と違います',x.id,true);
       if(ok.length)backup?.('自動取得の補い');
     }
@@ -258,7 +259,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   // ほかのサイトを見る（6.48.0）：手のあいた見回りで、1レースだけ。90秒以内に決め直しが始まるときは行かない
   async function other(day){
-    if(!hoka||st.cfg.hoka===false||!quiet(90,true))return;const card=x=>cards.get(x.id)||getSys().races.get(x.id),x=hoka.next(Object.values(st.races).filter(x=>x.date===day&&(!x.hokaCard||card(x))),st.cfg,x=>getSys().races.get(x.id)?.frozen?.type==='荒れ');if(!x)return;
+    if(!hoka||st.cfg.hoka===false||!quiet(90,true))return;const card=x=>cards.get(x.id)||getSys().races.get(x.id),x=hoka.next(Object.values(st.races).filter(x=>x.date===day&&(!x.hokaCard||card(x))),st.cfg,x=>getSys().hou||getSys().races.get(x.id)?.frozen?.type==='荒れ');if(!x)return;
     // 名前を確かめるための出走表が、起動し直しで無くなっていれば、1回だけ取り直す
     const c=card(x);if(!c?.riders){x.hokaCard=true;try{await readCardOf(x)}catch(e){if(e.stop)throw e}return}
     await hoka.take(x,c.riders);

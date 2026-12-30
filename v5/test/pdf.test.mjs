@@ -1,4 +1,5 @@
 // PDFから文字と場所を取り出す部品（6.58.0、keiba/pdf.mjs）。PDFは、ここで組み立てた作り物
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';

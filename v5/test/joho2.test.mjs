@@ -1,4 +1,5 @@
 // 6.65.0：競輪・オート・中央競馬で、使っていなかった情報を足した分の試験。データはすべて作り物
+import './mae-hou.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rinSozai,RIN_SOZAI} from '../core/stat.mjs';
