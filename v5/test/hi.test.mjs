@@ -87,3 +87,9 @@ test('7.0.0の誤りの直し（7.1.0）：朝の予想だけのレースの結�
   const id=bad[0],{createFune}=await import('../fune/index.mjs');s.append('result-fix',{id,result:{...s.races.get(id).result,kind:'excluded',reason:'払戻を読み取れない',pays:undefined}});x.A.save();assert.equal(x.detail(id).status,'対象外');
   const y=createFune({home:x.home,now:x.now,fetchImpl:async()=>{throw Error('行かない')},days:8});assert.equal(y.sys.races.get(id).result.kind,'normal');assert.equal(y.sys.state.events.at(-1).type,'result-fix');assert.equal(y.sys.integrity.ok,true);
 });
+test('替わった日のオート：前の版が朝にした下準備（形が違う）は、済んだことにせず、やり直す。替わったあと数分で、これからの全部のレースが「このあと」に並ぶ（利用者の指摘、12/30）',async t=>{
+  const home=tmp(t),S={};MODE.hou=false;let a;try{a=autoHi(null,{races:8,home});await a.until('09:20')}finally{MODE.hou=true}
+  const st=a.A.T._st();assert.ok(Object.values(st.races).filter(x=>x.pre&&!x.first).length>=12,'前の版の下準備がある');for(const x of Object.values(st.races))delete x.preV;assert.ok(!Object.values(st.races).some(x=>x.pre?.kubun));fs.writeFileSync(path.join(home,'auto','toru.json'),JSON.stringify(st));a.A.T.stop();
+  const {createAuto}=await import('../auto/index.mjs'),A=createAuto({home,now:a.S.now,fetchImpl:a.S.f,sleep:async()=>{},notify:()=>{},settings:()=>({kiroku:true,leadLast:5})}),n0=A.sys.races.size;assert.ok(n0<=4);for(let i=0;i<10;i++){await A.T.tick();a.S.step(30)}void S;
+  const now=Date.parse(a.S.now()),yet=Object.values(A.T._st().races).filter(x=>x.close&&Date.parse(x.close)>now+25*6e4).map(x=>x.id),P=A.summary().pending.filter(v=>v.hou).map(v=>v.id);assert.ok(yet.length>=11);for(const id of yet)assert.ok(P.includes(id),id);assert.ok([...A.sys.races.values()].filter(r=>r.asa).every(r=>sorotta(r.frozen)));
+});

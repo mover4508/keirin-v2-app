@@ -8,6 +8,7 @@ import {HOST,PATHS,PLACES,placeOf,pageURL,parseToday,parseInfo,parseCard,parseRe
 import {tsukaikitta} from '../core/shirase.mjs';
 import {kauText,SHIRASERU} from '../core/houshiki.mjs';
 export const REV=3; // 読み方を直した版。変えたら、前の版の休み・失敗の印を消してやり直す
+const PREV=2; // 朝の予想の形の番号（7.1.1）
 export const CFG={on:true,gap:4000,dailyMax:400,lead:15,pre:25,last:5,after:8,again:3,resultTries:8,perTick:4,fullAfter:45,fullTries:4,need:6};
 const min=60e3,UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 keirin-yoso-personal';
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString(),dayOf=iso=>jst(iso).slice(0,10),hmOf=iso=>jst(iso).slice(11,16);
@@ -92,7 +93,9 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     x[final?'last':'first']=now();if(final)x.first??=now();x.next=null;changed();return true;
   }
   // 朝の予想（6.52.0の下見を、7.1.0で記録に残すようにした）：試走タイムが出る前に、全部のレースを判別する。1レースに1回だけ（失敗しても、もう1回まで）。だめでも、試走のあとの予想には影響しない
+  //  前の版がした下準備（形が違う）は、済んだことにせず、やり直す（7.1.1。7.1.0に替わった日、朝の下準備が前の版のままで、「このあと」に出なかった）
   async function pre(x){
+    if(x.preV!==PREV){x.preV=PREV;x.preN=0;x.pre=null}
     x.preN=(x.preN||0)+1;const C=parseCard(await ask('card',x));if(C.trials>=C.cars*.6){x.pre={};return} // もう試走が出ていれば、本番の予想にまかせる
     x.pre=await rec.pre({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track||null,...(x.cls?{cls:x.cls}:{}),riders:C.riders})||{};
   }
@@ -118,7 +121,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     const t=Date.parse(now()),out=[],ok=x=>!x.next||Date.parse(x.next)<=t;
     for(const x of list()){if(x.done)continue;const c=x.close?Date.parse(x.close):null;
       if(c==null){if(x.date===dayOf(now())&&(x.tries||0)<3&&ok(x))out.push({kind:'time',due:x.no*1e3,x});continue}
-      if(!x.first&&(!x.pre||x.pre.kubun)&&(x.preN||0)<(x.pre?.kubun?3:2)&&x.date===dayOf(now())&&t<c-CFG.pre*min&&!(st.preRest&&Date.parse(st.preRest)>t)&&room())out.push({kind:'pre',due:c,x});
+      if(!x.first&&!(x.preV===PREV&&(x.pre||(x.preN||0)>=2))&&x.date===dayOf(now())&&t<c-CFG.pre*min&&!(st.preRest&&Date.parse(st.preRest)>t)&&room())out.push({kind:'pre',due:c,x});
       if(t<c-min){if(!x.first&&t>=c-CFG.lead*min&&ok(x))out.push({kind:'first',due:c-CFG.lead*min,x});else if(!x.last&&t>=c-lastMin()*min)out.push({kind:'last',due:0,x})}
       else if(!K.races.has(x.id)&&!rec.has?.(x.id)){if(t>c)x.done=true}
       else if(t>=c+CFG.after*min&&ok(x)){if(t-c>2*864e5)x.done=true;else out.push({kind:'result',due:c+CFG.after*min,x})}}
