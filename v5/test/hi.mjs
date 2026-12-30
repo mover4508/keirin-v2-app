@@ -23,11 +23,11 @@ const at=(day,hm)=>Date.parse(day+'T'+hm+':00+09:00'),iso=t=>new Date(t).toISOSt
 export function keirinHi(t,{day='2026-12-23',places=['熊本','宇都宮'],rounds=8,every=22,seed=21,fault=0,home=tmp(t),shiki=true,kiroku=true}={}){
   let clock=iso(at(day,'07:00'));const now=()=>clock,sys=new System(emptyState(clock),{now}),S=makeSite({day,places,rounds,every,seed,now,shiki}),told=[];let q=Promise.resolve();const run=fn=>{const p=q.then(fn);q=p.catch(()=>{});return p};
   const f=createFetcher({home,getSys:()=>sys,run,save:()=>{},backup:async()=>{},now,fetchImpl:S.fetchImpl(fault),sleep:async()=>{},notify:(a,b)=>told.push(a+' '+b)});f.set({enabled:true,kiroku,hoka:false});
-  return {S,f,sys,home,now,told,seen:S.hits,races:[...S.races.values()].map(r=>({id:r.id,close:r.close})),fetch:()=>f.status(),summary:()=>({...sys.screen(),fetch:f.status()}),detail:id=>sys.detail(id),async until(hm,step=60){for(let x=Date.parse(clock)+step*1e3;x<=at(day,hm);x+=step*1e3){clock=iso(x);await f.tick()}}};
+  return {S,f,sys,home,now,told,seen:S.hits,races:[...S.races.values()].map(r=>({id:r.id,close:r.close})),fetch:()=>f.status(),summary:()=>({...sys.screen(),fetch:f.status()}),detail:id=>sys.detail(id,f.asaOf(id)),tobu(hm){clock=iso(at(day,hm))},async until(hm,step=60){for(let x=Date.parse(clock)+step*1e3;x<=at(day,hm);x+=step*1e3){clock=iso(x);await f.tick()}}};
 }
 export function autoHi(t,{races=8,home=tmp(t),kiroku=true}={}){
   const S=otoSite({races,shiki:true,tsuzuku:true}),told=[],day='2026-12-25';S.at(iso(at(day,'08:00')));const A=createAuto({home,now:S.now,fetchImpl:S.f,sleep:async()=>{},notify:(a,b)=>told.push(a+' '+b),settings:()=>({kiroku,leadLast:5})});
-  return {S,A,sys:A.sys,home,now:S.now,told,seen:S.seen,fetch:()=>A.fetch(),summary:()=>A.summary(),detail:id=>A.sys.detail(id),async until(hm,step=30){while(Date.parse(S.now())<at(day,hm)){await A.T.tick();S.step(step)}}};
+  return {S,A,sys:A.sys,home,now:S.now,told,seen:S.seen,fetch:()=>A.fetch(),summary:()=>A.summary(),detail:id=>A.detail(id),tobu(hm){S.at(iso(at(day,hm)))},async until(hm,step=30){while(Date.parse(S.now())<at(day,hm)){await A.T.tick();S.step(step)}}};
 }
 const hako=(S,A,told,day,extra={})=>({S,A,now:S.now,told,seen:S.seen,get sys(){return A.sys},fetch:()=>A.fetch(),summary:()=>A.summary(),detail:id=>A.detail(id),async until(hm,step=30,d=day){while(Date.parse(S.now())<at(d,hm)){await A.tick();S.step(step)}},...extra});
 export async function funeHi(t,{seed=21,places=[2,12,24],people=60,days=8,home=tmp(t),kiroku=true,cast=()=>'まだ',o={},W=funeWorld({seed,places,people,shiki:true}),from='2026-12-28T05:30:00Z'}={}){

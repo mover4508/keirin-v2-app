@@ -53,3 +53,10 @@ export function writeStash(file,x){
 export function readStash(file,code){
   try{const b=fs.readFileSync(file),body=b.subarray(32);if(!createHash('sha256').update(body).digest().equals(b.subarray(0,32)))return null;const x=v8.deserialize(body);return x.code===code?{...x,digest:sha}:null}catch{return null}
 }
+// 朝の予想に使った出走表の置き場所（7.1.0、競輪・オート）：くわしい中身を見せるときに使う。その日の分だけを、1行に1レースで足していく。記録でも控えでもない（消えても、予想と成績は変わらない）
+export function createOki(file,log=()=>{}){
+  let M=null;const map=()=>{if(!M){M=new Map();try{for(const l of fs.readFileSync(file,'utf8').split('\n'))if(l){const r=JSON.parse(l);M.set(r.id,r)}}catch{}}return M};
+  return {get:id=>map().get(id)||null,add(races){
+    if(!races.length)return;const m=map(),day=races[0].date;
+    try{if([...m.values()].some(r=>r.date!==day)){m.clear();fs.rmSync(file,{force:true})}for(const r of races)m.set(r.id,r);fs.appendFileSync(file,races.map(r=>JSON.stringify(r)+'\n').join(''),{mode:0o600})}catch(e){log('朝の予想の出走表：'+e.message)}}};
+}

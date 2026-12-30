@@ -33,7 +33,7 @@ import {ceiling,shapes,kinds,kindsP,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} 
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope,houMode} from './policy.mjs';
 
-export const VERSION='7.0.0';
+export const VERSION='7.1.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -52,7 +52,9 @@ export function applyLines(race,groups){
 export const hasLines=r=>Array.isArray(r?.groups)&&r.groups.length>0;
 // 後から補えるもの（6.15.0）：自動取得のレースで、並びと、結果の着順が抜けていないか
 // その3人の組が、出走した選手でできているか
-export const hasCombo=(race,k)=>{const c=String(k).split('-').map(Number);return c.length===3&&new Set(c).size===3&&c.every(n=>race.riders.some(r=>+r.n===n))};
+//  朝の予想だけのレース（7.0.0。選手の一覧を残していない）は、走る番号（ns。無ければ、その競技の番号の範囲）で確かめる（7.1.0。7.0.0は、いつも「合わない」になり、結果を「対象外」と書いてしまっていた）
+const BAN={fune:6,auto:8,keiba:18,chihou:18};
+export const hasCombo=(race,k)=>{const c=String(k).split('-').map(Number);return c.length===3&&new Set(c).size===3&&c.every(n=>race.asa&&!race.riders.length?race.ns?race.ns.includes(n):n>=1&&n<=(BAN[race.sport]||9):race.riders.some(r=>+r.n===n))};
 export const lacksOf=r=>[...(!hasLines(r)?['並び']:[]),...((r?.result?.kind==='normal'||r?.result?.kind==='deadheat')&&!(r.result.finish?.length>=3)?['着順']:[]),
   // 締切後のオッズ（6.17.0）：自動取得のレースは、結果のページから3連複・3連単の確定オッズも残す
   ...(r?.fetched?.code&&r?.result?.kind==='normal'&&!r.result.closing?['締切後のオッズ']:[]),
@@ -60,6 +62,8 @@ export const lacksOf=r=>[...(!hasLines(r)?['並び']:[]),...((r?.result?.kind===
   ...(isHou(r?.frozen)&&(r.result?.kind==='normal'||r.result?.kind==='deadheat')&&!haraiAri(r.result,r.frozen.tickets)?['払戻']:[])];
 // 締切後のオッズが、記録した払戻と合うか（合わなければ、まだ確定していないページなので使わない）
 export const closingOK=(c,wins)=>!!c?.odds&&!!c.p&&wins.length>0&&wins.every(w=>{const o=c.odds[w.k];return o>=1&&Math.abs(o*100-w.pay)<=Math.max(20,w.pay*.02)});
+// 予想に使う、近走の2つの数と、番組の格
+const formsOf=(card,active)=>new Map(active.filter(r=>r.past||r.sz).map(r=>[r.n,{...(r.past?runForm(datedRuns(r.past,card.date,card.venue)):{}),...(r.sz?{sz:r.sz}:{})}]));
 export function fetchedBase(card,odds,ref,now){
   const active=card.riders.filter(r=>!r.scratched),gs=card.groups,lineOf=n=>gs?1+gs.findIndex(g=>g.includes(n)):'-';
   const rawRiders=active.map(r=>[r.n,r.name,r.score.toFixed(2),r.win,r.top2,r.top3,lineOf(r.n)].join(' ')).join('\n');
@@ -429,7 +433,7 @@ export class System{
     const has=f=>r=>r.riders.filter(f).length>=r.riders.length*.6;
     const card=[['並び（ライン）',hasLines],['予想の印',r=>r.riders.some(x=>x.mark)],['競走得点',has(x=>x.score!=null)],['決まり手（逃・捲・差・マ）',has(x=>x.nige!=null)],['S・B',has(x=>x.S!=null)],['近走の着',has(x=>x.recent?.length)],['府県・期別',has(x=>x.pref&&x.term)],
       ['天候の予報',r=>!!r.weather?.sky],...(this.pol.noOdds?[]:[['発売票数',r=>/発売票数/.test(r.sourcePages?.odds||'')]])],res=[['着順',r=>r.result.finish?.length>=3]];
-    const all=[...this.races.values()].filter(r=>r.source==='v5'&&r.frozen).sort((a,b)=>timeOf(b)-timeOf(a)),out=[];
+    const all=[...this.races.values()].filter(r=>r.source==='v5'&&r.frozen&&!r.asa).sort((a,b)=>timeOf(b)-timeOf(a)),out=[];
     for(const src of ['自動取得','貼り付け']){
       const list=all.filter(r=>!!r.fetched===(src==='自動取得')).slice(0,n),done=list.filter(paid);if(list.length<5)continue;
       const row=(set,rows)=>set.map(([name,f])=>{const have=rows.filter(f).length;return {name,have,n:rows.length,rate:rows.length?have/rows.length:null,ng:rows.length>=5&&have/rows.length<.6}});
@@ -599,7 +603,8 @@ export class System{
     if(ev.type==='predict'&&!this.races.has(d.race.id))this.races.set(d.race.id,{...d.race});
     // 貼り直し：締切前に新しいオッズで予想し直す。前の予想は versions に残す（消さない）。
     // 朝の予想（7.0.0）：その日の全レースの判別を、1つの出来事にまとめて残す。選手の一覧などは入れない（小さくするため）。締切前に見直したら、update が置き換える
-    if(ev.type==='asa')for(const x of d.races)if(!this.races.has(x.id)){const [date,venue,round]=x.id.split('|');this.races.set(x.id,{id:x.id,...(this.sport?{sport:this.sport}:{}),source:'v5',asa:true,venue,date,round:+round,title:x.title||null,n:x.n,riders:[],odds:[],at:ev.at,close:x.close,groups:[],scratched:[],weather:null,fetched:{site:d.site},frozen:{noOdds:true,...x.f,version:d.version,at:ev.at,cfg:d.cfg}})}
+    //  again（7.1.0）：学び直したあとや、新しい版になったあとに、まだ締切前のレースを判別し直したもの。前の朝の予想は versions に残す
+    if(ev.type==='asa')for(const x of d.races){const old=this.races.get(x.id);if(old&&!(d.again&&old.asa&&!old.result))continue;const [date,venue,round]=x.id.split('|'),{versions=[],...cur}=old||{};this.races.set(x.id,{id:x.id,...(this.sport?{sport:this.sport}:{}),source:'v5',asa:true,venue,date,round:+round,title:x.title||null,n:x.n,riders:[],odds:[],at:ev.at,close:x.close,groups:[],scratched:[],weather:null,...(x.ns?{ns:x.ns}:{}),fetched:{site:d.site,...(x.code?{code:x.code}:{})},frozen:{noOdds:true,...x.f,version:d.version,at:ev.at,cfg:d.cfg},...(old?{versions:[...versions,cur]}:{})})}
     if(ev.type==='update'){const r=this.races.get(d.race.id);if(r&&!r.result){const {versions=[],...cur}=r;this.races.set(r.id,{...d.race,versions:[...versions,cur]})}}
     if(ev.type==='result'){const r=this.races.get(d.id);if(r&&!r.result){r.result=tasuPays(d.result);this.resultSeq.set(d.id,ev.seq);activate(r)}}
     if(ev.type==='import')for(const r of d.races)if(r.result&&!this.resultSeq.has(r.id))this.resultSeq.set(r.id,ev.seq);
@@ -722,23 +727,26 @@ export class System{
   }
   // 予想の記録（貼り付けと自動取得で共通）：読み取った出走表とオッズから予想し、予想（初めて）か予想し直し（締切前の新しいオッズ）として記録する
   async fromBase(base,old,now,extra={},forms=null){
-    const id=base.id;
-    const card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
+    const id=base.id,card=readCard(base.sourcePages.card),byN=new Map(card.riders.map(r=>[r.n,r]));
     // 照らし合わせ（6.9.1）：貼り付け（チャリロト）と自動取得（Kドリームス）の両方があるレースは、出走表の値を比べる（自動取得の読み取りの確かめ）
     const cross=old&&!!old.fetched!==!!extra.fetched?crossCheck(old,{...base,lines:card.groups},byN,extra.fetched?'自動取得':'貼り付け'):null;
     // オッズが同じでも、前に無かった並び（6.15.0）・3連単のオッズ（6.17.0）が読めたときは予想し直す
     if(old&&base.odds.length&&canonical(base.odds)===canonical(old.odds)&&!(card.groups?.length&&!hasLines(old))&&!(extra.tan&&!old.tan))return {id,state:'記録済み',race:this.view(old),cross};
-    const race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
+    return this.fix(await this.raceFrom(base,old,now,{...extra,...(cross?{crossCheck:cross}:{})},forms,card),old,now,cross);
+  }
+  // 読み取った出走表から、予想する形のレースを作る（7.1.0で、朝の予想でも使えるように分けた）
+  async raceFrom(base,old,now,extra={},forms=null,card=readCard(base.sourcePages.card)){
+    const byN=new Map(card.riders.map(r=>[r.n,r])),race={id:base.id,source:'v5',venue:base.venue,date:base.date,round:base.round,grade:base.grade,div:base.div,
       riders:base.riders.map(r=>({...(byN.get(r.n)||{}),...r,team:r.team,...(forms?.get(r.n)||{})})),odds:base.odds,at:now,close:base.close,
       // 欠車の選手は並び（ライン）からも外す
       groups:(card.groups||[]).map(g=>Array.isArray(g)?g.filter(n=>base.riders.some(r=>r.n===+n)):g).filter(g=>!Array.isArray(g)||g.length),
-      scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages,...extra,...(cross?{crossCheck:cross}:{})};
+      scratched:base.scratched||[],weather:null,sourcePages:base.sourcePages,...extra};
     // 今の取り込みに並びが無く、前の取り込みにはあるとき（同じ選手のとき）は、前の並びを使う（6.15.0。前は並びの無い方で上書きしていた）
     if(!race.groups.length&&hasLines(old)){const g=old.groups.map(x=>x.map(Number).filter(n=>race.riders.some(r=>r.n===n))).filter(x=>x.length),f=g.flat();if(f.length===race.riders.length)applyLines(race,g)}
     const est=this.closeOf(race);
     race.weather=await this.weather(base.venue,est?.at||null);
     for(const r of race.riders){for(const k of ['score','win','top2','top3'])if(byN.get(r.n)?.[k]===null)r[k]=null}
-    return this.fix(race,old,now,cross);
+    return race;
   }
   // 選んだ理由（6.68.0の競馬の「予想の根拠」を、7.0.0で全部の競技に広げた。riyu.mjs）：選んだ組に入っている人（艇・馬）の、ほかより良いと見た所。出せなくても、予想は止めない
   konkyo(race,f){if(!this.hou)return null;const ns=[...new Set((f.tickets||[]).flatMap(t=>carsOf(t.k)))].sort((a,b)=>a-b);if(!ns.length||!race.riders?.length)return null;try{return riyu(this.brain,race,ns)}catch{return null}}
@@ -755,10 +763,11 @@ export class System{
   // 判別だけをする（記録はしない）。区分・方式・組がそろわなければ null
   handan(r){try{const f=this.trim(predict(this.brain,r));return sorotta(f)?f:null}catch{return null}}
   // 朝の予想（7.0.0、競艇・競馬）：その日の全レースの判別を、1つの出来事にまとめて残す。list：[{r：本体のレース, f：判別（無ければ、ここで出す）}]。もう予想のあるレースと、締切を過ぎたレースは入れない。前の買い方（7.0.0より前）で決めたレースは、新しい判別で決め直す
-  yosouAsa(list,site=null){
+  //  again（7.1.0）：朝の予想だけのレースを、いまの学びで判別し直す。方式・組・区分のどれかが変わったレースだけを残す
+  yosouAsa(list,site=null,again=false){
     if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
-    const now=this.now(),out=[],mae=[];for(const {r,f=this.handan(r)} of list){const old=this.races.get(r.id);if(!f||Date.parse(now)>=Date.parse(r.close))continue;if(old){if(!old.result&&!isHou(old.frozen))mae.push([r,old]);continue}const {noOdds,lead,...g}=f;void noOdds;void lead;out.push({id:r.id,close:r.close,title:r.title||null,n:r.riders.length,f:g})}
-    if(out.length)this.append('asa',{site,version:VERSION,cfg:sha256(canonical(this.cfg)).slice(0,12),races:out});for(const [r,old] of mae)this.fix({...r,at:now},old,now);return [...out.map(x=>x.id),...mae.map(([r])=>r.id)];
+    const now=this.now(),out=[],mae=[];for(const {r,f=this.handan(r)} of list){const old=this.races.get(r.id);if(!f||Date.parse(now)>=Date.parse(r.close))continue;if(again){const g=old?.frozen;if(!old?.asa||old.result||g.type===f.type&&g.tickets.map(t=>t.k).join()===f.tickets.map(t=>t.k).join())continue}else if(old){if(!old.result&&!isHou(old.frozen))mae.push([r,old]);continue}const {noOdds,lead,...g}=f;void noOdds;void lead;const ns=r.riders.map(x=>+x.n);out.push({id:r.id,close:r.close,title:r.title||null,n:r.riders.length,...(!this.sport&&ns.some((n,i)=>n!==i+1)?{ns}:{}),...(r.fetched?.code?{code:r.fetched.code}:{}),f:g})}
+    if(out.length)this.append('asa',{site,version:VERSION,cfg:sha256(canonical(this.cfg)).slice(0,12),...(again?{again:true}:{}),races:out});for(const [r,old] of mae)this.fix({...r,at:now},old,now);return [...out.map(x=>x.id),...mae.map(([r])=>r.id)];
   }
   // 自動取得（6.9.0）：Kドリームスの出走表とオッズで予想する（記録の形は貼り付けと同じ。締切後・結果の出たレースは受け付けない）
   async autoRace(card,odds,ref={}){
@@ -773,8 +782,17 @@ export class System{
     const active=card.riders.filter(r=>!r.scratched);
     if(active.length<5)return {id,state:'対象外',reason:'欠車で'+active.length+'車'};
     // 近走（6.31.0）：1走ずつの記録は初めての予想のときだけ、まだ持っていない分を足す。予想に使う2つの数は、毎回付ける
-    const forms=new Map(active.filter(r=>r.past||r.sz).map(r=>[r.n,{...(r.past?runForm(datedRuns(r.past,card.date,card.venue)):{}),...(r.sz?{sz:r.sz}:{})}])),runs=old?null:hashiriNew(active,card.date,card.venue,this.hashiri);
+    const runs=old&&!old.asa?null:hashiriNew(active,card.date,card.venue,this.hashiri),forms=formsOf(card,active);
     return this.fromBase(fetchedBase(card,odds,ref,now),old,now,{...(runs?{runs}:{}),fetched:{site:SITE,code:ref.code||null,oddsAt:odds?.at||null},...(odds?.tan?.p?{tan:{p:odds.tan.p,votes:odds.tan.votes??null,at:now}}:{})},forms);
+  }
+  // 競輪の、朝の予想（7.1.0）：締切の1時間前を待たずに、その日の全部のレースを判別して残す。list：[{card,ref}]（読み取った出走表と、その番号）
+  //  答え：残したレースの番号と、判別に使ったレース（選手の一覧つき。くわしい中身を見せるときに使う。記録には入れない）
+  async autoAsa(list){
+    if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
+    const now=this.now(),out=[];
+    for(const {card,ref={}} of list){const active=card.riders.filter(r=>!r.scratched);if(this.races.has([card.date,card.venue,card.round].join('|'))||!card.close||Date.parse(now)>=Date.parse(card.close)||active.length<5)continue;
+      try{out.push({r:await this.raceFrom(fetchedBase(card,null,ref,now),null,now,{fetched:{site:SITE,code:ref.code||null}},formsOf(card,active))})}catch{}}
+    const ids=out.length?this.yosouAsa(out,SITE):[];return {ids,races:out.map(x=>x.r).filter(r=>ids.includes(r.id)).map(({sourcePages,...r})=>{void sourcePages;return r})};
   }
   // 自動取得の結果（6.9.0）：着順と3連複の払戻で照合する（KEIRIN.JPの結果表と同じ決め方。同着・返還も同じ）
   autoResult(id,res){
@@ -898,6 +916,8 @@ export class System{
       // 払戻待ち：当たっていそうだが、その方式の払戻が、まだ結果に無い（あとから取り直して補う）
       status:!res?'結果待ち':!ok?'対象外':hit?'的中':known?'不的中':'払戻待ち',reason:res?.reason||null,result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null,finish:(res.finish||[]).slice(0,3).map(x=>x.n)}:null,back,
       review:d?.review?.[0]?.skip?null:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[],fetched:!!r.fetched,lines:hasLines(r)?r.groups:null,...(r.asa?{asa:true}:{}),ooda:nagare(this,r,c?.at),...(f.why?{why:f.why}:{})};
+    // 競輪の選手の表（7.1.0。ほかの競技は、それぞれの本体が足す）
+    if(!sp&&r.riders.length){v.riders=r.riders.map(x=>({n:+x.n,name:x.name||null,pref:x.pref||null,cls:x.cls||null,style:x.style||null,score:x.score??null,top3:x.top3??null}));v.finish=(res?.finish||[]).slice(0,3).map(x=>+x.n)}
     if(c)v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
     if(ok&&res.kind==='normal'){v.resultClass=KUBUN[+res.pay<f.kubun.cuts[0]?0:+res.pay<f.kubun.cuts[1]?1:2];v.kubunHit=v.resultClass===f.type;v.pays=(res.pays||[]).slice(0,12).map(([k,y])=>({k,name:nm(houOf(k)),pay:y}));const x=d?.review?.[0];if(x?.actualQRank)v.kita=x.actualQRank}
     return v;
@@ -1166,7 +1186,8 @@ export class System{
     return {...S,races:S.races.filter(v=>keep.has(v.date)||v.status==='結果待ち').map(thin),pending:S.pending.map(thin),recommend:undefined,olderDays:Math.max(0,list.length-days)};
   }
   // 1レースのくわしい中身（7.0.0。画面で押したときに取りに行く）
-  detail(id){const r=this.races.get(id);if(!r)throw Error('そのレースの記録がありません。');return this.viewOf(r)}
+  //  q：朝の予想だけのレースの、判別に使った出走表（7.1.0。記録には入れていないので、取得の側から受け取る）。選手の表と、選んだ理由を足して出す
+  detail(id,q=null){const r=this.races.get(id);if(!r)throw Error('そのレースの記録がありません。');if(!r.asa||!q)return this.viewOf(r);const v=this.view({...q,...r,riders:q.riders,groups:q.groups,weather:q.weather,scratched:q.scratched,grade:q.grade,div:q.div}),why=v.why||this.konkyo(q,r.frozen);return why?{...v,why}:v}
   // 学習のループの様子（画面用）：いましていること、確かめ中の案、調べた案（良い順）、記録
   loopView(){
     const L=this.state.loop,board=(k,B)=>B&&{step:B.step,n:B.n,total:B.total||null,done:Object.keys(B.rows||{}).length,inert:Object.values(B.rows||{}).filter(x=>x.same).length,result:B.result||null,

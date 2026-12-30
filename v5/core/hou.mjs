@@ -5,16 +5,20 @@
 //  ④区分：3連複の払戻が、これまでの下から3分の1（堅め）・まん中（標準）・上の3分の1（荒れ）のどれになりそうか
 //  ⑤いちばん「当たって、しかも増えやすく、戻りの見込みも悪くない」方式と組を選ぶ。どのレースでも、必ず1つ選ぶ（見送りなし）
 //  学びは、どれも逐次のベイズ。1レースごとに、結果が出た分だけ直す。固定は「1点100円」だけで、ほかは変数（policy.mjs の hou〜。学習のループが直す）
-import {HOU,JUN,houList,keyHou,houOf,carsOf,ritu,fukuN} from './houshiki.mjs';
+import {HOU,houList,keyHou,houOf,carsOf,ritu,fukuN} from './houshiki.mjs';
 import {sportOf} from './engines.mjs';
 import {statFeatures} from './stat.mjs';
-export const HOU0=Object.freeze({top:20,gamma:1.2,lamJ:100,lamL:4,lamY:100,sg:.42,senY:5,senB:.6,senS:.25});
+export const HOU0=Object.freeze({top:20,gamma:1.2,lamJ:100,lamL:4,sg:.42,senY:5,senB:.6,senS:.25});
+// 払戻の見込みの、初めの形（7.1.0）：競艇の公式の成績8,971レースで学んだもの。来やすい組ほど、払い戻される割合より多く戻り、来にくい組ほど少ない（どの競技にもある、かたより）。
+//  記録が少ないうちは、ここから始めて、その競技の結果で直していく。7.0.0は、かたよりを知らないまま始めていたので、学び直しが済むまで、単勝・複勝の戻りを低く見すぎて、3連複を選びすぎていた
+//   w：来にくさ（1・z・z²/4）ごとの、ずれ　k：平均と、まん中のちがい　c：うまみの線の高さ（円）　ku：区分の見込みの直し（堅め・標準・荒れ）
+export const HAJIME={w:{T:[-.09,-.22,-.14],F:[-.3,-.33,-.12],W:[-.1,-.18,-.11],Q:[.03,-.1,-.22],E:[.04,-.05,-.17],R:[.03,-.06,-.2],S:[.04,-.03,-.07]},k:1.09,c:{T:5.5,F:5.3,W:.6,Q:.9,E:2.7,R:.8,S:2.2},ku:[1.2,.95,.89]};
 // 選ぶときに見る組の数（方式ごとに、当たりやすい順に上から）。ワイドの重なりの表も、この数で作る
 export const MIRU=12;
 // 払戻を3等分した境目（円）の初めの値。同じ人数のレースの結果が15件たまれば、その記録から決める
 export const KUBUN0={rin:[400,1300],auto:[700,2400],fune:[400,960],keiba:[2300,8900],chihou:[800,3200]};
 export const KUBUN=['堅め','標準','荒れ'];
-const P6=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]],NL=6;
+const P6=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]],NL=6,NY=3;
 const F=n=>new Float64Array(n),eye=(n,f)=>{const C=F(n*n);for(let i=0;i<n;i++)C[i*n+i]=f(i);return C},dot=(a,b,n,i=0,j=0)=>{let s=0;for(let k=0;k<n;k++)s+=a[i+k]*b[j+k];return s};
 // 標準正規分布で、x より下になる確率
 export const kara=x=>{const t=1/(1+.2316419*Math.abs(x)),p=.3989422804014327*Math.exp(-x*x/2)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return x<0?p:1-p};
@@ -49,17 +53,21 @@ export class Hou{
     const g=F(D);for(let i=0;i<D;i++)g[i]=phi[y][i]-mu[i];for(let i=0;i<D;i++){let s=0;for(let k=0;k<D;k++)s+=J.C[i*D+k]*g[k];J.m[i]+=Math.max(-.5,Math.min(.5,s))}
     J.n++;
   }
-  // ── ③ 来たらいくらか：もとは「予想どおりに売れたら」（払い戻される割合÷当たる確率）。そこからのずれを、来にくさと、その組の人の材料から学ぶ（みんなが買いそうな人が入るほど安い）
-  yOf(h,W){const D=3+W*(JUN[h]?2:1);return this.y[h]?.D===D?this.y[h]:this.y[h]={D,n:0,w:F(D),C:eye(D,i=>i<2?2:i===2?.5:1/this.o.lamY),ss:0,sp:0,se:0}}
-  xOf(h,I,p,X,W){const D=3+W*(JUN[h]?2:1),v=F(D),z=Math.log(1/Math.max(p,1e-7))-2;v[0]=1;v[1]=z;v[2]=z*z/4;for(const i of I)for(let j=0;j<W;j++)v[3+j]+=X[i][j]/I.length;if(JUN[h])for(let j=0;j<W;j++)v[3+W+j]=X[I[0]][j];return v}
+  // ── ③ 来たらいくらか：もとは「予想どおりに売れたら」（払い戻される割合÷当たる確率）。そこからのずれを、来にくさだけから学ぶ
+  //  7.0.0 では、組に入る人の材料も使っていた（みんなが買いそうな人が入るほど安い）。すると、みんなが買う組（＝本当によく来る組）を「安いから損」と見て避けていた。
+  //  外すと、本物の成績（競艇 49日・7,511レース、本番と同じ動かし方）で、当たりは 67.0→71.0％に増え（前半・後半とも同じ向き）、戻りはほぼ同じ（94.8→94.1円、ゆれ±0.8円）。競輪でも同じ向き。払戻の見込みの外れは、ほぼ同じ（7.1.0）
+  yOf(h){return this.y[h]||(this.y[h]={D:NY,n:0,w:Float64Array.from(HAJIME.w[h]),C:eye(NY,i=>i<2?2:.5),ss:0,sp:0,se:0})}
+  xOf(p){const z=Math.log(1/Math.max(p,1e-7))-2;return Float64Array.of(1,z,z*z/4)}
+  // 前の版（7.0.0）の学びの控えから戻したとき：払戻の見込みの形がちがうので、その部分だけ、初めから学び直す
+  awase(){if(Object.values(this.y).some(y=>y.D!==NY)){this.y={};this.l={}}return this}
   sg(h){const Y=this.y[h],o=this.o;return Math.sqrt((20*o.sg**2+(Y?.ss||0))/(20+(Y?.n||0)))}
-  yen(h,v,p,rate){const Y=this.y[h],s=Y?dot(v,Y.w,Y.D):0,k=Y?Math.max(.8,Math.min(1.6,(Y.sp+30)/(Y.se+30))):1;return Math.max(100,100*rate/Math.max(p,1e-7)*Math.exp(Math.max(-2.5,Math.min(2.5,s)))*k)}
-  learnY(h,v,p,pay,rate){
-    const Y=this.y[h],D=Y.D,t=Math.log(pay)-Math.log(100*rate/Math.max(p,1e-7)),m=dot(v,Y.w,D),e=t-m,Cv=F(D);for(let i=0;i<D;i++)Cv[i]=dot(Y.C,v,D,i*D);const d=1+dot(v,Cv,D);
+  yen(h,p,rate){const Y=this.y[h],s=dot(this.xOf(p),Y?.w||HAJIME.w[h],NY),k=Math.max(.8,Math.min(1.6,((Y?.sp||0)+30*HAJIME.k)/((Y?.se||0)+30)));return Math.max(100,100*rate/Math.max(p,1e-7)*Math.exp(Math.max(-2.5,Math.min(2.5,s)))*k)}
+  learnY(h,p,pay,rate){
+    const Y=this.yOf(h),v=this.xOf(p),D=NY,t=Math.log(pay)-Math.log(100*rate/Math.max(p,1e-7)),m=dot(v,Y.w,D),e=t-m,Cv=F(D);for(let i=0;i<D;i++)Cv[i]=dot(Y.C,v,D,i*D);const d=1+dot(v,Cv,D);
     for(let i=0;i<D;i++){Y.w[i]+=Cv[i]*e/d;for(let k=0;k<D;k++)Y.C[i*D+k]-=Cv[i]*Cv[k]/d}
     Y.n++;Y.ss+=Math.min(4,e*e/d);const s=pay/(100*rate/Math.max(p,1e-7));Y.sp+=Math.min(8,s);Y.se+=Math.min(8,Math.exp(m))}
-  // うまみ（当たる確率×来たらいくらか）が、本当の戻りと合っているかの線。初めは「払い戻される割合」の所を通り、傾き .6（うまみが高く見えるほど、見すぎも大きいので割り引く）
-  sen(h,R){const o=this.o,L=this.l[h],pa=1/o.senY**2,pb=1/o.senS**2,A=[pa+(L?.A[0]||0),L?.A[1]||0,pb+(L?.A[2]||0)],b=[L?.b[0]||0,pb*o.senB+(L?.b[1]||0)],d=A[0]*A[2]-A[1]*A[1];return [R+(A[2]*b[0]-A[1]*b[1])/d,(A[0]*b[1]-A[1]*b[0])/d]}
+  // うまみ（当たる確率×来たらいくらか）が、本当の戻りと合っているかの線。初めは「払い戻される割合」の少し上（HAJIME.c）を通り、傾き .6（うまみが高く見えるほど、見すぎも大きいので割り引く）
+  sen(h,R){const o=this.o,L=this.l[h],pa=1/o.senY**2,pb=1/o.senS**2,A=[pa+(L?.A[0]||0),L?.A[1]||0,pb+(L?.A[2]||0)],b=[pa*HAJIME.c[h]+(L?.b[0]||0),pb*o.senB+(L?.b[1]||0)],d=A[0]*A[2]-A[1]*A[1];return [R+(A[2]*b[0]-A[1]*b[1])/d,(A[0]*b[1]-A[1]*b[0])/d]}
   // ── レースごとの判別の材料
   look(ctx,q,mem,cuts=null){
     const sport=ctx.race.sport||null,key=sport||'rin',X=matOf(ctx),N=X.length,W=Math.min(...X.map(x=>x.length)),ns=ctx.riders.map(r=>+r.n),line=lineOf(ctx),flat=()=>new Float64Array(N).fill(1),ways=mem?.stats?.[1]?.tsuyosa?.(ctx)||[{w:1,a:flat(),b:flat(),c:flat()}],
@@ -67,12 +75,12 @@ export class Hou{
     for(let s=0;s<set.length;s++){const S=set[s];for(const [a,b] of [[0,1],[0,2],[1,2]])two(pW,S[a],S[b],q[s]);if(fuku===3)for(const i of S)pF[i]+=q[s];for(let k=0;k<6;k++){const v=O[s*6+k],[x,y]=P6[k],a=S[x],b=S[y];pT[a]+=v;pE[a*N+b]+=v;two(pQ,a,b,v);if(fuku===2){pF[a]+=v;pF[b]+=v}}}
     const one=M=>[...M.keys()].map(i=>[[i],M[i]]),pair=M=>{const L=[];for(let a=0;a<N;a++)for(let b=0;b<N;b++)if(M[a*N+b]>0)L.push([[a,b],M[a*N+b]]);return L},all={T:()=>one(pT),F:()=>one(pF),Q:()=>pair(pQ),W:()=>pair(pW),E:()=>pair(pE),R:()=>set.map((S,s)=>[S,q[s]]),S:()=>{const L=[];let lim=0;const T=[...O].sort((a,b)=>b-a);lim=T[Math.min(T.length-1,this.o.top)]||0;for(let s=0;s<set.length;s++)for(let k=0;k<6;k++)if(O[s*6+k]>=lim&&O[s*6+k]>0)L.push([P6[k].map(i=>set[s][i]),O[s*6+k]]);return L}};
     const at3=new Map(set.map((S,s)=>[[...S].sort((a,b)=>a-b).join(),q[s]])),S3=u=>at3.get(u.join())||0;
-    const list=houList(sport,N).map(h=>{const T=all[h]().filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,this.o.top),rate=ritu(h,sport),n=T.length,p=new Float32Array(n),y=new Float32Array(n),e=new Float32Array(n),[c0,c1]=this.sen(h,100*rate),D=this.yOf(h,W),V=[];
-      T.forEach(([I,pr],i)=>{const v=this.xOf(h,I,pr,X,W),ey=this.yen(h,v,pr,rate),u=pr*ey;V.push(v);p[i]=pr;y[i]=ey;e[i]=Math.max(30*rate,Math.min(170*rate,c0+c1*(u-100*rate)))});const x=h==='W'?kasanaru(T.slice(0,MIRU).map(([I])=>I),S3):null;return {h,k:T.map(([I])=>keyHou(h,I.map(i=>ns[i]))),p,y,e,sg:this.sg(h),...(x?{x}:{}),V}});
+    const list=houList(sport,N).map(h=>{const T=all[h]().filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,this.o.top),rate=ritu(h,sport),n=T.length,p=new Float32Array(n),y=new Float32Array(n),e=new Float32Array(n),[c0,c1]=this.sen(h,100*rate);
+      T.forEach(([,pr],i)=>{const ey=this.yen(h,pr,rate),u=pr*ey;p[i]=pr;y[i]=ey;e[i]=Math.max(30*rate,Math.min(170*rate,c0+c1*(u-100*rate)))});const x=h==='W'?kasanaru(T.slice(0,MIRU).map(([I])=>I),S3):null;return {h,k:T.map(([I])=>keyHou(h,I.map(i=>ns[i]))),p,y,e,sg:this.sg(h),...(x?{x}:{})}});
     // ④ 区分：3連複の払戻の見込みを、これまでの払戻の3等分の境目と並べる（見込みの幅も入れる）
-    const Y=this.yOf('R',W),rR=ritu('R',sport),sg=this.sg('R'),C=(cuts||KUBUN0[key]||KUBUN0.rin).map(Math.log),K=[0,0,0];let near=null;for(let s=0;s<set.length;s++){const ey=this.yen('R',this.xOf('R',set[s],q[s],X,W),q[s],rR),l=Math.log(ey),a=kara((C[0]-l)/sg),b=kara((C[1]-l)/sg);K[0]+=q[s]*a;K[1]+=q[s]*(b-a);K[2]+=q[s]*(1-b)}
+    const rR=ritu('R',sport),sg=this.sg('R'),C=(cuts||KUBUN0[key]||KUBUN0.rin).map(Math.log),K=[0,0,0];for(let s=0;s<set.length;s++){const ey=this.yen('R',q[s],rR),l=Math.log(ey),a=kara((C[0]-l)/sg),b=kara((C[1]-l)/sg);K[0]+=q[s]*a;K[1]+=q[s]*(b-a);K[2]+=q[s]*(1-b)}
     //  見込みの合計と、本当の数の比で直す（7.0.0）。計算のままだと「荒れ」を多く言いすぎる（本物の成績：競艇 37％と見て本当は33％、中央競馬 46％と34％）。直すと、見立ての当たりは 競艇 44.6→45.5％、中央競馬 39.7→42.4％、競輪 43.0→44.0％
-    const K0=[...K],kz=K.map((v,i)=>Math.max(v,.005)*(this.k.a[i]+10)/(this.k.e[i]+10)),ks=kz[0]+kz[1]+kz[2];kz.forEach((v,i)=>{K[i]=v/ks});
+    const K0=[...K],kz=K.map((v,i)=>Math.max(v,.005)*(this.k.a[i]+10*HAJIME.ku[i])/(this.k.e[i]+10)),ks=kz[0]+kz[1]+kz[2];kz.forEach((v,i)=>{K[i]=v/ks});
     const kubun={P:K.map(v=>+v.toFixed(4)),type:KUBUN[K.indexOf(Math.max(...K))],cuts:(cuts||KUBUN0[key]||KUBUN0.rin).map(Math.round),seed:!cuts};
     // 1人ずつの、3着までに入る見込み（予想のくせを調べるのに使う）
     const p3=new Float32Array(N);for(let s=0;s<set.length;s++)for(const i of set[s])p3[i]+=q[s];
@@ -80,13 +88,13 @@ export class Hou{
   }
   // ── 結果で学ぶ。res：結果（k・pay・finish・pays）
   learn(ctx,H,res,q){
-    if(!H?._)return;const {X,W,ix}=H._,sport=H.sport,fin=(res.finish||[]).filter(f=>/^\d+$/.test(String(f?.rank))).sort((a,b)=>+a.rank-+b.rank),O=fin.slice(0,3).map(f=>+f.n),clean=O.length===3&&[0,1,2].every(i=>+fin[i].rank===i+1)&&[...O].sort((a,b)=>a-b).join('-')===res.k;
+    if(!H?._)return;const {ix}=H._,sport=H.sport,fin=(res.finish||[]).filter(f=>/^\d+$/.test(String(f?.rank))).sort((a,b)=>+a.rank-+b.rank),O=fin.slice(0,3).map(f=>+f.n),clean=O.length===3&&[0,1,2].every(i=>+fin[i].rank===i+1)&&[...O].sort((a,b)=>a-b).join('-')===res.k;
     if(clean)this.learnJ(H,O);
     const by=new Map([[res.k,+res.pay],...(res.pays||[])]),has=new Set([...by.keys()].map(houOf));
     for(const L of H.list){if(!has.has(L.h))continue;const rate=ritu(L.h,sport),R=100*rate,Q=this.l[L.h]||(this.l[L.h]={A:[0,0,0],b:[0,0],n:0});let any=0;
       // 線：買いそうな組（うまみ45円以上）だけで合わせる。重みは、1点ごとの戻りのゆれ（当たり外れの運）の逆
       L.k.forEach((k,i)=>{const p=L.p[i],u=p*L.y[i];if(u<45||p<.004)return;const pay=by.get(k)||0,w=1/Math.max(400,p*(1-p)*L.y[i]**2),d=u-R;Q.A[0]+=w;Q.A[1]+=w*d;Q.A[2]+=w*d*d;Q.b[0]+=w*(pay-R);Q.b[1]+=w*d*(pay-R);any=1});Q.n+=any}
-    for(const [k,pay] of by){if(!(pay>=100))continue;const h=houOf(k),I=carsOf(k).map(n=>ix.get(n));if(I.some(i=>i==null))continue;const L=H.list.find(x=>x.h===h);if(!L&&h!=='R')continue;const i=L?L.k.indexOf(k):-1,p=i>=0?L.p[i]:h==='R'?q?.[ctx.keys.indexOf(k)]:0;if(!(p>0))continue;const rate=ritu(h,sport);this.yOf(h,W);this.learnY(h,this.xOf(h,I,p,X,W),p,pay,rate)}
+    for(const [k,pay] of by){if(!(pay>=100))continue;const h=houOf(k),I=carsOf(k).map(n=>ix.get(n));if(I.some(i=>i==null))continue;const L=H.list.find(x=>x.h===h);if(!L&&h!=='R')continue;const i=L?L.k.indexOf(k):-1,p=i>=0?L.p[i]:h==='R'?q?.[ctx.keys.indexOf(k)]:0;if(!(p>0))continue;this.learnY(h,p,pay,ritu(h,sport))}
     {const c=H.kubun.cuts,t=+res.pay<c[0]?0:+res.pay<c[1]?1:2,s=KUBUN.indexOf(H.kubun.type);if(+res.pay>=100){this.k.n++;this.k.c[s][t]++;if(s===t)this.k.hit++;this.k.a[t]++;H._.K0.forEach((v,i)=>{this.k.e[i]+=v})}}
     this.n++;
   }

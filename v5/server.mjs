@@ -293,7 +293,7 @@ answer=async(req,res)=>{
       if(!tokenOK(req.headers['x-keirin']))return deny(res,'許可されていない操作です');
       if(req.method==='GET'&&url.pathname==='/api/summary'){checkSoon();return send(res,200,summary())}
       // 1レースのくわしい中身（7.0.0）：一覧で押したときに、1レースずつ渡す
-      if(req.method==='GET'&&url.pathname==='/api/race')return send(res,200,sys.detail(url.searchParams.get('id')||''));
+      if(req.method==='GET'&&url.pathname==='/api/race'){const id=url.searchParams.get('id')||'';return send(res,200,sys.detail(id,fetcher.asaOf(id)))}
       if(req.method==='GET'&&url.pathname==='/api/export')
         // 記録が大きいときは、縮めた形で書き出す（取り込みで、そのまま戻せる）
         return send(res,200,saved.size>20e6?(await packEvents(sys.state.events,{max:Infinity,head:{version:VERSION,exportedAt:now(),integrity:sys.integrity,自己分析:sys.analysis()},tail:{loop:sys.state.loop,drafts:sys.state.drafts}}))[0].text:JSON.stringify(sys.exportJSON()),'application/json; charset=utf-8',{'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('keirin-v5_'+new Date().toISOString().slice(0,10)+'.json')});

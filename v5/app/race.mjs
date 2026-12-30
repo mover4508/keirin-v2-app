@@ -18,6 +18,8 @@ export function yousu(v,S,now){
   if(S.fetch.done?.includes(v.id))return {fix:true,buy:!only,text:only?'決まりました。結果を待ちます。':hm(v.close)+'の締切までに買えます。'};
   if(S.fetch.asa?.includes(v.id))return {fix:true,asa:true,buy:!only,text:'朝に決めた予想です。'+(only?'このまま結果を待ちます。':hm(v.close)+'の締切までに買えます。')};
   if(S.fetch.undone?.includes(v.id))return {fix:true,buy:!only,text:'締切前に確かめ直せなかったので、前の予想のままです。'};
+  // オートの、試走の前（7.1.0）：試走タイムを見て、大きく変わることがある
+  if(v.asa&&S.sport==='auto'&&left>(F.leadFirst||15))return {text:hm(new Date(c-(F.leadFirst||15)*6e4).toISOString())+'ごろ、試走タイムを見て決まります。それまでは、いまの見立てです。'};
   return left>L?{text:hm(new Date(c-L*6e4).toISOString())+'に、もう一度確かめて決めます。'}:{text:'いま、もう一度確かめています。'};
 }
 // ── 中身：くわしい中身は、押したときに取りに行く。1度取ったものは覚えておく（30秒ごとの描き直しで、読み込み中に戻らないように）
@@ -90,9 +92,15 @@ function uma(c,v){
   c.append(el('h4',null,'馬'),table(['番','馬・騎手・前走からの着順','馬体重'],v.riders.map(r=>[caps([r.n],'small'),add(el('span','uma-na'),el('b',null,(r.name||'—')+(top.has(r.n)?'（'+top.get(r.n)+'着）':'')),el('small',null,[r.jn,r.kg?r.kg+'kg':null].filter(Boolean).join('　')),el('small',null,r.last.length?r.last.map(x=>x?x+'着':'中止').join('・'):'はじめて走る')),tk(r)]),{num:[2]}));
   if(!v.bwSeen)c.append(el('p','note','馬体重が出る前の予想です。'));
   if(v.refund?.length)c.append(el('p','note',v.refund.join('・')+'番の馬は取消・除外のため、この馬が入った組は返還です（買ったお金が戻ります）。'))}
+// 競輪の選手の表（7.1.0）：府県・級・脚質と、競走得点・3着までに入った割合
+const KYAKU={逃:'逃げ',追:'追い込み',両:'両方'};
+function senshu(c,v){
+  const top=new Map((v.finish||[]).slice(0,3).map((n,i)=>[n,i+1])),best=Math.max(...v.riders.map(r=>r.score??0));
+  c.append(el('h4',null,'選手'),table(['車','選手','得点','3着まで'],v.riders.map(r=>[caps([r.n],'small'),add(el('span','uma-na'),el('b',null,(r.name||'—')+(top.has(r.n)?'（'+top.get(r.n)+'着）':'')),el('small',null,[r.pref,r.cls,KYAKU[r.style]||r.style].filter(Boolean).join('　'))),r.score?r.score.toFixed(1)+(r.score===best?' 最高':''):'—',r.top3==null?'—':Math.round(r.top3)+'％']),{num:[2,3]}),
+    el('p','note','得点は、これまでの成績の点数です（高いほど強い）。「3着まで」は、最近のレースで3着までに入った割合です。'))}
 // オートの選手の表：ハンデと試走が、いちばんの手がかり
 function riders(c,v){
-  if(v.sport==='fune')return boats(c,v);if(isUma(v.sport))return uma(c,v);
+  if(v.sport==='fune')return boats(c,v);if(isUma(v.sport))return uma(c,v);if(!v.sport)return senshu(c,v);
   const top=new Map((v.finish||[]).slice(0,3).map((n,i)=>[n,i+1])),fast=Math.min(...v.riders.map(r=>r.trial??9));
   c.append(el('h4',null,'選手'),table(['車','選手','ハンデ','試走'],v.riders.map(r=>[caps([r.n],'small'),(r.name||'—')+(top.has(r.n)?'（'+top.get(r.n)+'着）':''),r.hande==null?'—':r.hande+'m',r.trial?r.trial.toFixed(2)+(r.trial===fast?' 最速':''):'—']),{num:[2,3]}));
   if(!v.trial)c.append(el('p','note','試走タイムが出る前の予想です。'))}
@@ -102,10 +110,6 @@ function nagare(box,v){
   if(v.top?.length)box.append(el('h4',null,'3着までに来やすい'+san(v)+'の組'),table(['組','来る見込み'],v.top.map(x=>[caps(x.k,'small'),pct(x.q)]),{num:[1]}));
   if(v.lead?.length)box.append(el('p','note','よく効いた手がかり：'+v.lead.map(x=>x.name).join('・')+'。'));
   if(v.version)box.append(el('p','note','Ver.'+v.version+'で予想しました。'));
-}
-// これから予想するレースの1行（オートの、試走タイムが出る前の下見）
-export function preRow(parent,x,now){
-  parent.append(add(el('div','row shita'),add(el('time','rt'),el('b',null,hm(x.close)),el('small',null,'締切')),add(el('span','rm'),add(el('span','rn'),el('b',null,nameOf(x)),x.type?kubunChip(x.type):null,el('span','rr',Date.parse(x.at)>now?hm(x.at)+'に決まる':'まもなく決まる')),x.name?add(el('span','rk'),shiki(x.name),...x.t.map(k=>kumi(k,'small'))):null)));
 }
 // 1行：左に締切（結果が出たら当たりはずれ）、右の上にレース・区分・自信度（か収支）、下に方式と組。押すと、その場で中身が開く
 export function raceRow(parent,v,x){

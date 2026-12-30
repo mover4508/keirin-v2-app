@@ -1,6 +1,6 @@
 // 自動取得の段取り（6.9.0）：いつ、何を取りに行くか。通信はここだけ（ページの読み取りは core/kdreams.mjs）。
 // ・利用者が「入」にしたときだけ動く（初めは「切」）。スマホの中から、少ない回数で取りに行く（間隔3秒以上・1日の上限つき）。
-// ・その日の開催一覧 → 各レースの出走表（締切の時刻）→ 締切の少し前にオッズで予想 → 締切の直前にもう一度オッズで予想し直し → 結果。
+// ・その日の開催一覧 → 各レースの出走表 → 朝の予想（全部のレース。7.1.0）→ 締切の60分前に予想し直し → 締切の直前にもう一度確かめ直し → 結果。
 // ・結果まで出たレースで並び・着順が抜けていれば、手のあいた時に結果のページから補う（6.15.0）。
 // ・読み取れなかったページは見本として残す（次の版で読み取りを直すため。ドライブの控えにも入る）。推定で埋めない。
 import fs from 'node:fs';
@@ -9,6 +9,7 @@ import {spawn} from 'node:child_process';
 import * as K from './core/kdreams.mjs';
 import {lacksOf} from './core/system.mjs';
 import {kauText,SHIRASERU} from './core/houshiki.mjs';
+import {createOki} from './store.mjs';
 
 // 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
 export const FETCH_DEFAULTS={enabled:false,notify:true,
@@ -32,9 +33,12 @@ const jstDay=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,10);
 const min=60e3;
 // 後から補う（6.15.0）：1回の見回りで補う件数・1レースで試す回数・締切の何分後から（結果が出そろうのを待つ）・失敗したら次まであける時間（分）
 const FILL={per:4,tries:3,after:40,waits:[60,360]};
+// 朝の予想（7.1.0）：1回の見回りで判別する数・1レースで試す回数・締切の60分前より、これだけ前まで（分。近ければ、60分前の予想にまかせる）
+//  締切の時刻を知るために読んだ出走表を使うので、サイトへ行く回数は増えない（起動し直したときだけ、1レース1回、取り直す）
+const ASA={per:8,tries:3,far:3};
 // つながらないとき（6.21.1）：1回目は10秒で見切り、5秒おいてもう1回だけすぐ取り直す（2回目は20秒まで待つ）。それでもだめなら、1・2・4・5分おきに取り直す。
 //  実物の記録では、失敗は「サイトが見つからない」「時間切れ」が数時間に1回で、どれも数分で元に戻っていた（同じ時刻にドライブへの保存は成功していた）
-const LIMITS=[10e3,20e3],AGAIN=5e3,GAPS=[1,2,4,5],JOB={card:'出走表',first:'予想',last:'最後の決め直し',result:'結果',off:'中止の確かめ'};
+const LIMITS=[10e3,20e3],AGAIN=5e3,GAPS=[1,2,4,5],JOB={card:'出走表',asa:'朝の予想',first:'予想',last:'最後の決め直し',result:'結果',off:'中止の確かめ'};
 const hm=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(11,16);
 // 相手のサイトまで届いていない失敗（1日の回数に数えない）
 const UNSENT=['ENOTFOUND','EAI_AGAIN','ENETUNREACH','EHOSTUNREACH','ENETDOWN'];
@@ -44,7 +48,7 @@ const PAGE_MAX=8e6,SITE_OK=u=>{try{const x=new URL(u);return x.protocol==='https
 const RESULT_DAYS=7,DAY=864e5;
 
 export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().toISOString(),fetchImpl=globalThis.fetch,log=()=>{},notify=defaultNotify,sleep=ms=>new Promise(r=>setTimeout(r,ms)),hoka:useHoka=null}){
-  const FILE=path.join(home,'fetch.json'),SAMPLES=path.join(home,'fetch-samples');
+  const FILE=path.join(home,'fetch.json'),SAMPLES=path.join(home,'fetch-samples'),oki=createOki(path.join(home,'asa.jsonl'),log);
   let st=load();
   // 段取りの既定を変えた版（6.10.2）：前の既定のまま保存されている値は、新しい既定にそろえる
   if((st.cfgRev||0)<2){if(st.cfg.leadFirst===30)st.cfg.leadFirst=FETCH_DEFAULTS.leadFirst;st.cfgRev=2}
@@ -153,7 +157,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   const ahead=v=>Object.values(st.races).filter(x=>x.date===jstDay(now())&&x.venue===v&&!getSys().races.get(x.id)?.result&&(!x.close||Date.parse(x.close)>Date.parse(now()))).sort((a,b)=>a.round-b.round);
   // 1レースの中止が分かったら：同じ場の最後のレースも中止なら、その場の残りは全部中止。ほかの場も、1日に1回だけ、最初と最後のレースを見る
   async function offAt(r){
-    const x=st.races[r.id],was=!!x.off,bought=getSys().races.get(r.id)?.frozen?.tickets?.length&&!was;mark(x,true);
+    const x=st.races[r.id],was=!!x.off,g=getSys().races.get(r.id),bought=g?.frozen?.tickets?.length&&!g.asa&&!was;mark(x,true);
     if(!was)note('中止',r.venue+r.round+'R は中止です',r.id);if(bought&&st.cfg.notify)notify('中止：'+r.venue+r.round+'R','買い目は無効です。買った車券は返還されます');
     const day=jstDay(now());if(st.offSeen?.day!==day)st.offSeen={day,done:{},ask:[]};
     const S=st.offSeen,rest=ahead(r.venue).filter(y=>!y.off),end=rest.at(-1);
@@ -211,6 +215,12 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     if(st.cfg.notify&&!st.cfg.kiroku&&phase==='last'&&!(v?.hou&&v.stars<SHIRASERU)&&['予想','更新','記録済み'].includes(out.state)&&v&&!v.result&&!v.outOfScope&&keys&&!x.told){notify('いま買えます：'+r.venue+r.round+'R','締切'+hm(c.close)+'・'+v.tickets.length+'点'+100*v.tickets.length+'円　'+kauText(v));x.told=keys}
     return out;
   }
+  // 朝の予想（7.1.0）：その日の全部のレースを、締切の1時間前を待たずに判別する。使った出走表は、くわしい中身を見せるために、その日の分だけスマホに置く（記録と控えには入れない）
+  async function asaRun(L){
+    const {ids,races}=await run(async()=>{const x=await getSys().autoAsa(L.map(({r,card})=>({card,ref:{url:K.cardURL(r),code:r.code}})));save();return x});
+    for(const {r} of L)if(ids.includes(r.id)){r.asaAt=now();r.fails=0;r.nextTry=null;r.fail=null}
+    if(!races.length)return;oki.add(races);note('予想','朝の予想：'+races.map(r=>r.venue+r.round+'R').join('・'));backup?.('自動取得');
+  }
   async function resultOf(r){
     const html=await get(K.resultURL(r));let res;
     try{res=K.parseResult(html)}catch(e){sample('result',r.id,html,e.message);throw e}
@@ -218,7 +228,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     if(x.off&&res.state!=='確定'&&K.isCancelled(html,r.code)){res.state='確定';res.cancelled=true} // 予想した後に中止になったレース（6.26.1）
     if(res.state!=='確定'){x.resultNext=new Date(Date.parse(now())+(x.resultTries>=st.cfg.resultTries?60:st.cfg.resultEvery)*min).toISOString();if(x.resultTries>=3&&!st.resultNgSaved){sample('result',r.id,html,'結果が読めないまま');st.resultNgSaved=true}return {state:'待ち'}}
     // 結果のページに載っている、締切後のオッズも残す（6.17.0。無くても結果は記録する）
-    const race=getSys().races.get(r.id);if(race)res.closing=K.closingOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
+    const race=getSys().races.get(r.id);if(race&&!race.asa)res.closing=K.closingOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
     try{const out=await run(async()=>{const y=getSys().autoResult(r.id,res);save();return y});
       if(out.state==='照合'){x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result;note('照合',r.venue+r.round+'R の結果'+(rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
       else if(out.state==='照合済み'||out.state==='記録なし')x.resultAt=now();
@@ -230,7 +240,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   function fills(){
     const t=Date.parse(now()),out=[];
     for(const r of getSys().races.values()){
-      if(!r.fetched?.code||!r.result||!lacksOf(r).length)continue;
+      if(!r.fetched?.code||!r.result||r.asa||!lacksOf(r).length)continue;
       const f=st.fill?.[r.id];if(f&&(f.n>=FILL.tries||(f.next&&Date.parse(f.next)>t)))continue;
       const close=Date.parse(r.result.officialClose||r.close||r.at);if(!(t>=close+FILL.after*min))continue;
       out.push({r,close});
@@ -259,7 +269,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   // ほかのサイトを見る（6.48.0）：手のあいた見回りで、1レースだけ。90秒以内に決め直しが始まるときは行かない
   async function other(day){
-    if(!hoka||st.cfg.hoka===false||!quiet(90,true))return;const card=x=>cards.get(x.id)||getSys().races.get(x.id),x=hoka.next(Object.values(st.races).filter(x=>x.date===day&&(!x.hokaCard||card(x))),st.cfg,x=>getSys().hou||getSys().races.get(x.id)?.frozen?.type==='荒れ');if(!x)return;
+    if(!hoka||st.cfg.hoka===false||!quiet(90,true))return;const card=x=>{const g=getSys().races.get(x.id);return cards.get(x.id)||(g?.asa?null:g)},x=hoka.next(Object.values(st.races).filter(x=>x.date===day&&(!x.hokaCard||card(x))),st.cfg,x=>getSys().hou||getSys().races.get(x.id)?.frozen?.type==='荒れ');if(!x)return;
     // 名前を確かめるための出走表が、起動し直しで無くなっていれば、1回だけ取り直す
     const c=card(x);if(!c?.riders){x.hokaCard=true;try{await readCardOf(x)}catch(e){if(e.stop)throw e}return}
     await hoka.take(x,c.riders);
@@ -289,8 +299,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
         // 手で貼ったレース（6.48.1）：一覧にあれば、60分前を待たずに、すぐ自動の出走表に引き継ぐ（締切・並び・選手コメントが入る）。1回の貼り付けにつき1回。
         //  前は、最後の決め直し（締切の数分前）まで貼ったままで、「締切 不明」の画面がずっと変わらなかった（12/28 いわき平1Rの実物）
         const mine=race&&!race.fetched&&!x.updAt&&x.mine!==race.at&&!(x.predFails>=3);
-        if(mine||(!race&&!x.predAt&&t>=close-C.leadFirst*min))out.push({kind:'first',due:mine?t:close-C.leadFirst*min,x});
-        else if(race&&!x.updAt&&t>=close-C.leadLast*min)out.push({kind:'last',due:close-C.leadLast*min,x});
+        if(mine||((!race||race.asa)&&!x.predAt&&t>=close-C.leadFirst*min))out.push({kind:'first',due:mine?t:close-C.leadFirst*min,x});
+        else if(race&&!race.asa&&!x.updAt&&t>=close-C.leadLast*min)out.push({kind:'last',due:close-C.leadLast*min,x});
+        else if(!race&&!x.asaAt&&!x.predAt&&!((x.asaN||0)>=ASA.tries)&&t<close-(C.leadFirst+ASA.far)*min)out.push({kind:'asa',due:close+DAY,x}); // ほかの用が無いときに、締切の早い順
         continue;
       }
       if(race&&!race.result&&t>=close+C.resultAfter*min&&t<close+RESULT_DAYS*DAY&&(!x.resultNext||Date.parse(x.resultNext)<=t))out.push({kind:'result',due:close+C.resultAfter*min,x});
@@ -316,12 +327,13 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
         try{const {n,cut,off}=await index(day);if(cut||(!n&&!off))bad(cut?cut+'つの開催のページ':'開催の一覧');else st.indexFail=null;note('一覧',day+'：'+(off?'一覧に今日のレースがありません（中止か、順延でまだ載っていない）。30分おきに見直します':n+'レース'))}
         catch(e){if(e.stop)throw e;bad('開催の一覧');throw e}}
       // 貼り付けで予想したレース（一覧にあるもの）も、結果と予想し直しの対象にする（番号は一覧から）
-      let n=0,down=0;
+      let n=0,down=0;const asaL=[];
       for(const j of jobs()){
         if(n>=st.cfg.perTick||down>=2)break; // 続けて2件つながらなければ、電波かサイトの不調。残りは次の見回り（30秒後）で
         const r=j.x;if(r.off&&(j.kind==='card'||j.kind==='off'||(j.kind==='first'&&r.offSure)))continue; // この見回りの途中で、中止と分かったレース
         try{
           if(j.kind==='card'){await readCardOf(r);n++}
+          else if(j.kind==='asa'){if(asaL.length>=ASA.per)break;r.asaN=(r.asaN||0)+1;let card=cards.get(r.id);if(!card){n++;const f0=r.cardFails||0;try{card=await readCardOf(r)}catch(e){r.cardFails=f0;throw e}}hoka?.attach(r.id,card.riders);asaL.push({r,card});continue}
           else if(j.kind==='first'||j.kind==='last'){await predictRace(r,j.kind);n+=st.cfg.tan?3:2}
           else if(j.kind==='result'){await resultOf(r);n++}
           else if(j.kind==='off'){st.offSeen.ask=st.offSeen.ask.filter(v=>v!==r.venue);n++;await readCardOf(r)}
@@ -339,6 +351,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
           if(e.http&&j.kind==='card'){r.cardNet=(r.cardNet||0)+1;if(r.cardNet>=8)r.cardFails=3}
           if(e.http&&j.kind==='result'){r.resultTries=(r.resultTries||0)+1}}
       }
+      if(asaL.length)await asaRun(asaL);
       // 予想・結果の用が無かった見回りでだけ、並び・着順の抜けを補う（今日の上限の8割までに抑え、予想と結果のぶんを残す）
       if(!n&&st.count.n<st.cfg.dailyMax*.8)await fillSome();
       if(!n)await other(day);
@@ -351,7 +364,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   function trouble(){
     const sys=getSys(),t=Date.parse(now()),out=[],put=(key,text)=>out.push({key,text}),again=x=>'。'+(x&&Date.parse(x)>t?hm(x)+'に':'まもなく')+'、自動で取り直します。';
     for(const x of Object.values(st.races)){
-      const f=x.fail;if(!f||f.kind==='result'||x.off)continue;
+      const f=x.fail;if(!f||f.kind==='result'||f.kind==='asa'||x.off)continue;
       const close=x.close?Date.parse(x.close):null,race=sys.races.get(x.id),name=x.venue+x.round+'R';
       if(close!=null&&t>=close-min){if(t<close+30*min)put(close,race?(f.kind==='last'?name+' は、最後の決め直しができないまま締切になりました。買い目は、'+hm(race.at)+'のオッズで決めたものです。':null):name+' は、取れないまま締切になりました（予想なし）。');continue}
       if(!f.net){if(t-Date.parse(f.at)<60*min)put(close??t,name+' の'+JOB[f.kind]+'を読み取れません：'+f.text);continue}
@@ -372,7 +385,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     const sys=getSys(),list=Object.values(st.races),day=jstDay(now()),today=list.filter(x=>x.date===day);
     const next=jobs()[0]||null,t=Date.parse(now()),C=x=>Date.parse(x.close),yet=today.filter(x=>x.close&&C(x)>t&&!x.predAt&&!x.off).sort((a,b)=>C(a)-C(b)),upcoming=yet.length?C(yet[0])-st.cfg.leadFirst*min:null;
     // まだ買うか決まっていない、今日のこれからのレース（6.64.1）：最初の予想がまだ・締切前の最後の決め直しがまだ（ここで「荒れ」に変わって、買うことがある）・締切の時刻がまだ分からない
-    const mada=today.filter(x=>!x.updAt&&!x.off&&!(x.cardFails>=3)&&(!x.close||t<C(x)-min)),when=x=>Math.max(t,C(x)-(x.predAt||sys.races.has(x.id)?st.cfg.leadLast:st.cfg.leadFirst)*min),saki=mada.filter(x=>x.close).sort((a,b)=>when(a)-when(b)||C(a)-C(b))[0];
+    const mada=today.filter(x=>!x.updAt&&!x.off&&!(x.cardFails>=3)&&(!x.close||t<C(x)-min)),kimeta=x=>x.predAt||sys.races.has(x.id)&&!sys.races.get(x.id).asa,when=x=>Math.max(t,C(x)-(kimeta(x)?st.cfg.leadLast:st.cfg.leadFirst)*min),saki=mada.filter(x=>x.close).sort((a,b)=>when(a)-when(b)||C(a)-C(b))[0];
     return {cfg:st.cfg,last:st.last,pausedUntil:st.pausedUntil,rest:st.rest||null,count:st.count,site:K.SITE,
       today:{races:today.length,withClose:today.filter(x=>x.close).length,predicted:today.filter(x=>sys.races.get(x.id)?.frozen).length,results:list.filter(x=>sys.races.get(x.id)?.result&&x.resultAt).length,skipped:today.filter(x=>x.skip).length},
       next:next?{kind:next.kind,at:new Date(Math.max(next.due,Date.parse(now()))).toISOString(),race:next.x.venue+next.x.round+'R'}:upcoming?{kind:'first',at:new Date(upcoming).toISOString()}:null,
@@ -411,7 +424,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   }
   function start(every=30000){stop();timer=setInterval(()=>tick().catch(e=>log('自動取得：',e.message)),every);timer.unref?.();setTimeout(()=>tick().catch(()=>{}),5000)}
   function stop(){if(timer)clearInterval(timer);timer=null}
-  return {tick,status,quiet,set,start,stop,diag,trouble,cfg:()=>st.cfg,_state:()=>st,_jobs:jobs,_fills:fills,_sample:sample};
+  return {tick,status,quiet,set,start,stop,diag,trouble,asaOf:id=>oki.get(id),cfg:()=>st.cfg,_state:()=>st,_jobs:jobs,_fills:fills,_sample:sample};
 }
 // スマホの通知（ターマックスの「Termux:API」が入っているときだけ。無ければ何もしない）
 export function defaultNotify(title,content){

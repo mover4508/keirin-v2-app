@@ -8,7 +8,9 @@ export const pct=(x,d=1)=>x==null||!Number.isFinite(x)?'—':(100*x).toFixed(d)+
 export const num=v=>Math.round(v).toLocaleString('ja-JP');
 export const yen=v=>num(v)+'円';
 export const signed=v=>(v>=0?'+':'−')+num(Math.abs(v))+'円';
-export const hm=iso=>iso?new Date(Date.parse(iso)+9*3600e3).toISOString().slice(11,16):'—';
+// 日本の時刻。朝の9時21分は「9:21」（7.1.0。前は「09:21」）
+export const hm=iso=>iso?new Date(Date.parse(iso)+9*3600e3).toISOString().slice(11,16).replace(/^0/,''):'—';
+export const jikan=t=>new Date(t+9*3600e3).getUTCHours();
 export const jstDay=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,10);
 export const md=day=>{const d=new Date(day+'T00:00:00Z');return (d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日（'+'日月火水木金土'[d.getUTCDay()]+'）'};
 export const ago=min=>min<60?min+'分':Math.floor(min/60)+'時間'+(min%60?min%60+'分':'');
