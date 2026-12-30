@@ -91,7 +91,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     {const v=out?.race,L=v?.tickets||[];if(final&&L.length&&!(v.hou&&v.stars<SHIRASERU)&&!v.result&&!v.outOfScope&&!x.told){notify('いま買えます：オート '+x.place+x.no+'R','締切'+hmOf(x.close)+'・'+L.length+'点'+100*L.length+'円　'+kauText(v));x.told=L.map(p=>p.k).join('・')}}
     x[final?'last':'first']=now();if(final)x.first??=now();x.next=null;changed();return true;
   }
-  // 下見（6.52.0）：試走タイムが出る前に、荒れそうなレースを先に見せる。1レースに1回だけ（失敗しても、もう1回まで）。だめでも、本番の予想には影響しない
+  // 朝の予想（6.52.0の下見を、7.1.0で記録に残すようにした）：試走タイムが出る前に、全部のレースを判別する。1レースに1回だけ（失敗しても、もう1回まで）。だめでも、試走のあとの予想には影響しない
   async function pre(x){
     x.preN=(x.preN||0)+1;const C=parseCard(await ask('card',x));if(C.trials>=C.cars*.6){x.pre={};return} // もう試走が出ていれば、本番の予想にまかせる
     x.pre=await rec.pre({id:x.id,place:x.place,no:x.no,date:x.date,close:x.close,basis:x.basis,distance:C.distance||x.distance,track:C.track||x.track||null,...(x.cls?{cls:x.cls}:{}),riders:C.riders})||{};
@@ -118,14 +118,14 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     const t=Date.parse(now()),out=[],ok=x=>!x.next||Date.parse(x.next)<=t;
     for(const x of list()){if(x.done)continue;const c=x.close?Date.parse(x.close):null;
       if(c==null){if(x.date===dayOf(now())&&(x.tries||0)<3&&ok(x))out.push({kind:'time',due:x.no*1e3,x});continue}
-      if(!x.first&&!x.pre&&(x.preN||0)<2&&x.date===dayOf(now())&&t<c-CFG.pre*min&&!(st.preRest&&Date.parse(st.preRest)>t)&&room())out.push({kind:'pre',due:c,x});
+      if(!x.first&&(!x.pre||x.pre.kubun)&&(x.preN||0)<(x.pre?.kubun?3:2)&&x.date===dayOf(now())&&t<c-CFG.pre*min&&!(st.preRest&&Date.parse(st.preRest)>t)&&room())out.push({kind:'pre',due:c,x});
       if(t<c-min){if(!x.first&&t>=c-CFG.lead*min&&ok(x))out.push({kind:'first',due:c-CFG.lead*min,x});else if(!x.last&&t>=c-lastMin()*min)out.push({kind:'last',due:0,x})}
-      else if(!K.races.has(x.id)){if(t>c)x.done=true}
+      else if(!K.races.has(x.id)&&!rec.has?.(x.id)){if(t>c)x.done=true}
       else if(t>=c+CFG.after*min&&ok(x)){if(t-c>2*864e5)x.done=true;else out.push({kind:'result',due:c+CFG.after*min,x})}}
     const RANK={last:0,first:1,result:2,time:3,pre:4,full:5};
     return [...out,...fullJobs(t)].sort((a,b)=>RANK[a.kind]-RANK[b.kind]||a.due-b.due);
   }
-  const NAME={time:'時刻',first:'予想',last:'決め直し',result:'結果',full:'全員の着順',pre:'下見'};
+  const NAME={time:'時刻',first:'予想',last:'決め直し',result:'結果',full:'全員の着順',pre:'朝の予想'};
   async function tick(){
     if(!st.on||busy||(st.rest&&Date.parse(st.rest)>Date.parse(now())))return;busy=true;
     try{
@@ -138,7 +138,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
         try{if(j.kind==='time')await timeFor(x);else if(j.kind==='result')await result(x);else if(j.kind==='full'){await chaku(x);st.fullRow=0}else if(j.kind==='pre'){await pre(x);st.preRow=0;changed();continue}else await yosou(x,j.kind==='last');clear(j.kind);x.fails=0;if(j.kind!=='full')st.row=0}
         catch(e){if(e.stop)throw e;if(e.none&&j.kind==='time'){x.done=true;continue}
           // 下見も、だめなら出さないだけ。3回続けてだめなら、下見だけを3時間休む
-          if(j.kind==='pre'){log('オート：'+x.place+x.no+'R の下見：'+e.message);st.preRow=(st.preRow||0)+1;if(st.preRow>=3){st.preRow=0;st.preRest=new Date(Date.parse(now())+180*min).toISOString();break}continue}
+          if(j.kind==='pre'){log('オート：'+x.place+x.no+'R の朝の予想：'+e.message);st.preRow=(st.preRow||0)+1;if(st.preRow>=3){st.preRow=0;st.preRest=new Date(Date.parse(now())+180*min).toISOString();break}continue}
           // 全員の着順は、学びの足しにするだけのもの。取れなくても予想は止めない。3回続けてだめなら、これだけを3時間休む
           if(j.kind==='full'){const f=st.full[x.id];if(f)f.next=new Date(Date.parse(now())+90*min).toISOString();log('オート：'+x.place+x.no+'R の全員の着順：'+e.message);st.fullRow=(st.fullRow||0)+1;if(st.fullRow>=3){st.fullRow=0;st.fullRest=new Date(Date.parse(now())+180*min).toISOString();break}continue}
           x.fails=(x.fails||0)+1;x.next=new Date(Date.parse(now())+Math.min(15,2*x.fails)*min).toISOString();if(j.kind==='last'){x.last=now();x.lastNg=true}note(x.place+x.no+'R の'+NAME[j.kind]+'：'+e.message,j.kind);
@@ -151,7 +151,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
   function status(){const day=dayOf(now()),L=list().filter(x=>x.date===day),t=Date.parse(now()),mada=L.filter(x=>!x.last&&!x.done&&(x.close?Date.parse(x.close)-min>t:(x.tries||0)<3)),when=x=>Math.max(t,Date.parse(x.close)-(x.first?lastMin():CFG.lead)*min),yet=mada.filter(x=>x.close).sort((a,b)=>when(a)-when(b)||a.close.localeCompare(b.close))[0],up=L.filter(x=>x.close&&Date.parse(x.close)>t&&!x.first&&!x.done).sort((a,b)=>a.close.localeCompare(b.close))[0];
     return {on:st.on,site:HOST,leadLast:lastMin(),lacking:K.lacking(new Date(t+9*3600e3-3*864e5).toISOString().slice(0,10)).length,unsure:L.filter(x=>x.lastNg&&!x.done&&Date.parse(x.close)>t).map(x=>x.id),sure:L.filter(x=>x.last&&!x.lastNg&&!x.done&&Date.parse(x.close)>t).map(x=>x.id),places:st.places,known:!!st.todayAt,races:L.length,timed:L.filter(x=>x.close).length,predicted:L.filter(x=>x.first).length,left:L.filter(x=>x.close&&Date.parse(x.close)>t&&!x.done).length,yet:mada.length?{n:mada.length,at:yet?new Date(when(yet)).toISOString():null,race:yet?yet.place+yet.no+'R':null}:null,next:up?{at:new Date(Math.max(t,Date.parse(up.close)-CFG.lead*min)).toISOString(),race:up.place+up.no+'R'}:null,count:st.count.day===day?st.count.n:0,max:CFG.dailyMax,errors:st.errors.filter(e=>t-Date.parse(e.at)<864e5).slice(0,3),rest:st.rest&&Date.parse(st.rest)>t?st.rest:null}}
   // 今日のおすすめ（下見）：今日の下見を「荒れそう」の順に並べ、上から3分の1。まだ本番の予想をしていない、これからのレースだけを、締切の順に
-  function osusume(share=1/3){const day=dayOf(now()),t=Date.parse(now()),L=list().filter(x=>x.date===day&&x.pre?.t);if(share>=1)return L.filter(x=>!x.first&&!x.done&&Date.parse(x.close)>t).sort((a,b)=>a.close.localeCompare(b.close)).map(x=>({id:x.id,venue:x.place,round:x.no,close:x.close,at:new Date(Date.parse(x.close)-CFG.lead*min).toISOString(),...x.pre}));if(L.length<3)return [];
+  function osusume(share=1/3){const day=dayOf(now()),t=Date.parse(now()),L=list().filter(x=>x.date===day&&x.pre?.t);if(L.length<3)return [];
     return [...L].sort((a,b)=>b.pre.are-a.pre.are).slice(0,Math.ceil(L.length*share)).filter(x=>!x.first&&!x.done&&Date.parse(x.close)>t).sort((a,b)=>a.close.localeCompare(b.close)).map(x=>({id:x.id,venue:x.place,round:x.no,close:x.close,at:new Date(Date.parse(x.close)-CFG.lead*min).toISOString(),t:x.pre.t}))}
   // いま手を止めてよいか（自動の更新の前に見る）
   const quiet=(sec=120)=>{if(!st.on)return true;if(busy)return false;const t=Date.parse(now());return !list().some(x=>x.close&&!x.done&&!x.last&&Date.parse(x.close)-min>t&&Date.parse(x.close)-lastMin()*min-t<sec*1e3)};

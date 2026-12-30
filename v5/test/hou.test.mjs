@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {HOU,TEN,houList,nameHou,ritu,fukuN,houOf,carsOf,keyHou,kumiText,kauText,ataru,haraiOf,haraiOk,seisan,haraiText} from '../core/houshiki.mjs';
-import {Hou,KUBUN,erabu,liteH,erabuI,chijimu,sorotta,MIRU} from '../core/hou.mjs';
+import {Hou,KUBUN,erabu,liteH,erabuI,chijimu,sorotta,MIRU,HAJIME} from '../core/hou.mjs';
 import {seiseki,haraiAri,houRules,kubunHit,awase} from '../core/hantei.mjs';
 import {replay,look,learnOne} from '../core/brain.mjs';
 import {withPolicyDefaults,policyDefaults} from '../core/policy.mjs';
@@ -135,4 +135,11 @@ test('本番と試算は同じ答え：記録した予想の組と、あとか�
 test('作り物の払戻の表：足し合わせると、払い戻される割合どおり（試験の土台の確かめ）',()=>{
   const w={1:5,2:3,3:2,4:1.5,5:1,6:.8,7:.5},r=rng(3);let back=0,n=0;for(let i=0;i<4000;i++){const left=Object.entries(w).map(([k,v])=>[+k,v]),O=[];while(left.length){let z=r()*left.reduce((a,x)=>a+x[1],0),j=0;while(j<left.length-1&&z>left[j][1])z-=left[j++][1];O.push(left.splice(j,1)[0][0])}const h=only(haraiTsukuru(w,O),'Q')[0];n++;if(h[1].includes(1)&&h[1].includes(2))back+=h[2]}
   assert.ok(back/n>60&&back/n<82,'2車複 1-2 を買いつづけた戻り '+(back/n).toFixed(0));
+});
+test('来たらいくらか（7.1.0）：当たりやすさだけから見込む。まだ何も学んでいないときも、来やすい組ほど割合より多く戻る「かたより」を知っている。前の版の学びは、形が違うので、その部分だけ初めからにする',()=>{
+  const h=new Hou();for(const k of HOU){assert.equal(HAJIME.w[k].length,3);const u=[.05,.2,.5].map(p=>p*h.yen(k,p,.75));assert.ok(u.every(v=>v>35&&v<100),k+' '+u);assert.ok(h.yen(k,.99,.75)>=100)}
+  for(const k of ['T','F','W'])assert.ok(.5*h.yen(k,.5,.75)>.05*h.yen(k,.05,.75)+15,k+'：来やすい組ほど、割合より多く戻る');assert.ok(.5*h.yen('F',.5,.75)>80);
+  // 結果で直る：いつも見込みの半分しか戻らない世界なら、見込みは下がる
+  const a=h.yen('W',.3,.75);for(let i=0;i<60;i++)h.learnY('W',.3,120,.75);assert.ok(h.yen('W',.3,.75)<.62*a);assert.equal(h.y.W.n,60);assert.equal(h.y.F,undefined,'ほかの方式は変わらない');
+  const old=new Hou();old.y={W:{D:90,n:50,w:new Float64Array(90),C:new Float64Array(8100),ss:1,sp:1,se:1}};old.l={W:{A:[1,1,1],b:[1,1],n:9}};old.k.n=7;old.awase();assert.deepEqual([old.y,old.l,old.k.n],[{},{},7]);h.awase();assert.equal(h.y.W.n,60,'今の形なら、そのまま');
 });

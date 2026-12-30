@@ -38,7 +38,7 @@ export function plant(B,T,only=null){
   if(S.stat===T.signs.stat){const now=newStats(B.cfg),L=P.stats.map(unfold);for(const x of L)x?.grow?.(B.cfg.stat?.kake);if(L.length===now.length&&L.every((x,i)=>shape(x)===shape(now[i])))put('stats',()=>{B.mem.stats=L})}
   if(S.meta===T.signs.meta)put('meta',()=>{B.meta=unfold(P.meta)});
   if(B.kiki){const x=unfold(P.kiki);if(shape(x.L)===shape(B.kiki.L))put('kiki',()=>{B.kiki=x});
-    put('harai',()=>{B.harai=unfold(P.harai)});put('minna',()=>{B.minna=unfold(P.minna)});if(S.pol===T.signs.pol)put('hist',()=>{B.hist.are=unfold(P.histA)});if(P.hou&&B.hou)put('hou',()=>{B.hou=unfold(P.hou);B.edges=unfold(P.edges);B.kb.pays=unfold(P.pays)})}
+    put('harai',()=>{B.harai=unfold(P.harai)});put('minna',()=>{B.minna=unfold(P.minna)});if(S.pol===T.signs.pol)put('hist',()=>{B.hist.are=unfold(P.histA)});if(P.hou&&B.hou)put('hou',()=>{B.hou=unfold(P.hou).awase();B.edges=unfold(P.edges);B.kb.pays=unfold(P.pays)})}
   B.planted={id:T.id,got};return B;
 }
 // 学んだ数値が、今の作り方と合っているか（6.57.0）。合わなければ、学び直しがいる

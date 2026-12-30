@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
-import {writeAtomic,lines,readStash,writeStash,codeOf,sha} from '../store.mjs';
+import {writeAtomic,lines,readStash,writeStash,codeOf,sha,createOki} from '../store.mjs';
 import {Kiroku} from './kiroku.mjs';
 import {createToru,CFG} from './toru.mjs';
 import {shirase} from '../core/shirase.mjs';
@@ -34,14 +34,14 @@ export function createHokan(dir,{now,log=()=>{},Kind=AutoSystem,empty=autoState,
 }
 // run：記録の書き換えを1つずつ順番にする関数。settings：競輪と共通の設定（決める時刻・記録だけ・通知）
 export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=null,notify=()=>{},settings=()=>({}),run=async fn=>fn(),fetchImpl,sleep,every=8*3600e3}){
-  const dir=path.join(home,'auto'),K=new Kiroku(dir,{now,log}),H=createHokan(dir,{now,log}),st={local:null,drive:null,error:null,sentN:0},SENT=path.join(dir,'okutta.json');let sys=H.load();
+  const dir=path.join(home,'auto'),K=new Kiroku(dir,{now,log}),H=createHokan(dir,{now,log}),st={local:null,drive:null,error:null,sentN:0},SENT=path.join(dir,'okutta.json'),oki=createOki(path.join(dir,'asa.jsonl'),log);let sys=H.load();
   {const k=sys.follow(K);if(k){H.save(sys);log('オート：これまでの記録を、本体へ引き継ぎました（'+k+'件）')}}
   try{Object.assign(st,JSON.parse(fs.readFileSync(SENT,'utf8')))}catch{}
   // 取ってきた物を、まず記録（kiroku.jsonl）に残してから、本体で予想・照合する
   const rec={card:d=>run(async()=>{K.card(d);const r=await sys.autoRace(K.races.get(d.id));H.save(sys);return r}),
     result:(id,R)=>run(()=>{K.result(id,R);if(!sys.races.has(id))sys.follow(K);else sys.autoResult(id,R);H.save(sys)}),
     chaku:(id,f)=>run(()=>{K.chaku(id,f);sys.autoFill(id,f);H.save(sys)}),
-    pre:d=>run(()=>sys.shitami(K.shitami(d)))};
+    pre:d=>run(()=>{const x=sys.shitami(K.shitami(d));if(!x?.race)return x;H.save(sys);oki.add([x.race]);return {t:x.t}}),has:id=>sys.races.has(id)};
   const T=createToru({dir,K,rec,settings,now,log,notify,fetchImpl,sleep}),size=()=>K.events.length+(sys.blank?0:sys.state.events.length);
   // ひと目で分かる要約（控えの頭に、縮めずに付ける）
   const digest=()=>{const S=sys.summary(),L=S.stats.live;return {版:S.version,レース:S.counts.races,成績:{レース:L.n,当たり:L.hit,使った円:L.stake,戻った円:L.back},予想の点数:S.learning.loss.points&&Math.round(S.learning.loss.points.all),学習のループ:{周:S.learning.loop.rounds,様子:S.learning.loop.status,使い始めた案:S.learning.adoptions.length}}};
@@ -77,7 +77,8 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
   }
   const timers=[];
   return {K,T,rec,backup,quiet:T.quiet,fetch:fetchView,get sys(){return sys},
-    summary:()=>({...sys.screen(),fetch:fetchView(),osusume:T.osusume(sys.hou?1:1-sys.pol.typeQ[1]),runs:{people:K.runs.size,n:[...K.runs.values()].reduce((a,m)=>a+m.size,0)},store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
+    detail:id=>sys.detail(id,oki.get(id)),
+    summary:()=>({...sys.screen(),fetch:fetchView(),osusume:sys.hou?[]:T.osusume(1-sys.pol.typeQ[1]),runs:{people:K.runs.size,n:[...K.runs.values()].reduce((a,m)=>a+m.size,0)},store:{local:st.local,drive:st.drive,error:st.error,size:st.size||null}}),
     // はじめて使う人だけ：作り手の記録で学んだ数値から始める（6.52.0）
     begin:id=>{if(K.races.size||!sys.begin(id))return false;H.save(sys);return true},
     set:on=>T.set(on),tick:()=>T.tick(),import:restore,exportText:()=>pack(K.export({要約:digest(),予想:{events:sys.state.events,loop:sys.state.loop}})),

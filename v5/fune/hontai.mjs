@@ -68,6 +68,8 @@ export class FuneSystem extends AutoSystem{
     const race=this.races.get(id);if(!race)return {id,state:'記録なし'};if(race.result)return {id,state:'照合済み',race:this.view(race)};if(res.state==='待ち')return {id,state:'待ち'};
     this.append('result',{id,result:resultOf(race,res,this.now(),this.site)});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
   }
+  // 7.0.0の誤りの直し（7.1.0）：朝の予想だけのレースの結果を「対象外」と書いてしまったものを、公式の成績で読み直して、訂正の出来事を足す（前の記録は消さない）。list：[[番号, 結果]]
+  tadasu(list){let n=0;for(const [id,res] of list){const race=this.races.get(id),o=race?.result;if(!race?.asa||o?.kind!=='excluded'||o.reason!=='払戻を読み取れない')continue;const r=resultOf(race,res,this.now(),this.site);if(r.kind==='excluded')continue;this.append('result-fix',{id,result:r,note:'7.0.0は、朝の予想だけのレースの結果を対象外にしていたため、公式の成績で読み直して訂正'});n++}if(n)this.rebuild();return n}
   // たくさんの結果を、まとめて記録する（7.0.0。どのレースも予想するので、朝に前の日の分が100以上届く。学び直しは、最後に1回だけ）
   kekkaAll(list){let n=0;for(const [id,res] of list){const race=this.races.get(id);if(!race||race.result||res.state==='待ち')continue;this.append('result',{id,result:resultOf(race,res,this.now(),this.site)});n++}if(n)this.rebuild();return n}
   // 途中の版から使い始めた項目は、その版より前の予想を数えない（6.63.0。前の予想に無いのは、当たり前なので）
@@ -87,7 +89,7 @@ export class FuneSystem extends AutoSystem{
 export function resultOf(race,res,at,source=SITE){
   const refund=(res.finish||[]).filter(f=>/^([FLK欠]|取消|除外)/.test(String(f.rank))).map(f=>f.n),wins=(res.wins||[]).filter(w=>hasCombo(race,w.k)&&w.pay>=100),first=race.versions?.length?race.versions[0].at:race.at,late=race.frozen?Date.parse(first)>=Date.parse(race.close):false,ok=res.state==='確定'&&res.k&&hasCombo(race,res.k)&&res.pay>=100;
   const kind=late?'excluded':wins.length>1?'deadheat':ok?'normal':'excluded';
-  return {at,officialClose:race.close,finish:(res.finish||[]).map(f=>({rank:String(f.rank),n:+f.n})).filter(f=>race.riders.some(r=>r.n===f.n)),source,kind,reason:late?'締切後の取込':kind==='deadheat'?'同着':kind==='normal'?null:res.state==='中止'?'中止・不成立':'払戻を読み取れない',
+  return {at,officialClose:race.close,finish:(res.finish||[]).map(f=>({rank:String(f.rank),n:+f.n})).filter(f=>race.asa&&!race.riders.length||race.riders.some(r=>r.n===f.n)),source,kind,reason:late?'締切後の取込':kind==='deadheat'?'同着':kind==='normal'?null:res.state==='中止'?'中止・不成立':'払戻を読み取れない',
     ...(refund.length?{refund}:{}),...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{}),...(paid2(kind)&&res.pays?.length?{pays:res.pays}:{})};
 }
 const paid2=k=>k==='normal'||k==='deadheat';

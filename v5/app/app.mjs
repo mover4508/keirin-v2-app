@@ -1,9 +1,9 @@
 // 予想アプリの画面（7.0.0で作り直し）。開いてすぐ「つぎのレースは何を買う予想か・どれくらい当たりそうか・あと何分か」が分かることを最優先にする。
 // 値はすべてシステムが決め、画面からは変えられない。押したものは、その場で開く（別の画面は出さない）。
 import {connect,comeBack} from './backend.mjs';
-import {$,el,add,yen,signed,hm,jstDay,md,fold,section,panel,stats,button,toast,tally,setOpen,move,num,zenIma} from './parts.mjs';
+import {$,el,add,yen,signed,hm,jstDay,md,fold,section,panel,stats,button,toast,tally,setOpen,move,num,zenIma,jikan} from './parts.mjs';
 import {fuda,karafuda} from './fuda.mjs';
-import {nameOf,closeAt,stillOpen,yousu,detail,raceRow,preRow,nakami} from './race.mjs';
+import {nameOf,closeAt,stillOpen,yousu,detail,raceRow,nakami} from './race.mjs';
 import {seiseki} from './seiseki.mjs';
 import {touching,strip} from './charts.mjs';
 import {gakushu} from './gakushu.mjs';
@@ -80,12 +80,11 @@ function alerts(m){
 // 予想した後に中止になったレース（6.26.1）。買い目を出さない。結果のページで「返還」と記録するまでの間
 const gone=S=>{const I=S.fetch?.off?.races||[];return I.length?S.pending.filter(v=>I.includes(v.id)):[]};
 const byClose=(a,b)=>(closeAt(a)??Infinity)-(closeAt(b)??Infinity)||a.round-b.round;
-// いちばん上：つぎのレースの券。まだ決まっていないレース（オートの、試走の前）は、いまの見立てを出す。無いときは、これからの予定を同じ形の券で伝える
+// いちばん上：つぎのレースの券。無いときは、これからの予定を同じ形の券で伝える
 function hero(m,v){
   const s=section(m,v?'つぎのレース':'つぎの予想'),F=S.fetch;s.classList.add('hero');dial=null;
   if(v){
     const time=el('div','nokori');s.append(fuda({...v,sport:S.sport||null},{time,sub:v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+' 締切':'締切は、まだ分かりません'}));if(v.close){dial={node:time,close:closeAt(v)};tick()}
-    if(v.pre){s.append(el('p','note yousu',hm(v.at)+'ごろ、試走タイムを見て決まります。それまでは、いまの見立てです。'));return}
     const y=yousu(v,S,now());s.append(el('p','note yousu'+(y.buy?' buy':''),y.text+(auto()&&F.cfg.kiroku?'「記録だけ」なので、お金は使いません。':'')));
     fold(s,'hero|'+v.id,'くわしく見る',{cls:'plain',lazy:box=>nakami(box,v,ctx())});return}
   const say=(top,big,sub,more='')=>{s.append(karafuda(top,big,sub));if(more)s.append(el('p','note center',more))};
@@ -101,7 +100,7 @@ function hero(m,v){
   if(F.yomi&&F.all==null&&!N)return say('今日の出馬表を','読んでいます',F.yomi.got+'／'+F.yomi.of+'レース','サイトの決まりで1分に1ページずつ読むので、全部で1時間ほどかかります。このまま置いておいて大丈夫です。');
   if(F.study){const X=F.study,k=X.now;return say('過去の成績を',k?'学んでいます':'集めています',k?num1(k.races)+'レースまで学びました':X.got+'／'+X.of+'個','はじめの1回だけです。'+(S.sport==='keiba'&&!k&&X.of-X.got+F.count.n>380?'1日400回までなので、2日ほどかかります。':'終わるまで'+(S.sport==='keiba'?'40':'20')+'分ほどかかります。')+'このまま置いておいて大丈夫です。')}
   // まだ今日の開催を調べていない間（6.66.1）：調べ始める時刻より前は「朝7時に調べます」
-  if(S.sport&&!F.known){const h=kyogi(S).asa;return F.count?.n>=F.cfg.dailyMax?say('今日は','お休み','続きはあす、自動で始めます'):+hm(new Date(now()).toISOString()).slice(0,2)<h?say('今日の開催は','朝'+h+'時に','調べます'):say('今日の開催を','調べています','しばらくお待ちください')}
+  if(S.sport&&!F.known){const h=kyogi(S).asa;return F.count?.n>=F.cfg.dailyMax?say('今日は','お休み','続きはあす、自動で始めます'):jikan(now())<h?say('今日の開催は','朝'+h+'時に','調べます'):say('今日の開催を','調べています','しばらくお待ちください')}
   if(F.off?.all){const V=F.off.venues;return say('今日のレースは','すべて中止',V.length?V.length+'場・'+F.off.n+'レースとも開催なし':'どの場も開催なし','次に開催がある日は、自動で予想を始めます。')}
   if(N?.at)return say('つぎの予想は',hm(N.at),N.race+'から（残り'+N.left+'レース）',kyogi(S).saki);
   if(N)return say('このあとも','予想します','残り'+N.left+'レースの時刻を調べています');
@@ -132,7 +131,7 @@ function zenkyogi(m){
   const Z=S.zentai,L=(Z?.rows||[]).filter(r=>r.on||r.today.n||r.today.left);if(L.length<2)return;
   const p=panel(section(m,'全競技の今日')),t=now(),net=x=>x.back-x.stake,cash=x=>el('span','rr strong'+(x.n?(net(x)>=0?' plus':' minus'):''),x.n?signed(net(x)):'—'),hits=x=>x.n?x.n+'レースで\u200b'+(x.hit?x.hit+'回当たり':'当たり無し'):''; // \u200b：せまい画面では、ここで折り返す
   for(const r of L){const T=r.today,here=r.k===(S.sport||'keirin'),b=el('button','zen'+(here?' here':'')),n=r.next&&Date.parse(r.next.close)>t?r.next:null;b.type='button';if(here)b.setAttribute('aria-current','true');
-    b.append(el('b',null,r.name),add(el('span','rm'),el('span',null,n?'次は '+hm(n.close)+' '+n.venue+n.round+'R':zenIma(r,+hm(new Date(t).toISOString()).slice(0,2))),hits(T)?el('small',null,hits(T)):null),cash(T));
+    b.append(el('b',null,r.name),add(el('span','rm'),el('span',null,n?'次は '+hm(n.close)+' '+n.venue+n.round+'R':zenIma(r,jikan(t))),hits(T)?el('small',null,hits(T)):null),cash(T));
     b.onclick=()=>here?scrollTo(0,0):pickKind(r.k);p.append(b)}
   p.append(add(el('div','zen sum'),el('b',null,'合計'),add(el('span','rm'),el('span',null,hits(Z.today)||'結果はまだありません')),cash(Z.today)));
 }
@@ -150,9 +149,9 @@ function yoso(m){
   lastMessage(m);
   if(last?.kind==='予想')for(const it of last.items)if(it.state==='予想'||it.state==='更新'){const s=section(m,'いま予想したレース');add(panel(s,'pad'),detail(it.race,S,now()))}
   const t=now(),off=new Set(gone(S).map(v=>v.id)),L=S.pending.filter(v=>v.hou&&!off.has(v.id)).sort(byClose),up=L.filter(v=>stillOpen(v,t)),wait=L.filter(v=>!stillOpen(v,t)),x=ctx();
-  // 予想したレースと、オートの下見（試走タイムが出る前の見立て）を、締切の順に。はじめの1つを上の券に、残りを「このあと」に並べる
-  const next=[...up,...(S.osusume||[]).filter(q=>q.hou&&Date.parse(q.close)>t).map(q=>({...q,pre:true}))].sort(byClose);if(!fresh)hero(m,next[0]);
-  {const R=next.slice(1).map(v=>p=>v.pre?preRow(p,v,t):raceRow(p,v,x));
+  // 締切の順に、はじめの1つを上の券に、残りを「このあと」に並べる（7.1.0から、どの競技も、朝のうちに今日の全部のレースが並ぶ）
+  if(!fresh)hero(m,up[0]);
+  {const R=up.slice(1).map(v=>p=>raceRow(p,v,x));
     if(R.length){const s=section(m,'このあと',{aside:num(R.length)+'レース'}),p=panel(s);for(const f of R.slice(0,ICHI))f(p);if(R.length>ICHI)fold(p,'ato','残りの'+num(R.length-ICHI)+'レースも見る',{cls:'motto',lazy:b=>{for(const f of R.slice(ICHI))f(b)}})}}
   if(!fresh){today(m);if(wait.length){const p=panel(section(m,''));fold(p,'wait','結果待ち',{note:num(wait.length)+'レース',lazy:b=>{for(const v of wait)raceRow(b,v,x)}})}nenBox(m);zenkyogi(m)}
   if(!auto()&&S.drafts.length){const s=section(m,'受け取り途中');for(const d of S.drafts)s.append(el('p','msg'+(d.error?' due':''),d.id.replace(/\|/g,' ')+'：'+(d.error?'読み取れませんでした（'+d.error+'）':(d.has.join('・')||'なし')+'を受け取り済み。残りの表を貼ってください。')))}

@@ -14,7 +14,7 @@ import {makeTane} from '../core/tane.mjs';
 import {Taisen} from '../core/taisen.mjs';
 import {SEN} from '../core/hantei.mjs';
 //  keep：当たり・増えた回数が、この割合より減る案は使わない　sage：戻りが、この円より下がる案は使わない　top：比べるために残す、方式ごとの組の数
-export const RENH={rev:5,z:3,keep:.97,sage:.3,top:6,min:300};
+export const RENH={rev:6,z:3,keep:.97,sage:.3,top:6,min:300};
 const r1=x=>Math.round(x*10)/10,r4=x=>+x.toFixed(4),sum=(L,f)=>L.reduce((a,x)=>a+f(x),0);
 // 1レース分の判別の表を、数の並び1つにまとめる（たくさんのレースを、小さなメモリで比べるため）：[区分, 自信度, 方式ごとに（番号, ばらつき, 組の数, 当たる確率…, 払戻の見込み…, 戻りの見込み…, 本当の払戻…（分からなければ−1）, ワイドだけ重なりの表…）]
 export function tatamu(H,result,star=0,top=RENH.top){
