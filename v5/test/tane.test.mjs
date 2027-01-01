@@ -66,9 +66,9 @@ test('空の記録で、控えを上書きしない：はじめの学びの印�
 test('同じレースを2回学ばない：作り手の記録と重なる古いレースが多ければ、使わない',()=>{
   put('C','2099-01-01');const s=new System(emptyState(T0),opt);s.begin('C');add(s,later(10));assert.equal(s.tane.id,'C');add(s,W.slice(140,160));assert.equal(s.tane,null);assert.deepEqual(qs(s),qs(add(add(new System(emptyState(T0),opt),later(10)),W.slice(140,160))),'初めから自分の記録だけで学んだのと同じ');
 });
-test('サーバー：はじめての人は、競輪もオートも、はじめの学びから始まる。2回目の起動でも同じ。記録のある人には足さない',async t=>{
+test('サーバー：はじめての人は、競輪だけ、はじめの学びから始まる。2回目の起動でも同じ。記録のある人には足さない',async t=>{
   const run=async home=>{const port=String(20000+Math.floor(Math.random()*20000)),c=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'600000',KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PATH:'/nonexistent'}});t.after(()=>c.kill('SIGKILL'));
-    await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない')),8000)});const H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim()},get=async u=>(await fetch('http://127.0.0.1:'+port+u,{headers:H})).json(),r=[await get('/api/summary'),await get('/api/auto/summary')];await new Promise(ok=>{c.on('exit',ok);c.kill('SIGTERM')});return r};
-  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-'));for(let i=0;i<2;i++){const [k,a]=await run(home);assert.ok(k.tane?.races>300&&a.tane?.races>30,i+'回目');assert.deepEqual([k.counts.events,a.counts.events],[1,1]);assert.equal(k.postChecks.length+a.postChecks.length,0,'変えたことの点検は、まだ無い')}
+    await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない')),8000)});const H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim()},get=async u=>(await fetch('http://127.0.0.1:'+port+u,{headers:H})).json(),r=[await get('/api/summary')];await new Promise(ok=>{c.on('exit',ok);c.kill('SIGTERM')});return r};
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-'));for(let i=0;i<2;i++){const [k]=await run(home);assert.ok(k.tane?.races>300,i+'回目');assert.equal(k.counts.events,1);assert.equal(k.postChecks.length,0,'変えたことの点検は、まだ無い')}
   const mine=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),s=add(new System(emptyState(T0),opt),W.slice(0,5));fs.writeFileSync(path.join(mine,'state.json'),JSON.stringify(s.state));const [k]=await run(mine);assert.equal(k.tane,null);assert.equal(k.counts.events,1);
 });

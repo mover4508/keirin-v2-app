@@ -7,9 +7,9 @@ import {TANE} from './core/tane.mjs';
 import {sha} from './store.mjs';
 export const DIR=path.join(path.dirname(fileURLToPath(import.meta.url)),'core','tane');
 export const sumOf=T=>sha(JSON.stringify(T.parts)+JSON.stringify(T.signs)+T.id+T.until);
-export function loadTane(dir=DIR,log=()=>{}){
-  let L=[];try{L=fs.readdirSync(dir).filter(f=>f.endsWith('.json')).sort()}catch{return 0}
-  for(const f of L)try{const T=JSON.parse(fs.readFileSync(path.join(dir,f),'utf8'));if(T.format!=='keirin-tane'||!T.id||sumOf(T)!==T.sum)throw Error('中身が合いません');TANE.set(T.id,T)}catch(e){log('はじめの学び '+f+' は使えません：',e.message)}
+export function loadTane(dir=DIR,log=()=>{},{keirinOnly=false}={}){
+  let L=[];try{L=fs.readdirSync(dir).filter(f=>f.endsWith('.json')&&(!keirinOnly||f.startsWith('keirin-'))).sort()}catch{return 0}
+  for(const f of L)try{const T=JSON.parse(fs.readFileSync(path.join(dir,f),'utf8'));if(T.format!=='keirin-tane'||!T.id||sumOf(T)!==T.sum)throw Error('中身が合いません');if(!keirinOnly||!T.sport||T.sport==='keirin')TANE.set(T.id,T)}catch(e){log('はじめの学び '+f+' は使えません：',e.message)}
   return TANE.size;
 }
 // いちばん新しいもの（番号は日付なので、文字の順で最後）

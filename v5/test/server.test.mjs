@@ -180,39 +180,32 @@ test('サーバー：止まっていた間を記録する（6.12.3）',async t=>
   const O=()=>JSON.parse(fs.readFileSync(path.join(home,'ochita.json'),'utf8'));assert.equal(O().length,1,'終了の記録が無かった、初めの1回だけ。止める合図で終わったときは数えない');s3.c.kill('SIGKILL');await new Promise(r=>s3.c.on('exit',r));fs.writeFileSync(path.join(home,'server.log'),'1:00:00 競輪予想 Ver.0 を起動しました\nTypeError: 古い失敗\n2:00:00 競輪予想 Ver.1 を起動しました\nRangeError: ためし\n2:10:00 サーバーが止まりました（終了コード 1）。3秒後に起動し直します\n');
   const s4=await start();t.after(()=>s4.c.kill('SIGKILL'));await sum();const o=O();assert.equal(o.length,2);assert.match(o[0].手がかり,/RangeError: ためし.*終了コード 1/);assert.ok(!/古い失敗/.test(o[0].手がかり));
 });
-// 6.53.0：競艇版。押すまで何も取りに行かない。記録は別のフォルダ。合言葉の無い相手には渡さない
-test('サーバー：競艇版の受け渡し（合言葉つき・はじめは切・入れても、ほかの競技は変わらない）',async t=>{
-  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000)),c=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'600000',KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PATH:'/nonexistent'}});t.after(()=>c.kill('SIGKILL'));
-  await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない')),8000)});
-  const base='http://127.0.0.1:'+port,H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim(),'Content-Type':'application/json'},get=async u=>(await fetch(base+u,{headers:H})).json();
-  assert.equal((await fetch(base+'/api/fune/summary')).status,403);const a=await get('/api/fune/summary');assert.deepEqual([a.sport,a.fetch.cfg.enabled,a.fune,a.auto],['fune',false,true,true]);assert.equal((await get('/api/summary')).fune,true);
-  const s=await (await fetch(base+'/api/fune/fetch',{method:'POST',headers:H,body:'{"enabled":true}'})).json();assert.equal(s.fetch.cfg.enabled,true);assert.equal((await get('/api/auto/summary')).fetch.cfg.enabled,false);assert.equal((await get('/api/summary')).fetch.cfg.enabled,false);
-  // 全競技のまとめ（6.64.0）：どの競技の画面にも、同じものを渡す
-  {const z=(await get('/api/summary')).zentai;assert.deepEqual(z.rows.map(r=>[r.k,r.name,r.on,r.today.n,r.next]),[['keirin','競輪',false,0,null],['auto','オート',false,0,null],['fune','競艇',true,0,null],['keiba','中央競馬',false,0,null],['chihou','地方競馬',false,0,null]]);assert.deepEqual((await get('/api/keiba/summary')).zentai.all,{n:0,hit:0,stake:0,back:0});assert.equal((await fetch(base+'/zentai.mjs')).status,404)}
-  assert.equal((await (await fetch(base+'/api/fune/export',{headers:H})).json()).format,'keirin-fune-pack');const bad=await fetch(base+'/api/fune/import',{method:'POST',headers:H,body:'{"format":"keirin-v5"}'});assert.equal(bad.status,400);assert.match((await bad.json()).error,/競艇の控えではありません/);
-  // 中央競馬（6.55.0）も、同じ形の入口。はじめは切
-  assert.equal((await fetch(base+'/api/keiba/summary')).status,403);{const k=await get('/api/keiba/summary');assert.deepEqual([k.sport,k.fetch.cfg.enabled,k.keiba,k.fune],['keiba',false,true,true]);assert.equal((await fetch(base+'/keiba/toru.mjs')).status,404)}{const k=await get('/api/chihou/summary');assert.deepEqual([k.sport,k.fetch.cfg.enabled,k.chihou,k.fetch.cfg.gapMs>=60e3],['chihou',false,true,true]);assert.equal((await fetch(base+'/chihou/toru.mjs')).status,404);assert.equal((await fetch(base+'/api/chihou/summary')).status,403)}
-  assert.ok(fs.existsSync(path.join(home,'fune'))&&fs.existsSync(path.join(home,'keiba')));assert.equal((await fetch(base+'/fune/toru.mjs')).status,404,'中の仕組みは配らない');assert.equal((await fetch(base+'/api/boat/summary',{headers:H})).status,404);
-});
-// 6.51.0：はじめての人だけ「切」から始める。前から使っている人（様子の控えがある）は、入れたままにする
-test('サーバー：前から使っている人のオートの自動取得は、新しい版にしても入ったまま',async t=>{
-  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000));fs.mkdirSync(path.join(home,'auto'));fs.writeFileSync(path.join(home,'auto','toru.json'),JSON.stringify({on:true}));
+// ターマックス本番の入口：旧4競技が入の状態でも起動しない・読み込まない。
+test('7.1.13 競輪専用：旧4競技の全APIを廃止し、本人の確認時だけ端末データを削除・バックアップ保持',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000)),keys=['auto','fune','keiba','chihou'];
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  for(const k of keys){fs.mkdirSync(path.join(home,k));fs.writeFileSync(path.join(home,k,'toru.json'),'{"on":true}');fs.writeFileSync(path.join(home,k,'yosou.jsonl'),'旧競技データ')}
+  fs.mkdirSync(path.join(home,'backups'));for(const k of keys)fs.writeFileSync(path.join(home,'backups',k+'-hikae.json'),'バックアップ');
   const c=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'600000',KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PATH:'/nonexistent'}});t.after(()=>c.kill('SIGKILL'));
-  await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない')),8000)});
-  const H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim()};assert.equal((await (await fetch('http://127.0.0.1:'+port+'/api/auto/summary',{headers:H})).json()).fetch.cfg.enabled,true);
-});
-// 6.27.0：オートレース版は、同じサーバーの中で動き、記録を分ける。合言葉の無い相手には渡さない
-test('サーバー：オートレース版の受け渡し（合言葉つき・記録は別のフォルダ・入と切・戻す）',async t=>{
-  const home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-')),port=String(20000+Math.floor(Math.random()*20000)),c=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_LOOP_MS:'600000',KEIRIN_NO_FETCH:'1',KEIRIN_NO_UPDATE:'1',PATH:'/nonexistent'}});t.after(()=>c.kill('SIGKILL'));
-  await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない')),8000)});
-  const base='http://127.0.0.1:'+port,H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim(),'Content-Type':'application/json'};
-  assert.equal((await fetch(base+'/api/auto/summary')).status,403,'合言葉が無ければ断る');
-  assert.equal((await (await fetch(base+'/api/summary',{headers:H})).json()).auto,true);
-  const a=await (await fetch(base+'/api/auto/summary',{headers:H})).json();assert.equal(a.sport,'auto');assert.equal(a.stats.live.n,0);assert.equal(a.fetch.cfg.enabled,false,'はじめての人は、押すまで取りに行かない（6.51.0）');assert.equal(a.auto,true);assert.ok(a.server&&a.backup&&a.rules.some(r=>r.of==='オート'));
-  const set=async b=>(await fetch(base+'/api/auto/fetch',{method:'POST',headers:H,body:JSON.stringify(b)})).json();assert.equal((await set({enabled:false})).fetch.cfg.enabled,false);
-  // 決める時刻と「記録だけ」は、競輪と共通。入・切は別
-  {const x=await set({leadLast:10,kiroku:false});assert.deepEqual([x.fetch.cfg.leadLast,x.fetch.cfg.kiroku,x.fetch.cfg.enabled],[10,false,false]);const k=(await (await fetch(base+'/api/summary',{headers:H})).json()).fetch.cfg;assert.deepEqual([k.leadLast,k.kiroku,k.enabled],[10,false,false]);const e=(await set({enabled:true})).fetch.cfg.enabled;assert.equal(e,true);assert.equal((await (await fetch(base+'/api/summary',{headers:H})).json()).fetch.cfg.enabled,false,'オートを入れても、競輪は入らない')}
-  assert.equal((await fetch(base+'/api/auto/export')).status,403);assert.equal((await (await fetch(base+'/api/auto/export',{headers:H})).json()).format,'keirin-auto-pack');
-  const bad=await fetch(base+'/api/auto/import',{method:'POST',headers:H,body:'{"format":"keirin-v5"}'});assert.equal(bad.status,400);assert.match((await bad.json()).error,/オートレースの控えではありません/);
-  assert.ok(fs.existsSync(path.join(home,'auto')));assert.equal((await fetch(base+'/auto/kiroku.mjs')).status,404,'中の仕組みは配らない');
+  await new Promise((ok,ng)=>{c.stdout.on('data',d=>String(d).includes('起動しました')&&ok());setTimeout(()=>ng(Error('起動しない')),8000).unref()});
+  const base='http://127.0.0.1:'+port,H={'X-Keirin':fs.readFileSync(path.join(home,'token'),'utf8').trim(),'Content-Type':'application/json'},get=async u=>(await fetch(base+u,{headers:H})).json(),post=(u,b,h=H)=>fetch(base+u,{method:'POST',headers:h,body:JSON.stringify(b)});
+  const before=await get('/api/summary'),journal=fs.readFileSync(path.join(home,'state.json'));
+  assert.equal(before.fetch.cfg.enabled,false);assert.equal(before.zentai,undefined);assert.ok(before.rules.every(r=>r.of==='競輪'));assert.equal(before.retired.sports.filter(r=>r.state==='present').length,4);
+  for(const k of keys){
+    assert.equal(before[k],undefined);
+    assert.equal((await fetch(base+'/api/'+k+'/summary')).status,403);
+    for(const p of ['/summary','/export','/race?id=x'])assert.equal((await fetch(base+'/api/'+k+p,{headers:H})).status,404);
+    for(const p of ['/fetch','/run','/import','/backup','/narresults'])assert.equal((await post('/api/'+k+p,{enabled:true})).status,404);
+    assert.equal(fs.readFileSync(path.join(home,k,'yosou.jsonl'),'utf8'),'旧競技データ');
+    assert.equal((await fetch(base+'/'+k+'/toru.mjs')).status,404);
+    assert.equal((await post('/api/import',{format:'keirin-v5',sport:k,events:[]})).status,400);
+  }
+  assert.equal((await post('/api/retired/purge',{confirmation:'other-four-device-data-only'},{'Content-Type':'application/json'})).status,403);
+  assert.equal((await post('/api/retired/purge',{confirmation:'no'})).status,400);
+  assert.ok(keys.every(k=>fs.existsSync(path.join(home,k))));
+  const out=await (await post('/api/retired/purge',{confirmation:'other-four-device-data-only'})).json();assert.equal(out.out.removed.length,4);assert.deepEqual(out.out.blocked,[]);
+  for(const k of keys){assert.equal(fs.existsSync(path.join(home,k)),false);assert.equal(fs.readFileSync(path.join(home,'backups',k+'-hikae.json'),'utf8'),'バックアップ')}
+  assert.equal((await get('/api/summary')).retired.sports.filter(r=>r.state==='missing').length,4);
+  assert.ok(fs.readFileSync(path.join(home,'state.json')).equals(journal));assert.equal((await get('/api/summary')).counts.events,before.counts.events);
+  assert.equal((await (await post('/api/retired/purge',{confirmation:'other-four-device-data-only'})).json()).out.removed.length,0);
 });

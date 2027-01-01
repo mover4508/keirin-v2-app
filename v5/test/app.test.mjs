@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {System,emptyState,VERSION} from '../core/system.mjs';
 import {screen} from './dom.mjs';
 import {open,allTabs,clean,base,TABS} from './gamen.mjs';
-import {keirinHi,autoHi,funeHi,keibaHi,chihouHi} from './hi.mjs';
+import {keirinHi} from './hi.mjs';
 import {WAYS} from '../app/susumekata.mjs';
 const flat=t=>t.replace(/\u200b/g,''),byClose=(a,b)=>Date.parse(a.close)-Date.parse(b.close);
 // 画面の部品だけを使うとき（描く相手を、試験用に替える）
@@ -103,45 +103,26 @@ test('画面：競輪の朝。「つぎの予想は9:21」だけの空の画面�
   try{const t=flat(a.go('yoso'));assert.match(t,/^つぎのレース(熊本|宇都宮) 1R/);assert.ok(t.includes('このあと'+(n-1)+'レース'),t.slice(0,300));assert.match(t,/残りの\d+レースも見る/);assert.match(t,/\d+:\d\dに、もう一度確かめて決めます。/);assert.doesNotMatch(t,/つぎの予想は/);
     const u=await a.all('yoso');clean(u);assert.match(u,/ねらいめ：.*(?:穴|中穴|大穴).*推定払戻の相対順位/);assert.match(u,/車選手得点3着まで/);assert.match(u,/最高/);assert.match(u,/選んだ理由/);assert.match(u,/(逃げ|追い込み|両方)/)}finally{a.close()}
 });
-test('画面：オート。決まる前のつぎのレースも、いまの見立てを券で出す。5つのタブと8つの進め方が描ける。競輪だけの言葉は出さない。競輪にも戻せる',async()=>{
-  const x=autoHi(null,{races:8});await x.until('09:25');const kr=await keirin(),K={...kr.summary(),...base()};
-  {const S=structuredClone({...x.summary(),...base()}),A=S.pending.filter(v=>v.asa&&Date.parse(v.close)-Date.parse(S.now)>16*6e4).sort((p,q)=>p.close.localeCompare(q.close));assert.ok(A.length>=10);S.pending=A;const a=await open({kind:'auto',sums:{keirin:K,auto:S},race:(k,id)=>x.detail(id)});try{const t=flat(a.go('yoso'));assert.ok(t.includes('つぎのレース'+A[0].venue+' '+A[0].round+'R'),t.slice(0,80));assert.match(t,/\d+:\d\dごろ、試走タイムを見て決まります。それまでは、いまの見立てです。/);assert.ok(t.includes('このあと'+(A.length-1)+'レース'));const u=await a.all('yoso');clean(u);assert.match(u,/車選手ハンデ試走/);assert.match(u,/試走タイムが出る前の予想です/);assert.match(u,/選んだ理由/)}finally{a.close()}}
-  await x.until('12:10');const S={...x.summary(),...base()},a=await open({kind:'auto',sums:{keirin:K,auto:S},race:(k,id)=>k==='auto'?x.detail(id):kr.detail(id)});
-  try{assert.equal(a.scr.ids.title.textContent,'オート予想');const T=await allTabs(a);for(const t of TABS){clean(T[t].text,t+'：');assert.doesNotMatch(T[t].text,/チャリロト|KEIRIN\.JP|ライン|並び|2車複|2車単|手で貼/,t+'に、競輪だけの言葉');a.go(t);assert.deepEqual(a.scr.ids.tabs.children.filter(b=>b.className.includes('on')).map(b=>b.dataset.tab),[t])}
-    assert.match(T.kekka.text,/選手車選手ハンデ試走/);assert.match(T.kekka.text,/最速/);assert.match(T.yoso.text,/単勝1着になる選手を当てます。/);assert.match(T.yoso.text,/複勝3着までに入る選手を1人当てます。.*（7車立て以下は、2着まで）/);ways(T.gakushu.text);assert.match(T.gakushu.text,/時間の模型/);assert.match(T.hozon.text,/オートの自動取得/);assert.match(T.hozon.text,/どの競技も共通です/);assert.match(T.hozon.text,/keirin-v5_auto\.json/);
-    a.scr.ids.kind.onclick({target:{closest:()=>({dataset:{kind:'keirin'}})}});await a.tick();assert.equal(a.store.get('keirin-kind'),'keirin');assert.equal(a.scr.ids.title.textContent,'競輪予想');a.go('hozon');assert.doesNotMatch(a.main.textContent,/オートの自動取得/)}
-  finally{a.close()}
+test('7.1.13 競輪専用：以前の競技選択・旧全競技集計があっても切替も表示も行わない',async()=>{
+  const x=await keirin(),S={...x.summary(),...base({matome:{day:'2026-12-22',keirin:{n:1,hit:0,stake:100,back:0},auto:{n:2,hit:1,stake:200,back:500}},zentai:{rows:[{k:'keirin',name:'競輪'},{k:'auto',name:'オート'}]}})};
+  for(const kind of ['auto','fune','keiba','chihou']){
+    const a=await open({kind,sums:{keirin:S,[kind]:{sport:kind}}});try{
+      assert.equal(a.scr.ids.title.textContent,'競輪予想');
+      assert.equal(a.scr.ids.kind.hidden,true);assert.equal(a.scr.ids.kind.children.length,0);
+      const T=await allTabs(a);for(const t of TABS){clean(T[t].text,t);assert.doesNotMatch(T[t].text,/全競技の今日|全競技の合計|オートの自動取得|競艇の自動取得|中央競馬の自動取得|地方競馬の自動取得/)}
+      assert.ok(a.sent.every(q=>!/^\/api\/(auto|fune|keiba|chihou)\//.test(q.url)));
+    }finally{a.close()}
+  }
+  const html=fs.readFileSync(new URL('../app/index.html',import.meta.url),'utf8');assert.doesNotMatch(html,/data-kind=|id="kind"/);
 });
-test('画面：競艇。学び始め・朝の全レースの予想・選手の表（展示・チルト・部品）・返還・過去のレースで腕試し・1年分の進み具合',async()=>{
-  const x=await funeHi(null,{people:120,cast:()=>403}),B=base({matome:{day:'2026-12-28',keirin:{n:1,hit:0,stake:100,back:0,left:0},auto:{n:0,left:0},fune:{n:4,hit:1,stake:900,back:1500,left:0},off:0}}),see=async(f,fn,o={})=>{const s=x.summary(),S=structuredClone({...s,...B,...o,fetch:{...s.fetch,...f}}),a=await open({kind:'fune',sums:{keirin:S,fune:S},race:(k,id)=>x.detail(id)});try{return await fn(a,S)}finally{a.close()}};
-  await see({study:{got:3,of:90,days:45}},async a=>{const t=a.go('yoso');assert.match(t,/過去の成績を集めています3／90個/);assert.match(t,/はじめの1回だけです。終わるまで20分ほど/)});await see({study:{got:90,of:90,now:{races:1234}}},a=>assert.match(a.go('yoso'),/過去の成績を学んでいます1,234レースまで学びました/));
-  await x.until('12:40');await see({},async(a,S)=>{const T=await allTabs(a);for(const t of TABS){clean(T[t].text,t+'：');assert.doesNotMatch(T[t].text,/試走|車券|オートレース公式|(?<!フ)ライン|3人の組/,t)}assert.match(T.yoso.text,/(戸田|住之江|大村) \d+R/);assert.match(T.yoso.text,/拡連複3着までに入る2艇の組を当てます/);assert.match(T.yoso.text,/複勝2着までに入る艇を1艇当てます/);assert.match(T.kekka.text,/選手枠選手勝率モーター展示/);assert.match(T.kekka.text,/最速/);assert.match(T.kekka.text,/結果1着\d2着\d3着\d/);assert.match(T.seiseki.text,/昨日のまとめ.*競艇4レースで1回当たり　900円→1,500円/);ways(T.gakushu.text);assert.match(T.gakushu.text,/ためた過去の走り/);assert.match(T.hozon.text,/競艇の自動取得番組表・展示タイム・結果を ボートレース公式サイト から取ります/);assert.match(T.hozon.text,/keirin-v5_fune\.json.*12時間に1回まで/);assert.ok(S.races.filter(v=>v.status!=='結果待ち').length>0)});
-  // 直前の変化と、返還
-  await buhin(async()=>{const {detail}=await import('../app/race.mjs'),id=x.summary().races.find(v=>v.status!=='結果待ち').id,v=structuredClone(x.detail(id));v.riders[5].ti=3;v.riders[0].bu=['ギヤ','キャリボ'];v.refund=[3];v.riders.forEach((r,i)=>{r.lp=37+.1*i;r.ma=5.9-.02*i;r.mr=0});v.riders[2].o1=2;v.riders[4].mr=.12;v.riders[1].mr=-.1;const t=detail(v,{...x.summary(),...B},Date.parse(x.now())).textContent;assert.match(t,/オリジナル展示でいちばん速い艇：一周 1番（37\.00秒）、まわり足 6番（5\.80秒）。/);assert.match(t,/きょうの1走目が6着か事故だった艇：3番。/);assert.match(t,/モーターの勢い：良いのは5番、悪いのは2番。/);assert.match(t,/チルトを上げた艇：.*6番（\+3\.0）。外からまくる作戦/);assert.match(t,/部品を替えた艇：.*1番（ギヤ・キャリボ）/);assert.match(t,/3番の艇はフライングや欠場などのため、この艇が入った組は返還です/)});
-  // 過去のレースで腕試し：計算中・まだ足りない・結果
-  const row={n:6083,hit:4079,up:2900,pts:8000,P:4000,E:76,stake:800000,back:760800,rate:95.1,se:1},K={hou:true,at:x.now(),from:'2026-10-30',to:'2026-12-28',days:60,now:row,byHou:[{k:'W',name:'拡連複',...row}],byType:[{k:'堅め',name:'堅め',...row}],byStar:[{k:5,name:'★5',...row}],kubun:{n:6083,hit:2760,c:[[900,500,400],[500,900,700],[400,700,960]]},awase:[{lo:.6,hi:.7,n:3000,exp:1950,hit:1960}],good:null,modosu:null,tried:2,plans:[{change:'方式を選ぶときの、当たりやすさの重み 1→1.5',n:6083,hit:4100,rate:94.8},{change:'点数の上限 3点→2点',n:6083,hit:4000,rate:95.2}]};
-  await see({},async a=>{const t=await a.all('seiseki');clean(t);assert.match(t,/過去のレースで腕試し/);assert.match(t,/10回に6\.7回当たり、100円が平均95円/);assert.match(t,/過去60日の6,083レースを、1つも見送らずに予想していたら/);assert.match(t,/ほかの選び方と比べる/);const g=await a.all('gakushu');assert.match(g,/区分の見立ては、当たっているか45％/)},{renshu:K});
-  await see({},a=>assert.match(a.go('seiseki'),/いま計算しています（3／45日）/),{renshu:{now:{done:3,of:45}}});await see({},a=>assert.match(a.go('seiseki'),/いろいろな方式の払戻が120レース分そろいました/),{renshu:{hou:true,few:true,n:120,of:3000}});
-  // 1年分を集めている間：進み具合。学び始めの間・止めた人・そろった人には出さない
-  const N={done:null,off:false,days:95,of:640,got:160},Y=/1年分の成績を集めています25％あと5日ほど/;await see({nen:N},a=>{assert.match(flat(a.go('yoso')),Y);assert.match(a.go('hozon'),/過去の成績を1年分に増やす集めています（25％）/)});await see({nen:{...N,done:x.now(),days:365}},a=>{assert.doesNotMatch(a.go('yoso'),/1年分の成績/);assert.match(a.go('hozon'),/そろいました（365日分）/)});await see({nen:{...N,off:true,done:x.now()}},a=>assert.match(a.go('hozon'),/5日ほどかけて集めます/));await see({nen:N,study:{got:3,of:90,days:45}},a=>assert.doesNotMatch(a.go('yoso'),/1年分の成績/));
-});
-test('画面：全競技の今日は、次の締切と収支を競技ごとに出し、押すとその競技に切り替わる。1つの競技だけの人には出さない',async()=>{
-  const x=await keirin(),c=Date.parse(x.now()),iso=m=>new Date(c+m*6e4).toISOString(),row=(k,name,on,n,hit,stake,back,next,all=n,plan=null)=>({k,name,on,today:{n,hit,stake,back,left:0},all:{n:all,hit,stake,back},next,plan}),Z={day:'2026-12-23',rows:[row('keirin','競輪',true,14,6,4200,9850,{venue:'前橋',round:4,close:iso(60)}),row('auto','オート',false,1,0,300,0,null),row('fune','競艇',true,0,0,0,0,null,9,{next:{at:iso(15),race:'住之江5R',left:8},known:true}),row('keiba','中央競馬',false,0,0,0,0,null)],today:{n:15,hit:6,stake:4500,back:9850,left:0},all:{n:24,hit:6,stake:4500,back:9850}},K={...x.summary(),...base({zentai:Z})};
-  const a=await open({kind:'fune',sums:{keirin:K,fune:{...K,sport:'fune'}}});try{const t=flat(a.go('yoso'));assert.match(t,/全競技の今日競輪次は \d\d:\d\d 前橋4R14レースで6回当たり\+5,650円オート自動取得は切1レースで当たり無し−300円競艇次の予想は \d\d:\d\d—合計15レースで6回当たり\+5,350円/);assert.match(a.go('seiseki'),/全競技の合計競技当たり100円が収支競輪6／14235円\+5,650円/);
-    a.go('yoso');const b=a.of('zen').filter(q=>q.tagName==='BUTTON');assert.equal(b.length,3,'使っていない競技は出さない');assert.equal(b[2].attrs['aria-current'],'true');b[0].click();await a.tick();assert.equal(a.scr.ids.title.textContent,'競輪予想');assert.equal(a.store.get('keirin-kind'),'keirin')}finally{a.close()}
-  const one={...Z,rows:Z.rows.map(r=>r.k==='keirin'?r:{...r,on:false,today:{...r.today,n:0},all:{...r.all,n:0}})},b=await open({sums:{keirin:{...K,zentai:one}}});try{assert.doesNotMatch(b.go('yoso'),/全競技/);assert.doesNotMatch(b.go('seiseki'),/全競技/)}finally{b.close()}
-});
-test('画面：中央競馬。夜中・調べている間・使い切った日・開催の無い日の言い方。開催日は、全部のレースの予想と、馬の表・選んだ理由を出す',async()=>{
-  const x=await keibaHi(null),B=base({matome:{day:'2026-12-25',keirin:{n:0,left:0},auto:{n:0,left:0},keiba:{n:3,hit:1,stake:700,back:2400,left:0},off:0}}),see=async(o,fn)=>{const s=x.summary(),S=structuredClone({...s,...B,...o,fetch:{...s.fetch,...o.fetch}}),a=await open({kind:'keiba',sums:{keirin:S,keiba:S},race:(k,id)=>x.detail(id)});try{return await fn(a,S)}finally{a.close()}},K={known:false,places:null,all:null,nextFirst:null,study:null};
-  const at=(now,f)=>see({now,pending:[],races:[],fetch:{...K,...f}},a=>flat(a.go('yoso')));let t=await at('2026-12-25T17:50:00Z',{});assert.match(t,/今日の開催は朝7時に調べます/);t=await at('2026-12-25T22:00:10Z',{});assert.match(t,/今日の開催を調べています/);t=await at('2026-12-25T22:00:10Z',{count:{n:400}});assert.match(t,/今日はお休み続きはあす、自動で始めます/);
-  t=await at('2026-12-28T22:00:10Z',{known:true,places:[],nextDay:'2027-01-02'});assert.match(t,/今日の開催はありません次は1月2日/);t=await at('2026-12-28T22:00:10Z',{known:true,places:[],nextDay:'2027-01-02',year:{got:145,of:289}});assert.match(t,/1年分の成績を集めています：50％そろうと、全部のレースで学び直します/);t=await at('2026-12-28T22:00:10Z',{known:true,places:[],year:{got:72,of:288,two:'2025'}});assert.match(t,/2025年の成績も集めています：25％/);t=await at('2026-12-28T22:00:10Z',{known:true,places:[],year:{got:100,of:576,harai:true}});assert.match(t,/過去の成績を、いろいろな方式の払戻も入れて読み直しています：17％/);
-  await x.until('12:40');await see({},async a=>{const T=await allTabs(a);for(const k of TABS){clean(T[k].text,k+'：');assert.doesNotMatch(T[k].text,/舟券|車券|展示タイム|試走|楽天|3人の組|選手/,k)}assert.match(T.yoso.text,/(中山|阪神) ?\d+R/);assert.match(T.yoso.text,/馬連1着と2着の組を当てます/);assert.match(T.kekka.text,/馬番馬・騎手・前走からの着順馬体重/);assert.match(T.yoso.text,/\d+着・\d+着/);assert.match(T.yoso.text,/選んだ理由/);assert.match(T.yoso.text,/\d+頭立て.*(芝|ダート)[\d,]+m/);assert.doesNotMatch(T.yoso.text+T.kekka.text,/人気\d|\d倍/);assert.match(T.seiseki.text,/中央競馬3レースで1回当たり/);ways(T.gakushu.text);assert.match(T.gakushu.text,/公式の過去の成績[\d,]+レースを、先に学んであります/);assert.match(T.hozon.text,/中央競馬の自動取得出馬表・馬体重・結果を JRA公式 から取ります/);assert.match(T.hozon.text,/keirin-v5_keiba\.json/)});
-});
-test('画面：地方競馬。タブは中央競馬と別。出馬表を読んでいる間の進み具合・全部のレースの予想・馬の表・ばんえい',async()=>{
-  const {KINDS,KYOGI,isUma}=await import('../app/kyogi.mjs'),html=fs.readFileSync(new URL('../app/index.html',import.meta.url),'utf8'),B=[...html.matchAll(/data-kind="(\w+)">([^<]+)</g)].map(x=>[x[1],x[2]]);assert.deepEqual(B,[['keirin','競輪'],['auto','オート'],['fune','競艇'],['keiba','中央競馬'],['chihou','地方競馬']]);assert.deepEqual(B.map(x=>x[0]),KINDS);assert.deepEqual(KINDS.filter(isUma),['keiba','chihou']);assert.equal(KYOGI.chihou.file,'keirin-v5_chihou.json');
-  const x=await chihouHi(null),see=async(o,fn)=>{const S=structuredClone({...x.summary(),...base(),...o}),a=await open({kind:'chihou',sums:{keirin:S,chihou:S},race:(k,id)=>x.detail(id)});try{return await fn(a,S)}finally{a.close()}};x.A.set(true);await x.until('00:14');
-  await see({},a=>{const t=flat(a.go('yoso'));assert.match(t,/今日の出馬表を読んでいます\d+／\d+レース/);assert.match(t,/1分に1ページずつ/);assert.doesNotMatch(t,/終わりました|ありません次は/);clean(t);assert.equal(a.scr.ids.title.textContent,'地方競馬予想')});
-  await x.until('14:40');await see({},async a=>{const T=await allTabs(a);for(const k of TABS){clean(T[k].text,k+'：');assert.doesNotMatch(T[k].text,/舟券|車券|展示タイム|試走|JRA公式|3人の組|選手/,k)}assert.match(T.yoso.text,/(大井|園田|帯広) ?\d+R/);assert.match(T.yoso.text+T.kekka.text,/馬番馬・騎手・前走からの着順馬体重/);assert.match(T.yoso.text,/選んだ理由/);assert.match(T.gakushu.text,/ばんえい/);assert.match(T.hozon.text,/地方競馬の自動取得出馬表・馬体重・結果を 楽天競馬 から取ります/);assert.match(T.hozon.text,/keirin-v5_chihou\.json/)});
+test('7.1.13 端末の他4競技データ削除は設定から本人の確認時のみ',async()=>{
+  const x=await keirin(),S={...x.summary(),...base(),retired:{sports:[{key:'fune',name:'競艇',state:'present'}]}},a=await open({sums:{keirin:S}});
+  try{a.go('hozon');const b=a.find('他4競技の端末データを削除');assert.ok(b);const prior=globalThis.confirm,sent=[];
+    try{globalThis.confirm=()=>false;await b.onclick();assert.ok(!a.sent.some(q=>q.url==='/api/retired/purge'));
+      globalThis.confirm=()=>true;globalThis.fetch=async(u,o)=>{sent.push([u,JSON.parse(o.body)]);return {ok:true,json:async()=>({summary:{...S,retired:{sports:[{key:'fune',name:'競艇',state:'missing'}]}},out:{removed:['競艇'],blocked:[]}})}};
+      await b.onclick();assert.deepEqual(sent,[['/api/retired/purge',{confirmation:'other-four-device-data-only'}]]);assert.equal(a.find('他4競技の端末データを削除'),undefined);
+    }finally{if(prior)globalThis.confirm=prior;else delete globalThis.confirm}
+  }finally{a.close()}
 });
 test('画面：はじめての人には「自動取得を入れる」だけを大きく見せ、貼る欄はたたむ。空の一覧は見せない。自己点検の外れは知らせる',async()=>{
   const T='2026-12-28T03:00:00Z',Z=new System(emptyState(T),{now:()=>T}).screen(),fetch={cfg:{enabled:false,notify:true,kiroku:true,leadFirst:20,leadLast:5},places:[],count:{n:0},errors:[],trouble:[],done:[],undone:[],events:[],today:{races:0,predicted:0,results:0}},S={...Z,fetch,...base()};

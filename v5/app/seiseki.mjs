@@ -17,7 +17,7 @@ export function seiseki(m,{S,render}){
   const H=S.hou,A=H?.all;
   // 昨日のまとめ（6.32.0）：朝の知らせと同じ中身
   const M=S.matome;if(M){const row=(k,x)=>x?.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
-    panel(section(m,'昨日のまとめ',{aside:md(M.day)}),'pad').append(facts([row('競輪',M.keirin),row('オート',M.auto),row('競艇',M.fune),row('中央競馬',M.keiba),row('地方競馬',M.chihou),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean)))}
+    panel(section(m,'昨日のまとめ',{aside:md(M.day)}),'pad').append(facts([row('競輪',M.keirin),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean)))}
   const s=section(m,'これまでの成績');s.classList.add('hero');if(!S.sport&&S.races.some(v=>v.reviewGate?.decision==='見送り'))s.append(el('p','note','仮想成績です。見送り判定の比較記録も集計に残し、個別一覧には表示しません。'));
   if(!S.sport&&(H?.skipped||H?.skipWaiting))s.append(el('p','note','見送り：結果確定 '+num(H.skipped||0)+'件・結果待ち '+num(H.skipWaiting||0)+'件（支出0円、的中率に含めません）'));
   if(!A?.n)s.append(el('p','note','まだありません。予想したレースの結果が入ると、ここに出ます。'+(H?.mada?'いま、'+H.mada+'レースの払戻を確かめています。':'')));
@@ -31,7 +31,7 @@ export function seiseki(m,{S,render}){
     money(m,S,render);hibi(m,S);
   }
   if(!S.sport&&H?.pointCompare)points(m,H.pointCompare);
-  zenbu(m,S);kako(m,S,render);
+  kako(m,S,render);
   // これまでのレースを、いまの判別で予想し直した試算（実際に出した予想ではない）
   const Z=H?.sai;if(Z?.all.n>=20)fold(panel(section(m,'')),'s-sai','これまでのレースで試すと',{note:num(Z.all.n)+'レース',open:!A?.n,lazy:b=>{b.append(el('p','note',md(Z.from)+'から'+md(Z.to)+'までの、払戻が分かるレースを、いまの予想のしかたで予想し直した試算です。どのレースも、そのレースより前の記録だけで予想しています。実際に出した予想の成績ではありません。'),matome1(Z.all));hyou(b,{...Z,awaseKey:'s-awase2'},render)}});
   const B=S.mae;if(B?.n)fold(panel(section(m,'')),'s-mae','前の買い方の成績',{note:short(B.from)+'〜'+short(B.to),lazy:b=>b.append(add(el('p',null,'3連複で穴だけを買っていたころの成績です。'+num(B.n)+'レースで'+num(B.hit)+'回当たり、'+yen(B.stake)+'が'+yen(B.back)+'になりました（'),cash(B.net),'）。'),el('p','note','いまの成績には入れていません。記録は、消さずに残してあります。'))});
@@ -73,11 +73,6 @@ function hibi(m,S){
   p.append(add(el('div','pad16'),zu('元を取れた日は、'+D.length+'日のうち'+D.filter(x=>x.back>=x.stake).length+'日',
     columns(D.map((x,i)=>({label:x.date===today?'今日':!i||x.date.slice(5,7)!==D[i-1].date.slice(5,7)?short(x.date):String(+x.date.slice(8,10)),strong:x.date===today,value:per100(x),detail:md(x.date)+'　'+num(x.n)+'レースで'+num(x.hit)+'回当たり。'+yen(x.stake)+'が'+yen(x.back)+'に（'+signed(x.net)+'）'})),{goal:100,good:100,tip:'棒を押すと、その日の中身が出ます'}),
     {how:'100円が、平均いくらになったか（円）です。',keys:[['goal','100円（元どおり）'],['up','元を取れた日']]})));
-}
-// 全競技の合計（6.64.0）：2つ以上の競技で結果が出ているときだけ
-function zenbu(m,S){
-  const Z=S.zentai,R=(Z?.rows||[]).filter(r=>r.all.n);if(R.length<2)return;const row=(k,x)=>[k,num(x.hit)+'／'+num(x.n),x.stake>0?num(per100(x))+'円':'—',cash(x.back-x.stake)];
-  panel(section(m,'全競技の合計')).append(table(['競技','当たり','100円が','収支'],[...R.map(r=>row(r.name,r.all)),row(el('b',null,'合計'),Z.all)],{num:[1,2,3]}));
 }
 // 過去のレースで腕試し（7.0.0、fune/renshuHou.mjs）：過去の全レースを、いまの予想のしかたで予想していたら。答えを先に、くわしい表は折りたたみに
 function kako(m,S,render){
