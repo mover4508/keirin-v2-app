@@ -98,7 +98,7 @@ test('画面：最後に確かめる時刻を選べる（自動取得が入の�
 test('画面：競輪の朝。「つぎの予想は9:21」だけの空の画面にしない。今日の全部のレースを「このあと」に並べ、押すと選手の表と選んだ理由が見られる（利用者の指摘、12/30）',async()=>{
   const x=keirinHi(null);await x.until('07:30');const n=x.sys.races.size;assert.ok(n>=14,'朝のうちに '+n+'レース');const S={...x.summary(),...base()},a=await open({sums:{keirin:S},race:(k,id)=>x.detail(id)});
   try{const t=flat(a.go('yoso'));assert.match(t,/^つぎのレース(熊本|宇都宮) 1R/);assert.ok(t.includes('このあと'+(n-1)+'レース'),t.slice(0,300));assert.match(t,/残りの\d+レースも見る/);assert.match(t,/\d+:\d\dに、もう一度確かめて決めます。/);assert.doesNotMatch(t,/つぎの予想は/);
-    const u=await a.all('yoso');clean(u);assert.match(u,/車選手得点3着まで/);assert.match(u,/最高/);assert.match(u,/選んだ理由/);assert.match(u,/(逃げ|追い込み|両方)/)}finally{a.close()}
+    const u=await a.all('yoso');clean(u);assert.match(u,/ねらいめ：.*(?:穴|中穴|大穴).*推定払戻の相対順位/);assert.match(u,/車選手得点3着まで/);assert.match(u,/最高/);assert.match(u,/選んだ理由/);assert.match(u,/(逃げ|追い込み|両方)/)}finally{a.close()}
 });
 test('画面：オート。決まる前のつぎのレースも、いまの見立てを券で出す。5つのタブと8つの進め方が描ける。競輪だけの言葉は出さない。競輪にも戻せる',async()=>{
   const x=autoHi(null,{races:8});await x.until('09:25');const kr=await keirin(),K={...kr.summary(),...base()};
