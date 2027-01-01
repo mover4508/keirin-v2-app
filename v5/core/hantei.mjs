@@ -1,8 +1,8 @@
 // 判別の成績と点検（7.0.0）：方式・区分・自信度ごとの成績、見込みと実際の突き合わせ、決まりの点検、画面の文。
 //  数え方：どのレースも、出した組を1点100円で買ったときの計算。その方式の払戻が結果に書いてあるレースだけを数える
 //  （書いていないレースは、外れだけが分かって当たりが分からないので、入れると実際より悪く見える。払戻は、あとから取り直して補う）
-import {seisan,houOf,carsOf,nameHou,houList,HOU,TEN} from './houshiki.mjs';
-import {KUBUN,sorotta} from './hou.mjs';
+import {seisan,houOf,carsOf,keyHou,nameHou,houList,HOU,TEN} from './houshiki.mjs';
+import {KUBUN,sorotta,validNerai,validPointStudy,validTrio} from './hou.mjs';
 import {kotobaOf} from './engines.mjs';
 import {poissonBinomLower,tooFewHits,binomUpper} from './stats.mjs';
 export const SINCE7='7.0.0';
@@ -21,6 +21,31 @@ export const SEN=[0,.2,.3,.4,.5,.6,.7,.8,1.01];
 export const awase=rows=>SEN.slice(0,-1).map((lo,i)=>{const L=rows.filter(r=>r.P>=lo&&r.P<SEN[i+1]);return {lo,hi:Math.min(1,SEN[i+1]),n:L.length,exp:+L.reduce((a,r)=>a+r.P,0).toFixed(1),hit:L.filter(r=>r.hit).length}}).filter(x=>x.n);
 // 区分の見立ての当たり外れ。list：[{type,pay（3連複の払戻）,cuts（予想したときの境目）}]
 export function kubunHit(list){const c=KUBUN.map(()=>[0,0,0]);let n=0,hit=0;for(const x of list){const i=KUBUN.indexOf(x.type);if(i<0||!(x.pay>=100)||!x.cuts)continue;const t=x.pay<x.cuts[0]?0:x.pay<x.cuts[1]?1:2;c[i][t]++;n++;if(i===t)hit++}return {n,hit,c}}
+// 7.1.10：同じ確定レースについて、本予想と締切前に固定した1・2・3点案を比較する。
+// 古い予想、候補不足、時刻不明、返還・同着等は未確認。試算のために過去の予想を作り直さない。
+export function pointCompare(races){
+  const zero=()=>({n:0,hit:0,stake:0,back:0,net:0}),base=zero(),plans=[1,2,3].map(n=>({points:n,...zero()})),selection=[0,0,0,0];
+  let legacy=0,missing=0,incomplete=0,pending=0,unverified=0,excluded=0;const seen=new Set();
+  const add=(x,tickets,res)=>{const hit=tickets.some(t=>t.k===res.k),back=hit?res.pay:0,stake=tickets.length*100;x.n++;x.hit+=hit?1:0;x.stake+=stake;x.back+=back;x.net+=back-stake};
+  for(const r of races){const f=r.frozen,res=r.result;if(!f||r.sport&&r.sport!=='rin'||r.source!=='v5'||seen.has(r.id))continue;seen.add(r.id);
+    if(!validNerai(f)){legacy++;continue}
+    selection[Math.min(3,f.tickets.length-1)]++;
+    if(!validPointStudy(f)){missing++;continue}
+    if(f.pointStudy.plans.length!==3){incomplete++;continue}
+    if(!res){pending++;continue}
+    if(res.kind!=='normal'||res.refund&&(!Array.isArray(res.refund)||res.refund.length)){excluded++;continue}
+    const at=Date.parse(f.at),end=Date.parse(res.at),cl=[r.close,res.officialClose].filter(x=>x!=null).map(Date.parse);
+    if(!Number.isFinite(at)||!Number.isFinite(end)||!cl.length||cl.some(x=>!Number.isFinite(x)||at>=x||end<x)||!validTrio(res.k)||!Number.isSafeInteger(res.pay)||res.pay<100){unverified++;continue}
+    const ns=Array.isArray(r.riders)&&r.riders.length?r.riders.map(x=>+x?.n):Array.isArray(r.ns)&&r.ns.length?r.ns:Number.isInteger(r.n)&&r.n>=3&&r.n<=9?Array.from({length:r.n},(_,i)=>i+1):[],known=new Set(ns);
+    const all=[f.tickets,...f.pointStudy.plans.map(x=>x.tickets)];
+    const scratch=new Set((Array.isArray(res.finish)?res.finish:[]).filter(x=>x&&/欠|取消|除外/.test(String(x.rank))).map(x=>+x.n));
+    if(all.some(T=>T.some(t=>carsOf(t.k).some(n=>scratch.has(n))))){excluded++;continue}
+    const top=(Array.isArray(res.finish)?res.finish:[]).filter(x=>x&&/^[123]$/.test(String(x.rank))).sort((a,b)=>+a.rank-+b.rank);if(top.length>=3&&(top.length!==3||top.some((x,i)=>+x.rank!==i+1)||keyHou('R',top.map(x=>+x.n))!==res.k)){unverified++;continue}
+    if(ns.length<3||!carsOf(res.k).every(n=>known.has(n))||all.some(T=>T.some(t=>!carsOf(t.k).every(n=>known.has(n))))){unverified++;continue}
+    add(base,f.tickets,res);f.pointStudy.plans.forEach((x,i)=>add(plans[i],x.tickets,res));
+  }
+  return {selection,n:base.n,base,plans,legacy,missing,incomplete,pending,unverified,excluded};
+}
 // ── 記録から：実際に出した予想（live）と、今の判別でこれまでのレースを予想し直した試算（sai）
 export function seiseki(sys){
   const key=sys.gen+'|'+sys.state.events.length;if(sys._hou?.key===key)return sys._hou.v;
