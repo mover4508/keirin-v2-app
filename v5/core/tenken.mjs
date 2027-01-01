@@ -56,10 +56,10 @@ export function tenken(sys){
 }
 // 方式と区分を判別するときの点検（7.0.0）：判別の抜け・見送り・区分の見立て・当たりの見込み・戻りの見込み・払戻の読み取り
 function tenkenHou(sys,put,done){
-  const D=sys.brain.derived,Z=TENKEN.z,all=[...sys.races.values()].filter(r=>isHou(r.frozen)),pre=[...sys.races.values()].filter(r=>r.source==='v5'&&r.frozen&&!isHou(r.frozen)&&!r.result).length,bad=houRules(all.map(r=>({f:r.frozen}))).slice(0,2);void pre;
+  const D=sys.brain.derived,Z=TENKEN.z,all=[...sys.races.values()].filter(r=>isHou(r.frozen)),pre=[...sys.races.values()].filter(r=>r.source==='v5'&&r.frozen&&!isHou(r.frozen)&&!r.result).length,bad=houRules(all.map(r=>({f:r.frozen})),!sys.sport).slice(0,2);void pre;
   put('hanbetsu','区分と方式の判別','どのレースでも、毎回、必ず行う',all.length?!bad[0].bad.length:null,all.length?all.length.toLocaleString('ja-JP')+'レースのうち、抜けは'+bad[0].bad.length:'まだ');
-  put('miokuri','見送り','1つも無い',all.length?!bad[1].bad.length:null,all.length?bad[1].bad.length+'レース':'まだ');
-  const hits=r=>{const x=seisan(r.result,r.frozen.tickets);return x.known?x.hit:r.result.finish?.length>=3?true:null},own=all.filter(r=>r.result?.kind==='normal').sort((a,b)=>timeOf(a)-timeOf(b)),
+  put('miokuri','見送り',sys.sport?'1つも無い':'理由の記録と0点・0円',all.length?!bad[1].bad.length:null,all.length?bad[1].bad.length+'レース':'まだ');
+  const hits=r=>{const x=seisan(r.result,r.frozen.tickets);return x.known?x.hit:r.result.finish?.length>=3?true:null},own=all.filter(r=>r.result?.kind==='normal'&&r.frozen.tickets.length).sort((a,b)=>timeOf(a)-timeOf(b)),
     test=(id,name,L)=>{const n=L.length,p=L.reduce((a,x)=>a+x[0],0),k=L.filter(x=>x[1]).length,v=L.reduce((a,x)=>a+x[0]*(1-x[0]),0),z=v>0?(k-p)/Math.sqrt(v):0;put(id,name,'見込みと実際の回数が合う',n<30?null:Math.abs(z)<Z,n<30?'まだ（'+n+'レース）':'見込み'+p.toFixed(0)+'回・実際'+k+'回',Math.abs(z)>=Z?{again:true}:{})};
   // 区分の見立て：いちばん見込みが高い区分が、本当にその回数だけ当たっているか（これまでの全レースを、いまの判別で見たとき）
   test('kubun','区分の見立て',done.slice(-300).map(r=>{const d=D.get(r.id);return d?.oP&&d.cuts&&KUBUN.includes(d.type)?[d.oP[KUBUN.indexOf(d.type)],KUBUN[+r.result.pay<d.cuts[0]?0:+r.result.pay<d.cuts[1]?1:2]===d.type]:null}).filter(Boolean));

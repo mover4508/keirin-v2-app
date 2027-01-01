@@ -86,7 +86,7 @@ function hero(m,v){
   const s=section(m,v?'つぎのレース':'つぎの予想'),F=S.fetch;s.classList.add('hero');dial=null;
   if(v){
     const time=el('div','nokori');s.append(fuda({...v,sport:S.sport||null},{time,sub:v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+' 締切':'締切は、まだ分かりません'}));if(v.close){dial={node:time,close:closeAt(v)};tick()}
-    const y=yousu(v,S,now());s.append(el('p','note yousu'+(y.buy?' buy':''),y.text+(auto()&&F.cfg.kiroku?'「記録だけ」なので、お金は使いません。':'')));
+    const y=yousu(v,S,now());s.append(el('p','note yousu'+(y.buy?' buy':''),y.text+(auto()&&F.cfg.kiroku?'「記録だけ」なので、お金は使いません。'+(!S.sport?' 実購入は見送り・0円。':''):'')));
     fold(s,'hero|'+v.id,'くわしく見る',{cls:'plain',lazy:box=>nakami(box,v,ctx())});return}
   const say=(top,big,sub,more='')=>{s.append(karafuda(top,big,sub));if(more)s.append(el('p','note center',more))};
   if(!auto()){say('自動取得が','切れています',S.sport?'入れると、予想が始まります':'入れるか、出走表とオッズ表を貼ると予想します');
@@ -117,7 +117,7 @@ function tick(){
 // 今日のここまで：当たりはずれの並びと、100円がいくらになったか
 function today(m){
   const day=jstDay(S.now),L=S.races.filter(v=>v.date===day&&v.hou),T=tally(L),left=L.filter(v=>v.status==='結果待ち').length;if(!L.length)return;
-  const p=panel(section(m,'今日のここまで',{aside:md(day)}),'pad');if(!T.n){p.append(el('p',null,num(left)+'レースを予想しました。結果が出ると、ここに当たりはずれが並びます。'));return}
+  const p=panel(section(m,'今日のここまで',{aside:md(day)}),'pad');const skips=L.filter(v=>v.miokuri).length;if(skips)p.append(el('p','note','見送り '+num(skips)+'件（0点・0円、当たりはずれとは別）'));if(!T.n){p.append(el('p',null,num(left)+'レースを予想しました。結果が出ると、ここに当たりはずれが並びます。'));return}
   const done=L.filter(v=>['的中','不的中'].includes(v.status)).sort(byClose);
   p.append(add(el('p','told'),el('b',null,num(T.n)+'レースで'+(T.hit?num(T.hit)+'回当たり':'当たり無し')),left?el('span',null,'結果待ち'+num(left)):null),strip(done.slice(-30).map(v=>v.status==='的中')),
     stats([['100円が、平均',yen(100*T.back/T.stake)],['今日の収支',signed(T.net),T.net>=0?'plus':'minus']]));
@@ -168,7 +168,7 @@ function kekka(m){
   if(!auto()&&!S.sport&&!newcomer())m.append(pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして、ここに貼ってください（何レース分でも）。'));
   lastMessage(m);const x=ctx(),t=now();
   if(last?.kind==='結果'){const list=last.items.filter(it=>it.race);if(list.length){const s=section(m,'いま記録した結果');for(const it of list)add(panel(s,'pad'),el('h3',null,nameOf(it.race)),detail(it.race,S,t))}}
-  const wait=S.pending.filter(v=>v.tickets.length&&!stillOpen(v,t)).sort(byClose);
+  const wait=S.pending.filter(v=>(v.tickets.length||v.miokuri)&&!stillOpen(v,t)).sort(byClose);
   // 待ち一覧から全5競技の結果検索へ。自動取得は従来の設定・待ち時間・上限を尊重する。
   const need=[...new Map([...wait,...S.races.filter(v=>v.status==='払戻待ち'&&!stillOpen(v,t))].map(v=>[v.id,v])).values()];
   if(need.length)fold(panel(section(m,'')),'resultSearch','結果サイト検索',{note:num(need.length)+'レース',lazy:b=>{
@@ -186,7 +186,7 @@ function kekka(m){
     for(const v of need){const z=resultSearchBox(v,S,t);if(z)b.append(z)}
   }});
   if(wait.length)fold(panel(section(m,'')),'waitK','結果待ち',{note:num(wait.length)+'レース',lazy:b=>{b.append(el('p','note',auto()?S.sport==='fune'?'締切の15分ほどあとに入ります。未取得分は翌朝の公式成績で再確認し、欠損があれば待機します。':'締切の10〜20分ほどあとに、自動で入ります。':'結果詳細を貼ると、当たりはずれが入ります。'));for(const v of wait)raceRow(b,v,x)}});
-  const G=S.races.filter(v=>v.status!=='結果待ち'&&v.tickets.length),mine=G.filter(v=>v.hou),mae=G.filter(v=>!v.hou),s=section(m,'これまでの結果');
+  const G=S.races.filter(v=>v.status!=='結果待ち'&&(v.tickets.length||v.miokuri)),mine=G.filter(v=>v.hou),mae=G.filter(v=>!v.hou),s=section(m,'これまでの結果');
   const list=(p,L,key,open)=>[...new Set(L.map(v=>v.date))].sort().reverse().forEach((day,i)=>{const D=L.filter(v=>v.date===day),T=tally(D,true),h=el('span','dh');
     h.append(el('b',null,md(day)),el('span',null,T.n?num(T.n)+'レースで'+(T.hit?num(T.hit)+'回当たり':'当たり無し'):'成績に数えないレース'),el('span','rr strong '+(T.n?(T.net>=0?'plus':'minus'):''),T.n?signed(T.net):'—'));
     fold(p,key+day,h,{open:open&&i===0,cls:'dayfold',lazy:box=>{const at=v=>closeAt(v)??0;for(const v of [...D].sort((a,b)=>at(b)-at(a)||a.venue.localeCompare(b.venue)||b.round-a.round))raceRow(box,v,x)}})});

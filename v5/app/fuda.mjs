@@ -37,6 +37,7 @@ export function fuda(v,{time=null,sub='',win=[],foot=null,obi=true}={}){
   const a=el('article','fuda'),h=el('header','han'),b=el('div','mochi');
   h.append(add(el('div','dore'),el('b',null,v.venue+' '+v.round+'R'),sub?el('span',null,sub):null));if(time)h.append(time);
   const L=el('div','kumis');for(const t of v.tickets)L.append(kumi(t.k,v.tickets.length>2?'mid':'big',win.includes(t.k)));
+  if(v.miokuri){b.append(el('b',null,'見送り：0点・0円'),el('p','note',v.miokuri.reason));a.append(h,b);if(obi&&v.kubun)a.append(add(el('div','mitate'),el('p',null,'レースの見立て'),kubunObi(v.kubun,v.type)));if(foot)a.append(foot);return a}
   if(v.legacyForecast)b.append(el('p','note','旧予想の記録（現在の方式ではありません）'));
   b.append(add(el('div','nani'),shiki(v.name,'big'),L),...(v.nerai?[el('p','nerai','ねらいめ：'+v.tickets.map(t=>kumiText(t.k)+' '+t.band).join(' ／ ')+'（推定払戻の相対順位）')]:[]),el('p','nerai',nerai(v)),add(el('p','atari'),ten(v.P),el('b',null,kai(v.P))),
     add(el('dl','futatsu'),add(el('div'),el('dt',null,'当たると、'+num(100*v.tickets.length)+'円が'),el('dd',null,ataruto(v))),add(el('div'),el('dt',null,'自信度'),add(el('dd'),hoshi(v.stars)))));

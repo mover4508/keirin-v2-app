@@ -35,6 +35,18 @@ export function validNerai(f){
   const a=f?.nerai,t=f?.tickets;
   return a?.kind===NERAI&&Number.isInteger(a.total)&&a.total>=2&&Number.isFinite(a.low)&&a.low>=100&&f.hou==='R'&&f.hantei?.length===1&&f.hantei[0].h==='R'&&Array.isArray(t)&&t.length>0&&t.every(x=>x&&Number.isInteger(x.rank2)&&x.rank2>0&&x.rank2<2*a.total&&Number.isFinite(x.yen)&&x.yen>a.low&&NERAI_LABELS.includes(x.band)&&x.band===neraiBand(x.rank2,a.total));
 }
+// 7.1.11: 競輪では全組の計算がそろっても穴系候補が0件なら、買い目を作らず記録する。
+export const SKIP_KIND='対象3帯の候補なし-v1',SKIP_REASON='対象の穴・中穴・大穴の候補がありません';
+const trioCount=n=>n*(n-1)*(n-2)/6;
+export function skipDecision(H,pol){
+  const a=H?.nerai,n=H?.n;
+  if(!H||H.sport!==null&&H.sport!=='rin'||!Number.isInteger(n)||n<5||n>9||a?.kind!==NERAI||a.total!==trioCount(n)||!Number.isFinite(a.low)||a.low<100||a.list?.k?.length!==0||a.list?.p?.length!==0)return null;
+  return {h:'R',nerai:{kind:a.kind,total:a.total,low:a.low},miokuri:{kind:SKIP_KIND,field:n,reason:SKIP_REASON},tickets:[],P:0,E:0,G:0,score:0,goal:pol.houGoal[KUBUN.indexOf(H.kubun.type)]??1,hantei:[]};
+}
+export function validSkip(f){
+  const s=f?.miokuri,a=f?.nerai;
+  return s?.kind===SKIP_KIND&&s.reason===SKIP_REASON&&Number.isInteger(s.field)&&s.field>=5&&s.field<=9&&a?.kind===NERAI&&a.total===trioCount(s.field)&&Number.isFinite(a.low)&&a.low>=100&&f.hou==='R'&&Array.isArray(f.tickets)&&f.tickets.length===0&&Array.isArray(f.hantei)&&f.hantei.length===0&&f.stake===0&&f.P===0&&f.E===0&&f.G===0&&!f.pointStudy;
+}
 export const POINT_STUDY='3連複点数比較-v1';
 export const validTrio=k=>typeof k==='string'&&/^([1-9])-[1-9]-[1-9]$/.test(k)&&new Set(carsOf(k)).size===3&&keyHou('R',carsOf(k))===k;
 export function validPointStudy(f){
@@ -159,6 +171,6 @@ export function erabu(H,pol){
 export const liteH=(H,top=MIRU)=>({sport:H.sport,n:H.n,fuku:H.fuku,kubun:H.kubun,ns:H.ns,p3:H.p3,...(H.nerai?{nerai:H.nerai}:{}),list:H.list.map(({h,k,p,y,e,sg,x})=>({h,k:k.slice(0,top),p:p.slice(0,top),y:y.slice(0,top),e:e.slice(0,top),sg,...(x?{x}:{})}))});
 // 記録に残す形（7.0.0）：判別の中身だけ。文章や、あとから計算できる値は残さない（どのレースも予想するので、1レース分を小さくする）
 const r4=x=>+(+x).toFixed(4);
-export const chijimu=f=>({noOdds:true,hou:f.hou,type:f.type,kubun:{P:f.kubun.P,cuts:f.kubun.cuts},hantei:f.hantei,goal:f.goal,tickets:f.tickets.map(t=>({k:t.k,q:r4(t.q),yen:t.yen,e:t.e,...(t.band?{band:t.band,rank2:t.rank2}:{})})),...(f.nerai?{nerai:f.nerai}:{}),...(f.pointStudy?{pointStudy:f.pointStudy}:{}),P:r4(f.P),G:r4(f.G),E:Math.round(f.E),stars:f.stars,starValue:+(+f.starValue).toFixed(3),stake:100*f.tickets.length,cap:f.cap,top:(f.top||[]).slice(0,5).map(x=>({k:x.k,q:r4(x.q)})),lead:(f.lead||[]).slice(0,3).map(x=>({id:x.id,w:+x.w.toFixed(3)})),learned:f.learned});
+export const chijimu=f=>({noOdds:true,hou:f.hou,type:f.type,kubun:{P:f.kubun.P,cuts:f.kubun.cuts},hantei:f.hantei,goal:f.goal,tickets:f.tickets.map(t=>({k:t.k,q:r4(t.q),yen:t.yen,e:t.e,...(t.band?{band:t.band,rank2:t.rank2}:{})})),...(f.nerai?{nerai:f.nerai}:{}),...(f.pointStudy?{pointStudy:f.pointStudy}:{}),...(f.miokuri?{miokuri:f.miokuri}:{}),P:r4(f.P),G:r4(f.G),E:Math.round(f.E),stars:f.stars,starValue:+(+f.starValue).toFixed(3),stake:100*f.tickets.length,cap:f.cap,top:(f.top||[]).slice(0,5).map(x=>({k:x.k,q:r4(x.q)})),lead:(f.lead||[]).slice(0,3).map(x=>({id:x.id,w:+x.w.toFixed(3)})),learned:f.learned});
 // 判別が抜けていないか：区分（3つの見込みつき）・方式・組・方式どうしの見比べが、全部そろっているか。1つでも無ければ、予想として記録しない（利用者の決まり「毎回、必ず行って、予想します」）
-export const sorotta=f=>!!f&&KUBUN.includes(f.type)&&f.kubun?.P?.length===3&&HOU.includes(f.hou)&&f.tickets?.length>0&&f.tickets.every(t=>houOf(t.k)===f.hou&&t.q>0)&&f.hantei?.length>0&&f.hantei[0].h===f.hou;
+export const sorotta=f=>!!f&&KUBUN.includes(f.type)&&f.kubun?.P?.length===3&&HOU.includes(f.hou)&&(validSkip(f)||f.tickets?.length>0&&f.tickets.every(t=>houOf(t.k)===f.hou&&t.q>0)&&f.hantei?.length>0&&f.hantei[0].h===f.hou);
