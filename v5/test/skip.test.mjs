@@ -15,7 +15,7 @@ test('候補がない見送り：全3連複を正しく計算できた場合だ�
  const rows=[];for(let a=1;a<=7;a++)for(let b=a+1;b<=7;b++)for(let c=b+1;c<=7;c++)rows.push({k:[a,b,c].join('-'),p:1/35,yen:300,e:70});
  const H={sport:null,n:7,kubun:{type:'標準',P:[.2,.5,.3],cuts:[400,1300]},nerai:neraiTable(rows,.42)},p=withPolicyDefaults({});
  const d=skipDecision(H,p);assert.ok(d);assert.equal(d.miokuri.reason,SKIP_REASON);
- for(const x of [{...H,nerai:neraiTable(rows.slice(1),.42)},{...H,nerai:neraiTable(rows.map((x,i)=>i?x:{...x,yen:Infinity}),.42)},{...H,sport:'auto'},{...H,nerai:neraiTable(rows.map((x,i)=>({...x,p:.04,yen:300+i*100})),.42)}])assert.equal(skipDecision(x,p),null);
+ for(const x of [{...H,nerai:neraiTable(rows.slice(1),.42)},{...H,nerai:neraiTable(rows.map((x,i)=>i?x:{...x,yen:Infinity}),.42)},{...H,sport:'auto'},{...H,nerai:neraiTable(rows.map((x,i)=>({...x,p:.06,yen:900+i*100})),.42)}])assert.equal(skipDecision(x,p),null);
  const f=chijimu({hou:d.h,nerai:d.nerai,miokuri:d.miokuri,type:H.kubun.type,kubun:H.kubun,hantei:d.hantei,goal:1,tickets:d.tickets,P:0,G:0,E:0,stars:1,starValue:0,cap:3,top:[],lead:[],learned:1});
  assert.ok(validSkip(f));assert.ok(sorotta(f));assert.equal(f.stake,0);assert.deepEqual(houRules([{f,label:'試験',late:false}],true).flatMap(r=>r.bad),[]);assert.ok(!validPointStudy(f));
  for(const k of ['miokuri','nerai','tickets','hantei','stake']){const x={...f};delete x[k];assert.equal(validSkip(x),false);assert.equal(sorotta(x),false)}
