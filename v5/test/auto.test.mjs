@@ -196,8 +196,8 @@ test('買うレースと組：荒れそうなレースだけを、穴の組か�
   assert.equal(S2.marketFree().ok,false,'オッズが記録に入っていたら、決まりの点検で見つける');assert.equal(S.marketFree().ok,true);assert.ok(S.kimari().some(r=>/オッズを使わない/.test(r.name)&&!r.bad.length));
 });
 test('結果の数え方：同着・中止・払戻が読めないとき。全員の着順は後から足し、学びにも入る',()=>{
-  const now='2026-11-20T00:00:00Z',L=world(4),of=res=>{const q={...L[0],full:null,result:{...L[0].result,...res}};return born([q,...L.slice(1)]).races.get(q.id).result};
-  assert.equal(of({}).kind,'normal');const w=of({k:null,pay:null,finish:[],wins:[{k:'1-2-3',pay:500},{k:'1-2-4',pay:1200}]});assert.deepEqual([w.kind,w.wins.length],['deadheat',2]);assert.deepEqual([of({state:'中止',k:null,pay:null,finish:[]}).kind,of({pay:null}).kind,of({k:'1-2-9'}).reason],['excluded','excluded','出走表と合わない']);
+  const now='2026-11-20T00:00:00Z',L=world(4),of=res=>{const q={...L[0],full:null,result:{...L[0].result,...res}};return born([q,...L.slice(1)]).races.get(q.id)?.result};
+  assert.equal(of({}).kind,'normal');const w=of({k:null,pay:null,finish:[],wins:[{k:'1-2-3',pay:500},{k:'1-2-4',pay:1200}]});assert.deepEqual([w.kind,w.wins.length],['deadheat',2]);assert.deepEqual([of({state:'中止',k:null,pay:null,finish:[]}).kind,of({pay:null}),of({k:'1-2-9'})],['excluded',undefined,undefined]);
   const S=born([{...L[0],full:null}]),id=L[0].id,m0=[...S.brain.mem.stats[3].m.mu];assert.equal(S.brain.mem.stats[3].n,0,'タイムが無ければ、時間の模型は学ばない');S.autoFill(id,L[0].full);assert.equal(S.races.get(id).result.finish.length,8);assert.equal(S.brain.mem.stats[3].n,1);assert.notDeepEqual([...S.brain.mem.stats[3].m.mu],m0);assert.deepEqual(S.autoFill(id,L[0].full).added,[],'同じものは足さない');
 });
 test('学習のループ：オートでも案を作り、たまたま外れた組を外すだけの案は、はっきり良いとは言わない',()=>{
@@ -240,4 +240,17 @@ test('新しい材料：当たる印なら重みが育ち、でたらめな印�
   const a=run(true),b=run(false);assert.ok(a>.6,'当たる印 '+a);assert.ok(Math.abs(b)<.25,'でたらめな印 '+b);
   const K=new Kiroku(tmp(t)),x=make(9),C=M.parseCard(cardM(x,(p,i)=>[i<4?String(i):'','']));K.card({id:'2026-12-28|飯塚|1',place:'飯塚',no:1,date:'2026-12-28',close:'2026-12-28T05:00:00Z',basis:'締切',distance:3100,track:'良',riders:C.riders});assert.deepEqual(K.races.get('2026-12-28|飯塚|1').riders[0].mk,[4,null]);
   const L=new Kiroku(tmp(t));L.import(JSON.parse(JSON.stringify(K.export())));assert.deepEqual(L.races.get('2026-12-28|飯塚|1').riders,K.races.get('2026-12-28|飯塚|1').riders);
+});
+test('7.1.4：オートの未取得・別組の払戻は待機し、後の確定結果で一度だけ訂正できる',async t=>{
+ const x=make(7),raw=resA(x),missing=structuredClone(raw);delete missing.body.refundInfo;
+ assert.equal(M.parseResult(missing).state,'待ち');
+ assert.equal(M.parseResult({body:{raceResult:[],linkText:'次のレース中止のお知らせ'}}).state,'待ち');
+ const mismatch=structuredClone(raw);const p=mismatch.body.refundInfo.rf3.list[0];const used=[p['1thCarNo'],p['2thCarNo'],p['3thCarNo']];p['3thCarNo']=[1,2,3,4,5,6,7,8].find(n=>!used.includes(n));assert.equal(M.parseResult(mismatch).state,'待ち');
+ const home=tmp(t);let clock='2026-12-25T00:55:00Z';const A=createAuto({home,now:()=>clock,fetchImpl:async()=>{throw Error('行かない')}}),c=M.parseCard(cardA(x)),id='2026-12-25|飯塚|6';
+ await A.rec.card({id,place:'飯塚',no:6,date:'2026-12-25',close:'2026-12-25T01:00:00Z',riders:c.riders,distance:3100,track:'良'});
+ clock='2026-12-25T01:10:00Z';const good=M.parseResult(raw),bad={...good,pay:null};
+ assert.equal((await A.rec.result(id,bad)).state,'待ち');assert.ok(!A.sys.races.get(id).result);assert.ok(!A.K.races.get(id).result);
+ A.K.append('result',{id,...bad});A.sys.append('result',{id,result:{at:clock,officialClose:A.sys.races.get(id).close,finish:[],kind:'excluded',reason:'払戻を読み取れない'}});A.sys.rebuild();
+ const old=JSON.stringify(A.sys.state.events);assert.equal((await A.rec.result(id,good)).state,'照合');assert.equal(A.sys.races.get(id).result.kind,'normal');assert.equal(A.K.races.get(id).result.pay,good.pay);assert.equal(A.sys.state.events.at(-1).type,'result-fix');
+ assert.equal(JSON.stringify(A.sys.state.events.slice(0,-1)),old);const n=A.sys.state.events.length;assert.equal((await A.rec.result(id,good)).state,'照合済み');assert.equal(A.sys.state.events.length,n);assert.equal(A.sys.integrity.ok,true)
 });

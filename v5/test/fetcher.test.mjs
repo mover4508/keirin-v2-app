@@ -386,3 +386,11 @@ test('順延明け（6.28.1）：番号に入っている「順延の回数」�
   S.f.set({enabled:true,leadFirst:60,leadLast:5,tan:false});S.at('2026-12-10T11:00:00Z');for(let i=0;i<3;i++)await S.f.tick();
   assert.deepEqual(S.f.status().errors.filter(e=>e.top),[]);assert.ok(S.sys.races.get('2026-12-10|豊橋|1')?.frozen,'順延明けのレースを予想する');assert.ok(S.seen.some(u=>String(u.url||u).includes('4520261209010101')));
 });
+test('7.1.4：着順と払戻が不一致の結果は保留し、正規の再取得で一度だけ照合する',async()=>{
+ let res=RES.replace('<dt>1=2=4</dt>','<dt>1=2=5</dt>');
+ const S=setup(url=>url.includes('/kaisai/')?IDX:url.includes('pageType=odds')?ODDS:url.includes('SHOW_RESULT')?res:url.includes('/racedetail/')?CARD:404);
+ S.f.set({enabled:true,leadFirst:30,leadLast:5});await S.f.tick();S.at('2026-12-10T11:23:00Z');await S.f.tick();
+ S.at('2026-12-10T12:03:00Z');await S.f.tick();const id='2026-12-10|豊橋|1',x=S.f._state().races[id];assert.ok(!S.sys.races.get(id).result);assert.ok(x.resultError&&x.resultNext);assert.ok(!x.resultAt);
+ res=RES;S.at('2026-12-10T12:20:00Z');await S.f.tick();assert.equal(S.sys.races.get(id).result?.k,'1-2-4');
+ const n=S.sys.state.events.length;S.at('2026-12-10T12:30:00Z');await S.f.tick();assert.equal(S.sys.state.events.length,n);assert.equal(S.sys.integrity.ok,true);
+});

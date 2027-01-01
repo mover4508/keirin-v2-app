@@ -73,6 +73,7 @@ test('結果：着順と3連複の払戻。払戻がまだなら待ち',()=>{
   assert.deepEqual(r.weather,{sky:'雨',wind:0.2});
   assert.equal(parseResult(CARD).state,'待ち');
   assert.equal(parseResult(RES.replace(/<table class="refund_table">[\s\S]*<\/table>/,'')).state,'待ち','着順だけで払戻がまだ');
+  assert.equal(parseResult(RES.replace('<dl><dt>1=2=4</dt><dd>300円(2)</dd></dl>','<span>集計中</span>')).state,'待ち','未確定の払戻欄は対象外にしない');
   const dh=parseResult(RES.replace('<dl><dt>1=2=4</dt><dd>300円(2)</dd></dl>','<dl><dt>1=2=4</dt><dd>300円(2)</dd></dl><dl><dt>1=2=3</dt><dd>410円(3)</dd></dl>'));
   assert.deepEqual(dh.trio.map(x=>x.k),['1-2-4','1-2-3']);
 });

@@ -101,9 +101,10 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
   }
   async function result(x){
     x.rtries=(x.rtries||0)+1;const j=await ask('result',x),R=parseResult(j);
-    if(R.state==='待ち'){if(x.rtries>=CFG.resultTries){sample('result',j,'結果が見つからない');note(x.place+x.no+'R の結果を読み取れません（見本を残しました）','result');x.done=true}else x.next=new Date(Date.parse(now())+(x.rtries<3?4:15)*min).toISOString();return}
+    const out=R.state==='待ち'?{state:'待ち'}:await rec.result(x.id,R);
+    if(out?.state==='待ち'){if(x.rtries>=CFG.resultTries){sample('result',j,'結果が見つからない');note(x.place+x.no+'R の結果を読み取れません（見本を残しました）','result');x.done=true}else x.next=new Date(Date.parse(now())+(x.rtries<3?4:15)*min).toISOString();return}
     sample('result',j,R.state==='確定'&&!R.pay?'3連複の払戻が見つからない':null);if(R.pay)clear('result');
-    await rec.result(x.id,R);x.done=true;changed();
+    x.done=true;changed();
   }
   // 全員の着順とタイム（6.29.0）。結果のページは、締切の8分後は3着までしか出ていない。4着より後ろも学びに使う（作り物の世界で、使う方が外れ具合が小さかった）
   async function chaku(x){

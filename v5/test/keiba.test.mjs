@@ -33,7 +33,7 @@ test('競馬の読み取り：一覧のリンクは、書いてあるものだ�
   assert.doesNotMatch(JSON.stringify([c,k]),/人気|odds|オッズ/);assert.ok(!JSON.stringify(k).includes(r.run[0].h.name),'結果には、馬の名前を残さない');
   // 同着・まだ・終わった出馬表・合言葉の古いページ・別の組
   const a=[1,2,3,4].map(i=>last(r,i)),key=L=>[...L].sort((x,y)=>x-y).join('-'),tie=W.result(r).replace(new RegExp('<tr><td>4</td>'),'<tr><td>3</td>').replace(/<div><span>[\d-]+<\/span><span>[\d,]+<span>円/,'<div><span>'+key([a[0],a[1],a[2]])+'</span><span>1,000<span>円</span></span></div><div><span>'+key([a[0],a[1],a[3]])+'</span><span>2,000<span>円');assert.equal(Y.resultOfK(Y.parseResult(tie)).wins.length,2);
-  assert.equal(Y.resultOfK(Y.parseResult(W.result(r,{wait:true}))).state,'待ち');assert.equal(Y.parseCard(W.closed(r)).closed,true);assert.throws(()=>Y.parseCard('<html>パラメータエラー</html>'),/住所が古い/);assert.throws(()=>Y.parseResult(W.result(r,{wins:[{k:key([a[0],a[1],a[3]]),pay:500}]})),/合いません/);
+  assert.equal(Y.resultOfK(Y.parseResult(W.result(r,{wait:true}))).state,'待ち');assert.equal(Y.resultOfK({...k,wins:[],void:false}).state,'待ち');assert.equal(Y.parseCard(W.closed(r)).closed,true);assert.throws(()=>Y.parseCard('<html>パラメータエラー</html>'),/住所が古い/);assert.throws(()=>Y.parseResult(W.result(r,{wins:[{k:key([a[0],a[1],a[3]]),pay:500}]})),/合いません/);
 });
 test('前走の文：間の空白や改行がちがっても読む。海外・地方・中止も。走っていない取消は数えない。人気は読まない',()=>{
   const f=Y.parsePast,a=f('2026年11月29日 京都 架空杯 GⅢ 5着 17頭14番8番人気 見本 太郎 57.0kg 1200芝 1:08.5 良 105 520kg 2 2 3F 34.3 ダミー(0.3)');assert.deepEqual([a.d,a.v,a.s,a.m,a.f,a.n,a.r,a.x,a.t,a.g,a.a,a.c,a.w,a.k,a.l,a.j],['2026-11-29','京都','芝',1200,17,14,5,.3,68.5,'良',34.3,[2,2],520,57,5,Y.hashOf('見本太郎')]);

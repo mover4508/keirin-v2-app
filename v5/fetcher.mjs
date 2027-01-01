@@ -230,11 +230,11 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     // 結果のページに載っている、締切後のオッズも残す（6.17.0。無くても結果は記録する）
     const race=getSys().races.get(r.id);if(race&&!race.asa)res.closing=K.closingOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
     try{const out=await run(async()=>{const y=getSys().autoResult(r.id,res);save();return y});
-      if(out.state==='照合'){x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result;note('照合',r.venue+r.round+'R の結果'+(rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
+      if(out.state==='照合'){x.resultError=null;x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result;note('照合',r.venue+r.round+'R の結果'+(rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
       else if(out.state==='照合済み'||out.state==='記録なし')x.resultAt=now();
       else x.resultNext=new Date(Date.parse(now())+st.cfg.resultEvery*min).toISOString();
       return out}
-    catch(e){sample('result',r.id,html,e.message);x.resultError=e.message;x.resultAt=now();throw e}
+    catch(e){sample('result',r.id,html,e.message);x.resultError=e.message;x.resultNext=new Date(Date.parse(now())+(x.resultTries>=st.cfg.resultTries?60:st.cfg.resultEvery)*min).toISOString();throw e}
   }
   // 後から補う（6.15.0）：自動取得で結果まで出たレースのうち、並び・着順・締切後のオッズ（6.17.0）が抜けているもの（新しい順）
   function fills(){
@@ -289,7 +289,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       if(x.nextTry&&Date.parse(x.nextTry)>t)continue; // 失敗の後は間をあける（6.9.2）
       const race=sys.races.get(x.id);
       if(race?.result){continue}
-      if(x.cardFails>=3||x.resultError)continue;
+      if(x.cardFails>=3&&!race)continue;
       // 中止のレースは、締切60分前に1回だけ確かめ直す。予想した後に中止になったレースは、結果のページで「返還」と記録する
       if(x.off){const c=x.close?Date.parse(x.close):0;if(t<c-min){if(!x.offSure&&t>=c-C.leadFirst*min)out.push({kind:'first',due:c-C.leadFirst*min,x});continue}if(!race)continue}
       if(!x.close){if(!x.cardAt||Date.parse(x.cardAt)<t-30*min)out.push({kind:'card',due:t,x});continue}
