@@ -12,7 +12,10 @@ const flat=t=>t.replace(/\u200b/g,''),byClose=(a,b)=>Date.parse(a.close)-Date.pa
 const buhin=async fn=>{const scr=screen(),keep=[globalThis.document,globalThis.Node];globalThis.document=scr.document;globalThis.Node=scr.Node;try{return await fn()}finally{[globalThis.document,globalThis.Node]=keep}};
 const ways=t=>{assert.equal(Object.keys(WAYS).length,8);for(const [name,x] of Object.values(WAYS)){assert.ok(t.includes(name),name);assert.ok(t.includes(x),x)}};
 // 競輪の1日の、13時（終わったレース・結果待ち・これからのレースがある）
-let KR=null;const keirin=async()=>KR??=(async()=>{const x=keirinHi(null);await x.until('12:20');return x})();
+// 普通の券と一覧の配置を検証するため、UI試験の見本だけ比較専用の状態にする。実際の見送り判定・履歴は変更しない。
+const comparable=v=>v?.reviewGate?{...v,reviewGate:{...v.reviewGate,decision:'比較専用',reasons:['RESEARCH_ONLY']}}:v;
+const layoutHi=(...a)=>{const x=keirinHi(...a),sum=x.summary,det=x.detail;x.summary=()=>{const s=sum();return {...s,races:s.races.map(comparable),pending:s.pending.map(comparable)}};x.detail=id=>comparable(det(id));return x};
+let KR=null;const keirin=async()=>KR??=(async()=>{const x=layoutHi(null);await x.until('12:20');return x})();
 
 test('画面：記録が無くても、5つのタブを描ける（この画面だけで動かすとき）',async()=>{
   const a=await open({mode:''});
@@ -48,14 +51,14 @@ test('画面：競輪の1日の途中。つぎのレースは券で、このあ�
   finally{a.close()}
 });
 test('画面：一覧は、はじめに6つだけ。残りは押すと出る。1行を押すと、その場で中身が開き、30秒ごとの描き直しでは取り直さない。取れないときは、そう言う',async()=>{
-  const x=keirinHi(null,{day:'2026-12-24',places:['熊本','宇都宮','松山'],rounds:11,every:12,seed:5});await x.until('10:35');const S={...x.summary(),...base()},a=await open({sums:{keirin:S},race:(k,id)=>id.includes('松山')?null:x.detail(id)});
+  const x=layoutHi(null,{day:'2026-12-24',places:['熊本','宇都宮','松山'],rounds:11,every:12,seed:5});await x.until('10:35');const S={...x.summary(),...base()},a=await open({sums:{keirin:S},race:(k,id)=>id.includes('松山')?null:x.detail(id)});
   try{a.go('yoso');const n=S.pending.length;assert.ok(n>8);assert.equal(a.of('race').length,6);const more=a.fold(/^残りの\d+レースも見る$/);assert.ok(more);more.open=true;for(const f of more.handlers.toggle)f();assert.equal(a.of('race').length,n-1);
     const row=a.of('race').find(d=>/熊本|宇都宮/.test(d.children[0].textContent)),ng=a.of('race').find(d=>/松山/.test(d.children[0].textContent)),tap=d=>{d.open=true;for(const f of d.handlers.toggle)f()};tap(row);assert.match(row.textContent,/読み込んでいます…/);await a.tick();assert.match(row.textContent,/3連複の判別/);const c=a.sent.filter(q=>/race\?id/.test(q.url)).length;assert.equal(c,1);
     a.go('yoso');await a.tick();assert.match(a.main.textContent,/3連複の判別/);assert.equal(a.sent.filter(q=>/race\?id/.test(q.url)).length,c+0,'同じ中身は、覚えておく');tap(ng);await a.tick();assert.match(ng.textContent,/そのレースの記録がありません/)}
   finally{a.close()}
 });
 test('画面：成績は、方式・区分・自信度の1つの切り替えで分けて見る。どの分け方でも、足すと全部のレースになる',async()=>{
-  const x=keirinHi(null,{rounds:11,seed:9});await x.until('22:00');const S={...x.summary(),...base()},A=S.hou.all,a=await open({sums:{keirin:S},race:(k,id)=>x.detail(id)});assert.equal(A.n,22);
+  const x=layoutHi(null,{rounds:11,seed:9});await x.until('22:00');const S={...x.summary(),...base()},A=S.hou.all,a=await open({sums:{keirin:S},race:(k,id)=>x.detail(id)});assert.equal(A.n,22);
   try{a.go('seiseki');const rows=()=>a.of('w-row').map(r=>r.textContent),n=()=>rows().reduce((s,t)=>s+ +/(\d+)レース/.exec(t)[1],0);assert.equal(n(),22);assert.ok(rows().every(t=>/(ワイド|2車複|2車単|3連複|3連単)\d+レース[\d.]+回\d+円/.test(t)),rows()[0]);
     a.find('区分').click();assert.equal(n(),22);assert.ok(rows().every(t=>/^(堅め|標準|荒れ)/.test(t)));assert.match(a.main.textContent,/見立てが合ったのは\d+レースのうち\d+％（くじ引きなら33％）/);a.find('自信度').click();assert.equal(n(),22);assert.ok(rows().every(t=>t.startsWith('★★★★★')));a.find('方式').click();
     const t=await a.all('seiseki');clean(t);assert.match(t,/見込みどおりに当たっているか/);assert.match(t,/お金の流れはじめから[\d,]+円(減りました|増えました)/)}
@@ -96,7 +99,7 @@ test('画面：最後に確かめる時刻を選べる（自動取得が入の�
   const b=await open({sums:{keirin:mk(true,8)}});try{assert.match(b.go('hozon'),/8分前10分前5分前3分前/)}finally{b.close()}
 });
 test('画面：競輪の朝。「つぎの予想は9:21」だけの空の画面にしない。今日の全部のレースを「このあと」に並べ、押すと選手の表と選んだ理由が見られる（利用者の指摘、12/30）',async()=>{
-  const x=keirinHi(null);await x.until('07:30');const n=x.sys.races.size;assert.ok(n>=14,'朝のうちに '+n+'レース');const S={...x.summary(),...base()},a=await open({sums:{keirin:S},race:(k,id)=>x.detail(id)});
+  const x=layoutHi(null);await x.until('07:30');const n=x.sys.races.size;assert.ok(n>=14,'朝のうちに '+n+'レース');const S={...x.summary(),...base()},a=await open({sums:{keirin:S},race:(k,id)=>x.detail(id)});
   try{const t=flat(a.go('yoso'));assert.match(t,/^つぎのレース(熊本|宇都宮) 1R/);assert.ok(t.includes('このあと'+(n-1)+'レース'),t.slice(0,300));assert.match(t,/残りの\d+レースも見る/);assert.match(t,/\d+:\d\dに、もう一度確かめて決めます。/);assert.doesNotMatch(t,/つぎの予想は/);
     const u=await a.all('yoso');clean(u);assert.match(u,/ねらいめ：.*(?:穴|中穴|大穴).*推定払戻の相対順位/);assert.match(u,/車選手得点3着まで/);assert.match(u,/最高/);assert.match(u,/選んだ理由/);assert.match(u,/(逃げ|追い込み|両方)/)}finally{a.close()}
 });

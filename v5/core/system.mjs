@@ -11,7 +11,7 @@ import {fromV4} from './import.mjs';
 import {seisan,haraiText,haraiOk,houOf,carsOf,nameHou,ritu,predictionHouList} from './houshiki.mjs';
 import {sorotta,KUBUN,validNerai,validPointStudy,validSkip} from './hou.mjs';
 import {riyu} from './riyu.mjs';
-import {reviewGate} from './miokuri.mjs';
+import {reviewGate,MI_POLICY_ID} from './miokuri.mjs';
 import {isHou,haraiAri,seiseki as houSeiseki,houLedger,houRules,houAims,kubunSkill,nagare,SEN,pointCompare} from './hantei.mjs';
 import {replay,predict,settled,timeOf,relTable,newBrain,copyBrain,learnOne,sortRaces,lossSteps} from './brain.mjs';
 import {foldBrain,unfoldBrain} from './utsushi.mjs';
@@ -35,7 +35,7 @@ import {ceiling,shapes,kinds,kindsP,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} 
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope,houMode} from './policy.mjs';
 
-export const VERSION='7.1.11';
+export const VERSION='7.1.12';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -754,7 +754,7 @@ export class System{
   // 選んだ理由（6.68.0の競馬の「予想の根拠」を、7.0.0で全部の競技に広げた。riyu.mjs）：選んだ組に入っている人（艇・馬）の、ほかより良いと見た所。出せなくても、予想は止めない
   konkyo(race,f){if(!this.hou)return null;const ns=[...new Set((f.tickets||[]).flatMap(t=>carsOf(t.k)))].sort((a,b)=>a-b);if(!ns.length||!race.riders?.length)return null;try{return riyu(this.brain,race,ns)}catch{return null}}
   // 同じ版・同じ模型/選定設定の、予想時点より前に確定した実績だけで判定する（仮想予想とは別）。
-  gate(f,now){if(this.sport||!this.hou)return null;const policy=sha256(VERSION+'|'+canonical(this.cfg)+'|'+canonical(this.pol));return reviewGate(this.races.values(),policy,now,f,this._skipAudit||(this._skipAudit={}),loopParams(this.state.loop.params).measure.boot)}
+  gate(f,now){if(this.sport||!this.hou)return null;const policy=sha256(MI_POLICY_ID+'|'+canonical(this.cfg)+'|'+canonical(this.pol));return reviewGate(this.races.values(),policy,now,f,this._skipAudit||(this._skipAudit={}),loopParams(this.state.loop.params).measure.boot)}
   // 予想して、出来事として記録する（競輪・オート共通）
   fix(race,old,now,cross=null){
     const id=race.id,f=this.trim(predict(this.brain,race));

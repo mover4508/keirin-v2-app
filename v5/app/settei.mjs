@@ -1,5 +1,6 @@
 // 設定タブ：自動取得の入・切、記録の保存と復元、更新、安全の確かめ。使い方とことばの説明もここに置く。
 import {kyogi,HOUSHIKI} from './kyogi.mjs';
+import {skipHidden} from '../core/miokuri.mjs';
 import {predictionHouList,nameHou,fukuN,SHIRASERU} from '../core/houshiki.mjs';
 import {kubunChip,hoshi,shiki} from './fuda.mjs';
 import {el,add,yen,hm,num,fold,section,panel,facts,button,toggle,toast} from './parts.mjs';
@@ -43,7 +44,7 @@ export function settei(m,x){
     // 最後に確かめる時刻（6.37.0）：締切に近いほど、取りやめなどを見落とさない。買う時間が短くなるので、選ぶのは使う人
     if(C.enabled){const at=[10,5,3],pick=async n=>{try{const r=await api.fetchSet({leadLast:n});take(r.summary);render();toast('締切の'+r.fetch.cfg.leadLast+'分前に確かめます')}catch(e){toast(e.message)}};
       p.append(add(el('div','line jikoku'),el('b',null,'最後に確かめる時刻'),el('small',null,'締切に近いほど、'+({fune:'展示タイム',keiba:'馬体重や取消',chihou:'馬体重や取消'}[S.sport]||'欠車')+'などを見落としません。そのかわり、買う時間は短くなります'+(both||'')+'。'),chips((at.includes(C.leadLast)?at:[C.leadLast,...at]).map(n=>[n,n+'分前']),C.leadLast,pick)));
-      p.append(add(el('div','line'),facts([['今日',T.races+'レース。予想 '+T.predicted+'・結果 '+T.results+(F.off?'・中止 '+F.off.n:'')],['次',F.next?hm(F.next.at)+(F.next.race?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?W.nuke+'　残り'+F.fill.left+'レース':null],['今日の通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['ほかのサイト',!oto&&F.hoka?.on?(F.hoka.rest?F.hoka.rest.why:F.hoka.tried?F.hoka.races+'レースぶん取れました'+(F.hoka.why?'。読めなかった所：'+F.hoka.why:''):'これから取りに行きます'):null],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
+      p.append(add(el('div','line'),facts([['今日',T.races+'レース。予想 '+T.predicted+'・結果 '+T.results+(F.off?'・中止 '+F.off.n:'')],['次',F.next?hm(F.next.at)+(F.next.race&&!S.pending.some(v=>skipHidden(v,S.sport)&&v.venue+v.round+'R'===F.next.race)?'　'+F.next.race:''):null],['補っている抜け',F.fill?.left?W.nuke+'　残り'+F.fill.left+'レース':null],['今日の通信',num(F.count?.n||0)+'回（上限'+num(C.dailyMax)+'回・間隔'+Math.round(C.gapMs/1000)+'秒以上）'],['ほかのサイト',!oto&&F.hoka?.on?(F.hoka.rest?F.hoka.rest.why:F.hoka.tried?F.hoka.races+'レースぶん取れました'+(F.hoka.why?'。読めなかった所：'+F.hoka.why:''):'これから取りに行きます'):null],['貼り付けとの一致',F.cross?.n?F.cross.same+'／'+F.cross.n+'件':null]]),
         button('今すぐ取りに行く',q=>work(q,'取りに行っています…',async()=>{const r=await api.fetchRun();take(r.summary);render();toast('取りに行きました')}))));
       fold(p,'f-saito','見ているサイト',{lazy:z=>{const ul=el('ul','plain');
         for(const [k,t] of W.sites?W.sites:[[F.site,'出走表・並び・選手コメント・結果'],...(F.hoka?[[F.hoka.site,'対戦表・記者の順位・並びの位置での勝率']]:[]),['天気（オープンメテオ）','天気・風']])ul.append(el('li',null,k+'：'+t));
