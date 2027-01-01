@@ -111,7 +111,7 @@ test('7.1.3：欠損・読めない払戻は待機、確定結果だけで旧対
   // A missing file row is not a cancellation. Verified result only then enters the journal.
   const event=(r,reason)=>s.append('result',{id:r.id,result:{at:x.now(),officialClose:r.close,finish:[],source:'ボートレース公式サイト',kind:'excluded',reason}});
   event(B,'中止・不成立');event(C,'払戻を読み取れない');event(D,'締切後の取込');event(E,'中止・不成立');s.rebuild();
-  const old=s.state.events.map(e=>e.hash);assert.equal(s.tadasu([[B.id,{state:'待ち',finish:[]}],[C.id,bad],[D.id,valid(D)],[E.id,{state:'中止',finish:[]}]]),0);
+  const old=s.state.events.map(e=>e.hash);assert.equal(s.kekka(C.id,bad).state,'待ち');assert.equal(s.kekka(E.id,{state:'中止',finish:[]}).state,'照合済み');assert.equal(s.tadasu([[B.id,{state:'待ち',finish:[]}],[C.id,bad],[D.id,valid(D)],[E.id,{state:'中止',finish:[]}]]),0);
   assert.equal(s.tadasu([[B.id,valid(B)],[B.id,valid(B)],[C.id,valid(C)]]),2);
   assert.deepEqual(s.state.events.slice(0,old.length).map(e=>e.hash),old);
   assert.equal(s.races.get(D.id).result.reason,'締切後の取込');assert.equal(s.races.get(E.id).result.reason,'中止・不成立');

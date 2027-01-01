@@ -68,7 +68,7 @@ export class FuneSystem extends AutoSystem{
   }
   kekka(id,res){
     const race=this.races.get(id);if(!race)return {id,state:'記録なし'};
-    if(race.result){if(repairableResult(race)&&this.tadasu([[id,res]]))return {id,state:'訂正',race:this.view(this.races.get(id))};return {id,state:'照合済み',race:this.view(race)}}
+    if(race.result){if(repairableResult(race)){if(this.tadasu([[id,res]]))return {id,state:'訂正',race:this.view(this.races.get(id))};if(res.state!=='中止'||race.result.reason==='払戻を読み取れない')return {id,state:'待ち'}}return {id,state:'照合済み',race:this.view(race)}}
     if(res.state==='待ち')return {id,state:'待ち'};
     const result=resultOf(race,res,this.now(),this.site);
     if(result.kind==='excluded'&&result.reason==='払戻を読み取れない')return {id,state:'待ち'};
