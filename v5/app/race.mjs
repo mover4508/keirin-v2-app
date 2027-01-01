@@ -14,6 +14,7 @@ export const winsOf=v=>v.tickets.filter(t=>t.hit).map(t=>t.k);
 export const mark=v=>v.status==='的中'?el('span','mark hit','当たり'):v.status==='不的中'?el('span','mark miss','はずれ'):el('span','mark none',v.status);
 // いまの様子（7.0.0）：fix＝もう変わらない、text＝1文。締切前にもう一度確かめるレースは、その時刻を伝える（組が変わることがある）
 export function yousu(v,S,now){
+  if(!S.sport&&v.legacyForecast)return {fix:true,text:'旧版で作成した予想の記録です。現在の3連複・穴系3帯の予想ではありません。'};
   const F=S.fetch?.cfg,on=!!F?.enabled&&v.fetched!==false,c=closeAt(v),left=c==null?null:(c-now)/6e4,only=!!F?.kiroku,L=F?.leadLast??5;
   if(!on||left==null)return {fix:true,text:'締切までに、取りやめの'+(kyogi(S).hito)+'がいないか確かめてください。'};
   if(S.fetch.done?.includes(v.id))return {fix:true,buy:!only,text:only?'決まりました。結果を待ちます。':hm(v.close)+'の締切までに買えます。'};
@@ -50,6 +51,7 @@ export function detail(v,S,now){
   if(v.review?.length&&!live)minaoshi(c,v);
   // 方式の見比べ：このレースで、どの方式がどれくらい当たりそうだったか
   if(v.hantei?.length){const fixed=!S.sport&&v.hou==='R'&&v.hantei.length===1;c.append(el('h4',null,fixed?'3連複の判別':'方式の見比べ'),table(['方式','組','当たる見込み','当たると'],v.hantei.map((h,i)=>[add(el('span'),el('b',i?null:'era',h.name)),el('span','kumi-t',h.k.map(kumiText).join('　')),p100(h.P),'約'+num(10*Math.round(h.yen/h.k.length/10))+'円']),{num:[2,3],cls:'mikurabe'}),el('p','note',fixed?'競輪の方式は3連複に固定されています。':'いちばん上が、選んだ方式です。当たりやすさと、当たったときに増えるかどうかの両方を見て、毎回選びます。「当たると」は、使ったお金100円あたりの戻りの見込みです。'))}
+  if(v.pointStudy)fold(c,'points|'+v.id,'点数比較の記録（仮想）',{cls:'plain',lazy:box=>box.append(el('p','note','本予想ではありません。予想した時刻の1〜3点案を、結果で比較するために保存したものです。'),table(['点数','組'],v.pointStudy.plans.map(x=>[x.n+'点',x.tickets.map(t=>kumiText(t.k)+'（'+t.band+'）').join(' ／ ')])),...(v.pointStudy.plans.length<3?[el('p','note','候補不足のため全3案は未確認です。')]:[]))});
   if(v.why?.length)konkyo(c,v);
   if(v.riders?.length)riders(c,v);
   c.append(facts([['締切',v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+(live&&closeAt(v)>now?'（あと'+ago(Math.max(1,Math.round((closeAt(v)-now)/6e4)))+'）':''):null],
@@ -116,7 +118,7 @@ function nagare(box,v){
 // 1行：左に締切（結果が出たら当たりはずれ）、右の上にレース・区分・自信度（か収支）、下に方式と組。押すと、その場で中身が開く
 export function raceRow(parent,v,x){
   const {S,now}=x,s=el('span','row'),c=closeAt(v),done=v.status!=='結果待ち',mid=el('span','rm'),head=el('span','rn');
-  head.append(el('b',null,nameOf(v)));if(v.hou)head.append(kubunChip(v.type));if(!done&&c>now&&v.hou&&yousu(v,S,now).buy)head.append(el('span','ima','いま買えます'));mid.append(head);
+  head.append(el('b',null,nameOf(v)));if(v.hou)head.append(kubunChip(v.type));if(v.legacyForecast&&!done)head.append(el('small',null,'旧予想'));if(!done&&c>now&&v.hou&&yousu(v,S,now).buy)head.append(el('span','ima','いま買えます'));mid.append(head);
   const k=el('span','rk');if(v.hou)k.append(shiki(v.name));for(const t of v.tickets)k.append(kumi(t.k,'small',!!t.hit),...(t.band?[el('small',null,t.band)]:[]));if(v.tickets.length)mid.append(k);
   if(done){const net=v.back-v.stake;head.append(!v.tickets.length||!['的中','不的中'].includes(v.status)?el('span','rr','—'):el('span','rr strong '+(net>=0?'plus':'minus'),signed(net)));s.append(mark(v),mid)}
   else{if(v.hou)head.append(add(el('span','rr'),hoshi(v.stars)));s.append(add(el('time','rt'+(c!=null&&c<=now?' past':'')),el('b',null,c==null?'—':hm(v.close)),el('small',null,c==null?'締切不明':c<=now?'結果待ち':c-now<36e5?'あと'+Math.max(1,Math.round((c-now)/6e4))+'分':'締切')),mid)}

@@ -214,7 +214,7 @@ export function predict(B,race){
   const weights=B.meta.engineWeights(race,tags);
   const lead=[...weights.keys()].sort((a,b)=>weights[b]-weights[a]).slice(0,5).map(i=>({id:i+1,w:weights[i]}));
   // 方式と区分の判別の記録（7.0.0）：区分（それぞれの見込み）・方式（ほかの方式と比べた表）・組・当たる見込み・当たったときの目安・戻りの見込み
-  if(H){const d=decision.hou;return chijimu({hou:d.h,nerai:d.nerai,type:cls.type,kubun:H.kubun,hantei:d.hantei,goal:d.goal,tickets:d.tickets,P:d.P,G:d.G,E:d.E,stars:star,starValue:d.score,cap:Math.max(1,Math.round(B.pol.ptsCap)),top:topOf(ctx,q,5),lead,learned:B.meta.n})}
+  if(H){const d=decision.hou;return chijimu({hou:d.h,nerai:d.nerai,pointStudy:d.pointStudy,type:cls.type,kubun:H.kubun,hantei:d.hantei,goal:d.goal,tickets:d.tickets,P:d.P,G:d.G,E:d.E,stars:star,starValue:d.score,cap:Math.max(1,Math.round(B.pol.ptsCap)),top:topOf(ctx,q,5),lead,learned:B.meta.n})}
   // 見込み（来やすさ×締切のオッズの見込み×見込みの甘さ。100円あたり）を買い目ごとに付ける。来やすさは、3連単があれば予想・3連複・3連単を合わせた確率、無ければ補正した市場の確率。
   //  oc：締切のオッズの見込み、cheap：3連単と比べた今の割安さ
   const pc=ctx.free?q:ctx.p3?qc:calProbs(ctx.pm,ctx.gamma||1),dm=ctx.dmed||1;

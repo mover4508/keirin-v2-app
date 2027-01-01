@@ -29,12 +29,22 @@ export function seiseki(m,{S,render}){
     hyou(panel(section(m,'分けて見る'),'pad'),{...H,awaseKey:'s-awase'},render);
     money(m,S,render);hibi(m,S);
   }
+  if(!S.sport&&H?.pointCompare)points(m,H.pointCompare);
   zenbu(m,S);kako(m,S,render);
   // これまでのレースを、いまの判別で予想し直した試算（実際に出した予想ではない）
   const Z=H?.sai;if(Z?.all.n>=20)fold(panel(section(m,'')),'s-sai','これまでのレースで試すと',{note:num(Z.all.n)+'レース',open:!A?.n,lazy:b=>{b.append(el('p','note',md(Z.from)+'から'+md(Z.to)+'までの、払戻が分かるレースを、いまの予想のしかたで予想し直した試算です。どのレースも、そのレースより前の記録だけで予想しています。実際に出した予想の成績ではありません。'),matome1(Z.all));hyou(b,{...Z,awaseKey:'s-awase2'},render)}});
   const B=S.mae;if(B?.n)fold(panel(section(m,'')),'s-mae','前の買い方の成績',{note:short(B.from)+'〜'+short(B.to),lazy:b=>b.append(add(el('p',null,'3連複で穴だけを買っていたころの成績です。'+num(B.n)+'レースで'+num(B.hit)+'回当たり、'+yen(B.stake)+'が'+yen(B.back)+'になりました（'),cash(B.net),'）。'),el('p','note','いまの成績には入れていません。記録は、消さずに残してあります。'))});
   if(A?.n){const more=panel(section(m,'くわしく'));fold(more,'s-ahead','これからの見通し',{lazy:b=>ahead(b,S)});
     if(S.byVersion?.length){const V=S.byVersion.filter(x=>+x.ver.split('.')[0]>=7);if(V.length)fold(more,'s-han','版ごと',{lazy:b=>b.append(table(['版','当たり','100円が','収支'],V.map(x=>['Ver.'+x.ver,x.hit+'／'+x.n,num(per100(x))+'円',cash(x.back-x.stake)]),{num:[1,2,3]}))})}}
+}
+// 同じレースで全3案を先に固定して照合できたものだけを比較。本予想の点数は自動で固定しない。
+function points(m,z){
+  const p=panel(section(m,'点数のバランス'),'pad'),n=z.selection.reduce((a,b)=>a+b,0);
+  p.append(el('p','note','穴系3帯に限定してからの本予想 '+num(n)+'レース：'+z.selection.map((x,i)=>(i===3?'4点以上':(i+1)+'点')+' '+num(x)+'件'+(n?'（'+pct(x/n,0)+'）':'')).join(' ／ ')));
+  if(!z.n)p.append(el('p','note','同じレースの1・2・3点の成績は未確認です。締切前に全案を記録し、確定払戻が入ると集計します。'));
+  else p.append(table(['案','件数・的中率','回収率','仮想収支'],[['本予想',z.base],...z.plans.map(x=>[x.points+'点',x])].map(([k,x])=>[k,num(x.n)+'件・'+pct(x.hit/x.n,1),roi(x),cash(x.net)]),{num:[1,2,3]}),el('p','note','比較できた同一の確定'+num(z.n)+'レースだけ。点数ごとに同じ選定式で組を選び、1点100円の仮想計算で照合しています。'));
+  p.append(el('p','note','比較外：旧予想 '+num(z.legacy)+'件、案未記録 '+num(z.missing)+'件、候補不足 '+num(z.incomplete)+'件、結果待ち '+num(z.pending)+'件、時刻・払戻等未確認 '+num(z.unverified)+'件、同着・返還等 '+num(z.excluded)+'件。'));
+  p.append(el('p','note','過去の成績だけで点数の偏りが妥当とは断定できません。本予想の点数を強制せず、利益を保証しません。'));
 }
 const matome1=x=>add(el('p','told'),ten(x.hit/x.n),el('b',null,'10回に'+kai1(x)+'回当たり、100円が平均'+num(per100(x))+'円'));
 // 方式・区分・自信度のどれで分けるか（どの表でも共通の切り替え）
