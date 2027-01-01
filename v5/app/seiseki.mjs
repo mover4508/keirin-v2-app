@@ -48,7 +48,7 @@ function points(m,z){
   if(out.length)fold(p,'points-out','比べていないレース',{cls:'plain',note:num(out.reduce((a,x)=>a+x[1],0))+'レース',lazy:b=>b.append(facts(out.map(([k,x])=>[k,num(x)+'レース'])))});
   // 見送りの答え合わせ（7.2.0）：見送ったときに残した案を、もし買っていたら
   const M=z.miokuri;if(z.skipped){const q=panel(section(m,'見送りの答え合わせ'),'pad');q.append(el('p','note','見送りは'+num(z.skipped)+'レース。'+(M?.n?'結果が出た'+num(M.n)+'レースを、もし買っていたら、次のとおりでした。':'結果が出ると、もし買っていたらどうなったかを、ここに出します。')));
-    if(M?.n)q.append(table(['もし買っていたら','当たり','100円の戻り','収支'],M.plans.map(x=>[x.points+'点',num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}),el('p','note','この戻りが、買ったレースの戻りより低ければ、見送りが役に立っています。少ない数では、運で大きく動きます。'))}
+    if(M?.n)q.append(table(['点数','当たり','100円の戻り','収支'],M.plans.map(x=>[x.points+'点',num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}),el('p','note','この戻りが、買ったレースの戻りより低ければ、見送りが役に立っています。少ない数では、運で大きく動きます。'))}
 }
 const matome1=x=>add(el('p','told'),ten(x.hit/x.n),el('b',null,'10回に'+kai1(x)+'回当たり、100円が平均'+num(per100(x))+'円'));
 // 方式・区分・自信度のどれで分けるか（どの表でも共通の切り替え）

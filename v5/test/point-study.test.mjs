@@ -9,14 +9,14 @@ import {world} from './world.mjs';
 const rows=[];for(let a=1;a<=7;a++)for(let b=a+1;b<=7;b++)for(let c=b+1;c<=7;c++)rows.push({k:[a,b,c].join('-'),p:.03,yen:300+rows.length*50,e:80});
 const H={sport:null,n:7,kubun:{type:'標準'},list:[],nerai:neraiTable(rows,.42)};
 const fAt='2026-12-20T00:00:00Z',close='2026-12-20T01:00:00Z',rAt='2026-12-20T01:10:00Z';
-const make=(cap=1)=>{const d=erabu(H,withPolicyDefaults({ptsCap:cap}));return {...d,hou:d.h,at:fAt,cap}};
+const make=(cap=1)=>{const d=erabu(H,withPolicyDefaults({ptsCap:cap,houMin:1e-4,honYen:300}));return {...d,hou:d.h,at:fAt,cap}};
 test('点数比較：同じ予想時点の対象3帯から1・2・3点案をそれぞれ固定。点数上限はそのまま、比較案は本予想を変更しない',()=>{
  const f=make(1);assert.ok(validPointStudy(f));assert.equal(f.tickets.length,1);assert.deepEqual(f.pointStudy.plans.map(x=>x.n),[1,2,3]);assert.ok(f.pointStudy.plans.every(x=>validNerai({...f,tickets:x.tickets})));
  const g=make(3);assert.ok(validPointStudy(g));assert.deepEqual(g.pointStudy,f.pointStudy);
  const x=structuredClone(f);x.pointStudy.plans[0].tickets[0].band='本命';assert.equal(validPointStudy(x),false);
  const y=structuredClone(f);y.pointStudy.plans[2].tickets.pop();assert.equal(validPointStudy(y),false);
  assert.equal(erabu({...H,sport:'auto',list:[H.nerai.list]},withPolicyDefaults({}))?.pointStudy,undefined);
- const one=neraiTable(rows.slice(0,2),.42),d=erabu({...H,nerai:one},withPolicyDefaults({ptsCap:3}));
+ const one=neraiTable(rows.slice(0,2),.42),d=erabu({...H,nerai:one},withPolicyDefaults({ptsCap:3,houMin:1e-4,honYen:300}));
  assert.equal(d.pointStudy.plans.length,1);assert.ok(validPointStudy({...d,hou:d.h,cap:3}));
 });
 test('点数比較：同じ確定済み2件の組と払戻だけで照合し、未来・旧予想・未確定・返還・候補不足は算入しない',()=>{
@@ -25,7 +25,7 @@ test('点数比較：同じ確定済み2件の組と払戻だけで照合し、�
   wait=mk('e',rows[0].k,100,{result:null}),refund=mk('f',rows[0].k,100,{result:{...one.result,kind:'excluded'}}),
   legacy=mk('g',rows[0].k,100,{frozen:{...f,nerai:undefined}}),bad=mk('h',rows[0].k,100,{result:{...one.result,pay:undefined}}),
   wrong=mk('i',rows[0].k,100,{result:{...one.result,finish:[{rank:1,n:1},{rank:2,n:2},{rank:3,n:3}]}}),
-  short=neraiTable(rows.slice(0,2),.42),d=erabu({...H,nerai:short},withPolicyDefaults({ptsCap:3})),incomplete=mk('j',rows[0].k,100,{frozen:{...d,hou:d.h,cap:3,at:fAt}});
+  short=neraiTable(rows.slice(0,2),.42),d=erabu({...H,nerai:short},withPolicyDefaults({ptsCap:3,houMin:1e-4,honYen:300})),incomplete=mk('j',rows[0].k,100,{frozen:{...d,hou:d.h,cap:3,at:fAt}});
  const before=JSON.stringify([one,two]),z=pointCompare([one,two,old,late,wait,refund,legacy,bad,wrong,incomplete,one]);
  assert.equal(z.n,2);assert.equal(z.missing,1);assert.equal(z.pending,1);assert.equal(z.excluded,1);assert.equal(z.legacy,1);assert.equal(z.incomplete,1);assert.equal(z.unverified,3);
  assert.deepEqual(z.plans.map(x=>x.n),[2,2,2]);for(const x of z.plans){const T=rs[x.points-1].tickets,back=[one,two].reduce((a,r)=>a+(T.some(t=>t.k===r.result.k)?r.result.pay:0),0);assert.equal(x.back,back);assert.equal(x.stake,200*x.points);assert.equal(x.net,back-x.stake)}
@@ -33,10 +33,10 @@ test('点数比較：同じ確定済み2件の組と払戻だけで照合し、�
  assert.equal(pointCompare([mk('z',rows[0].k,100,{sport:'fune'})]).n,0);
 });
 test('点数比較：新規記録に先に3案を保存し、朝の記録と復元でも保持。旧予想への表示は旧方式のまま',()=>{
- const [w]=world(1,{seed:15,shiki:true}),{result,...r}=w,s=new System(emptyState(fAt),{now:()=>r.at});
+ const [w]=world(1,{seed:15,shiki:true}),{result,...r}=w,s=new System(emptyState(fAt),{now:()=>r.at});s.pol={...s.pol,houMin:1e-4};s.brain.pol=s.pol;
  s.fix({...r,id:'2026-12-20|試験|1'},undefined,r.at);const race=s.races.get('2026-12-20|試験|1'),f=race.frozen;
  assert.equal(f.version,VERSION);assert.ok(validPointStudy(f));assert.ok(s.view(race).pointStudy);
  const old={...race,frozen:{...f,nerai:undefined,pointStudy:undefined,version:'7.1.7'}};assert.equal(s.view(old).legacyForecast,true);
  const restored=System.restore(JSON.parse(JSON.stringify(s.exportJSON())),{now:()=>r.at});assert.deepEqual(restored.races.get(race.id).frozen.pointStudy,f.pointStudy);assert.equal(restored.integrity.ok,true);
- const s2=new System(emptyState(fAt),{now:()=>r.at}),a={...r,id:'2026-12-20|試験|2'};assert.equal(s2.yosouAsa([{r:a}],'試験').length,1);assert.ok(validPointStudy(s2.races.get(a.id).frozen));
+ const s2=new System(emptyState(fAt),{now:()=>r.at});s2.pol={...s2.pol,houMin:1e-4};s2.brain.pol=s2.pol;const a={...r,id:'2026-12-20|試験|2'};assert.equal(s2.yosouAsa([{r:a}],'試験').length,1);assert.ok(validPointStudy(s2.races.get(a.id).frozen));
 });
