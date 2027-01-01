@@ -1,8 +1,14 @@
 // 見送りの証拠の点検。仮想予想を消さず、実購入を勧めない。新しい賭け方の閾値を学ばせない。
 // 既存の回収率95%の範囲（bootstrapROI）と、100円に対する元本という物差しだけを使用する。
-import {validPointStudy,validSkip,validTrio} from './hou.mjs';
+import {validPointStudy,validSkip,validTrio,SKIP_KIND} from './hou.mjs';
 import {bootstrapROI} from './money.mjs';
 export const MI_OK='見送り判定-v1';
+// 表示だけの更新では、7.1.11からの同じ判定の履歴を分断しない。
+export const MI_POLICY_ID='7.1.11';
+// 7.1.12: 明示的な見送りだけを個別一覧から外す。購入保留だけ・旧予想・未取得は見送りに読み替えない。
+export const skipHidden=(v,sport=null)=>!!v&&(!sport||sport==='rin'||sport==='keirin')&&(!v.sport||v.sport==='rin')&&v.source==='v5'&&!v.legacyForecast&&(
+  v.miokuri?.kind===SKIP_KIND&&v.stake===0&&v.tickets?.length===0||
+  v.reviewGate?.kind===MI_OK&&v.reviewGate.decision==='見送り'&&v.reviewGate.actualStake===0);
 export const MI_REASON={
   NO_CANDIDATE:'対象3帯の候補なし',
   ESTIMATE_UNAVAILABLE:'払戻見込みを確認できない',
