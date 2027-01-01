@@ -11,11 +11,11 @@ import {detail,yousu,raceRow} from '../app/race.mjs';
 import {fuda} from '../app/fuda.mjs';
 import {clean} from './gamen.mjs';
 
-test('候補がない見送り：全3連複を正しく計算できた場合だけ0点。データ欠損や他競技は見送りにしない',()=>{
- const rows=[];for(let a=1;a<=7;a++)for(let b=a+1;b<=7;b++)for(let c=b+1;c<=7;c++)rows.push({k:[a,b,c].join('-'),p:1/35,yen:300,e:70});
+test('候補がない見送り：全部の着順を正しく計算できた場合だけ0点。データ欠損や他競技は見送りにしない',()=>{
+ const rows=[];for(let a=1;a<=7;a++)for(let b=1;b<=7;b++)for(let c=1;c<=7;c++)if(a!==b&&b!==c&&a!==c)rows.push({k:'S:'+a+'>'+b+'>'+c,p:1/210,yen:300,e:70});
  const H={sport:null,n:7,kubun:{type:'標準',P:[.2,.5,.3],cuts:[400,1300]},nerai:neraiTable(rows,.42)},p=withPolicyDefaults({});
  const d=skipDecision(H,p);assert.ok(d);assert.equal(d.miokuri.reason,SKIP_REASON);
- for(const x of [{...H,nerai:neraiTable(rows.slice(1),.42)},{...H,nerai:neraiTable(rows.map((x,i)=>i?x:{...x,yen:Infinity}),.42)},{...H,sport:'auto'},{...H,nerai:neraiTable(rows.map((x,i)=>({...x,p:.06,yen:900+i*100})),.42)}])assert.equal(skipDecision(x,p),null);
+ for(const x of [{...H,nerai:neraiTable(rows.slice(1),.42)},{...H,nerai:neraiTable(rows.map((x,i)=>i?x:{...x,yen:Infinity}),.42)},{...H,sport:'auto'},{...H,nerai:neraiTable(rows.map((x,i)=>({...x,p:.06,yen:1900+i*100})),.42)}])assert.equal(skipDecision(x,p),null);
  const f=chijimu({hou:d.h,nerai:d.nerai,miokuri:d.miokuri,type:H.kubun.type,kubun:H.kubun,hantei:d.hantei,goal:1,tickets:d.tickets,P:0,G:0,E:0,stars:1,starValue:0,cap:3,top:[],lead:[],learned:1});
  assert.ok(validSkip(f));assert.ok(sorotta(f));assert.equal(f.stake,0);assert.deepEqual(houRules([{f,label:'試験',late:false}],true).flatMap(r=>r.bad),[]);assert.ok(!validPointStudy(f));
  for(const k of ['miokuri','nerai','tickets','hantei','stake']){const x={...f};delete x[k];assert.equal(validSkip(x),false);assert.equal(sorotta(x),false)}
@@ -54,14 +54,14 @@ test('見送り判定は確定済みの同じ版・設定・点数・穴系帯�
  const [w]=world(1,{seed:15,shiki:true}),{result,...r}=w,S=new System(emptyState(r.at),{now:()=>r.at});
  S.pol={...S.pol,houMin:1e-4};S.brain.pol=S.pol;S.fix(r,null,r.at);const f=S.races.get(r.id).frozen,g=f.reviewGate,a=aimOf(f),at=new Date(Date.parse(r.close)+36e5).toISOString();
  assert.equal(g.kind,MI_OK);assert.equal(g.aim,a);assert.equal(g.decision,'記録だけ');assert.ok(g.reasons.includes('INSUFFICIENT_HISTORY'));assert.equal(g.observed.n,0);assert.equal(g.actualStake,0);assert.ok(f.tickets.length>0);
- const proof={...result,kind:'normal',k:f.tickets[0].k,pay:f.stake*3,at:new Date(Date.parse(r.close)+600000).toISOString()};
+ const jun=f.tickets[0].k.slice(2).split('>').map(Number),proof={...result,kind:'normal',k:[...jun].sort((a,b)=>a-b).join('-'),pay:500,finish:jun.map((n,i)=>({rank:i+1,n})),pays:[[f.tickets[0].k,f.stake*3]],at:new Date(Date.parse(r.close)+600000).toISOString()};
  const win=(id,extra={})=>({...r,id,frozen:f,result:proof,...extra});
  const rows=Array.from({length:5},(_,i)=>win('good-'+i));
  rows.push(win('future',{result:{...proof,at}}),win('other',{frozen:{...f,reviewGate:{...g,policy:'other'}}}),win('aim',{frozen:{...f,reviewGate:{...g,aim:'大穴・大穴'}}}),win('late',{frozen:{...f,at:r.close}}),win('refund',{result:{...proof,refund:[1]}}));
  assert.deepEqual(evidenceRows(rows,g.policy,at,a).map(x=>x.id),Array.from({length:5},(_,i)=>'good-'+i));
  const before=JSON.stringify(f),low=reviewGate(rows,g.policy,at,{...f,E:80}),high=reviewGate(rows,g.policy,at,{...f,E:110});
  assert.equal(low.decision,'記録だけ');assert.ok(low.reasons.includes('ESTIMATE_NOT_ABOVE_COST'));assert.equal(high.decision,'比較専用');assert.equal(high.actualStake,0);assert.deepEqual(high.reasons,['RESEARCH_ONLY']);
- const losing=reviewGate(rows.slice(0,5).map(x=>({...x,result:{...x.result,pay:100}})),g.policy,at,{...f,E:110});
+ const losing=reviewGate(rows.slice(0,5).map(x=>({...x,result:{...x.result,pays:[[f.tickets[0].k,100]]}})),g.policy,at,{...f,E:110});
  if(f.stake>100)assert.ok(losing.reasons.includes('HISTORICAL_RETURN_NOT_ABOVE_COST'));
  assert.equal(losing.actualStake,0);
  assert.equal(JSON.stringify(f),before);assert.equal(yousu({...S.view(S.races.get(r.id)),reviewGate:high},{fetch:{cfg:{enabled:true,kiroku:false},done:[r.id]}},Date.parse(r.at)).buy,false);

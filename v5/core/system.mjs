@@ -9,8 +9,8 @@ import {ridersFrom,oddsFrom,key as comboKey} from './text.mjs';
 import {sourceText,SITE} from './kdreams.mjs';
 import {katazuke,utsusu,shirushi,nagai,oboeru} from './shimau.mjs';
 import {fromV4} from './import.mjs';
-import {seisan,haraiText,haraiOk,houOf,carsOf,nameHou,ritu,predictionHouList} from './houshiki.mjs';
-import {sorotta,KUBUN,currentTrio,validNerai,validPointStudy,validSkip} from './hou.mjs';
+import {seisan,haraiText,haraiOk,houOf,carsOf,nameHou,ritu,predictionHouList,RIN} from './houshiki.mjs';
+import {sorotta,KUBUN,imaNo,validNerai,validPointStudy,validSkip} from './hou.mjs';
 import {riyu} from './riyu.mjs';
 import {reviewGate,MI_POLICY_ID} from './miokuri.mjs';
 import {isHou,haraiAri,seiseki as houSeiseki,houLedger,houRules,houAims,kubunSkill,nagare,mitaUtsusu,SEN,pointCompare} from './hantei.mjs';
@@ -36,7 +36,7 @@ import {ceiling,shapes,kinds,kindsP,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} 
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope,houMode} from './policy.mjs';
 
-export const VERSION='7.2.1';
+export const VERSION='7.3.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -127,8 +127,8 @@ const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data
 //  6.64.0：使い始めた案（adopt）には、そのときの買い方の値が全部入っている。あとの版で変数が増えたときは、足りない分を、その競技の初めの値で補う（前は、全競技に共通の値になり、
 //   競艇の新しい働きが、案を1つ使い始めたスマホでは効かなかった）。hajime：版の初めの買い方に戻した記録。これからも、版の初めの値に従う
 const newer650=v=>v&&!('ownEdge' in v)?{...v,...(v.typeWin?{}:{typeWin:policyDefaults.typeWin}),...(v.ownAdd===.055?{ownAdd:policyDefaults.ownAdd}:{})}:v;
-// 7.2.1：7.2.0の間に使い始めた値には、前の初めの値（下限3％）が入っている。線引き（honYen）を知らない値なので、下限も、いまの初めの値にそろえる。学習が自分で変えた値は、そのまま使う
-const newer721=v=>v&&!('honYen' in v)&&v.houMin===.03?{...v,houMin:policyDefaults.houMin}:v;
+// 7.3.0：前の方式（3連複）のころに使い始めた値には、3連複のための線・下限・重みが入っている。3連単には使わず、いまの初めの値から始める（houRin＝どの方式のための値か）。学びの控えめさなど、ほかの値は、そのまま使う
+const hou730=v=>{if(!v||v.houRin===RIN)return v;const {houMin,honYen,honMax,houA,houGoal,ptsCap,...w}=v;void houMin;void honYen;void honMax;void houA;void houGoal;void ptsCap;return w};
 // 版の更新で変えた既定（後検証に登録する）
 //  both：競輪・オート・競艇・競馬に入る変更。sport：その競技だけの変更（6.63.0）。どちらも無いものは、競輪だけ
 const DEFAULT_CHANGES=[{id:'6.63.0',sport:'fune',key:'addBack',prev:0,short:'2点目からの条件：うまみ（来る見込み×払戻の見込み）が、100円あたり75円以上の組だけを足す',
@@ -282,7 +282,7 @@ export class System{
   // 版ごとの成績（6.7.1）：実際の予想を、予想した版（6.6・6.7など）ごとに。買い方や区分を変えた効果を実際のお金で見る
   byVersion(){
     const g=new Map();
-    for(const r of this.races.values()){const f=r.frozen;if(!f||r.source==='v4'||!paid(r)||!f.tickets?.length||this.hou&&!this.sport&&!currentTrio(f))continue;
+    for(const r of this.races.values()){const f=r.frozen;if(!f||r.source==='v4'||!paid(r)||!f.tickets?.length||this.hou&&!this.sport&&!imaNo(f))continue;
       const ver=(f.version||'').split('.').slice(0,2).join('.')||'—',{hit,back}=payOf(r.result,f.tickets),x=g.get(ver)||{ver,n:0,hit:0,stake:0,back:0};
       x.n++;x.hit+=hit?1:0;x.stake+=100*f.tickets.length;x.back+=back;g.set(ver,x)}
     const num=v=>v.split('.').map(Number);
@@ -318,8 +318,8 @@ export class System{
   kimariHou(ahead){
     const rows=[],D=this.brain.derived;
     if(ahead)for(const [id,x] of this.outcome(this.pol)){const r=this.races.get(id),d=D.get(id);if(r&&d?.lite?.hou)rows.push({label:label(r),date:r.date,f:{...x.f,type:d.type,kubun:{P:d.oP},stake:x.stake,cap:this.pol.ptsCap},late:null})}
-    else for(const r of this.races.values()){const f=r.frozen;if(r.source!=='v5'||!isHou(f)||!this.sport&&!currentTrio(f)&&!f.nerai&&f.version!==VERSION)continue;const c=this.closeOf(r);rows.push({label:label(r),date:r.date,f,late:r.fetched&&c?Date.parse(f.at)>=Date.parse(c.at):null})}
-    const list=houRules(rows,!this.sport),m=this.marketFree();if(!this.sport){const R=rows.filter(r=>ahead||r.f.nerai||r.f.version===VERSION);list.push({name:'3連複の対象3帯だけ',n:R.length,bad:R.filter(r=>!validNerai(r.f)&&!validSkip(r.f)).map(r=>({label:r.label,date:r.date}))});if(!ahead){const P=rows.filter(r=>r.f.pointStudy||r.f.version===VERSION);list.push({name:'点数比較を予想時に固定',n:P.length,bad:P.filter(r=>!validPointStudy(r.f)&&!validSkip(r.f)).map(r=>({label:r.label,date:r.date}))})}}if(m)list.push({name:'予想にも、方式と組を選ぶのにも、オッズを使わない',n:1,bad:m.ok?[]:[{label:m.label,date:m.date}]});return list;
+    else for(const r of this.races.values()){const f=r.frozen;if(r.source!=='v5'||!isHou(f)||!this.sport&&!imaNo(f)&&!f.nerai&&f.version!==VERSION)continue;const c=this.closeOf(r);rows.push({label:label(r),date:r.date,f,late:r.fetched&&c?Date.parse(f.at)>=Date.parse(c.at):null})}
+    const list=houRules(rows,!this.sport),m=this.marketFree();if(!this.sport){const R=rows.filter(r=>ahead||r.f.nerai||r.f.version===VERSION);list.push({name:'決めた方式の、穴・中穴・大穴だけ',n:R.length,bad:R.filter(r=>!validNerai(r.f)&&!validSkip(r.f)).map(r=>({label:r.label,date:r.date}))});if(!ahead){const P=rows.filter(r=>r.f.pointStudy||r.f.version===VERSION);list.push({name:'点数比較を予想時に固定',n:P.length,bad:P.filter(r=>!validPointStudy(r.f)&&!validSkip(r.f)).map(r=>({label:r.label,date:r.date}))})}}if(m)list.push({name:'予想にも、方式と組を選ぶのにも、オッズを使わない',n:1,bad:m.ok?[]:[{label:m.label,date:m.date}]});return list;
   }
   // 予想にオッズが混じっていないか：いちばん新しいレースのオッズを逆さまにして予想し直し、答えが変わらないことを、実際に確かめる
   marketFree(){
@@ -397,7 +397,7 @@ export class System{
   redo(){
     const key=this.gen+'|'+this.closed.length+(this.hou?'|'+this.state.events.length:'');if(this._redo?.key===key)return this._redo.v;const Y=this.yard,o={n:0,changed:0,hit:[0,0],stake:[0,0],back:[0,0]},sum=[0,0];
     // 7.0.0：はじめの判別（朝や1時間前）と、締切前にもう一度判別したものを、同じレースで比べる
-    if(this.hou){for(const r of this.races.values()){const own=f=>this.sport?isHou(f):currentTrio(f),v0=r.versions?.find(v=>own(v.frozen));if(!v0||!own(r.frozen)||r.result?.kind!=='normal'||![v0.frozen,r.frozen].every(f=>haraiAri(r.result,f.tickets)))continue;o.n++;if(v0.frozen.tickets.map(t=>t.k).join()!==r.frozen.tickets.map(t=>t.k).join())o.changed++;[v0.frozen,r.frozen].forEach((f,i)=>{const x=seisan(r.result,f.tickets);o.stake[i]+=100*f.tickets.length;o.back[i]+=x.back;if(x.hit)o.hit[i]++})}this._redo={key,v:o};return o}
+    if(this.hou){for(const r of this.races.values()){const own=f=>this.sport?isHou(f):imaNo(f),v0=r.versions?.find(v=>own(v.frozen));if(!v0||!own(r.frozen)||r.result?.kind!=='normal'||![v0.frozen,r.frozen].every(f=>haraiAri(r.result,f.tickets)))continue;o.n++;if(v0.frozen.tickets.map(t=>t.k).join()!==r.frozen.tickets.map(t=>t.k).join())o.changed++;[v0.frozen,r.frozen].forEach((f,i)=>{const x=seisan(r.result,f.tickets);o.stake[i]+=100*f.tickets.length;o.back[i]+=x.back;if(x.hit)o.hit[i]++})}this._redo={key,v:o};return o}
     for(const id of this.closed){const r=this.races.get(id),v0=r?.versions?.find(v=>v.frozen);if(!v0||!r.frozen||!!v0.frozen.noOdds!==!!this.pol.noOdds||!!r.frozen.noOdds!==!!this.pol.noOdds||!Y.has(id)||r.result?.kind!=='normal')continue;const T=[v0.frozen,r.frozen].map(f=>f.tickets.map(t=>t.k));if(!T[0].length&&!T[1].length)continue;
       o.n++;if(T[0].join()!==T[1].join())o.changed++;T.forEach((L,i)=>{if(!L.length)return;o.stake[i]+=100*L.length;sum[i]+=Y.value(id,L).ev;if(L.includes(r.result.k)){o.hit[i]++;o.back[i]+=r.result.pay||0}})}
     const v=o.stake[0]&&o.stake[1]?{...o,ev:sum.map((x,i)=>100*x/o.stake[i])}:{...o,n:0};this._redo={key,v};return v;
@@ -433,7 +433,7 @@ export class System{
   // 取り込み方ごとの成績（6.9.1）：貼り付けと自動取得で、予想の時刻（オッズの時刻）が違う。実際のお金で比べる
   bySource(){
     const g=new Map();
-    for(const r of this.races.values()){const f=r.frozen;if(!f||r.source==='v4'||!paid(r)||!f.tickets?.length||this.hou&&!this.sport&&!currentTrio(f))continue;
+    for(const r of this.races.values()){const f=r.frozen;if(!f||r.source==='v4'||!paid(r)||!f.tickets?.length||this.hou&&!this.sport&&!imaNo(f))continue;
       const src=r.fetched?'自動取得':'貼り付け',{hit,back}=payOf(r.result,f.tickets),x=g.get(src)||{src,n:0,hit:0,stake:0,back:0};
       x.n++;x.hit+=hit?1:0;x.stake+=100*f.tickets.length;x.back+=back;g.set(src,x)}
     return [...g.values()];
@@ -559,7 +559,7 @@ export class System{
     // 6.51.0 一度だけ：予想の案を、予想だけの当てる力で比べるように変えた。前の物差し（オッズに足したときの力）で調べた分は捨てて、調べ直す
     if(!done.includes('6.51.0-物差し')&&this.pol.noOdds){done.push('6.51.0-物差し');const n=(L.trials||[]).filter(t=>t.kind==='model').length;L.trials=(L.trials||[]).filter(t=>t.kind!=='model');if(L.scan)delete L.scan.model;if(L.wander?.by)delete L.wander.by.model;
       if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'予想の案の比べ方を変えた（Ver.6.51.0）。今は、予想だけで買い目を決めるので、予想だけの当てる力で比べる。前の比べ方で確かめていた案'+n+'件は、調べ直す'}).slice(-50)}
-    this.houChange();this.senChange();
+    this.houChange();this.tanChange();
     // 6.21.0 一度だけ：予想の案の比べ方を変えたので、前の物差しで調べた分は捨てて、調べ直す
     if(!done.includes('6.21.0-比べ方')){done.push('6.21.0-比べ方');const old=Object.keys(L.scan?.model?.rows||{}).length;if(L.scan)delete L.scan.model;
       // 6.17.0の変更の説明に入れた見込み（76%→84%）は、代わりの値で出したもので高すぎたので、本物の値で計算し直した説明に替える
@@ -579,11 +579,11 @@ export class System{
     for(const a of L.post||[])if(!a.done&&a.kind!=='model')Object.assign(a,{done:true,ok:true,state:'比べられない',n:a.n||0});if(L.tenken)delete L.tenken;
     if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'買い方を、作り直した（Ver.7.0.0・利用者の指示）。3連複の穴だけを買うのをやめ、レースごとに、区分（堅め・標準・荒れ）と方式（'+(this.sport?'単勝・複勝・':'')+'ワイドなど）を判別して、全部のレースを予想する。前の買い方の案'+n+'件は終え、新しい買い方の案を調べ始める'}).slice(-50);
   }
-  // 7.2.1 一度だけ：「穴」の線引きを替えたので、前の線引きの上で比べていた買い方の案は終え、はじめから調べ直す（混ぜると、何の違いを見ているのか分からなくなる）
-  senChange(){
-    const L=this.state.loop,done=L.applied||(L.applied=[]);if(!this.hou||this.sport||done.includes('7.2.1-線'))return;done.push('7.2.1-線');if(this.blank)return;const n=(L.trials||[]).filter(t=>t.kind==='policy').length;L.trials=(L.trials||[]).filter(t=>t.kind!=='policy');for(const o of [L.scan,L.wander?.by])if(o)delete o.policy;
+  // 7.3.0 一度だけ：競輪の方式を3連単に替えたので（利用者の指示、2027-01-02）、3連複の上で比べていた買い方の案は終え、はじめから調べ直す（混ぜると、何の違いを見ているのか分からなくなる）
+  tanChange(){
+    const L=this.state.loop,done=L.applied||(L.applied=[]),id='7.3.0-'+nameHou(RIN);if(!this.hou||this.sport||done.includes(id))return;done.push(id);if(this.blank)return;const n=(L.trials||[]).filter(t=>t.kind==='policy').length;L.trials=(L.trials||[]).filter(t=>t.kind!=='policy');for(const o of [L.scan,L.wander?.by])if(o)delete o.policy;
     for(const a of L.post||[])if(!a.done&&a.kind==='policy')Object.assign(a,{done:true,ok:true,state:'比べられない',n:a.n||0});
-    if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'買う組の決め方を直した（Ver.7.2.1）。当たると'+policyDefaults.honYen.toLocaleString('ja-JP')+'円以上になりそうな組を穴とし、当たる見込みが'+Math.round(100*policyDefaults.houMin)+'％以上の組だけを1〜3点買う。前の決め方の上で調べていた案'+n+'件は終え、調べ直す'}).slice(-50);
+    if(L.rounds)L.metaLog=(L.metaLog||[]).concat({round:L.rounds,text:'買い方を、3連複から3連単に替えた（Ver.7.3.0・利用者の指示）。当たると'+policyDefaults.honYen.toLocaleString('ja-JP')+'円以上になりそうな組を穴とし、当たる見込みが'+(100*policyDefaults.houMin)+'％以上の組だけを1〜3点買う。本命で決まる見込みが'+Math.round(100*policyDefaults.honMax)+'％以上の堅いレースは見送る。3連複の上で調べていた案'+n+'件は終え、調べ直す'}).slice(-50);
   }
   // 変えた既定を「変えたことの点検」に載せる：変えた後の新しい結果で、前の値と比べる
   watchChanges(only=c=>!c.sport){
@@ -645,7 +645,7 @@ export class System{
       if(r.result&&d.pays?.length&&!r.result.pays)r.result.pays=d.pays;
       if(r.result&&d.paysAdd?.length){const m=new Map(r.result.pays||[]);for(const [k,p] of d.paysAdd)if(!m.has(k))m.set(k,p);r.result.pays=[...m]}
       r.filled=ev.at}}
-    if(ev.type==='adopt'){if(d.kind==='model')this.cfg=withDefaults(d.value);if(d.kind==='policy')this.pol=withPolicyDefaults({...(sportOf(this)?.pol||{}),...(d.hajime?{}:newer721(newer650(d.value)))});this.adoptions.push({seq:ev.seq,at:ev.at,...d,value:undefined})}
+    if(ev.type==='adopt'){if(d.kind==='model')this.cfg=withDefaults(d.value);if(d.kind==='policy')this.pol=withPolicyDefaults({...(sportOf(this)?.pol||{}),...(d.hajime?{}:(sportOf(this)?x=>x:hou730)(newer650(d.value)))});this.adoptions.push({seq:ev.seq,at:ev.at,...d,value:undefined})}
   }
   append(type,data){
     if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、新しい記録を止めています。保存からの復元が必要です。');
@@ -915,7 +915,7 @@ export class System{
           // 同じ場・同じレース番号で、別の日のレースが結果待ちなら、そちらを伝える（前日の結果詳細をコピーしてしまったとき）
           if(same){
             // 旧方式の払戻待ちを手で再照合：元の確定記録を置換せず、同一結果の追加分だけ追記する。
-            if(!this.sport&&isHou(race.frozen)&&!currentTrio(race.frozen)&&o.kind==='normal'&&!haraiAri(o,race.frozen.tickets)){
+            if(!this.sport&&isHou(race.frozen)&&!imaNo(race.frozen)&&o.kind==='normal'&&!haraiAri(o,race.frozen.tickets)){
               const pays=haraiText(result.raw),known=new Map(o.pays||[]),add=verifiedPayoutAdd(o,{...result,pays});
               if(pays.some(([k,p])=>known.has(k)&&known.get(k)!==p))throw Error(label(race)+'：既存の払戻と異なるため保留しました。');
               if(add.length){fills.push({race,add,finish:result.finish});continue}
@@ -970,14 +970,14 @@ export class System{
   viewHou(r,usui=false){
     const f=r.frozen,res=r.result,d=this.brain.derived.get(r.id),sp=this.sport,c=this.closeOf(r),T=f.tickets,ok=paid(r),{hit,back,known}=seisan(ok||res?.refund?res:null,T),stake=100*T.length,nm=h=>nameHou(h,sp);
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade||'',div:r.div||'',field:this.ninzu(r)||r.n||0,source:r.source,close:c?.at||null,closeBasis:c?.basis||null,at:r.at,...(usui?{}:{weather:r.weather}),
-      hou:f.hou,name:nm(f.hou),type:f.type,kubun:f.kubun,stars:f.stars,P:f.P,E:f.E,G:f.G,...(usui?{}:{goal:f.goal}),tickets:hit?T.map(t=>({...t,hit:seisan(res,[t]).hit})):T,...(f.nerai?{nerai:f.nerai}:{}),...(!sp&&validSkip(f)?{miokuri:f.miokuri}:{}),...(!sp&&f.reviewGate?{reviewGate:f.reviewGate}:{}),...(!sp&&!currentTrio(f)?{legacyForecast:true}:{}),...(!sp&&validPointStudy(f)?{pointStudy:f.pointStudy}:{}),stake,...(usui?{}:{hantei:f.hantei.map(x=>({...x,name:nm(x.h)}))}),noOdds:true,version:f.version||null,...(usui?{}:{top:f.top||[],lead:(f.lead||[]).map(x=>({name:engineName(x.id,f.version,sp),w:x.w}))}),
+      hou:f.hou,name:nm(f.hou),type:f.type,kubun:f.kubun,stars:f.stars,P:f.P,E:f.E,G:f.G,...(usui?{}:{goal:f.goal}),tickets:hit?T.map(t=>({...t,hit:seisan(res,[t]).hit})):T,...(f.nerai?{nerai:f.nerai}:{}),...(!sp&&validSkip(f)?{miokuri:f.miokuri}:{}),...(!sp&&f.reviewGate?{reviewGate:f.reviewGate}:{}),...(!sp&&!imaNo(f)?{legacyForecast:true}:{}),...(!sp&&validPointStudy(f)?{pointStudy:f.pointStudy}:{}),stake,...(usui?{}:{hantei:f.hantei.map(x=>({...x,name:nm(x.h)}))}),noOdds:true,version:f.version||null,...(usui?{}:{top:f.top||[],lead:(f.lead||[]).map(x=>({name:engineName(x.id,f.version,sp),w:x.w}))}),
       // 払戻待ち：当たっていそうだが、その方式の払戻が、まだ結果に無い（あとから取り直して補う）
       status:!res?'結果待ち':!ok?((['払戻を読み取れない'].includes(res.reason)&&['fune','keiba','chihou','auto'].includes(sp)||res.reason==='出走表と合わない'&&sp==='auto')?'払戻待ち':'対象外'):!sp&&validSkip(f)?'見送り':!known||!haraiAri(res,T)?'払戻待ち':hit?'的中':'不的中',reason:res?.reason||null,result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null,finish:(res.finish||[]).slice(0,3).map(x=>x.n)}:null,back,
       review:d?.review?.[0]?.skip?null:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[],fetched:!!r.fetched,lines:hasLines(r)?r.groups:null,...(r.asa?{asa:true}:{}),...(usui?{}:{ooda:nagare(this,r,c?.at),...(f.why?{why:f.why}:{})})};
     // 競輪の選手の表（7.1.0。ほかの競技は、それぞれの本体が足す）
     if(!sp&&this.ninzu(r)){if(!usui)v.riders=r.riders.map(x=>({n:+x.n,name:x.name||null,pref:x.pref||null,cls:x.cls||null,style:x.style||null,score:x.score??null,top3:x.top3??null}));v.finish=(res?.finish||[]).slice(0,3).map(x=>+x.n)}
     if(c)v.before=Math.round((Date.parse(c.at)-Date.parse(r.at))/60e3);
-    if(ok&&res.kind==='normal'){v.resultClass=KUBUN[+res.pay<f.kubun.cuts[0]?0:+res.pay<f.kubun.cuts[1]?1:2];v.kubunHit=v.resultClass===f.type;v.pays=(res.pays||[]).filter(([k])=>sp||!currentTrio(f)||houOf(k)==='R').slice(0,12).map(([k,y])=>({k,name:nm(houOf(k)),pay:y}));const x=d?.review?.[0];if(x?.actualQRank)v.kita=x.actualQRank}
+    if(ok&&res.kind==='normal'){v.resultClass=KUBUN[+res.pay<f.kubun.cuts[0]?0:+res.pay<f.kubun.cuts[1]?1:2];v.kubunHit=v.resultClass===f.type;v.pays=(res.pays||[]).filter(([k])=>sp||houOf(k)===f.hou).slice(0,12).map(([k,y])=>({k,name:nm(houOf(k)),pay:y}));const x=d?.review?.[0];if(x?.actualQRank)v.kita=x.actualQRank}
     return v;
   }
   // 画面に出す1レース分
@@ -1030,7 +1030,7 @@ export class System{
     const ticketsOf=(r,tickets)=>{if(this.hou)return tickets.map(t=>({p:t.q||0,pay:t.q>0&&t.e?t.e/t.q:0}));const d=D(r);if(!d)return [];if(this.pol.noOdds||!r.odds?.length)return tickets.map(t=>({p:t.pc??t.q??0,pay:100*(t.oc??t.odds)}));const inv=r.odds.reduce((a,o)=>a+1/o.odds,0),pm=r.odds.map(o=>(1/o.odds)/inv),pc=calProbs(pm,d.gamma||1);
       return tickets.map(t=>{const i=r.odds.findIndex(o=>o.k===t.k);return {p:t.pc??(i<0?0:pc[i]),pay:100*(t.oc??t.odds*(d.dmed||1))}})};
     // 今日の計画：結果待ちの今日のレース
-    if(this._plan?.key!==kp){const pend=[...this.races.values()].filter(r=>r.frozen?.tickets?.length&&!r.result&&r.source==='v5'&&r.date===today&&(!this.hou||this.sport||currentTrio(r.frozen)));this._plan={key:kp,v:simulate(pend.map(r=>ticketsOf(r,r.frozen.tickets)),{seed:20261215,n:Math.round(Ms.sims*Math.min(1,30/Math.max(1,pend.length)))})}}
+    if(this._plan?.key!==kp){const pend=[...this.races.values()].filter(r=>r.frozen?.tickets?.length&&!r.result&&r.source==='v5'&&r.date===today&&(!this.hou||this.sport||imaNo(r.frozen)));this._plan={key:kp,v:simulate(pend.map(r=>ticketsOf(r,r.frozen.tickets)),{seed:20261215,n:Math.round(Ms.sims*Math.min(1,30/Math.max(1,pend.length)))})}}
     const plan=this._plan.v;if(this._money?.key===key)return {...this._money.v,plan};
     // これまで：実際の予想（成績に数えたもの）
     const rows=this.ledger();
@@ -1114,13 +1114,13 @@ export class System{
   // 方式で買うときの変数（7.0.0）
   varsHou(list){
     const P=this.pol,f1=v=>String(+v.toFixed(2)),L='学習のループ',sp=this.sport,hou=predictionHouList(sp,9),keep=/^(予想に使う|学習の控えめさ|統計の模型|メタループ|エンジン|\d+エンジン|学習者の分け方|外れの原因|休まずに探す|まず使ってみる|変数ごとの動かす幅|採用の|判定|調べ直し)/,x=v=>'使った分の'+(+v.toPrecision(3))+'倍';
-    return [list[0],{name:'買うレース',value:sp?'予想できるレースは、全部（見送りなし）':'穴・中穴・大穴に、当たる見込みが下限に届く組があるレース。無ければ見送り（一覧に出さない）',how:sp?'利用者が決める（学習のループは動かさない）':'下限は'+L},...(!sp?[{name:'当たる見込みの下限',value:f1(100*P.houMin)+'％より低い組は買わない',how:L}]:[]),{name:'区分と方式の判別',value:'どのレースでも、毎回、必ず行う。そろわない予想は、記録しない',how:'利用者が決める（学習のループは動かさない）'},
+    return [list[0],{name:'買うレース',value:sp?'予想できるレースは、全部（見送りなし）':'穴・中穴・大穴に、当たる見込みが下限に届く組があり、本命で決まりそうではないレース。ほかは見送り（一覧に出さない）',how:sp?'利用者が決める（学習のループは動かさない）':'線は'+L},...(!sp?[{name:'見送る線（堅いレース）',value:'本命で決まる見込みが'+f1(100*P.honMax)+'％以上なら見送る',how:L},{name:'当たる見込みの下限',value:f1(100*P.houMin)+'％より低い組は買わない',how:L}]:[]),{name:'区分と方式の判別',value:'どのレースでも、毎回、必ず行う。そろわない予想は、記録しない',how:'利用者が決める（学習のループは動かさない）'},
       {name:'選べる方式',value:hou.map(h=>nameHou(h,sp)+(hou.length>1&&P.houOff.includes(h)?'（いまは使わない）':'')).join('・')+(hou.length===1?'（固定）':''),how:hou.length===1?'利用者が決める（自動変更しない）':L},...(!sp?[{name:'ねらいめ',value:'穴・中穴・大穴だけ（当たると'+P.honYen.toLocaleString('ja-JP')+'円以上になりそうな組。それより安い組は、本命とみなして買わない）',how:'穴だけを買うのは、利用者が決める。線の額は'+L}]:[]),{name:'方式を選ぶときの、当たりやすさの重み',value:String(+P.houA.toPrecision(3))+'（大きいほど、戻りより当たりを優先）',how:L},
       {name:'「増えた」とみなす戻り',value:KUBUN.map((t,i)=>t+'は'+x(P.houGoal[i])).join('・'),how:L},{name:'1レースの点数の上限',value:P.ptsCap+'点（'+(sp?'当たりやすさと戻りで、1点から決める':'下限に届く組の数で、1〜'+P.ptsCap+'点')+'）',how:L},{name:'区分の境目',value:'これまでの3連複の払戻を、3等分した所',how:'記録から'},
-      {name:sp?'方式ごとの払戻の見込み・順番の学び':'3連複の払戻の検証・着順の記録',value:'終わったレースの結果と払戻だけから、1レースごとに直す',how:'記録から'},{name:'オッズ',value:'予想にも、方式と組を選ぶのにも使わない',how:'利用者が決める（学習のループは動かさない）'},...list.slice(1).filter(v=>keep.test(v.name))];
+      {name:sp?'方式ごとの払戻の見込み・順番の学び':'着順の学び・'+nameHou(RIN)+'の払戻の見込み',value:'終わったレースの結果と払戻だけから、1レースごとに直す',how:'記録から'},{name:'オッズ',value:'予想にも、方式と組を選ぶのにも使わない',how:'利用者が決める（学習のループは動かさない）'},...list.slice(1).filter(v=>keep.test(v.name))];
   }
   // PDCAの評価に使う、確定したVer.5の予想ごとの計画と実績
-  ledger(){if(this.hou)return [...this.races.values()].filter(r=>(this.sport?isHou(r.frozen):currentTrio(r.frozen))&&r.frozen.tickets.length&&paid(r)&&haraiAri(r.result,r.frozen.tickets)).sort((a,b)=>timeOf(a)-timeOf(b)).map(r=>houLedger(r,this.closeOf(r)?.at));return [...this.races.values()].filter(r=>r.frozen&&paid(r)&&r.frozen.tickets?.length&&inScope(r.frozen.type,this.pol)).sort((a,b)=>timeOf(a)-timeOf(b)).map(r=>raceLedger(r,winsOf,this.closeOf(r)?.at))}
+  ledger(){if(this.hou)return [...this.races.values()].filter(r=>(this.sport?isHou(r.frozen):imaNo(r.frozen))&&r.frozen.tickets.length&&paid(r)&&haraiAri(r.result,r.frozen.tickets)).sort((a,b)=>timeOf(a)-timeOf(b)).map(r=>houLedger(r,this.closeOf(r)?.at));return [...this.races.values()].filter(r=>r.frozen&&paid(r)&&r.frozen.tickets?.length&&inScope(r.frozen.type,this.pol)).sort((a,b)=>timeOf(a)-timeOf(b)).map(r=>raceLedger(r,winsOf,this.closeOf(r)?.at))}
   // 結果は出たが、買った方式の払戻がまだ分からないレース（7.1.15。古い日でも、一覧に残す）
   matsu(r){const f=r.frozen;return isHou(f)&&paid(r)&&!validSkip(f)&&(!haraiAri(r.result,f.tickets)||!seisan(r.result,f.tickets).known)}
   // 数えるときに要る分だけの、うすい形（7.2.0。全部の競技のまとめで使う。全レースの画面用の形を作って覚えておかない）
@@ -1131,7 +1131,7 @@ export class System{
     const engines=this.engines,all=[...this.races.values()].sort((a,b)=>timeOf(b)-timeOf(a)),now=Date.parse(this.now());
     const hi=[...new Set(all.map(r=>r.date))].sort().reverse(),keep=miseru!=null&&this.hou?new Set(hi.slice(0,miseru)):null,views=(keep?all.filter(r=>keep.has(r.date)||!r.result||this.matsu(r)):all).map(r=>this.viewOf(r));
     //  7.0.0：成績は、方式と区分を判別した予想だけを数える（前の買い方は、mae に分けて残す）
-    const H=this.hou,isCurrent=f=>this.sport?isHou(f):currentTrio(f),own=r=>isCurrent(r.frozen)&&haraiAri(r.result,r.frozen.tickets),live=all.filter(r=>r.frozen&&paid(r)&&(!H||own(r))),old=H?all.filter(r=>r.frozen&&paid(r)&&!isCurrent(r.frozen)&&r.frozen.tickets?.length&&(!isHou(r.frozen)||haraiAri(r.result,r.frozen.tickets))):[],pending=all.filter(r=>r.frozen&&!r.result);
+    const H=this.hou,isCurrent=f=>this.sport?isHou(f):imaNo(f),own=r=>isCurrent(r.frozen)&&haraiAri(r.result,r.frozen.tickets),live=all.filter(r=>r.frozen&&paid(r)&&(!H||own(r))),old=H?all.filter(r=>r.frozen&&paid(r)&&!isCurrent(r.frozen)&&r.frozen.tickets?.length&&(!isHou(r.frozen)||haraiAri(r.result,r.frozen.tickets))):[],pending=all.filter(r=>r.frozen&&!r.result);
     const agg=(rows,tk=r=>r.frozen.tickets)=>{let n=0,hit=0,stake=0,back=0,theory=[],expect=0,gami=0,skip=0;
       for(const r of rows){const t=tk(r);if(!t?.length){skip++;continue}n++;stake+=100*t.length;const p=payOf(r.result,t);
         if(p.hit){hit++;back+=p.back;if(p.back<=100*t.length)gami++}

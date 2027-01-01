@@ -44,7 +44,7 @@ test('見送り非表示：予想・結果待ち・結果一覧・次の競輪�
 test('7.2.0 予想が画面に出る：本物と同じ1日の流れで、組を選んだレースは「つぎのレース」と「このあと」に出て、見送りだけが出ない',async t=>{
  const x=keirinHi(t,{places:['熊本','宇都宮'],rounds:8,every:30,seed:33});await x.until('08:30');const S=x.summary(),now=Date.parse(S.now),up=S.pending.filter(v=>Date.parse(v.close)>now);assert.ok(up.length>=10);
  const buy=up.filter(v=>v.tickets.length),skip=up.filter(v=>v.miokuri);assert.ok(buy.length&&skip.length,'買う'+buy.length+'・見送り'+skip.length);assert.equal(buy.length+skip.length,up.length);
- assert.ok(buy.every(v=>v.reviewGate.decision==='記録だけ'&&v.reviewGate.actualStake===0&&!skipHidden(v)));assert.ok(skip.every(v=>v.reviewGate.decision==='見送り'&&skipHidden(v)));assert.ok(new Set(buy.map(v=>v.tickets.length)).size>=2,'点数は、いつも同じではない');
+ assert.ok(buy.every(v=>v.reviewGate.decision==='記録だけ'&&v.reviewGate.actualStake===0&&!skipHidden(v)));assert.ok(skip.every(v=>v.reviewGate.decision==='見送り'&&skipHidden(v)));assert.ok(buy.every(v=>v.hou==='S'&&v.name==='3連単'&&v.tickets.length>=1&&v.tickets.length<=3&&v.tickets.every(t=>['穴','中穴','大穴'].includes(t.band))));
  const a=await open({sums:{keirin:{...S,...base()}},race:(k,id)=>x.detail(id)});try{const y=await a.all('yoso');clean(y);assert.match(y,/つぎのレース/);for(const v of buy)assert.ok(y.includes(v.venue+' '+v.round+'R')||y.includes(v.venue+v.round+'R'),v.id);assert.match(y,new RegExp('ほかに、見送りが'+skip.length+'レース'));assert.match(y,/お金は使いません/)}finally{a.close()}
 });
 test('7.2.0 新しい版になった日：朝の予想を、スマホに置いてある出走表で判別し直す。通信はしない。1回だけ。締切の近いレースと、結果の出たレースは変えない',async t=>{
