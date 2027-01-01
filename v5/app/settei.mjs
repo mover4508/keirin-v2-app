@@ -32,6 +32,13 @@ export function guide(box,done,seen=true,S=null){
 
 export function settei(m,x){
   const {S,api,take,render,work}=x,W=kyogi(S),oto=!!S.sport,both=S.auto||S.fune?'。どの競技も共通です':'',F=S.fetch,b=S.backup||{},onServer=S.server.mode==='ターマックス';
+  const old=S.retired?.sports||[];
+  if(onServer&&api.purgeRetired&&old.some(r=>r.state!=='missing')){
+    const p=panel(section(m,'他4競技の端末データ'),'pad');
+    p.append(el('p','note','競輪専用になりました。他4競技の端末内の記録・取得データを削除できます。競輪の記録と保存済みバックアップには触れません。'));
+    p.append(el('p',null,old.map(r=>r.name+'：'+(r.state==='missing'?'なし':r.state==='present'?'削除対象':'安全確認が必要')).join(' ／ ')));
+    if(old.some(r=>r.state==='present'))p.append(button('他4競技の端末データを削除',q=>{if(!confirm('他4競技の端末データだけを完全削除します。競輪・保存済みバックアップは残します。よろしいですか？'))return;return work(q,'削除しています…',async()=>{const r=await api.purgeRetired();take(r.summary);render();toast(r.out.blocked.length?'一部は安全のため残しました':'他4競技の端末データを削除しました')})}));
+  }
   if(F){const s=section(m,'自動取得'),p=panel(s),C=F.cfg,T=F.today;
     p.append(toggle(oto?W.name+'の自動取得':'自動取得',W.toru+'・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
       toggle('買う時の知らせ','自信度が★'+SHIRASERU+'つ以上のレースを、締切の前に知らせます。追加アプリ「Termux:API」を入れているときだけ届きます'+both,C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));

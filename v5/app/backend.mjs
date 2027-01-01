@@ -1,5 +1,6 @@
 // 画面とシステムのつなぎ。ターマックスのサーバーがあればそこへ、無ければこの画面の中で同じシステムを動かす。
 import {System,emptyState} from '../core/system.mjs';
+import {assertKeirinImport} from '../core/keirin-only.mjs';
 import {forecast} from '../core/weather.mjs';
 import {join,isRecord,SET} from '../core/hikae.mjs';
 
@@ -39,18 +40,14 @@ export async function connect(){
       fetchSet:patch=>call('/api/fetch',patch),
       fetchRun:()=>call('/api/fetch/run',{}),
       resultCheck:()=>call('/api/result-check',{}),
-      // オートレース版（6.27.0）
-      //  6.45.0から、競輪と同じ画面を使うので、同じ名前の操作をそろえる
-      //  6.53.0で競艇、6.55.0で中央競馬、6.68.0で地方競馬も、同じ形で足した
-      ...Object.fromEntries(['auto','fune','keiba','chihou'].map(k=>[k,{mode:'server',summary:()=>call('/api/'+k+'/summary'),race:id=>call('/api/'+k+'/race?id='+encodeURIComponent(id)),fetchSet:patch=>call('/api/'+k+'/fetch',patch),fetchRun:()=>call('/api/'+k+'/run',{}),resultCheck:()=>call('/api/'+k+'/run',{}),...(k==='chihou'?{narImport:data=>call('/api/chihou/narresults',{data})}:{}),backup:()=>call('/api/'+k+'/backup',{}),importJSON:j=>call('/api/'+k+'/import',j),
-        drive:url=>call('/api/drive',{url}),update:()=>call('/api/update',{}),updateCheck:()=>call('/api/update-check',{}),updateAuto:on=>call('/api/update-auto',{on}),exportURL:()=>file('/api/'+k+'/export')}])),
+      purgeRetired:()=>call('/api/retired/purge',{confirmation:'other-four-device-data-only'}),
       // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
       exportURL:()=>file('/api/export')};
   }
   // この画面だけで動かす（ターマックスが無いとき）。記録はこの端末のブラウザに保存する。
   const STATE='keirin-v5-state';
   let sys;
-  try{const raw=localStorage.getItem(STATE);sys=raw?new System(JSON.parse(raw),{weather:forecast}):new System(emptyState(),{weather:forecast})}
+  try{const raw=localStorage.getItem(STATE);sys=raw?new System(assertKeirinImport(JSON.parse(raw)),{weather:forecast}):new System(emptyState(),{weather:forecast})}
   catch{sys=new System(emptyState(),{weather:forecast})}
   const save=()=>{try{localStorage.setItem(STATE,JSON.stringify(sys.state))}catch(e){throw Error('この端末の保存領域がいっぱいです。設定タブから書き出してください。')}};
   const sum=()=>({...sys.screen(),backup:{local:null,drive:null,driveReady:false},server:{mode:'この画面のみ',loopMs:15000}});
@@ -65,7 +62,7 @@ export async function connect(){
       const open=async j=>{const how={'keirin-v5-gz':'gzip','keirin-v5-pack':j?.縮め方==='br'?'brotli':'gzip'}[j?.format];if(!how)return j;
         let ds;try{ds=new DecompressionStream(how)}catch{throw Error('この控えは、ターマックスで動かしているときに戻せます。')}
         return JSON.parse(await new Response(new Blob([Uint8Array.from(atob(j.data),c=>c.charCodeAt(0))]).stream().pipeThrough(ds)).text())};
-      const list=await Promise.all((json?.format===SET?json.files:[json]).map(open));json=list.some(isRecord)?join(list):list[0];
+      const list=(await Promise.all((json?.format===SET?json.files:[json]).map(open))).map(assertKeirinImport);json=assertKeirinImport(list.some(isRecord)?join(list):list[0]);
       if(json?.format==='keirin-v5'){if(sys.state.events.length){const r=System.merge(json,sys.state,{weather:forecast});sys=r.sys;out={restored:sys.state.events.length,added:r.added}}else{sys=System.restore(json,{weather:forecast});out={restored:sys.state.events.length,added:{races:0,updates:0,results:0}}}}else out=sys.importV4(json);save();return {out,summary:sum()}},
     restoreLocal:async()=>{throw Error('スマホ内の控えからの復元は、ターマックスで動かしているときに使えます。')},
     update:async()=>{throw Error('更新は、ターマックスで動かしているときに使えます。')},
