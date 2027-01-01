@@ -70,7 +70,8 @@ export function parseResult(html){
 export const topOf=boats=>{const T=[1,2,3].map(r=>boats.filter(b=>b.rank===r));return T.every(x=>x.length===1)?T.map(x=>x[0].n):[]};
 export function resultOfK(r){
   const finish=(r.boats||[]).map(b=>({n:b.n,rank:b.rank??b.note??'—'}));if(r.wait)return {state:'待ち',finish:[]};
-  if(r.void||!r.wins.length)return {state:'中止',finish};
+  if(r.void)return {state:'中止',finish};
+  if(!r.wins.length)return {state:'待ち',finish};
   return {state:'確定',k:r.wins[0].k,pay:r.wins[0].pay,...(r.wins.length>1?{wins:r.wins}:{}),...(r.pays?{pays:r.pays}:{}),finish};
 }
 // ── 前走の1つ分：「2026年11月29日 京都 京阪杯 GIII 5着 17頭14番8番人気 騎手 57.0kg 1200芝 1:08.5 良 105 520kg 2 2 3F 34.3 勝った馬(0.3)」。人気は読まない

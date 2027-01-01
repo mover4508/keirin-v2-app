@@ -168,7 +168,7 @@ function kekka(m){
   lastMessage(m);const x=ctx(),t=now();
   if(last?.kind==='結果'){const list=last.items.filter(it=>it.race);if(list.length){const s=section(m,'いま記録した結果');for(const it of list)add(panel(s,'pad'),el('h3',null,nameOf(it.race)),detail(it.race,S,t))}}
   const wait=S.pending.filter(v=>v.tickets.length&&!stillOpen(v,t)).sort(byClose);
-  if(wait.length)fold(panel(section(m,'')),'waitK','結果待ち',{note:num(wait.length)+'レース',lazy:b=>{b.append(el('p','note',auto()?S.sport==='fune'?'締切の15分ほどあとに入ります。入らなかった分は、あすの朝に全部そろいます。':'締切の10〜20分ほどあとに、自動で入ります。':'結果詳細を貼ると、当たりはずれが入ります。'));for(const v of wait)raceRow(b,v,x)}});
+  if(wait.length)fold(panel(section(m,'')),'waitK','結果待ち',{note:num(wait.length)+'レース',lazy:b=>{b.append(el('p','note',auto()?S.sport==='fune'?'締切の15分ほどあとに入ります。未取得分は翌朝の公式成績で再確認し、欠損があれば待機します。':'締切の10〜20分ほどあとに、自動で入ります。':'結果詳細を貼ると、当たりはずれが入ります。'));for(const v of wait)raceRow(b,v,x)}});
   const G=S.races.filter(v=>v.status!=='結果待ち'&&v.tickets.length),mine=G.filter(v=>v.hou),mae=G.filter(v=>!v.hou),s=section(m,'これまでの結果');
   const list=(p,L,key,open)=>[...new Set(L.map(v=>v.date))].sort().reverse().forEach((day,i)=>{const D=L.filter(v=>v.date===day),T=tally(D,true),h=el('span','dh');
     h.append(el('b',null,md(day)),el('span',null,T.n?num(T.n)+'レースで'+(T.hit?num(T.hit)+'回当たり':'当たり無し'):'成績に数えないレース'),el('span','rr strong '+(T.n?(T.net>=0?'plus':'minus'):''),T.n?signed(T.net):'—'));

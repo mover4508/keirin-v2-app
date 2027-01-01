@@ -53,7 +53,8 @@ export function parseK(text,day){
 // 競走成績の1レース → 本体が受け取る結果の形
 export function resultK(r){
   const finish=r.boats.map(b=>({n:b.n,rank:b.rank??b.note??'—'}));
-  if(r.void||!r.wins.length)return {state:'中止',finish};
+  if(r.void)return {state:'中止',finish};
+  if(!r.wins.length)return {state:'待ち',finish};
   const pays=haraiOf(r.harai);return {state:'確定',k:r.wins[0].k,pay:r.wins[0].pay,...(r.wins.length>1?{wins:r.wins}:{}),...(pays.length?{pays}:{}),finish};
 }
 // その日の、その場の、前のレースまでの結果（6.65.0）：登録番号 → [レース番号, 進入コース, スタート, 着順（1〜6。事故などは7）]。いちばん近い1走

@@ -37,6 +37,8 @@ export function studyRace({day,venue,race,k,res,techo,fan=null,tyoku=null,mae=nu
   if(r.riders.length<5||res.state!=='確定'||!hasCombo(r,res.k)||!(res.pay>=100)||res.wins)return null;
   return {...r,result:{kind:'normal',k:res.k,pay:res.pay,...(res.pays?{pays:res.pays}:{}),finish:res.finish.map(f=>({n:f.n,rank:String(f.rank)}))}};
 }
+// Only prior provisional exclusions may be reconsidered using a verified result for the same race.
+export const repairableResult=r=>r?.result?.kind==='excluded'&&['払戻を読み取れない','中止・不成立'].includes(r.result.reason);
 export class FuneSystem extends AutoSystem{
   get sport(){return 'fune'}
   // 競馬（keiba/hontai.mjs）も、この本体を継ぐ：レースの形の作り方・数え方の言葉・サイトの名前だけを入れ替える（6.55.0）
@@ -65,13 +67,18 @@ export class FuneSystem extends AutoSystem{
     return this.fix(r,old,now);
   }
   kekka(id,res){
-    const race=this.races.get(id);if(!race)return {id,state:'記録なし'};if(race.result)return {id,state:'照合済み',race:this.view(race)};if(res.state==='待ち')return {id,state:'待ち'};
-    this.append('result',{id,result:resultOf(race,res,this.now(),this.site)});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
+    const race=this.races.get(id);if(!race)return {id,state:'記録なし'};
+    if(race.result){if(repairableResult(race)){if(this.tadasu([[id,res]]))return {id,state:'訂正',race:this.view(this.races.get(id))};if(res.state!=='中止'||race.result.reason==='払戻を読み取れない')return {id,state:'待ち'}}return {id,state:'照合済み',race:this.view(race)}}
+    if(res.state==='待ち')return {id,state:'待ち'};
+    const result=resultOf(race,res,this.now(),this.site);
+    if(result.kind==='excluded'&&result.reason==='払戻を読み取れない')return {id,state:'待ち'};
+    this.append('result',{id,result});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
   }
-  // 7.0.0の誤りの直し（7.1.0）：朝の予想だけのレースの結果を「対象外」と書いてしまったものを、公式の成績で読み直して、訂正の出来事を足す（前の記録は消さない）。list：[[番号, 結果]]
-  tadasu(list){let n=0;for(const [id,res] of list){const race=this.races.get(id),o=race?.result;if(!race?.asa||o?.kind!=='excluded'||o.reason!=='払戻を読み取れない')continue;const r=resultOf(race,res,this.now(),this.site);if(r.kind==='excluded')continue;this.append('result-fix',{id,result:r,note:'7.0.0は、朝の予想だけのレースの結果を対象外にしていたため、公式の成績で読み直して訂正'});n++}if(n)this.rebuild();return n}
-  // たくさんの結果を、まとめて記録する（7.0.0。どのレースも予想するので、朝に前の日の分が100以上届く。学び直しは、最後に1回だけ）
-  kekkaAll(list){let n=0;for(const [id,res] of list){const race=this.races.get(id);if(!race||race.result||res.state==='待ち')continue;this.append('result',{id,result:resultOf(race,res,this.now(),this.site)});n++}if(n)this.rebuild();return n}
+  // 不足データを中止扱いした旧記録（朝の予想以外も）を同一レースの
+  // 確定成績が見つかった場合に限り追記訂正。締切後と実際の中止は変更しない。
+  tadasu(list){let n=0;const done=new Set();for(const [id,res] of list){const race=this.races.get(id);if(done.has(id)||!repairableResult(race)||res.state!=='確定')continue;const r=resultOf(race,res,this.now(),this.site);if(!['normal','deadheat'].includes(r.kind))continue;this.append('result-fix',{id,result:r,note:'公式の確定着順・払戻で対象外記録を追記訂正'});done.add(id);n++}if(n)this.rebuild();return n}
+  // 一括記録も、取得途中の結果を対象外として固定しない。
+  kekkaAll(list){let n=0;const done=new Set();for(const [id,res] of list){const race=this.races.get(id);if(done.has(id)||!race||race.result||res.state==='待ち')continue;const result=resultOf(race,res,this.now(),this.site);if(result.kind==='excluded'&&result.reason==='払戻を読み取れない')continue;this.append('result',{id,result});done.add(id);n++}if(n)this.rebuild();return n}
   // 途中の版から使い始めた項目は、その版より前の予想を数えない（6.63.0。前の予想に無いのは、当たり前なので）
   inputHealth(n=40){
     const has=f=>r=>r.riders.filter(f).length>=r.riders.length*.6,list=[...this.races.values()].filter(r=>r.frozen&&!r.asa&&(r.result||Date.parse(r.close)<Date.parse(this.now()))).sort((a,b)=>Date.parse(b.close)-Date.parse(a.close)).slice(0,n);

@@ -11,7 +11,7 @@ import {shirase} from '../core/shirase.mjs';
 import {ownAre,decide,kimeru} from '../core/policy.mjs';
 import {TANE,fits} from '../core/tane.mjs';
 import {sumOf} from '../tane.mjs';
-import {FuneSystem,funeState,idOf} from './hontai.mjs';
+import {FuneSystem,funeState,idOf,repairableResult} from './hontai.mjs';
 import {createKako,createTechoFile,study,FUNE_X} from './manabi.mjs';
 import {createToru,CFG} from './toru.mjs';
 import {renshu,REN,erabuOf} from './renshu.mjs';
@@ -30,6 +30,8 @@ export const packOf=Y=>json=>JSON.stringify({format:Y.PACK,説明:Y.name+'の予
 export const unpackOf=Y=>j=>j?.format===Y.PACK?JSON.parse(zlib.brotliDecompressSync(Buffer.from(String(j.data),'base64'),{maxOutputLength:800e6}).toString('utf8')):j;
 export const pack=packOf(FUNE_Y),unpackFune=unpackOf(FUNE_Y);
 export const createFune=o=>createKyogi(FUNE_Y,o);
+// A missing race in a partial official file is not an explicit cancellation.
+export function officialResultFor(K,r,resultK){const k=K.day===r.date?K.places.find(p=>p.venue===r.venue)?.races.find(x=>x.no===r.round):null;return k?.boats?.length||k?.void?resultK(k):{state:'待ち',finish:[]}}
 export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared=null,notify=()=>{},settings=()=>({}),run=async fn=>fn(),fetchImpl,sleep,days,nen,jidou=false,every=12*3600e3,ren={},hataraku=null}){
   ren={...Y.ren,...ren};
   const {key,name,X,Kind,FORMAT,CFG}=Y,{resultK,toRace}=X,pack=packOf(Y),unpack=unpackOf(Y),dir=path.join(home,key);fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -45,9 +47,9 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   // hyo：その日の番組表（出馬表）だけを読む（成績がまだ無い、今日の分のため。7.0.0）
   const cardOf=day=>{try{return X.read(kako,day)?.C||null}catch{return null}},hyoOf=day=>{try{return kako.has('B',day)?X.hyo(kako,day):null}catch{return null}};
   // 1日分の公式の成績から、そのレースの結果を引く
-  const resOf=(K,r)=>{const k=K.places.find(p=>p.venue===r.venue)?.races.find(x=>x.no===r.round);return k?.boats.length||k?.void?resultK(k):{state:'中止',finish:[]}};
+  const resOf=(K,r)=>officialResultFor(K,r,resultK);
   // 7.0.0の誤りの直し（7.1.0）：朝の予想だけのレースの結果を「対象外」と書いてしまっていたものを、公式の成績で正しく数え直す
-  const machigai=r=>r.asa&&r.result?.kind==='excluded'&&r.result.reason==='払戻を読み取れない',tadasu=(K,day=K.day)=>{const L=[...sys.races.values()].filter(r=>r.date===day&&machigai(r)).map(r=>[r.id,resOf(K,r)]),n=L.length?sys.tadasu(L):0;if(n)log(name+'：「対象外」と書いてしまっていた結果を、正しく数え直しました（'+day+'の'+n+'レース）');return n};
+  const machigai=repairableResult,tadasu=(K,day=K.day)=>{const L=[...sys.races.values()].filter(r=>r.date===day&&machigai(r)).map(r=>[r.id,resOf(K,r)]),n=L.length?sys.tadasu(L):0;if(n)log(name+'：「対象外」と書いてしまっていた結果を、正しく数え直しました（'+day+'の'+n+'レース）');return n};
   const rec={
     ready:()=>!!sys.taneEv||!sys.blank,lastDay:()=>techo?.days.at(-1)||null,
     // 今日の全レースに、荒れの見込みを付ける（記録には残さない）
@@ -61,7 +63,7 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
     kekka:(id,R)=>run(()=>{const r=sys.kekka(id,R);H.save(sys);return r}),
     // 1日分の成績：手帳に足し、結果がまだのレースを片づける
     //  番組表もいっしょに渡す（6.61.0、競艇：相手の強さとモーターは、番組表にしか書いていない）
-    seiseki:K=>run(()=>{if(techo?.add(K,cardOf(K.day)))TFile.save(techo);if(sys.hou){tadasu(K);const L=[];for(const r of sys.races.values()){if(r.date!==K.day||r.result)continue;L.push([r.id,resOf(K,r)])}sys.kekkaAll(L);H.save(sys);return}for(const r of sys.races.values()){if(r.date!==K.day||r.result)continue;const k=K.places.find(p=>p.venue===r.venue)?.races.find(x=>x.no===r.round);sys.kekka(r.id,k?.boats.length||k?.void?resultK(k):{state:'中止',finish:[]})}H.save(sys)}),
+    seiseki:K=>run(()=>{if(techo?.add(K,cardOf(K.day)))TFile.save(techo);tadasu(K);const L=[...sys.races.values()].filter(r=>r.date===K.day&&!r.result).map(r=>[r.id,resOf(K,r)]);if(sys.hou)sys.kekkaAll(L);else for(const [id,R] of L)sys.kekka(id,R);H.save(sys);return [...sys.races.values()].filter(r=>r.date===K.day&&(!r.result||repairableResult(r)&&resOf(K,r).state!=='中止')).map(r=>r.id)}),
     async study(L){
       const only=rec.ready(),id=key+'-'+(L.at(-1)||'').replace(/-/g,'')+'-'+L.length;log(name+'：過去の成績'+L.length+'日分で'+(only?'手帳を作り直します':'学び始めます'));
       try{const R=await study({kako,days:L,cfg:sys.cfg,pol:sys.pol,id,only,X,say:x=>{prog=x}});
