@@ -97,3 +97,10 @@ test('学び直し：3日分たまったら、買わなかったレースもふ�
   const B=createChihou({home,now:()=>'2026-12-28T20:00:00Z',settings:()=>({kiroku:true,leadLast:5}),ren:{min:60,breath:async()=>{}}}),r=await B.renshu();assert.ok(r&&r.n>=60&&r.loss.own<r.loss.odds+1.2,JSON.stringify(r?.loss));assert.equal(r.x,CHIHOU_X.rev);assert.ok(B.sys.againEv,'学び直した数値に入れ替わる');assert.ok(B.sys.tane.races>=100);const p=B.summary();assert.ok(p.renshu.now.n>0);assert.ok(CHIHOU_Y.sugu);
   const few=createKako(path.join(tmp(t),'chihou'));for(const d of days.slice(0,2)){few.put('K',d,Y.packK(d,dayK(W,d).places))}assert.equal(CHIHOU_X.read(few,days[0]),null,'出馬表の無い日は、学ぶ材料にしない');
 });
+test('7.1.6 NAR本人の公式ファイル：未照合の本人記録だけを追記、重複なし',async t=>{
+ const x=make(t,{site:{at:'2026-12-28T15:01:00Z'}});x.A.set(true);await x.go(73);const A=x.A,r=[...A.sys.races.values()].find(r=>r.frozen&&!r.result);assert.ok(r);
+ const W0=W.by.get(r.date).find(m=>m.venue===r.venue).races.find(q=>q.no===r.round),R=Y.resultOfK(dayK(W,r.date).places.find(m=>m.venue===r.venue).races.find(q=>q.no===r.round));
+ assert.ok(W0);const old=A.sys.state.events.slice();x.S.at(r.date+'T14:00:00Z');const z=await A.rec.narImport(new Map([[r.id,R]]));
+ assert.equal(z.settled,1);assert.equal(A.sys.races.get(r.id).result?.source,'地方競馬情報サイト（本人が取得した公式レース情報ZIP）');assert.deepEqual(A.sys.state.events.slice(0,old.length),old);
+ assert.equal((await A.rec.narImport(new Map([[r.id,R]]))).settled,0);assert.equal(A.sys.integrity.ok,true);
+});

@@ -3,6 +3,7 @@ import {el,add,pct,yen,signed,num,hm,jstDay,ago,caps,lineup,fold,facts,table} fr
 import {naosu,isUma,KONKYO,kyogi,san} from './kyogi.mjs';
 import {fuda,shiki,kumi,hoshi,kubunChip,kubunObi,kai,p100,KUBUN} from './fuda.mjs';
 import {kumiText} from '../core/houshiki.mjs';
+import {resultSearchBox} from './result-search.mjs';
 
 export const nameOf=v=>v.venue+' '+v.round+'R';
 export const closeAt=v=>v.close?Date.parse(v.close):null;
@@ -41,7 +42,7 @@ function kekka(v){
   return b;
 }
 export function detail(v,S,now){
-  const c=el('div','detail'),live=v.status==='結果待ち';
+  const c=el('div','detail'),live=v.status==='結果待ち',search=resultSearchBox(v,S,now);if(search)c.append(search);
   if(!v.hou){c.append(el('p','note','前の買い方（3連複で穴だけを買っていたころ）の予想です。'));if(v.result)c.append(kekka(v));if(v.tickets.length)c.append(add(el('p','win'),el('span',null,'買った組'),...v.tickets.map(t=>kumi(t.k,'small'))));return c}
   if(live)c.append(fuda(v,{sub:v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+' 締切':''}),el('p','note',yousu(v,S,now).text));
   else{if(v.result)c.append(kekka(v));c.append(add(el('div','yotta'),el('h4',null,'予想'),add(el('p','nani'),shiki(v.name),...v.tickets.map(t=>kumi(t.k,'',winsOf(v).includes(t.k)))),el('p','note',kai(v.P)+'当たる見込みでした。'+(v.kubunHit==null?'':'レースの見立ては「'+v.type+'」で、結果は「'+v.resultClass+'」'+(v.kubunHit?'。合っていました。':'でした。'))),kubunObi(v.kubun,v.type,'usu')))}

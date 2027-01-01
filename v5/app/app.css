@@ -381,3 +381,5 @@ button.col{cursor:pointer}.col.pick{background:var(--oku)}
 .kind button{flex:1 1 0;min-width:0;min-height:44px;padding:0;border:0;border-radius:11px;background:none;color:var(--usu);font:inherit;font-size:clamp(.7rem,3.5vw,.92rem);white-space:nowrap;cursor:pointer} /* 5つのタブが、せまい画面でも1行に収まる大きさ（6.68.0） */
 .kind button[aria-pressed=true]{background:var(--men);color:var(--sumi);font-weight:700}
 .pad>.nagasa+.note{margin-top:10px}.pad>.btn+.note,.pad>p+.btn{margin-top:12px}
+
+.result-search{padding:12px 0;border-bottom:1px solid var(--keisen);overflow-wrap:anywhere}.result-search .btn{text-decoration:none;text-align:center;font-size:.85rem}.result-search:last-child{border-bottom:0}

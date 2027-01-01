@@ -11,6 +11,7 @@ import {settei,guide} from './settei.mjs';
 import {KINDS,kyogi,isUma} from './kyogi.mjs';
 import {rulesAlert,tenkenAlert} from './susumekata.mjs';
 import {sportName} from './parts.mjs';
+import {resultSearchBox} from './result-search.mjs';
 
 let api,S=null,got=0,tab='yoso',last=null,draft='',dial=null;
 // 競輪とオートレースの切り替え（6.27.0）。選んだ方をこの端末のブラウザに覚えておく
@@ -168,6 +169,22 @@ function kekka(m){
   lastMessage(m);const x=ctx(),t=now();
   if(last?.kind==='結果'){const list=last.items.filter(it=>it.race);if(list.length){const s=section(m,'いま記録した結果');for(const it of list)add(panel(s,'pad'),el('h3',null,nameOf(it.race)),detail(it.race,S,t))}}
   const wait=S.pending.filter(v=>v.tickets.length&&!stillOpen(v,t)).sort(byClose);
+  // 待ち一覧から全5競技の結果検索へ。自動取得は従来の設定・待ち時間・上限を尊重する。
+  const need=[...new Map([...wait,...S.races.filter(v=>v.status==='払戻待ち'&&!stillOpen(v,t))].map(v=>[v.id,v])).values()];
+  if(need.length)fold(panel(section(m,'')),'resultSearch','結果サイト検索',{note:num(need.length)+'レース',lazy:b=>{
+    b.append(el('p','note','レースごとに日付・会場・番号を入れて検索します。確定結果がまだ取得できない間は待機します。'));
+    if(auto()&&api.resultCheck)b.append(button('自動照合を再確認',q=>work(q,'確認中…',async()=>{const k=api,r=await k.resultCheck();if(k===api){take(r.summary);render();toast('自動照合を確認しました。未確定の結果は待機します。')}})));
+    if(S.sport==='chihou'&&api.narImport){
+      const a=el('a','btn sub','公式レース情報の入手方法');a.href='https://www.keiba.go.jp/pdf/manual/data_pdf_manual.pdf';a.target='_blank';a.rel='noopener noreferrer';
+      const inp=el('input');inp.type='file';inp.accept='.zip,application/zip';inp.setAttribute('aria-label','公式レース情報ZIP');const out=el('p','note','');
+      inp.onchange=async()=>{const f=inp.files?.[0],k=api;if(!f)return;try{if(f.size>8*1024*1024)throw Error('8MB以内のレース情報ZIPを選んでください');
+        const bytes=new Uint8Array(await f.arrayBuffer());let str='';for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        const r=await k.narImport(btoa(str));if(k===api){take(r.summary);render();toast('公式成績で'+r.out.settled+'レースを照合しました。残りは結果待ちです。')}
+      }catch(e){out.textContent=e.message}finally{inp.value=''}};
+      b.append(el('h4',null,'地方競馬：公式成績ファイルで照合'),el('p','note','地方競馬情報サイトの「レース情報」ZIPをブラウザから保存して選択してください。未確定・同着・不一致は記録しません。'),a,inp,out);
+    }
+    for(const v of need){const z=resultSearchBox(v,S,t);if(z)b.append(z)}
+  }});
   if(wait.length)fold(panel(section(m,'')),'waitK','結果待ち',{note:num(wait.length)+'レース',lazy:b=>{b.append(el('p','note',auto()?S.sport==='fune'?'締切の15分ほどあとに入ります。未取得分は翌朝の公式成績で再確認し、欠損があれば待機します。':'締切の10〜20分ほどあとに、自動で入ります。':'結果詳細を貼ると、当たりはずれが入ります。'));for(const v of wait)raceRow(b,v,x)}});
   const G=S.races.filter(v=>v.status!=='結果待ち'&&v.tickets.length),mine=G.filter(v=>v.hou),mae=G.filter(v=>!v.hou),s=section(m,'これまでの結果');
   const list=(p,L,key,open)=>[...new Set(L.map(v=>v.date))].sort().reverse().forEach((day,i)=>{const D=L.filter(v=>v.date===day),T=tally(D,true),h=el('span','dh');

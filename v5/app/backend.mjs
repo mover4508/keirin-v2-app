@@ -38,10 +38,11 @@ export async function connect(){
       // 自動取得（6.9.0）：入・切と、今すぐ取りに行く
       fetchSet:patch=>call('/api/fetch',patch),
       fetchRun:()=>call('/api/fetch/run',{}),
+      resultCheck:()=>call('/api/result-check',{}),
       // オートレース版（6.27.0）
       //  6.45.0から、競輪と同じ画面を使うので、同じ名前の操作をそろえる
       //  6.53.0で競艇、6.55.0で中央競馬、6.68.0で地方競馬も、同じ形で足した
-      ...Object.fromEntries(['auto','fune','keiba','chihou'].map(k=>[k,{mode:'server',summary:()=>call('/api/'+k+'/summary'),race:id=>call('/api/'+k+'/race?id='+encodeURIComponent(id)),fetchSet:patch=>call('/api/'+k+'/fetch',patch),fetchRun:()=>call('/api/'+k+'/run',{}),backup:()=>call('/api/'+k+'/backup',{}),importJSON:j=>call('/api/'+k+'/import',j),
+      ...Object.fromEntries(['auto','fune','keiba','chihou'].map(k=>[k,{mode:'server',summary:()=>call('/api/'+k+'/summary'),race:id=>call('/api/'+k+'/race?id='+encodeURIComponent(id)),fetchSet:patch=>call('/api/'+k+'/fetch',patch),fetchRun:()=>call('/api/'+k+'/run',{}),resultCheck:()=>call('/api/'+k+'/run',{}),...(k==='chihou'?{narImport:data=>call('/api/chihou/narresults',{data})}:{}),backup:()=>call('/api/'+k+'/backup',{}),importJSON:j=>call('/api/'+k+'/import',j),
         drive:url=>call('/api/drive',{url}),update:()=>call('/api/update',{}),updateCheck:()=>call('/api/update-check',{}),updateAuto:on=>call('/api/update-auto',{on}),exportURL:()=>file('/api/'+k+'/export')}])),
       // 書き出しも合言葉つきで受け取り、端末の中でファイルにする
       exportURL:()=>file('/api/export')};

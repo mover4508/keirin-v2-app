@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {narResults} from './chihou/nar-result.mjs';
 // 競輪予想 Ver.7 のサーバー（ターマックスで動かす）。記録の形・保存場所はVer.5と同じ。
 // ・スマホの中だけで動く（127.0.0.1 だけで受け付け、外からはつながらない）。
 // ・画面を閉じていても、学習のループ（メタループ）を回し続ける。
@@ -332,6 +333,10 @@ answer=async(req,res)=>{
         if(req.method==='POST'&&what==='fetch'){const {enabled,nen,...rest}=JSON.parse(await readBody(req,1e4));if(typeof enabled==='boolean')auto.set(enabled);if(typeof nen==='boolean')auto.setNen?.(nen); // nen：過去の成績を1年分に増やす（6.65.0、競艇）
           if(Object.keys(rest).length)fetcher.set(rest);const s=autoSummary_();return send(res,200,{fetch:s.fetch,summary:s})}
         if(req.method==='POST'&&what==='run'){await auto.tick();const s=autoSummary_();return send(res,200,{fetch:s.fetch,summary:s})}
+        if(req.method==='POST'&&SUB[1]==='chihou'&&what==='narresults'){
+          const body=JSON.parse(await readBody(req,12e6));if(typeof body.data!=='string'||body.data.length>12e6||!/^[A-Za-z0-9+/]+={0,2}$/.test(body.data))throw Error('レース情報ZIPの形式が違います');
+          const results=narResults(Buffer.from(body.data,'base64')),out=await auto.rec.narImport(results);if(out.settled)auto.backup().catch(()=>{});return send(res,200,{out,summary:autoSummary_()});
+        }
         if(req.method==='POST'&&what==='backup'){await auto.backup(true);return send(res,200,{ok:true})}
         if(req.method==='GET'&&what==='export')return send(res,200,auto.exportText());
         if(req.method==='POST'&&what==='import'){const body=JSON.parse(await readBody(req,150e6)),n=await serial(()=>auto.import(body));log(X.name+'：控えから'+n+'件に戻しました');return send(res,200,{out:{restored:n},summary:autoSummary_()})}
@@ -339,6 +344,7 @@ answer=async(req,res)=>{
       }
       if(req.method==='GET'&&url.pathname==='/api/fetch')return send(res,200,fetcher.status());
       if(req.method==='POST'&&url.pathname==='/api/fetch'){const body=JSON.parse(await readBody(req,1e4));const st=fetcher.set(body);if(body.enabled)fetcher.tick().catch(()=>{});return send(res,200,{fetch:st,summary:summary()})}
+      if(req.method==='POST'&&url.pathname==='/api/result-check'){const st=await fetcher.tick();return send(res,200,{fetch:st,summary:summary()})}
       if(req.method==='POST'&&url.pathname==='/api/fetch/run'){const st=await fetcher.tick(true);return send(res,200,{fetch:st,summary:summary()})}
       // 画面が鍵をしまい終えた知らせ
       if(req.method==='POST'&&url.pathname==='/api/paired'){if(!canReopen())return send(res,200,{ok:false});if(!fs.existsSync(PAIRED)){fs.writeFileSync(PAIRED,now()+'\n');log('画面が鍵をしまいました。これからは、ほかのアプリが画面のページを読んでも鍵は入っていません')}fs.rmSync(OPEN,{force:true});return send(res,200,{ok:true})}
