@@ -114,7 +114,7 @@ export function gakushu(m,{S}){
 }
 function pdca(b,S){
   const P=S.pdca,C=P.check;
-  b.append(el('p','note','現在の3連複・穴系専用の仮想予想を数えています。'),el('h4',null,'計画'),table(['目標','計画','実績'],P.plan.map(k=>[k.name,k.plan,k.actual])));
+  b.append(el('p','note','いまの3連単の予想（買ったつもりの記録）だけを数えています。'),el('h4',null,'計画'),table(['目標','計画','実績'],P.plan.map(k=>[k.name,k.plan,k.actual])));
   for(const k of P.plan)if(k.check)b.append(el('p','note',k.name+'：'+k.check));
   b.append(el('h4',null,'実行'),el('p',null,'予想 '+P.do.predictions+'レース、結果あり '+P.do.settled+'、結果待ち '+P.do.pending+'、決め直し '+P.do.repaste+'。'),el('h4',null,'評価：計画との差'));
   if(C.totals.n){const X=[...C.causes].sort((x,y)=>y.yen-x.yen),big=C.causes.reduce((a,x)=>Math.abs(x.yen)>Math.abs(a.yen)?x:a);

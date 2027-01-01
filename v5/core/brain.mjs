@@ -6,7 +6,7 @@ import {calProbs} from './money.mjs';
 import {entropyRatio} from './combos.mjs';
 import {classify,aimPick,aimScore,naoed,aimClass,decide,stars,starValues,policyDefaults,withPolicyDefaults,driftFactor,addDrift,payCuts,anaCut,payClass,outlookOf,Haba,SEED,gammaGrid,applyScope,ownAre,ownCuts,ownType,freeOf,houMode} from './policy.mjs';
 import {Hou,erabu,liteH,chijimu,skipDecision} from './hou.mjs';
-import {seisan} from './houshiki.mjs';
+import {seisan,RIN} from './houshiki.mjs';
 
 // 区分と配当の関係表（6.7.0）：区分ごとに、それまでの結果（払戻の3等分のどこか）の割合と払戻の中央を学ぶ。
 // 予想のときは、そのレースより前の記録だけを使う（区分の割合・オッズ（1番人気の配当）・配当を1つの表でつなぐ）
@@ -76,7 +76,7 @@ function step(r,B){
     :{...clsH,by:'混戦度',value:ctx.h};
   const tags={...ctx.tagsBase,type:cls.type};
   // 方式の判別で選ぶとき（7.0.0）：自信度★は、選んだ方式の点数（当たりやすさと戻りの見込み）を、これまでのレースと並べて決める
-  if(H){const d=erabu(H,B.pol)||skipDecision(H,B.pol)||(settled(r)&&H.nerai?{h:'R',tickets:[],P:0,E:0,G:0,score:0,goal:1,hantei:[]}:null);if(!d)throw Error('対象のねらいめがありません');const n=d.tickets.length,basis='当たりと戻り',sv={当たりと戻り:d.score,当たる確率:d.P,期待値:d.E/100,有利さ:d.E/100},star=stars(d.score,B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
+  if(H){const d=erabu(H,B.pol)||skipDecision(H,B.pol)||(settled(r)&&H.nerai?{h:RIN,tickets:[],P:0,E:0,G:0,score:0,goal:1,hantei:[]}:null);if(!d)throw Error('対象のねらいめがありません');const n=d.tickets.length,basis='当たりと戻り',sv={当たりと戻り:d.score,当たる確率:d.P,期待値:d.E/100,有利さ:d.E/100},star=stars(d.score,B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
     const decision={tickets:d.tickets,P:d.P,edge:d.E/100,skip:!!d.miokuri,expected:Math.round(d.E*n),stake:100*n,candidates:H.list.reduce((a,L)=>a+L.k.length,0),drift:1,mode:'方式',hou:d};
     return {ctx,logs,trace,tq,q,qc,qc0,MF,ZF,tilt,pick:null,cls,aim:null,tags,decision,star,edge0:d.E/100,sv,basis,o:null,oP,cuts,gamma:1,vt:null,H}}
   // ②自信度は、まず指針どおり（1〜3点）に選んだときの有利さで決め、③その自信度に合わせて点数と買い目を決める

@@ -39,9 +39,9 @@ test('画面：競輪の1日の途中。つぎのレースは券で、このあ�
     assert.match(T.seiseki.text,/点数のバランス1点\d+レース.*2点\d+レース.*3点\d+レース.*出した予想.*いつも1点.*いつも2点.*いつも3点/);assert.ok(up.length>=3&&fin.length>=3);const t=flat(T.yoso.text),v=up[0];assert.ok(t.includes('つぎのレース'+v.venue+' '+v.round+'R'),t.slice(0,60));assert.match(t,/\d\d:\d\d 締切あと(\d+分|\d+:\d\d)/);assert.ok(t.includes(v.name));assert.match(t,/レースの見立て堅め\d+％標準\d+％荒れ\d+％/);assert.match(t,/「記録だけ」なので、お金は使いません。/);
     assert.match(t,new RegExp('このあと'+(up.length-1)+'レース'));for(const q of up.slice(1))assert.ok(t.includes(q.venue+' '+q.round+'R'),q.id);const day=fin.length,hit=fin.filter(v=>v.status==='的中').length;assert.match(t,new RegExp('今日のここまで.*'+day+'レースで'+(hit?hit+'回当たり':'当たり無し')));
     // くわしい中身：どの方式を、どう見比べたか・決めるまでの流れ
-    assert.match(t,/3連複の判別方式組当たる見込み当たると/);assert.match(t,/決めるまでの流れ観察.*区分の判別「(堅め|標準|荒れ)」.*方式の判別「3連複」固定/);assert.match(t,/並び/);
+    assert.match(t,/3連単の見込み方式組当たる見込み当たると/);assert.match(t,/決めるまでの流れ観察.*区分の判別「(堅め|標準|荒れ)」.*方式の判別「3連単」固定/);assert.match(t,/並び/);
     // 使い方とことば：その競技で選べる方式だけを説明する（競輪に単勝・複勝は無い）
-    assert.match(t,/区分（どんなレースになりそうか）堅め.*標準.*荒れ/);assert.match(t,/方式（買い方の種類）3連複/);assert.doesNotMatch(t,/単勝|複勝/);assert.match(t,/オッズ当たると何倍になるか。このアプリは、予想にも、組を選ぶのにも、オッズを使いません。/);
+    assert.match(t,/区分（どんなレースになりそうか）堅め.*標準.*荒れ/);assert.match(t,/方式（買い方の種類）3連単/);assert.doesNotMatch(t,/単勝|複勝/);assert.match(t,/オッズ当たると何倍になるか。このアプリは、予想にも、組を選ぶのにも、オッズを使いません。/);
     assert.match(T.kekka.text,/これまでの結果12月23日/);assert.match(T.kekka.text,/結果1着\d2着\d3着\d/);assert.match(T.kekka.text,/見直し/);assert.match(T.kekka.text,/(はずれ|当たり)/);
     const s=T.seiseki.text,A=S.hou.all;assert.match(s,new RegExp('100円が、平均'+Math.round(100*A.back/A.stake)+'円になっています'));assert.match(s,new RegExp('レース'+A.n+'当たり'+A.hit+'回'));assert.match(s,/分けて見る方式区分自信度/);assert.match(s,/見込みでは、当たり\d+回・100円が平均\d+円でした/);assert.match(s,/これまでのレースで試すと|版ごと/);
     const g=T.gakushu.text;ways(g);assert.match(g,/結果が出る前に、3人の組ごとの来やすさを出し、区分と方式を判別します。/);assert.match(g,/毎回、必ず、区分と方式を判別する/);assert.match(g,/見送りは理由を記録し0点・0円/);assert.match(g,/予想の点数88点.*いまの予想88点オッズまで、あと12点/);assert.match(g,/採点に使うだけで、予想にはオッズを使いません/);assert.match(T.hozon.text,/最後に確かめる時刻/);assert.match(T.hozon.text,/異常なし/);
@@ -52,8 +52,8 @@ test('画面：競輪の1日の途中。つぎのレースは券で、このあ�
 test('画面：一覧は、はじめに6つだけ。残りは押すと出る。1行を押すと、その場で中身が開き、30秒ごとの描き直しでは取り直さない。取れないときは、そう言う',async()=>{
   const x=layoutHi(null,{day:'2026-12-24',places:['熊本','宇都宮','松山'],rounds:11,every:12,seed:5});await x.until('10:35');const S={...x.summary(),...base()},a=await open({sums:{keirin:S},race:(k,id)=>id.includes('松山')?null:x.detail(id)});
   try{a.go('yoso');const n=mieru(S.pending).length;assert.ok(n>8&&n<S.pending.length,'見送りは出さない');assert.equal(a.of('race').length,6);const more=a.fold(/^残りの\d+レースも見る$/);assert.ok(more);more.open=true;for(const f of more.handlers.toggle)f();assert.equal(a.of('race').length,n-1);
-    const row=a.of('race').find(d=>/熊本|宇都宮/.test(d.children[0].textContent)),ng=a.of('race').find(d=>/松山/.test(d.children[0].textContent)),tap=d=>{d.open=true;for(const f of d.handlers.toggle)f()};tap(row);assert.match(row.textContent,/読み込んでいます…/);await a.tick();assert.match(row.textContent,/3連複の判別/);const c=a.sent.filter(q=>/race\?id/.test(q.url)).length;assert.equal(c,1);
-    a.go('yoso');await a.tick();assert.match(a.main.textContent,/3連複の判別/);assert.equal(a.sent.filter(q=>/race\?id/.test(q.url)).length,c+0,'同じ中身は、覚えておく');tap(ng);await a.tick();assert.match(ng.textContent,/そのレースの記録がありません/)}
+    const row=a.of('race').find(d=>/熊本|宇都宮/.test(d.children[0].textContent)),ng=a.of('race').find(d=>/松山/.test(d.children[0].textContent)),tap=d=>{d.open=true;for(const f of d.handlers.toggle)f()};tap(row);assert.match(row.textContent,/読み込んでいます…/);await a.tick();assert.match(row.textContent,/3連単の見込み/);const c=a.sent.filter(q=>/race\?id/.test(q.url)).length;assert.equal(c,1);
+    a.go('yoso');await a.tick();assert.match(a.main.textContent,/3連単の見込み/);assert.equal(a.sent.filter(q=>/race\?id/.test(q.url)).length,c+0,'同じ中身は、覚えておく');tap(ng);await a.tick();assert.match(ng.textContent,/そのレースの記録がありません/)}
   finally{a.close()}
 });
 test('画面：成績は、方式・区分・自信度の1つの切り替えで分けて見る。どの分け方でも、足すと全部のレースになる',async()=>{
@@ -67,7 +67,7 @@ test('画面：前の買い方のころの記録は、いまの成績に混ぜ�
   const x=await keirin(),S=structuredClone({...x.summary(),...base()}),v=S.races.find(v=>v.status==='不的中'),mae=(o={})=>({id:'2026-12-22|熊本|9',label:'12/22 熊本9R',date:'2026-12-22',venue:'熊本',round:9,source:'v5',status:'不的中',type:'荒れ',close:'2026-12-22T06:00:00Z',at:'2026-12-22T05:55:00Z',stake:200,back:0,mae:true,tickets:[{k:'1-2-3'},{k:'1-2-4'}],result:v.result,...o});
   S.races.push(mae());S.pending.push(mae({id:'2026-12-23|熊本|99',round:99,status:'結果待ち',date:'2026-12-23',close:new Date(Date.parse(x.now())+36e5).toISOString(),result:null}));S.mae={n:369,hit:81,stake:77400,back:52660,net:-24740,from:'2026-12-14',to:'2026-12-22'};
   const a=await open({sums:{keirin:S},race:(k,id)=>id==='2026-12-22|熊本|9'?{...mae(),scratched:[],riders:[]}:x.detail(id)});
-  try{assert.doesNotMatch(await a.all('yoso'),/熊本 99R/);const k=await a.all('kekka');assert.match(k,/前の買い方のころの結果1レース旧方式・旧帯の結果です。現在の3連複・穴系専用の成績には入れていません。/);assert.match(k,/前の買い方（3連複で穴だけを買っていたころ）の予想です。/);const s=await a.all('seiseki');assert.match(s,/前の買い方の成績12\/14〜12\/22.*369レースで81回当たり、77,400円が52,660円になりました（−24,740円）。/);assert.match(s,new RegExp('レース'+S.hou.all.n+'当たり'))}
+  try{assert.doesNotMatch(await a.all('yoso'),/熊本 99R/);const k=await a.all('kekka');assert.match(k,/前の買い方のころの結果1レース前の買い方（3連複など）の結果です。いまの3連単の成績には入れていません。/);assert.match(k,/前の買い方（3連複で穴だけを買っていたころ）の予想です。/);const s=await a.all('seiseki');assert.match(s,/前の買い方（3連複など）の成績12\/14〜12\/22.*369レースで81回当たり、77,400円が52,660円になりました（−24,740円）。/);assert.match(s,new RegExp('レース'+S.hou.all.n+'当たり'))}
   finally{a.close()}
 });
 test('画面：お知らせ。休み・保守・中止・止まっていた間・抜け・決まりの外れ・新しい版・点検の外れを、見ている競技の分だけ、上に短く出す',async()=>{
@@ -82,7 +82,7 @@ test('画面：お知らせ。休み・保守・中止・止まっていた間�
 });
 test('画面：いまの様子の言い方。「記録だけ」のときは買う言葉を出さず、切ると「締切までに買えます」。締切前に確かめ直すレースは、その時刻を言う',async()=>buhin(async()=>{
   const {yousu,stillOpen}=await import('../app/race.mjs'),now=Date.parse('2026-12-30T03:00:00Z'),v={id:'x',date:'2026-12-30',at:'2026-12-30T01:00:00Z',close:'2026-12-30T03:20:00Z',fetched:true},S=(kiroku,o={})=>({fetch:{cfg:{enabled:true,kiroku,leadLast:5},done:[],undone:[],asa:[],...o}}),q=(k,o,w=v)=>yousu(w,S(k,o),now);
-  assert.deepEqual(q(true),{text:'12:15に、もう一度確かめて決めます。'});assert.equal(q(false).buy,undefined,'決まるまでは、買えるとは言わない');assert.deepEqual(q(true,{done:['x']}),{fix:true,buy:false,text:'決まりました。結果を待ちます。'});assert.deepEqual(q(false,{done:['x']}),{fix:true,buy:true,text:'12:20の締切までに買えます。'});const old=q(false,{done:['x']},{...v,legacyForecast:true});assert.match(old.text,/旧版.*現在の3連複/);assert.equal(old.buy,undefined);
+  assert.deepEqual(q(true),{text:'12:15に、もう一度確かめて決めます。'});assert.equal(q(false).buy,undefined,'決まるまでは、買えるとは言わない');assert.deepEqual(q(true,{done:['x']}),{fix:true,buy:false,text:'決まりました。結果を待ちます。'});assert.deepEqual(q(false,{done:['x']}),{fix:true,buy:true,text:'12:20の締切までに買えます。'});const old=q(false,{done:['x']},{...v,legacyForecast:true});assert.match(old.text,/前の買い方（3連複など）で出した予想です。いまの3連単の成績には入れません。/);assert.equal(old.buy,undefined);
   assert.deepEqual(q(true,{asa:['x']}),{fix:true,asa:true,buy:false,text:'朝に決めた予想です。このまま結果を待ちます。'});assert.match(q(false,{asa:['x']}).text,/12:20の締切までに買えます/);assert.match(q(false,{undone:['x']}).text,/締切前に確かめ直せなかったので、前の予想のままです。/);assert.match(yousu({...v,close:'2026-12-30T03:03:00Z'},S(true),now).text,/いま、もう一度確かめています。/);
   assert.match(yousu({...v,fetched:false},S(true),now).text,/取りやめの選手がいないか確かめてください/);assert.deepEqual([stillOpen(v,now),stillOpen({...v,close:'2026-12-30T02:59:00Z'},now),stillOpen({...v,close:null},now),stillOpen({...v,close:null,at:'2026-12-29T01:00:00Z'},now)],[true,false,true,false]);
 }));
