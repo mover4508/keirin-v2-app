@@ -79,6 +79,8 @@ test('朝の予想の決め直し（7.1.0）：学び直したあとと、新し
 });
 test('7.0.0の誤りの直し（7.1.0）：朝の予想だけのレースの結果を「対象外」と書いてしまった記録を、公式の成績で読み直して、正しく数える。前の記録は消さない。中止のレースは変えない',async t=>{
   const x=await funeHi(t,{places:[2,12,24],people:300,cast:()=>403});await x.until('08:50');const s=x.sys,day='2026-12-29',asa=[...s.races.values()].filter(r=>r.date===day&&r.asa).map(r=>r.id),bad=asa.slice(0,5);assert.equal(bad.length,5);
+  // 公式成績でも本当に中止のレースを用意する。旧版の欠損誤判定と区別。
+  const cancelled=s.races.get(asa[5]);x.W.day(day).find(p=>p.venue===cancelled.venue).races.find(q=>q.no===cancelled.round).off=true;
   await x.until('09:00');for(const id of bad)s.append('result',{id,result:{at:x.now(),officialClose:s.races.get(id).close,finish:[],source:'ボートレース公式サイト',kind:'excluded',reason:'払戻を読み取れない',k:'1-2-3'}});s.append('result',{id:asa[5],result:{at:x.now(),officialClose:s.races.get(asa[5]).close,finish:[],source:'ボートレース公式サイト',kind:'excluded',reason:'中止・不成立'}});s.rebuild();x.A.save();
   assert.ok(bad.every(id=>x.detail(id).status==='払戻待ち'));await x.until('09:00',30,'2026-12-30');
   const F=s.state.events.filter(e=>e.type==='result-fix');assert.deepEqual(F.map(e=>e.data.id).sort(),[...bad].sort());for(const id of bad){const r=s.races.get(id),v=x.detail(id);assert.equal(r.result.kind,'normal',id);assert.ok(['的中','不的中'].includes(v.status));assert.ok(r.result.pays.length>=4)}
