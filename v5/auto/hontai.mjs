@@ -30,7 +30,8 @@ export function toRace(r){
 }
 export class AutoSystem extends System{
   get sport(){return 'auto'}
-  newYard(){return new PayYard(this)}
+  // 方式別の記録（7.0以降）は、全方式の払戻を扱う共通の物差しを使う。旧3連複専用の試験だけは従来の物差し。
+  newYard(){return this.hou?super.newYard():new PayYard(this)}
   ended(r){return settled(r)&&+r.result.pay>=100}
   endSeq(id){return this.resultSeq.get(id)||0}
   kindsOf(r){return autoKinds(r)}
