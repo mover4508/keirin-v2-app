@@ -25,6 +25,7 @@ import {createBackup} from './backup.mjs';
 import {join,isRecord,SET} from './core/hikae.mjs';
 import {retiredStatus,purgeRetired} from './retired.mjs';
 import {assertKeirinImport} from './core/keirin-only.mjs';
+import {yukkuri,wasureru} from './core/shimau.mjs';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const PORT=+(process.env.KEIRIN_PORT||5555),HOST='127.0.0.1';
@@ -227,10 +228,15 @@ setTimeout(()=>{try{fs.unlinkSync(BEFORE)}catch{}},60e3).unref();
 // 自動取得（6.9.0）：利用者が入にしたときだけ、締切の前後に取りに行く。記録の書き換えは、ほかの操作と同じく1つずつ順番に
 const fetcher=createFetcher({home:HOME,getSys:()=>sys,run:fn=>serial(fn),save:()=>save(),backup:r=>backup.auto(r),now,log,hoka:x=>createHoka({home:HOME,now,log,...x})});
 if(!process.env.KEIRIN_NO_FETCH)fetcher.start();
+// 日がたった記録を、縮めて持つ（7.2.0、core/shimau.mjs）：起動の少しあとと、そのあとは1時間ごと（することがあるのは、日が替わったあとの1回だけ）。1つの束ごとに休みを入れるので、画面や自動取得は待たされない
+let katazukeru=false;async function katazuke(){if(katazukeru)return;katazukeru=true;let all=0;
+  try{try{saveStash();const n=await yukkuri(sys,()=>new Promise(r=>setTimeout(r,25)));all+=n;if(n)log('日がたった記録'+n+'件を、メモリの中で縮めました')}catch(e){log('記録を縮める途中で：',e.message)}}
+  finally{katazukeru=false;if(all)wasureru()}}
+setTimeout(katazuke,+(process.env.KEIRIN_KATAZUKE_MS||40e3)).unref();setInterval(katazuke,3600e3).unref();
 // 昨日のまとめ（6.32.0）：日本時間の朝7時台から昼までの間に、1日1回だけ知らせる。通知を切っているときは出さない（画面には出る）
 const MATOME=path.join(HOME,'matome.json'),mat=(()=>{try{return JSON.parse(fs.readFileSync(MATOME,'utf8'))}catch{return {}}})();
 const jst=()=>new Date(Date.parse(now())+9*3600e3).toISOString();
-const makeMatome=day=>{const M=matome({day,keirin:sys.summary().races,stops,hou:sys.hou,broken:rules().reduce((a,r)=>a+r.bad.filter(b=>b.date===day).length,0)});if(!M)return null;const {auto, ...keirin}=M;return keirin};
+const makeMatome=day=>{const M=matome({day,keirin:sys.summary(5).races,stops,hou:sys.hou,broken:rules().reduce((a,r)=>a+r.bad.filter(b=>b.date===day).length,0)});if(!M)return null;const {auto, ...keirin}=M;return keirin};
 const rules=()=>{const L=sys.kimari().map(r=>({...r,of:'競輪'})),today=jst().slice(0,10),F=fetcher.status();
   L.push({of:'競輪',name:'取りに行くのは、3秒以上あけて1日1500回まで',n:F.count?.n||0,bad:F.cfg.gapMs>=3000&&F.cfg.dailyMax<=1500&&(F.count?.n||0)<=1500?[]:[{label:'今日',date:today}]});return L};
 function morning(){const t=jst(),day=t.slice(0,10),h=+t.slice(11,13);if(h<7||h>=12||mat.told===day)return;

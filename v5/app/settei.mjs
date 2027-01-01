@@ -12,13 +12,13 @@ const size=b=>b>=1e6?(b/1e6).toFixed(1)+'MB':Math.max(1,Math.round(b/1e3))+'KB';
 // 使い方（順番のある3つ）と、ことばの説明
 export function guide(box,done,seen=true,S=null){
   const W=kyogi(S),sp=S?.sport||null,lead=S?.fetch?.cfg?.leadLast||5,ol=el('ol','steps');
-  for(const [t,s] of [['予想は、自動で出ます',W.saki+'全部のレースで、「堅め・標準・荒れ」のどれになりそうかと、いちばん当たりやすそうな買い方を、1レースずつ見分けます。'],
+  for(const [t,s] of [['予想は、自動で出ます',sp?W.saki+'全部のレースで、「堅め・標準・荒れ」のどれになりそうかと、いちばん当たりやすそうな買い方を、1レースずつ見分けます。':W.saki+'全部のレースを1つずつ見て、「堅め・標準・荒れ」のどれになりそうかを見分けます。当たる見込みが低すぎるレースは見送り、残りを予想に出します。'],
     ['締切の前に、確かめ直します','締切の'+lead+'分前に、'+W.minaosu+(sp==='fune'?'（1日54レースまで。ほかは、朝の予想のままです）':'')+'買う'+W.ken+'が変わることもあります。'],
     ['結果も、自動で入ります','当たりはずれと、戻った額が出ます。結果が出るたびに学んで、次の予想を直します。']])ol.append(add(el('li'),el('b',null,t),el('span',null,s)));
-  box.append(ol,el('h4',null,'お金を使うかどうか'),el('p',null,'はじめは「記録だけ」なので、お金は使いません。買ってみるときは、設定の「記録だけにする」を切ると、自信度が★'+SHIRASERU+'つ以上のレースを、締切の前に知らせます。このアプリは'+W.ken+'を買いません。買うのは自分です。'));
+  box.append(ol,el('h4',null,'お金を使うかどうか'),el('p',null,!sp?'お金は使いません。予想を、1点100円で買ったつもりで記録し、成績を確かめます。このアプリは'+W.ken+'を買いません。':'はじめは「記録だけ」なので、お金は使いません。買ってみるときは、設定の「記録だけにする」を切ると、自信度が★'+SHIRASERU+'つ以上のレースを、締切の前に知らせます。このアプリは'+W.ken+'を買いません。買うのは自分です。'));
   const sub=(h,dl)=>box.append(el('h4',null,h),dl),dl=rows=>{const d=el('dl','words');for(const [k,t] of rows)d.append(add(el('dt'),k instanceof Node?k:el('span',null,k)),el('dd',null,t));return d};
   sub('区分（どんなレースになりそうか）',dl([[kubunChip('堅め'),'強い'+W.hito+'が、そのまま上位に来そうなレースです。当たりやすく、戻りは少なめです。'],[kubunChip('標準'),'堅めと荒れの、間くらいのレースです。'],[kubunChip('荒れ'),'思いがけない'+W.hito+'が上位に来そうなレースです。当たりにくく、戻りは大きくなります。']]));
-  if(!sp)sub('ねらいめ（競輪・3連複のみ）',dl([['穴・中穴・大穴','各レースの全3連複組を、過去の結果から学んだ推定払戻の低い順に4帯に分け、本命相当（下位1/4）を外します。同額は同じ帯です。実際の人気・オッズではありません。対象組だけから1〜3点を選びます。']])) ;
+  if(!sp)sub('ねらいめと見送り',dl([['穴・中穴・大穴','3連複の全部の組を、当たったときに安そうな順に4つに分けます。いちばん安い4分の1（本命）は買いません。残りが、安い方から穴・中穴・大穴です。人気やオッズは見ません。'],['何点買うか','その中から、当たる見込みが低すぎない組だけを、1〜3点選びます。'],['見送り','選べる組が1つも無いレースです。お金は使わず、一覧にも出しません。結果は、学習に使います。']])) ;
   // 方式：その競技で選べるものだけ
   const have=predictionHouList(sp,9),f=fukuN(sp,9);sub('方式（買い方の種類）',dl(HOUSHIKI.filter(([h])=>have.includes(h)).map(([h,t])=>[shiki(nameHou(h,sp)),t.replaceAll('{h}',W.hito).replaceAll('{n}',W.nin).replaceAll('{f}',f)+(h==='F'&&sp!=='fune'?'（7'+W.no+'立て以下は、2着まで）':'')])));
   sub('ことば',dl([[hoshi(3),'自信度です。当たりやすさと、戻りの見込みを合わせて付けています。★5つがいちばん高い自信です。'],
@@ -43,7 +43,7 @@ export function settei(m,x){
     p.append(toggle(oto?W.name+'の自動取得':'自動取得',W.toru+'・結果を '+F.site+' から取ります',C.enabled,q=>work(q,'',async()=>{const r=await api.fetchSet({enabled:!C.enabled});take(r.summary);render();toast('自動取得を'+(r.fetch.cfg.enabled?'入れました':'切りました'))})),
       toggle('買う時の知らせ','自信度が★'+SHIRASERU+'つ以上のレースを、締切の前に知らせます。追加アプリ「Termux:API」を入れているときだけ届きます'+both,C.notify,q=>work(q,'',async()=>{const r=await api.fetchSet({notify:!C.notify});take(r.summary);render();toast('通知を'+(!C.notify?'入れました':'切りました'))})));
     // 記録だけ（6.39.0）：100円を超えるまで、お金を使わずに確かめる
-    p.append(toggle('記録だけにする（買わない）','100円の戻りが、平均で100円を超えるまでのおすすめです'+(S.hou?.all?.n>=20?'（いま平均'+Math.round(100*S.hou.all.back/S.hou.all.stake)+'円）':'')+'。成績と学習は、同じように進みます'+(!oto?'。競輪の新方式は実購入を推奨せず、仮想記録と見送り判定だけを続けます':'')+both,C.kiroku,q=>work(q,'',async()=>{const r=await api.fetchSet({kiroku:!C.kiroku});take(r.summary);render();toast(r.fetch.cfg.kiroku?'記録だけにしました':'買う時を知らせるようにしました')})));
+    p.append(toggle('記録だけにする（買わない）','100円の戻りが、平均で100円を超えるまでのおすすめです'+(S.hou?.all?.n>=20?'（いま平均'+Math.round(100*S.hou.all.back/S.hou.all.stake)+'円）':'')+'。成績と学習は、同じように進みます'+(!oto?'。切っても、買う知らせは出しません':'')+both,C.kiroku,q=>work(q,'',async()=>{const r=await api.fetchSet({kiroku:!C.kiroku});take(r.summary);render();toast(r.fetch.cfg.kiroku?'記録だけにしました':oto?'買う時を知らせるようにしました':'「記録だけ」を切りました')})));
     // 1年分に増やす（6.65.0、競艇）：途中でやめられる。やめても、集めた分は使う
     if(S.sport==='fune'&&C.enabled&&!F.study){const N=F.nen,going=N&&!N.done;p.append(toggle('過去の成績を1年分に増やす',N?.done&&!N.off?'そろいました（'+num(N.days)+'日分）':going?'集めています（'+Math.floor(100*N.got/Math.max(1,N.of))+'％）。1日300回までの中で、5日ほどかかります':'選手・モーター・場のくせを、もっと正確に読めるようになります。公式が配っているファイルを、1日300回までの中で、5日ほどかけて集めます',!!N&&!N.off,q=>work(q,'',async()=>{const r=await api.fetchSet({nen:!(N&&!N.off)});take(r.summary);render();toast(r.fetch.nen&&!r.fetch.nen.off?'集めます':'止めました。集めた分は、そのまま使います')})))}
     // ほかのサイト（6.48.0）

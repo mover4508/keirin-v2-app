@@ -6,8 +6,9 @@ export function binomUpper(n,k,p){if(k<=0||p>=1)return 1;if(p<=0)return 0;let s=
 // 当たる確率がレースごとに違うときの、的中回数の分布（ポアソン二項）。少ない方向の確率 P(X<=k)。
 export function poissonBinomLower(ps,k){
   // k 回までの確率だけを順に求める（組の数が何万になっても重くならないように）
-  if(k<0)return 0;const d=new Float64Array(k+1);d[0]=1;
-  ps.forEach((p,i)=>{for(let j=Math.min(i+1,k);j>=1;j--)d[j]=d[j]*(1-p)+d[j-1]*p;d[0]*=1-p});
+  //  7.2.0：それまでの見込みの回数から、散らばりの12倍より離れた所は計算しない（そこに入る確率は、1兆分の1の、さらに1兆分の1より小さい）。レースが何千になっても、画面が待たされない
+  if(k<0)return 0;const d=new Float64Array(k+1);d[0]=1;let m=0,v=0,lo=0;
+  ps.forEach((p,i)=>{m+=p;v+=p*(1-p);const w=12*Math.sqrt(v)+12,hi=Math.min(i+1,k,Math.ceil(m+w)),l=Math.max(lo,Math.floor(m-w));while(lo<l&&lo<=k)d[lo++]=0;for(let j=hi;j>lo;j--)d[j]=d[j]*(1-p)+d[j-1]*p;if(lo<=k)d[lo]=d[lo]*(1-p)});
   let s=0;for(const x of d)s+=x;return Math.min(1,s);
 }
 // 片方だけ当たった件数の符号検定（a が b より良い方向）

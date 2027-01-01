@@ -37,24 +37,36 @@ export function validNerai(f){
 }
 // 7.1.11: 競輪では全組の計算がそろっても穴系候補が0件なら、買い目を作らず記録する。
 export const SKIP_KIND='対象3帯の候補なし-v1',SKIP_REASON='対象の穴・中穴・大穴の候補がありません';
+// 7.2.0: 穴・中穴・大穴の組が、どれも、当たる見込みの下限（pol.houMin）に届かないレースも見送る。
+//  見送りが正しかったかを後から確かめられるように、「もし買っていたら」の1〜3点の案（pointStudy）も、予想したときに残す
+export const SKIP_LOW='当たる見込みが低い-v1',SKIP_LOW_REASON='どの組も、当たる見込みが低すぎます';
+export const isSkipKind=k=>k===SKIP_KIND||k===SKIP_LOW;
 const trioCount=n=>n*(n-1)*(n-2)/6;
 export function skipDecision(H,pol){
-  const a=H?.nerai,n=H?.n;
-  if(!H||H.sport!==null&&H.sport!=='rin'||!Number.isInteger(n)||n<5||n>9||a?.kind!==NERAI||a.total!==trioCount(n)||!Number.isFinite(a.low)||a.low<100||a.list?.k?.length!==0||a.list?.p?.length!==0)return null;
-  return {h:'R',nerai:{kind:a.kind,total:a.total,low:a.low},miokuri:{kind:SKIP_KIND,field:n,reason:SKIP_REASON},tickets:[],P:0,E:0,G:0,score:0,goal:pol.houGoal[KUBUN.indexOf(H.kubun.type)]??1,hantei:[]};
+  const a=H?.nerai,n=H?.n,L=a?.list;
+  if(!H||H.sport!==null&&H.sport!=='rin'||!Number.isInteger(n)||n<5||n>9||a?.kind!==NERAI||!Number.isFinite(a.low)||a.low<100||!L?.k||L.k.length!==L.p?.length)return null;
+  const d={h:'R',nerai:{kind:a.kind,total:a.total,low:a.low},tickets:[],P:0,E:0,G:0,score:0,goal:pol.houGoal[KUBUN.indexOf(H.kubun.type)]??1,hantei:[]};
+  if(!L.k.length)return a.total===trioCount(n)?{...d,miokuri:{kind:SKIP_KIND,field:n,reason:SKIP_REASON}}:null;
+  const best=Math.max(...L.p);if(!(best<pol.houMin-1e-7))return null;
+  return {...d,miokuri:{kind:SKIP_LOW,field:n,reason:SKIP_LOW_REASON,min:pol.houMin,best:Math.floor(best*1e5)/1e5},pointStudy:studyOf(erabuI(H,pol).plans)};
 }
 export function validSkip(f){
   const s=f?.miokuri,a=f?.nerai;
-  return s?.kind===SKIP_KIND&&s.reason===SKIP_REASON&&Number.isInteger(s.field)&&s.field>=5&&s.field<=9&&a?.kind===NERAI&&a.total===trioCount(s.field)&&Number.isFinite(a.low)&&a.low>=100&&f.hou==='R'&&Array.isArray(f.tickets)&&f.tickets.length===0&&Array.isArray(f.hantei)&&f.hantei.length===0&&f.stake===0&&f.P===0&&f.E===0&&f.G===0&&!f.pointStudy;
+  if(!isSkipKind(s?.kind)||!Number.isInteger(s.field)||s.field<5||s.field>9||a?.kind!==NERAI||!Number.isInteger(a.total)||!Number.isFinite(a.low)||a.low<100||f.hou!=='R'||!Array.isArray(f.tickets)||f.tickets.length!==0||!Array.isArray(f.hantei)||f.hantei.length!==0||f.stake!==0||f.P!==0||f.E!==0||f.G!==0)return false;
+  return s.kind===SKIP_KIND?s.reason===SKIP_REASON&&a.total===trioCount(s.field)&&!f.pointStudy:s.reason===SKIP_LOW_REASON&&a.total>=2&&a.total<=trioCount(s.field)&&s.min>0&&s.min<1&&s.best>=0&&s.best<s.min&&validPlans(f);
 }
 export const POINT_STUDY='3連複点数比較-v1';
 export const validTrio=k=>typeof k==='string'&&/^([1-9])-[1-9]-[1-9]$/.test(k)&&new Set(carsOf(k)).size===3&&keyHou('R',carsOf(k))===k;
 // Current cohort is defined by the frozen record, never by a reconstructed forecast.
 export const currentTrio=f=>validSkip(f)||!!(validNerai(f)&&f.tickets.every(t=>validTrio(t.k))&&new Set(f.tickets.map(t=>t.k)).size===f.tickets.length&&f.stake===100*f.tickets.length);
+// 予想したときに残した、1〜3点の案の形が正しいか（見送ったレースの「もし買っていたら」も、同じ形で残す）
+function validPlans(f){
+  const a=f?.pointStudy;
+  return a?.kind===POINT_STUDY&&Number.isInteger(a.available)&&a.available>=1&&a.available<=f.nerai?.total&&Array.isArray(a.plans)&&a.plans.length===Math.min(3,a.available)&&a.plans.every((x,i)=>x?.n===i+1&&Array.isArray(x.tickets)&&x.tickets.length===x.n&&x.tickets.every(t=>t&&validTrio(t.k))&&new Set(x.tickets.map(t=>t.k)).size===x.n&&validNerai({hou:'R',hantei:[{h:'R'}],nerai:f.nerai,tickets:x.tickets}));
+}
 export function validPointStudy(f){
   const a=f?.pointStudy,t=f?.tickets;
-  if(!validNerai(f)||a?.kind!==POINT_STUDY||!Number.isInteger(a.available)||a.available<1||a.available>f.nerai.total||!Array.isArray(a.plans)||a.plans.length!==Math.min(3,a.available))return false;
-  if(!a.plans.every((x,i)=>x?.n===i+1&&Array.isArray(x.tickets)&&x.tickets.length===x.n&&x.tickets.every(t=>t&&validTrio(t.k))&&new Set(x.tickets.map(t=>t.k)).size===x.n&&validNerai({...f,tickets:x.tickets})))return false;
+  if(!validNerai(f)||!validPlans(f))return false;
   const selected=a.plans.find(x=>x.n===t.length);
   return t.length>3?t.length<=a.available&&t.length<=f.cap&&new Set(t.map(x=>x.k)).size===t.length&&t.every(x=>validTrio(x.k)):!!selected&&selected.tickets.every((x,i)=>['k','yen','band','rank2'].every(k=>x[k]===t[i][k]));
 }
@@ -152,25 +164,41 @@ function doreka(I,p,x){
 //  組の番号（i）で答える：k（組の名前）が無くても使えるように（腕試しは、名前を持たずに、たくさんのレースを比べる）
 export function erabuI(H,pol){
   const allowed=Object.hasOwn(H,'sport')?predictionHouList(H.sport,H.n):null,only=allowed?.length===1&&allowed[0]==='R',list=only?(H.nerai?.list?[H.nerai.list]:[]):allowed?H.list.filter(x=>allowed.includes(x.h)):H.list;
-  const t=KUBUN.indexOf(H.kubun.type),a=pol.houA,goal=pol.houGoal[t]??pol.houGoal[0],off=allowed?.length===1?[]:pol.houOff||[],cap=Math.max(1,Math.round(pol.ptsCap||1)),out=[],plans=[],some=list.some(x=>x.p.length&&!off.includes(x.h));
+  // 競輪（3連複だけ）：当たる見込みが下限（houMin）に届く組だけを、1〜3点で買う（7.2.0。前は、点数を増やすほど良く見える計算だったので、どのレースも3点になっていた）
+  const t=KUBUN.indexOf(H.kubun.type),a=pol.houA,goal=pol.houGoal[t]??pol.houGoal[0],off=allowed?.length===1?[]:pol.houOff||[],kagen=only?Math.max(0,(pol.houMin||0)-1e-7):0,cap=Math.min(only?3:Infinity,Math.max(1,Math.round(pol.ptsCap||1))),out=[],plans=[],some=list.some(x=>x.p.length&&!off.includes(x.h));
   for(const L of list){const N=only?L.p.length:Math.min(MIRU,L.p.length);if(!N||some&&off.includes(L.h))continue;let best=null;
-    for(let n=1;n<=(L.h==='F'?1:Math.min(only?Math.max(cap,3):cap,N));n++){
+    let todoku=N;if(kagen){todoku=0;for(let i=0;i<N;i++)if(L.p[i]>=kagen)todoku++}
+    for(let n=1;n<=(L.h==='F'?1:Math.min(only?3:cap,N));n++){
       const g=[],v=[];for(let i=0;i<N;i++){g[i]=L.p[i]*kara(Math.log(L.y[i]/(100*n*goal))/L.sg);v[i]=Math.log(Math.max(1,L.e[i]))+a*Math.log(Math.max(g[i],1e-9))}
-      const I=[...v.keys()].sort((x,y)=>v[y]-v[x]||L.p[y]-L.p[x]).slice(0,n);let sp=0,E=0,G=0;for(const i of I){sp+=L.p[i];E+=L.e[i];G+=g[i]}
+      const I=[...v.keys()].sort((x,y)=>(kagen?(L.p[y]>=kagen)-(L.p[x]>=kagen):0)||v[y]-v[x]||L.p[y]-L.p[x]).slice(0,n);let sp=0,E=0,G=0;for(const i of I){sp+=L.p[i];E+=L.e[i];G+=g[i]}
       const P=L.h==='W'&&n>1&&L.x?doreka(I,L.p,L.x):Math.min(1,sp);E/=n;G*=sp>0?P/sp:1;const s=Math.log(Math.max(1,E))+a*Math.log(Math.max(1e-9,G));
-      const x={h:L.h,n,I,P,E,G,s,L};if(only&&n<=3)plans.push(x);if(n<=cap&&(!best||s>best.s))best=x}
+      const x={h:L.h,n,I,P,E,G,s,L};if(only)plans.push(x);if(n<=cap&&n<=todoku&&(!best||s>best.s))best=x}
     if(best)out.push(best)}
   return {goal,out:out.sort((x,y)=>y.s-x.s),...(only?{plans}:{})};
 }
+const studyOf=plans=>plans?.length?{kind:POINT_STUDY,available:plans[0].L.k.length,plans:plans.map(x=>({n:x.n,tickets:x.I.map(i=>({k:x.L.k[i],yen:Math.round(x.L.y[i]),band:x.L.band[i],rank2:x.L.rank2[i]}))}))}:null;
 export function erabu(H,pol){
   const {goal,out,plans}=erabuI(H,pol),b=out[0];if(!b)return null;
-  const pointStudy=plans?.length?{kind:POINT_STUDY,available:b.L.k.length,plans:plans.map(x=>({n:x.n,tickets:x.I.map(i=>({k:x.L.k[i],yen:Math.round(x.L.y[i]),band:x.L.band[i],rank2:x.L.rank2[i]}))}))}:null;
+  const pointStudy=studyOf(plans);
   return {h:b.h,tickets:b.I.map(i=>({k:b.L.k[i],q:b.L.p[i],yen:Math.round(b.L.y[i]),e:Math.round(b.L.e[i]),...(b.L.band?{band:b.L.band[i],rank2:b.L.rank2[i]}:{})})),...(b.L.band?{nerai:{kind:H.nerai.kind,total:H.nerai.total,low:H.nerai.low}}:{}),...(pointStudy?{pointStudy}:{}),P:b.P,E:b.E,G:b.G,score:Math.exp(b.s),goal,
     // 判別の記録：方式ごとの、いちばん良い組・当たる見込み・戻りの見込み（良い順）
     hantei:out.map(x=>({h:x.h,k:x.I.map(i=>x.L.k[i]),P:+x.P.toFixed(4),E:Math.round(x.E),yen:Math.round(x.I.reduce((s,i)=>s+x.L.p[i]*x.L.y[i],0)/Math.max(1e-9,x.I.reduce((s,i)=>s+x.L.p[i],0)))}))};
 }
 // 学習のループと腕試しのために残す形：判別に使った表だけ（途中の計算 _ と V は残さない）
-export const liteH=(H,top=MIRU)=>({sport:H.sport,n:H.n,fuku:H.fuku,kubun:H.kubun,ns:H.ns,p3:H.p3,...(H.nerai?{nerai:H.nerai}:{}),list:H.list.map(({h,k,p,y,e,sg,x})=>({h,k:k.slice(0,top),p:p.slice(0,top),y:y.slice(0,top),e:e.slice(0,top),sg,...(x?{x}:{})}))});
+//  7.2.0：表の数字を、1つの並びにたたんで持つ（1レース 9.6KB → 2.5KB）。list と p3 は、使うときに、その並びから作る。数字は1けたも変わらない
+const TATAMI=Symbol('たたんだ表'),KUMI=[],KUMI_I=new Map(),KATA=new Map(),ban=k=>{let i=KUMI_I.get(k);if(i===undefined){i=KUMI.length;KUMI.push(k);KUMI_I.set(k,i)}return i},
+  aku=(name,get)=>({get,set(v){Object.defineProperty(this,name,{value:v,writable:true,enumerable:true,configurable:true})},enumerable:true,configurable:true}),
+  P3=aku('p3',function(){const t=this[TATAMI];return new Float32Array(t.b,0,t.k.m)}),
+  LIST=aku('list',function(){const {b,k,sg}=this[TATAMI],F=new Float32Array(b,0,k.f),K=new Uint16Array(b,4*k.f);let a=k.m,j=0;
+    return k.h.map((h,i)=>{const n=k.n[i],x=k.x[i],o={h,k:new Array(n),p:F.subarray(a,a+n),y:F.subarray(a+n,a+2*n),e:F.subarray(a+2*n,a+3*n),sg:sg[i]};for(let q=0;q<n;q++)o.k[q]=KUMI[K[j+q]];a+=3*n;j+=n;if(x){o.x=F.subarray(a,a+x);a+=x}return o})});
+export function liteH(H,top=MIRU){
+  const L=H.list,n=L.map(x=>Math.min(top,x.p.length)),x=L.map(v=>v.x?.length||0),p3=H.p3||[],m=p3.length,name=L.map(v=>v.h).join('')+'|'+n+'|'+x+'|'+m,o={sport:H.sport,n:H.n,fuku:H.fuku,kubun:H.kubun,ns:H.ns,...(H.nerai?{nerai:H.nerai}:{})};
+  let k=KATA.get(name);if(!k)KATA.set(name,k={h:L.map(v=>v.h),n,x,m,f:m+n.reduce((a,v,i)=>a+3*v+x[i],0),t:n.reduce((a,v)=>a+v,0)});
+  const b=new ArrayBuffer(4*k.f+2*k.t),F=new Float32Array(b,0,k.f),K=new Uint16Array(b,4*k.f);F.set(p3,0);let a=m,j=0;
+  L.forEach((v,i)=>{const c=n[i];for(let q=0;q<c;q++){F[a+q]=v.p[q];F[a+c+q]=v.y[q];F[a+2*c+q]=v.e[q];K[j+q]=ban(v.k[q])}a+=3*c;j+=c;if(x[i]){F.set(v.x,a);a+=x[i]}});
+  if(KUMI.length>65000)return {...o,p3,list:L.map((v,i)=>({...v,k:v.k.slice(0,n[i]),p:v.p.slice(0,n[i]),y:v.y.slice(0,n[i]),e:v.e.slice(0,n[i])}))}; // 組の名前が多すぎるとき（ふつうは7千ほど）は、たたまない
+  Object.defineProperty(o,'p3',P3);Object.defineProperty(o,'list',LIST);return Object.defineProperty(o,TATAMI,{value:{b,k,sg:L.map(v=>v.sg)},enumerable:false,configurable:true,writable:true});
+}
 // 記録に残す形（7.0.0）：判別の中身だけ。文章や、あとから計算できる値は残さない（どのレースも予想するので、1レース分を小さくする）
 const r4=x=>+(+x).toFixed(4);
 export const chijimu=f=>({noOdds:true,hou:f.hou,type:f.type,kubun:{P:f.kubun.P,cuts:f.kubun.cuts},hantei:f.hantei,goal:f.goal,tickets:f.tickets.map(t=>({k:t.k,q:r4(t.q),yen:t.yen,e:t.e,...(t.band?{band:t.band,rank2:t.rank2}:{})})),...(f.nerai?{nerai:f.nerai}:{}),...(f.pointStudy?{pointStudy:f.pointStudy}:{}),...(f.miokuri?{miokuri:f.miokuri}:{}),P:r4(f.P),G:r4(f.G),E:Math.round(f.E),stars:f.stars,starValue:+(+f.starValue).toFixed(3),stake:100*f.tickets.length,cap:f.cap,top:(f.top||[]).slice(0,5).map(x=>({k:x.k,q:r4(x.q)})),lead:(f.lead||[]).slice(0,3).map(x=>({id:x.id,w:+x.w.toFixed(3)})),learned:f.learned});

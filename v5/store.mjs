@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
 import {createHash} from 'node:crypto';
+import zlib from 'node:zlib';
+import {tsumeKata} from './core/shimau.mjs';
+// 古い記録の縮め方（7.2.0、core/shimau.mjs が使う）。競艇の40日分で、15.3MB が 2.6MB になる。1つの束をひらくのは、1ミリ秒ほど
+export const TSUME={tsumeru:t=>Buffer.from(zlib.deflateRawSync(Buffer.from(t,'utf8'))),hodoku:b=>zlib.inflateRawSync(b).toString('utf8')};
+tsumeKata(TSUME);
 // 途中で落ちても壊れないように、一時ファイルに書き切ってから置き換える
 export function writeAtomic(file,text){const tmp=file+'.tmp';fs.writeFileSync(tmp,text);fs.renameSync(tmp,file)}
 export function writeState(file,state,chunk=200){

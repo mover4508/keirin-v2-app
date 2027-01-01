@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import * as K from './core/kdreams.mjs';
-import {lacksOf} from './core/system.mjs';
+import {lacksOf,VERSION} from './core/system.mjs';
 import {payoutPending} from './core/hantei.mjs';
 import {kauText,SHIRASERU} from './core/houshiki.mjs';
 import {createOki} from './store.mjs';
@@ -217,10 +217,19 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     return out;
   }
   // 朝の予想（7.1.0）：その日の全部のレースを、締切の1時間前を待たずに判別する。使った出走表は、くわしい中身を見せるために、その日の分だけスマホに置く（記録と控えには入れない）
-  async function asaRun(L){
-    const {ids,races}=await run(async()=>{const x=await getSys().autoAsa(L.map(({r,card})=>({card,ref:{url:K.cardURL(r),code:r.code}})));save();return x});
+  //  again（7.2.0）：締切の60分前の確かめ。予想が変わったときだけ、記録に足す（前は、変わらなくても、選手の一覧ごと記録していた）
+  async function asaRun(L,again=false){
+    const {ids,races}=await run(async()=>{const x=await getSys().autoAsa(L.map(({r,card})=>({card,ref:{url:K.cardURL(r),code:r.code}})),again);save();return x});
     for(const {r} of L)if(ids.includes(r.id)){r.asaAt=now();r.fails=0;r.nextTry=null;r.fail=null}
-    if(!races.length)return;oki.add(races);note('予想','朝の予想：'+races.map(r=>r.venue+r.round+'R').join('・'));backup?.('自動取得');
+    if(!races.length)return;oki.add(races);if(!again)note('予想','朝の予想：'+races.map(r=>r.venue+r.round+'R').join('・'));else for(const r of races)note(ids.includes(r.id)?'更新':'確かめ',r.venue+r.round+'R を、締切の1時間前に確かめました（'+(ids.includes(r.id)?'予想を変えました':'変わりなし')+'）',r.id);if(ids.length)backup?.('自動取得');
+  }
+  // 新しい版になった日（7.2.0）：朝の予想だけのレースを、新しい決め方で判別し直す。スマホに置いてある今日の出走表を使うので、通信はしない。1回の見回りに10レースずつ。締切の近いレースは、いつもの確かめに任せる
+  async function naosu(day){
+    const sys=getSys();if(st.naoshiV===VERSION||!sys.hou||sys.sport)return;
+    const lim=Date.parse(now())+(st.cfg.leadFirst+2)*min,N=st.naoshi?.v===VERSION?st.naoshi:st.naoshi={v:VERSION,ids:[],n:0},L=[...sys.races.values()].filter(r=>r.date===day&&r.asa&&!r.result&&r.frozen?.version!==VERSION&&Date.parse(r.close)>lim&&!N.ids.includes(r.id)).slice(0,10);
+    if(!L.length){if(N.ids.length)note('確かめ','新しい版（'+VERSION+'）の決め方で、今日の'+N.ids.length+'レースを判別し直しました（'+N.n+'レースが変わりました）');st.naoshiV=VERSION;delete st.naoshi;return}
+    const list=L.map(r=>oki.get(r.id)).filter(Boolean).map(r=>({r}));N.ids.push(...L.map(r=>r.id));
+    if(list.length){const ids=await run(async()=>{const x=getSys().yosouAsa(list,K.SITE,true);if(x.length)save();return x});N.n+=ids.length}
   }
   async function resultOf(r){
     const html=await get(K.resultURL(r));let res;
@@ -229,7 +238,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     if(x.off&&res.state!=='確定'&&K.isCancelled(html,r.code)){res.state='確定';res.cancelled=true} // 予想した後に中止になったレース（6.26.1）
     if(res.state!=='確定'){x.resultNext=new Date(Date.parse(now())+(x.resultTries>=st.cfg.resultTries?60:st.cfg.resultEvery)*min).toISOString();if(x.resultTries>=3&&!st.resultNgSaved){sample('result',r.id,html,'結果が読めないまま');st.resultNgSaved=true}return {state:'待ち'}}
     // 結果のページに載っている、締切後のオッズも残す（6.17.0。無くても結果は記録する）
-    const race=getSys().races.get(r.id);if(race&&!race.asa)res.closing=K.closingOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
+    const race=getSys().races.get(r.id);if(race&&!race.asa&&!getSys().hou)res.closing=K.closingOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
     try{const out=await run(async()=>{const y=getSys().autoResult(r.id,res);save();return y});
       if(out.state==='照合'){x.resultError=null;x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result;note('照合',r.venue+r.round+'R の結果'+(rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
       else if(out.state==='照合済み'||out.state==='記録なし')x.resultAt=now();
@@ -254,7 +263,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     for(const r of fills().slice(0,FILL.per)){
       const slug=/kdreams\.jp\/([a-z0-9_-]+)\/racedetail\//.exec(r.sourcePages?.card||'')?.[1]||null,f=(st.fill||(st.fill={}))[r.id]||(st.fill[r.id]={n:0});
       try{const html=await get(K.resultURL({slug,code:r.fetched.code})),res=K.parseResult(html),lu=r.asa?{groups:[],state:'未取得'}:K.parseLineup(html,r.riders.map(x=>x.n));
-        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,pays:res.pays,lineup:lu.state,closing:r.asa?null:K.closingOdds(html,r.riders.map(x=>x.n))})}
+        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,pays:res.pays,lineup:lu.state,closing:r.asa||getSys().hou?null:K.closingOdds(html,r.riders.map(x=>x.n))})}
       catch(e){if(e.stop){stop=e;break}f.error=e.message;if(e.net&&!e.http){f.next=new Date(Date.parse(now())+10*min).toISOString();break}f.n++}
       f.next=new Date(Date.parse(now())+(FILL.waits[f.n-1]??FILL.waits.at(-1))*min).toISOString();
     }
@@ -300,8 +309,9 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
         // 手で貼ったレース（6.48.1）：一覧にあれば、60分前を待たずに、すぐ自動の出走表に引き継ぐ（締切・並び・選手コメントが入る）。1回の貼り付けにつき1回。
         //  前は、最後の決め直し（締切の数分前）まで貼ったままで、「締切 不明」の画面がずっと変わらなかった（12/28 いわき平1Rの実物）
         const mine=race&&!race.fetched&&!x.updAt&&x.mine!==race.at&&!(x.predFails>=3);
-        if(mine||((!race||race.asa)&&!x.predAt&&t>=close-C.leadFirst*min))out.push({kind:'first',due:mine?t:close-C.leadFirst*min,x});
-        else if(race&&!race.asa&&!x.updAt&&t>=close-C.leadLast*min)out.push({kind:'last',due:close-C.leadLast*min,x});
+        if(mine)out.push({kind:'first',due:t,x});
+        else if(race&&!x.updAt&&t>=close-C.leadLast*min)out.push({kind:'last',due:close-C.leadLast*min,x});
+        else if((!race||race.asa)&&!x.predAt&&t>=close-C.leadFirst*min)out.push({kind:'first',due:close-C.leadFirst*min,x});
         else if(!race&&!x.asaAt&&!x.predAt&&!((x.asaN||0)>=ASA.tries)&&t<close-(C.leadFirst+ASA.far)*min)out.push({kind:'asa',due:close+DAY,x}); // ほかの用が無いときに、締切の早い順
         continue;
       }
@@ -336,6 +346,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
         try{
           if(j.kind==='card'){await readCardOf(r);n++}
           else if(j.kind==='asa'){if(asaL.length>=ASA.per)break;r.asaN=(r.asaN||0)+1;let card=cards.get(r.id);if(!card){n++;const f0=r.cardFails||0;try{card=await readCardOf(r)}catch(e){r.cardFails=f0;throw e}}hoka?.attach(r.id,card.riders);asaL.push({r,card});continue}
+          else if(j.kind==='first'&&getSys().hou&&(g=>!g||g.asa)(getSys().races.get(r.id))){const card=await readCardOf(r);n++;hoka?.attach(r.id,card.riders);await asaRun([{r,card}],true);r.predAt=now()}
           else if(j.kind==='first'||j.kind==='last'){await predictRace(r,j.kind);n+=st.cfg.tan?3:2}
           else if(j.kind==='result'){await resultOf(r);n++}
           else if(j.kind==='off'){st.offSeen.ask=st.offSeen.ask.filter(v=>v!==r.venue);n++;await readCardOf(r)}
@@ -354,6 +365,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
           if(e.http&&j.kind==='result'){r.resultTries=(r.resultTries||0)+1}}
       }
       if(asaL.length)await asaRun(asaL);
+      await naosu(day);
       // 予想・結果の用が無かった見回りでだけ、並び・着順の抜けを補う（今日の上限の8割までに抑え、予想と結果のぶんを残す）
       if(!n&&st.count.n<st.cfg.dailyMax*.8)await fillSome();
       if(!n)await other(day);

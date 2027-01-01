@@ -25,27 +25,31 @@ export function kubunHit(list){const c=KUBUN.map(()=>[0,0,0]);let n=0,hit=0;for(
 // 古い予想、候補不足、時刻不明、返還・同着等は未確認。試算のために過去の予想を作り直さない。
 export function pointCompare(races){
   const zero=()=>({n:0,hit:0,stake:0,back:0,net:0}),base=zero(),plans=[1,2,3].map(n=>({points:n,...zero()})),selection=[0,0,0,0];
-  let legacy=0,missing=0,incomplete=0,pending=0,unverified=0,excluded=0,skipped=0;const seen=new Set();
+  let legacy=0,missing=0,incomplete=0,pending=0,unverified=0,excluded=0,skipped=0;const seen=new Set(),miokuri=[1,2,3].map(n=>({points:n,...zero()}));
   const add=(x,tickets,res)=>{const hit=tickets.some(t=>t.k===res.k),back=hit?res.pay:0,stake=tickets.length*100;x.n++;x.hit+=hit?1:0;x.stake+=stake;x.back+=back;x.net+=back-stake};
   for(const r of races){const f=r.frozen,res=r.result;if(!f||r.sport&&r.sport!=='rin'||r.source!=='v5'||seen.has(r.id))continue;seen.add(r.id);
-    if(validSkip(f)){skipped++;continue}
+    // 見送ったレース（7.2.0）：見送ったときに残した案を「もし買っていたら」として、同じ点検を通ったものだけ、別に数える（見送りが正しかったかを、後から確かめる）
+    if(validSkip(f)){skipped++;if(f.pointStudy?.plans.length===3&&res&&!kurabe(r,f.pointStudy.plans.map(x=>x.tickets)))f.pointStudy.plans.forEach((x,i)=>add(miokuri[i],x.tickets,res));continue}
     if(!validNerai(f)){legacy++;continue}
     selection[Math.min(3,f.tickets.length-1)]++;
     if(!validPointStudy(f)){missing++;continue}
     if(f.pointStudy.plans.length!==3){incomplete++;continue}
     if(!res){pending++;continue}
-    if(res.kind!=='normal'||res.refund&&(!Array.isArray(res.refund)||res.refund.length)){excluded++;continue}
-    const at=Date.parse(f.at),end=Date.parse(res.at),cl=[r.close,res.officialClose].filter(x=>x!=null).map(Date.parse);
-    if(!Number.isFinite(at)||!Number.isFinite(end)||!cl.length||cl.some(x=>!Number.isFinite(x)||at>=x||end<x)||!validTrio(res.k)||!Number.isSafeInteger(res.pay)||res.pay<100){unverified++;continue}
-    const ns=Array.isArray(r.riders)&&r.riders.length?r.riders.map(x=>+x?.n):Array.isArray(r.ns)&&r.ns.length?r.ns:Number.isInteger(r.n)&&r.n>=3&&r.n<=9?Array.from({length:r.n},(_,i)=>i+1):[],known=new Set(ns);
-    const all=[f.tickets,...f.pointStudy.plans.map(x=>x.tickets)];
-    const scratch=new Set((Array.isArray(res.finish)?res.finish:[]).filter(x=>x&&/欠|取消|除外/.test(String(x.rank))).map(x=>+x.n));
-    if(all.some(T=>T.some(t=>carsOf(t.k).some(n=>scratch.has(n))))){excluded++;continue}
-    const top=(Array.isArray(res.finish)?res.finish:[]).filter(x=>x&&/^[123]$/.test(String(x.rank))).sort((a,b)=>+a.rank-+b.rank);if(top.length>=3&&(top.length!==3||top.some((x,i)=>+x.rank!==i+1)||keyHou('R',top.map(x=>+x.n))!==res.k)){unverified++;continue}
-    if(ns.length<3||!carsOf(res.k).every(n=>known.has(n))||all.some(T=>T.some(t=>!carsOf(t.k).every(n=>known.has(n))))){unverified++;continue}
+    const all=[f.tickets,...f.pointStudy.plans.map(x=>x.tickets)],ng=kurabe(r,all);if(ng==='excluded'){excluded++;continue}if(ng){unverified++;continue}
     add(base,f.tickets,res);f.pointStudy.plans.forEach((x,i)=>add(plans[i],x.tickets,res));
   }
-  return {selection,n:base.n,base,plans,legacy,missing,incomplete,pending,unverified,excluded,skipped,noSpend:{n:base.n,stake:0,back:0,net:0}};
+  return {selection,n:base.n,base,plans,legacy,missing,incomplete,pending,unverified,excluded,skipped,miokuri:{n:miokuri[0].n,plans:miokuri},noSpend:{n:base.n,stake:0,back:0,net:0}};
+}
+// 点数の案を、確定した結果と比べてよいレースか。よければ null、だめなら理由（excluded＝同着・返還・欠車、unverified＝時刻や払戻を確かめられない）
+function kurabe(r,all){
+  const f=r.frozen,res=r.result;if(res.kind!=='normal'||res.refund&&(!Array.isArray(res.refund)||res.refund.length))return 'excluded';
+  const at=Date.parse(f.at),end=Date.parse(res.at),cl=[r.close,res.officialClose].filter(x=>x!=null).map(Date.parse);
+  if(!Number.isFinite(at)||!Number.isFinite(end)||!cl.length||cl.some(x=>!Number.isFinite(x)||at>=x||end<x)||!validTrio(res.k)||!Number.isSafeInteger(res.pay)||res.pay<100)return 'unverified';
+  const ns=Array.isArray(r.riders)&&r.riders.length?r.riders.map(x=>+x?.n):Array.isArray(r.ns)&&r.ns.length?r.ns:Number.isInteger(r.n)&&r.n>=3&&r.n<=9?Array.from({length:r.n},(_,i)=>i+1):[],known=new Set(ns);
+  const scratch=new Set((Array.isArray(res.finish)?res.finish:[]).filter(x=>x&&/欠|取消|除外/.test(String(x.rank))).map(x=>+x.n));
+  if(all.some(T=>T.some(t=>carsOf(t.k).some(n=>scratch.has(n)))))return 'excluded';
+  const top=(Array.isArray(res.finish)?res.finish:[]).filter(x=>x&&/^[123]$/.test(String(x.rank))).sort((a,b)=>+a.rank-+b.rank);if(top.length>=3&&(top.length!==3||top.some((x,i)=>+x.rank!==i+1)||keyHou('R',top.map(x=>+x.n))!==res.k))return 'unverified';
+  return ns.length<3||!carsOf(res.k).every(n=>known.has(n))||all.some(T=>T.some(t=>!carsOf(t.k).every(n=>known.has(n))))?'unverified':null;
 }
 // ── 記録から：実際に出した予想（live）と、今の判別でこれまでのレースを予想し直した試算（sai）
 export function seiseki(sys){
@@ -73,9 +77,13 @@ export function houLedger(r,close){
   return row;
 }
 // ── 決まりの点検（利用者の決まり、12/30）：rows＝[{label,date,f,late}]
-const rule=(name,rows,bad)=>({name,n:rows.length,bad:rows.filter(bad).map(r=>({label:r.label,date:r.date}))});
-export const houRules=(rows,allowSkip=false)=>[rule('毎回、必ず、区分と方式を判別する',rows,r=>!sorotta(r.f)),rule(allowSkip?'見送りは理由を記録し0点・0円':'どのレースも見送らない',rows,r=>!r.f.tickets?.length&&!(allowSkip&&validSkip(r.f))),rule('1点は100円',rows,r=>r.f.stake!==100*(r.f.tickets?.length||0)),rule(allowSkip?'点数は、0点から上限まで':'点数は、1点から上限まで',rows,r=>(r.f.tickets?.length||0)>(r.f.cap||3)),
-  rule('組の書き方が、方式と合っている',rows,r=>(r.f.tickets||[]).some(t=>houOf(t.k)!==r.f.hou||carsOf(t.k).length!==TEN[r.f.hou]||new Set(carsOf(t.k)).size!==TEN[r.f.hou])),rule('締切より前に決める',rows.filter(r=>r.late!=null),r=>r.late)];
+//  7.2.0：1つの予想は、1回だけ点検して覚えておく（記録した予想は変わらないので。レースが何千になっても、画面が待たされない）
+const rule=(name,rows,bad)=>({name,n:rows.length,bad:rows.filter(bad).map(r=>({label:r.label,date:r.date}))}),MITA=new WeakMap(),
+  mita=f=>{let v=MITA.get(f);if(!v){const T=f.tickets||[];MITA.set(f,v={han:!sorotta(f),nashi:!T.length,miokuri:validSkip(f),en:f.stake!==100*T.length,ten:T.length>(f.cap||3),kumi:T.some(t=>houOf(t.k)!==f.hou||carsOf(t.k).length!==TEN[f.hou]||new Set(carsOf(t.k)).size!==TEN[f.hou])})}return v};
+// 縮めた予想（shimau.mjs）に、点検の答えを引き継ぐ
+export const mitaUtsusu=(a,b)=>{if(isHou(a)&&b&&a!==b)MITA.set(b,mita(a))};
+export const houRules=(rows,allowSkip=false)=>[rule('毎回、必ず、区分と方式を判別する',rows,r=>mita(r.f).han),rule(allowSkip?'見送りは理由を記録し0点・0円':'どのレースも見送らない',rows,r=>mita(r.f).nashi&&!(allowSkip&&mita(r.f).miokuri)),rule('1点は100円',rows,r=>mita(r.f).en),rule(allowSkip?'点数は、0点から上限まで':'点数は、1点から上限まで',rows,r=>mita(r.f).ten),
+  rule('組の書き方が、方式と合っている',rows,r=>mita(r.f).kumi),rule('締切より前に決める',rows.filter(r=>r.late!=null),r=>r.late)];
 // ── 計画と実績の差のうち、偶然とは言えないもの（学習のループが、近い案から先に試す）
 export function houAims(sys,level){
   const R=liveRows(sys),T=[];for(const [name,L] of [['当たりが見込みより少ない',R],...KUBUN.map(t=>['「'+t+'」の区分で、当たりが見込みより少ない',R.filter(r=>r.type===t)])]){const ps=L.map(r=>Math.min(1,r.P));if(ps.length>=30&&!tooFewHits(ps))T.push({name,n:L.filter(r=>r.hit).length,exp:ps.reduce((a,b)=>a+b,0),p:poissonBinomLower(ps,L.filter(r=>r.hit).length)})}

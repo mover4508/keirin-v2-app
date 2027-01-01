@@ -3,7 +3,7 @@
 // 評価は「計画と実績の差」を原因ごとに円で分ける：
 //   実績の払戻 ＝ 計画の払戻 ＋ 的中のずれ（当たる・外れるの差） ＋ オッズの下がり（貼った後に締切までにオッズが下がった分）
 // 改善は、差の大きい原因から「使う人がすること」と「システムが優先して検証すること」を決め、次の計画（学習のループの重点）へ入れる。
-import {poissonBinomLower,pText,tooFewHits,tooFewSign,signTest,binomUpper,pairedLess} from './stats.mjs';
+import {poissonBinomLower,pText,tooFewHits,tooFewSign,signTest,binomUpper,pairedLess,upperTail} from './stats.mjs';
 import {rng} from './explore.mjs';
 import {brief} from './moves.mjs';
 
@@ -56,6 +56,12 @@ export function hitCheck(ps,k,level=.05){
 }
 function sum(rows,f){return rows.reduce((s,x)=>s+f(x),0)}
 
+// レースが多いときは、何万回も試す代わりに、式で出す（7.2.0。レースが数千になると、結果が1つ入るたびに、スマホで10秒以上かかっていた）：
+//  1レースずつの平均・散らばり・ゆがみを足し合わせ、正規分布にゆがみの直しを入れて、合計が x 円以下になる確率を出す。試す方法との差は 0.5％より小さい（150レース以上のとき）
+export function goukeiP(rows,x){
+  let m=0,v=0,g=0;for(const r of rows){let s=0,a=0,b=0,c=0;for(const t of r.sim||[]){const p=Math.max(0,Math.min(t.p,1-s));s+=p;a+=p*t.pay;b+=p*t.pay**2;c+=p*t.pay**3}m+=a;v+=b-a*a;g+=c-3*a*b+2*a**3}
+  if(!(v>0))return x>=m?1:0;const z=(x-m)/Math.sqrt(v),f=Math.exp(-z*z/2)/Math.sqrt(2*Math.PI);return Math.max(0,Math.min(1,1-upperTail(z)-f*(z*z-1)*g/v**1.5/6));
+}
 // rows: raceLedger の配列、gap: 前後のレースの締切の間隔（分、記録から求めた値）、pendingLate: 締切を過ぎて結果待ちのレース数
 const simCache=new Map();
 export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossCheck=null,drift=null,extra=null,sim=true,level=.05,sims=20000,free=false,aims=null,hou=false}={}){
@@ -82,6 +88,7 @@ export function pdca(rows,{gap=null,pendingLate=0,trials=[],adoptions=[],lossChe
   // 回収率：予想時のオッズでの払戻が、理論（市場の確率）どおりなら、これより少なくなる確率（決まった種で20,000回試す＝何度計算しても同じ値）
   if(rows.length&&sim){
     const atOdds=sum(rows,x=>x.back-x.drop),key=rows.map(x=>x.id).join('|')+'#'+atOdds+'#'+sims,N=sims;
+    if(!simCache.has(key)&&rows.length*N>3e6){const p=goukeiP(rows,atOdds);simCache.clear();simCache.set(key,{le:p*N,ge:(1-p)*N})}
     if(!simCache.has(key)){const R=rng(20261215);let le=0,ge=0;
       for(let i=0;i<N;i++){let b=0;for(const x of rows){let u=R(),c=0;for(const t of x.sim||[]){c+=t.p;if(u<c){b+=t.pay;break}}}if(b<=atOdds)le++;if(b>=atOdds)ge++}
       simCache.clear();simCache.set(key,{le,ge})}

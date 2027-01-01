@@ -12,8 +12,8 @@ test('サーバー：一覧には、くわしい中身を入れない。1レー�
   const port=String(20000+Math.floor(Math.random()*20000)),child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:x.home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:x.now(),KEIRIN_LOOP_MS:'999999',KEIRIN_NO_UPDATE:'1',KEIRIN_NO_FETCH:'1',PATH:'/nonexistent'}});t.after(()=>child.kill());
   await new Promise((ok,ng)=>{child.stdout.on('data',d=>String(d).includes('起動しました')&&ok());child.on('exit',c=>ng(Error('exit '+c)));setTimeout(()=>ng(Error('起動しない')),20000).unref()});
   const token=fs.readFileSync(path.join(x.home,'token'),'utf8').trim(),get=(p,h={'X-Keirin':token})=>fetch('http://127.0.0.1:'+port+p,{headers:h}),S=await (await get('/api/summary')).json();
-  assert.equal(S.races.length,k.sys.races.size);for(const v of S.races){assert.ok(v.hou&&v.type&&v.tickets.length&&v.stars);for(const q of ['riders','hantei','top','ooda','pays'])assert.equal(v[q],undefined,q)}assert.ok(S.races.length>0);
-  const a=S.races[0].id;for(const [p,id] of [['/api/race?id=',a]]){const r=await get(p+encodeURIComponent(id)),v=await r.json();assert.equal(r.status,200);assert.equal(v.id,id);assert.ok((v.hou==='R'&&v.hantei.length===1)&&v.ooda.区分の判別&&v.kubun.P.length===3);
+  assert.equal(S.races.length,k.sys.races.size);for(const v of S.races){assert.ok(v.hou&&v.type&&(v.tickets.length||v.miokuri)&&v.stars);for(const q of ['riders','hantei','top','ooda','pays'])assert.equal(v[q],undefined,q)}assert.ok(S.races.length>0);
+  const a=S.races.find(v=>v.tickets.length).id;for(const [p,id] of [['/api/race?id=',a]]){const r=await get(p+encodeURIComponent(id)),v=await r.json();assert.equal(r.status,200);assert.equal(v.id,id);assert.ok((v.hou==='R'&&v.hantei.length===1)&&v.ooda.区分の判別&&v.kubun.P.length===3);
     for(const h of [{},{'X-Keirin':'ちがう鍵'.length+'x'}])assert.equal((await get(p+encodeURIComponent(id),h)).status,403);const ng=await get(p+encodeURIComponent('2026-01-01|無い場|1'));assert.ok(ng.status>=400);assert.match((await ng.json()).error,/そのレースの記録がありません/)}
   assert.equal((await get('/api/fune/summary')).status,404);assert.equal((await get('/api/fune/race?id=x')).status,404);
 });

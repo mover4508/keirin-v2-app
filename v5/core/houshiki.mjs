@@ -15,7 +15,7 @@ export const nameHou=(h,sport=null)=>YOBI[kisei(sport)]?.[h]||NA[h]||'3連複';
 export const ritu=(h,sport=null)=>{const r=RITU[kisei(sport)];return typeof r==='number'?r:r[h]};
 // 複勝が、何着までか：競艇は2着まで。オートと競馬は、8人（頭）以上なら3着まで、7人（頭）以下は2着まで、4人（頭）以下は売らない
 export const fukuN=(sport,n)=>sport==='fune'?2:n>=8?3:n>=5?2:0;
-export const houOf=k=>/^[TFQWES]:/.test(k)?k[0]:'R';
+export const houOf=k=>typeof k==='string'&&k.charCodeAt(1)===58&&'TFQWES'.includes(k[0])?k[0]:'R';
 export const carsOf=k=>String(k).replace(/^[A-Z]:/,'').split(/[->]/).map(Number);
 export const keyHou=(h,cars)=>{const c=JUN[h]?[...cars]:[...cars].map(Number).sort((a,b)=>a-b);return (h==='R'?'':h+':')+c.join(JUN[h]?'>':'-')};
 // 組を、人が読む形にする：「1-5」「1→5」「1」。買い目の文：「ワイド 1-5　2-5」（通知などに使う）
@@ -32,10 +32,17 @@ export const haraiOk=(pays,O,fuku=3)=>O.length<3||pays.every(([k])=>ataru(k,O,ho
 //  known：その方式の払戻が結果に書いてあるか。無いときは、着順で外れと分かるものだけを数え、分からないものは「まだ分からない」とする（外れにはしない）
 //  refund（競艇・競馬）：欠場・取消の艇や馬が入った組は、買ったお金がそのまま戻る（当たりには数えない）
 export function seisan(res,tickets){
-  const w=new Map([...(res?.kind==='normal'?[[res.k,+res.pay]]:res?.kind==='deadheat'?res.wins.map(x=>[x.k,+x.pay]):[]),...(res?.pays||[])]),has=new Set([...w.keys()].map(houOf)),rf=res?.refund,fin=(res?.finish||[]).filter(f=>/^\d+$/.test(String(f?.rank))).sort((a,b)=>+a.rank-+b.rank),O=fin.length>=3&&[0,1,2].every(i=>+fin[i].rank===i+1)?fin.slice(0,3).map(f=>+f.n):null;let back=0,hit=false,known=true;
-  for(const t of tickets||[]){const pay=w.get(t.k),h=houOf(t.k);if(pay!=null){hit=true;back+=pay}else if(rf?.length&&w.size&&carsOf(t.k).some(n=>rf.includes(n)))back+=100;else if(w.size&&((!has.has(h)&&(!O||ataru(t.k,O)))||(O&&(h==='W'&&ataru(t.k,O)||h==='F'&&(O.slice(0,2).includes(carsOf(t.k)[0])||fin.length>=8&&O.includes(carsOf(t.k)[0]))))))known=false}
+  //  7.2.0：表を作らずに、1組ずつ探す（画面を開くたびに、全部のレースで何回も使うため。レースが何千になっても待たされないように）
+  let back=0,hit=false,known=true;if(!res||!tickets)return {hit,back,known};
+  const W=res.kind==='normal'?[res]:res.kind==='deadheat'?res.wins:[],P=res.pays||[],rf=res.refund,ari=W.length+P.length>0;
+  for(const t of tickets){const k=t.k;let pay=null;for(const x of P)if(x[0]===k){pay=x[1];break}if(pay==null)for(const x of W)if(x.k===k)pay=+x.pay;
+    if(pay!=null){hit=true;back+=pay}else if(rf?.length&&ari&&carsOf(k).some(n=>rf.includes(n)))back+=100;
+    else if(ari){const h=houOf(k),O=san3(res);if(hasHou(W,P,h)){if(O&&(h==='W'&&ataru(k,O)||h==='F'&&(O.slice(0,2).includes(carsOf(k)[0])||(res.finish||[]).filter(f=>/^\d+$/.test(String(f?.rank))).length>=8&&O.includes(carsOf(k)[0]))))known=false}else if(!O||ataru(k,O))known=false}}
   return {hit,back,known};
 }
+const hasHou=(W,P,h)=>P.some(x=>houOf(x[0])===h)||W.some(x=>houOf(x.k)===h);
+// 1着から3着までの番号（同着などで、1・2・3 がそろわないときは null）
+function san3(res){const f=(res.finish||[]).filter(f=>/^\d+$/.test(String(f?.rank))).sort((a,b)=>+a.rank-+b.rank);return f.length>=3&&[0,1,2].every(i=>+f[i].rank===i+1)?f.slice(0,3).map(f=>+f.n):null}
 // 同じ確定結果で、欠けていた方式の払戻だけを補う。既存金額・着順と矛盾するページは採用しない。
 const topOf=r=>{const a=(r?.finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank);return a.length>=3&&[0,1,2].every(i=>+a[i].rank===i+1)&&!a.slice(3).some(f=>+f.rank<=3)?a.slice(0,3).map(f=>+f.n):null};
 export function verifiedPayoutAdd(old,next){

@@ -20,5 +20,7 @@ try{
   const v=s.screen();if(v.version!==VERSION||JSON.stringify(v).length<100)throw Error('画面の中身を作れません');
   // 決まりの点検（6.34.0）：この版で決め直したら、利用者の決まりを外れる買い方になる版には、切り替えない
   {const {refuse}=await import('./core/kimari.mjs'),why=refuse(s.kimari(true));if(why)throw Error(why)}
+  // 日がたった記録を縮めて持っても（7.2.0、core/shimau.mjs）、本物の記録が1文字も変わらないか：縮めたあとに、全部の出来事の指紋を計算し直す
+  const shimete=(x,name)=>{const E=x.state.events,n=E.length,h=E.at(-1)?.hash;x.katazuke(3);if(E.length!==n||E.at(-1)?.hash!==h||!x.verify().ok)throw Error(name+'の記録を縮めると、検査に合いません');x._gamen=null;if(x.screen().version!==VERSION)throw Error(name+'の記録を縮めると、画面の中身を作れません')};shimete(s,'競輪');
   console.log('Ver.'+VERSION+' は動きます（'+s.races.size+'レース）');process.exit(0);
 }catch(e){console.log(String(e?.message||e).split('\n').filter(x=>x.trim()).slice(0,1).join('').slice(0,200));process.exit(1)}
