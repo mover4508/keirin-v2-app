@@ -1,6 +1,8 @@
 // 競艇の本体（6.53.0）：競輪の本体（core/system.mjs）を、そのまま使う。オート（auto/hontai.mjs）と同じく、材料と結果の受け取り方だけがちがう。
 //  オッズは取りに行かず、どこにも使わない。採点は、来た組の払戻から逆に計算したみんなの見方で行う
 import './enjin.mjs';
+import {haraiOk,keyHou} from '../core/houshiki.mjs';
+import {payoutPending} from '../core/hantei.mjs';
 import {emptyState,hasCombo,label} from '../core/system.mjs';
 import {settled} from '../core/brain.mjs';
 import {FUNE,funeKinds} from '../core/gaiin.mjs';
@@ -68,11 +70,11 @@ export class FuneSystem extends AutoSystem{
   }
   kekka(id,res,source=this.site){
     const race=this.races.get(id);if(!race)return {id,state:'記録なし'};
-    if(race.result){if(repairableResult(race)){if(this.tadasu([[id,res]]))return {id,state:'訂正',race:this.view(this.races.get(id))};if(res.state!=='中止'||race.result.reason==='払戻を読み取れない')return {id,state:'待ち'}}return {id,state:'照合済み',race:this.view(race)}}
+    if(race.result){if(repairableResult(race)){if(this.tadasu([[id,res]]))return {id,state:'訂正',race:this.view(this.races.get(id))};if(res.state!=='中止'||race.result.reason==='払戻を読み取れない')return {id,state:'待ち'}}else if(payoutPending(race)){if(res.state==='確定')this.fillPayout(id,resultOf(race,res,this.now(),source));const r=this.races.get(id);return {id,state:payoutPending(r)?'待ち':'訂正',race:this.view(r)}}return {id,state:'照合済み',race:this.view(race)}}
     if(res.state==='待ち')return {id,state:'待ち'};
     const result=resultOf(race,res,this.now(),source);
     if(result.kind==='excluded'&&result.reason==='払戻を読み取れない')return {id,state:'待ち'};
-    this.append('result',{id,result});this.rebuild();return {id,state:'照合',race:this.view(this.races.get(id))};
+    this.append('result',{id,result});this.rebuild();const r=this.races.get(id);return {id,state:payoutPending(r)?'待ち':'照合',race:this.view(r)};
   }
   // 不足データを中止扱いした旧記録（朝の予想以外も）を同一レースの
   // 確定成績が見つかった場合に限り追記訂正。締切後と実際の中止は変更しない。
@@ -94,10 +96,11 @@ export class FuneSystem extends AutoSystem{
   get core(){return '統計の模型'}
 }
 export function resultOf(race,res,at,source=SITE){
-  const refund=(res.finish||[]).filter(f=>/^([FLK欠]|取消|除外)/.test(String(f.rank))).map(f=>f.n),wins=(res.wins||[]).filter(w=>hasCombo(race,w.k)&&w.pay>=100),first=race.versions?.length?race.versions[0].at:race.at,late=race.frozen?Date.parse(first)>=Date.parse(race.close):false,ok=res.state==='確定'&&res.k&&hasCombo(race,res.k)&&res.pay>=100;
+  const ranked=(res.finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank),O=ranked.length>=3&&[0,1,2].every(i=>+ranked[i].rank===i+1)&&!ranked.slice(3).some(f=>+f.rank<=3)?ranked.slice(0,3).map(f=>+f.n):null;
+  const refund=(res.finish||[]).filter(f=>/^([FLK欠]|取消|除外)/.test(String(f.rank))).map(f=>f.n),wins=(res.wins||[]).filter(w=>hasCombo(race,w.k)&&w.pay>=100),first=race.versions?.length?race.versions[0].at:race.at,late=race.frozen?Date.parse(first)>=Date.parse(race.close):false,ok=res.state==='確定'&&res.k&&hasCombo(race,res.k)&&res.pay>=100&&(!O||new Set(O).size===3&&keyHou('R',O)===res.k);
   const kind=late?'excluded':wins.length>1?'deadheat':ok?'normal':'excluded';
   return {at,officialClose:race.close,finish:(res.finish||[]).map(f=>({rank:String(f.rank),n:+f.n})).filter(f=>race.asa&&!race.riders.length||race.riders.some(r=>r.n===f.n)),source,kind,reason:late?'締切後の取込':kind==='deadheat'?'同着':kind==='normal'?null:res.state==='中止'?'中止・不成立':'払戻を読み取れない',
-    ...(refund.length?{refund}:{}),...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{}),...(paid2(kind)&&res.pays?.length?{pays:res.pays}:{})};
+    ...(refund.length?{refund}:{}),...(kind==='normal'?{k:res.k,pay:res.pay}:kind==='deadheat'?{wins}:res.k?{k:res.k}:{}),...(paid2(kind)&&res.pays?.length&&(!O||haraiOk(res.pays,O))?{pays:res.pays}:{})};
 }
 const paid2=k=>k==='normal'||k==='deadheat';
 export const funeState=now=>emptyState(now,'fune');

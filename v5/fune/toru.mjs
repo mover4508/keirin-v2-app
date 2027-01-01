@@ -174,6 +174,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     try{
       await rec.recoverCached?.();
       const day=dayOf(now());if(st.day!==day){st.day=day;st.bn=0;st.bNext=null;st.kNext=null;st.ban=false;card=null;machi.clear();if(st.cast)st.cast={...st.cast,ng:{}};kako.clean(day,st.nen?CFG.nen+35:CFG.keep);for(const [id,x] of Object.entries(st.races))if(x.date<back(day,2))delete st.races[id];for(const k of Object.keys(st.ng))if(k.slice(1)<back(day,days+5))delete st.ng[k]}
+      const waiting=new Set(rec.pending?.()||[]);for(const x of list())if(waiting.has(x.id)&&(x.done||x.late)&&x.date>=back(day,1)&&x.recheckDay!==day&&!x.kouho){x.recheckDay=day;x.done=false;x.late=false;x.next=null;x.rtries=0;x.resultRecover=true}
       let n=0;for(const j of jobs()){if(n++>=CFG.perTick)break;const x=j.x;
         try{
           if(j.kind==='study'||j.kind==='nen')await file(j.k,j.day);else if(j.kind==='nenfan')await seeFanOld();

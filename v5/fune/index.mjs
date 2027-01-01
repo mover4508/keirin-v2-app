@@ -11,6 +11,7 @@ import {shirase} from '../core/shirase.mjs';
 import {ownAre,decide,kimeru} from '../core/policy.mjs';
 import {TANE,fits} from '../core/tane.mjs';
 import {sumOf} from '../tane.mjs';
+import {payoutPending} from '../core/hantei.mjs';
 import {FuneSystem,funeState,idOf,repairableResult} from './hontai.mjs';
 import {createKako,createTechoFile,study,FUNE_X} from './manabi.mjs';
 import {createToru,CFG} from './toru.mjs';
@@ -54,13 +55,13 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   // 予想・原本・手帳の順序は変えない。再試行は日付単位で1時間に1回まで。
   const checkedCache=new Map();
   const rec={
-    pending:()=>[...sys.races.values()].filter(r=>r.frozen&&!r.result&&Date.parse(r.close)<=Date.parse(now())).map(r=>r.id),
+    pending:()=>[...sys.races.values()].filter(r=>r.frozen&&(!r.result||payoutPending(r))&&Date.parse(r.close)<=Date.parse(now())).map(r=>r.id),
     recoverCached:()=>run(()=>{
-      const t=Date.parse(now()),days=[...new Set([...sys.races.values()].filter(r=>r.frozen&&(!r.result||machigai(r))&&Date.parse(r.close)<=t&&t-Date.parse(r.close)<=7*864e5).map(r=>r.date))];
+      const t=Date.parse(now()),days=[...new Set([...sys.races.values()].filter(r=>r.frozen&&(!r.result||machigai(r)||payoutPending(r))&&Date.parse(r.close)<=t&&t-Date.parse(r.close)<=7*864e5).map(r=>r.date))];
       for(const d of days){if(!kako.has('K',d)||(checkedCache.has(d)&&t-checkedCache.get(d)<3600e3))continue;checkedCache.set(d,t);
         try{const K=X.readResult?.(kako,d)||X.read(kako,d)?.K;if(K?.day!==d)continue;
           const before=sys.state.events.length;tadasu(K,d);const L=[...sys.races.values()].filter(r=>r.date===d&&r.frozen&&!r.result).map(r=>[r.id,resOf(K,r)]);
-          if(sys.hou)sys.kekkaAll(L);else for(const [id,R] of L)sys.kekka(id,R);
+          if(sys.hou)sys.kekkaAll(L);else for(const [id,R] of L)sys.kekka(id,R);for(const r of [...sys.races.values()].filter(r=>r.date===d&&payoutPending(r)))sys.kekka(r.id,resOf(K,r));
           if(sys.state.events.length>before)H.save(sys);
         }catch(e){log(name+'：保存済み成績の再照合：'+e.message)}
       }
@@ -77,16 +78,16 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
     kekka:(id,R)=>run(()=>{const r=sys.kekka(id,R);H.save(sys);return r}),
     narImport:entries=>run(()=>{
       if(key!=='chihou')throw Error('地方競馬のレース情報ではありません');
-      let checked=0,settled=0;for(const [id,R] of entries){const r=sys.races.get(id);if(!r?.frozen||r.result||!Number.isFinite(Date.parse(r.close))||Date.parse(r.close)>Date.parse(now()))continue;
+      const before=sys.state.events.length;let checked=0,settled=0;for(const [id,R] of entries){const r=sys.races.get(id);if(!r?.frozen||r.result&&!payoutPending(r)||!Number.isFinite(Date.parse(r.close))||Date.parse(r.close)>Date.parse(now()))continue;
         // 出走番号の集合を保存済みの記録と照合。朝の圧縮記録でも頭数か番号集合を確認。
         const actual=R.finish.map(x=>x.n).sort((a,b)=>a-b),expected=(r.riders?.length?r.riders.map(x=>x.n):Array.isArray(r.ns)?r.ns:[]).slice().sort((a,b)=>a-b);
         if(expected.length?expected.join(',')!==actual.join(','):r.n!==actual.length)continue;
-        checked++;const out=sys.kekka(id,R,'地方競馬情報サイト（本人が取得した公式レース情報ZIP）');if(out.state==='照合')settled++;
-      }if(settled)H.save(sys);return {checked,settled};
+        checked++;const out=sys.kekka(id,R,'地方競馬情報サイト（本人が取得した公式レース情報ZIP）');if(out.state==='照合'||out.state==='訂正')settled++;
+      }if(sys.state.events.length>before)H.save(sys);return {checked,settled};
     }),
     // 1日分の成績：手帳に足し、結果がまだのレースを片づける
     //  番組表もいっしょに渡す（6.61.0、競艇：相手の強さとモーターは、番組表にしか書いていない）
-    seiseki:K=>run(()=>{if(techo?.add(K,cardOf(K.day)))TFile.save(techo);tadasu(K);const L=[...sys.races.values()].filter(r=>r.date===K.day&&!r.result).map(r=>[r.id,resOf(K,r)]);if(sys.hou)sys.kekkaAll(L);else for(const [id,R] of L)sys.kekka(id,R);H.save(sys);return [...sys.races.values()].filter(r=>r.date===K.day&&(!r.result||repairableResult(r)&&resOf(K,r).state!=='中止')).map(r=>r.id)}),
+    seiseki:K=>run(()=>{if(techo?.add(K,cardOf(K.day)))TFile.save(techo);tadasu(K);const L=[...sys.races.values()].filter(r=>r.date===K.day&&!r.result).map(r=>[r.id,resOf(K,r)]);if(sys.hou)sys.kekkaAll(L);else for(const [id,R] of L)sys.kekka(id,R);for(const r of [...sys.races.values()].filter(r=>r.date===K.day&&payoutPending(r)))sys.kekka(r.id,resOf(K,r));H.save(sys);return [...sys.races.values()].filter(r=>r.date===K.day&&(!r.result||payoutPending(r)||repairableResult(r)&&resOf(K,r).state!=='中止')).map(r=>r.id)}),
     async study(L){
       const only=rec.ready(),id=key+'-'+(L.at(-1)||'').replace(/-/g,'')+'-'+L.length;log(name+'：過去の成績'+L.length+'日分で'+(only?'手帳を作り直します':'学び始めます'));
       try{const R=await study({kako,days:L,cfg:sys.cfg,pol:sys.pol,id,only,X,say:x=>{prog=x}});

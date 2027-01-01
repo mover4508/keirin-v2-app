@@ -6,6 +6,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {lines,writeAtomic} from '../store.mjs';
 import {Gaps,derive,kindOf} from './yosoku.mjs';
+import {verifiedPayoutAdd} from '../core/houshiki.mjs';
 import {PLACES,runKey,baOf} from './yomi.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashOf=e=>sha(JSON.stringify([e.seq,e.at,e.type,e.data,e.prev]));
@@ -14,6 +15,7 @@ export const FORMAT='keirin-auto-1';
 export function check(events){const ok=[];let prev='';for(const e of events||[]){if(!e||e.seq!==ok.length+1||e.prev!==prev||e.hash!==hashOf(e))break;ok.push(e);prev=e.hash}return ok}
 
 const complete=(d,r)=>{const valid=w=>typeof w.k==='string'&&w.k.split('-').length===3&&new Set(w.k.split('-')).size===3&&w.k.split('-').every(n=>/^\d$/.test(n)&&(+n>=1&&+n<=8)&&(!r?.riders?.length||r.riders.some(x=>+x.n===+n)))&&Number.isFinite(+w.pay)&&+w.pay>=100;return d?.state==='中止'||(d?.state==='確定'&&(d.wins?.length>1?d.wins.every(valid):valid(d)))};
+const rawNormal=r=>r?.state==='確定'&&!(r.wins?.length>1)?{...r,kind:'normal'}:null;
 export class Kiroku{
   constructor(dir,{now=()=>new Date().toISOString(),log=()=>{}}={}){
     this.dir=dir;this.now=now;this.log=log;this.file=path.join(dir,'kiroku.jsonl');fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -47,6 +49,7 @@ export class Kiroku{
     else if(e.type==='yosou'){const r=this.races.get(d.id);if(r)r.yosou={...d,at:e.at}}
     else if(e.type==='result'){const r=this.races.get(d.id);if(r&&!r.result)r.result={...d,at:e.at}}
     else if(e.type==='result-fix'){const r=this.races.get(d.id);if(r?.result&&!complete(r.result,r)&&d.state==='確定'&&complete(d,r))r.result={...d,at:e.at}}
+    else if(e.type==='payout-fill'){const r=this.races.get(d.id);if(r?.result){const got=new Map(r.result.pays||[]);for(const [k,p] of d.paysAdd||[])if(!got.has(k))got.set(k,p);r.result={...r.result,pays:[...got],...(r.result.finish?.length>=3?{}:{finish:d.finish})}}}
     else if(e.type==='chaku'){const r=this.races.get(d.id);if(r&&!r.full)r.full=d.finish}
   }
   // 6.28までの出走表の走路：過去走に出ていればその値、無ければ試走タイムの高さから
@@ -57,7 +60,7 @@ export class Kiroku{
     if(Object.keys(add).length)this.append('hashiri',{runs:add});
     return this.append('card',{v:2,...d,riders});
   }
-  result(id,d){const r=this.races.get(id);if(!complete(d,r))return null;if(r?.result){if(complete(r.result,r)||d.state!=='確定')return null;return this.append('result-fix',{id,...d})}return this.append('result',{id,...d})}
+  result(id,d){const r=this.races.get(id);if(!complete(d,r))return null;if(r?.result){if(complete(r.result,r)){const add=verifiedPayoutAdd(rawNormal(r.result),rawNormal(d));return add.length?this.append('payout-fill',{id,paysAdd:add,finish:d.finish}):null}if(d.state!=='確定')return null;return this.append('result-fix',{id,...d})}return this.append('result',{id,...d})}
   chaku(id,finish){return this.append('chaku',{id,finish})}
   // 4着より後ろがまだのレース（3日前まで）。新しい順
   lacking(since){return [...this.races.values()].filter(r=>r.date>=since&&r.result?.state==='確定'&&r.result.k&&!r.full&&!r.result.full&&r.result.finish.length<4).sort((a,b)=>b.close.localeCompare(a.close))}

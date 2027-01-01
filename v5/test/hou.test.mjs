@@ -143,3 +143,19 @@ test('来たらいくらか（7.1.0）：当たりやすさだけから見込む
   const a=h.yen('W',.3,.75);for(let i=0;i<60;i++)h.learnY('W',.3,120,.75);assert.ok(h.yen('W',.3,.75)<.62*a);assert.equal(h.y.W.n,60);assert.equal(h.y.F,undefined,'ほかの方式は変わらない');
   const old=new Hou();old.y={W:{D:90,n:50,w:new Float64Array(90),C:new Float64Array(8100),ss:1,sp:1,se:1}};old.l={W:{A:[1,1,1],b:[1,1],n:9}};old.k.n=7;old.awase();assert.deepEqual([old.y,old.l,old.k.n],[{},{},7]);h.awase();assert.equal(h.y.W.n,60,'今の形なら、そのまま');
 });
+test('7.1.7：一部のワイド払戻だけが届いた5競技では収支を確定しない',async()=>{
+ const {verifiedPayoutAdd}=await import('../core/houshiki.mjs');
+ const {payoutPending}=await import('../core/hantei.mjs');
+ const finish=[2,1,3,4,5,6,7,8].map((n,i)=>({n,rank:i+1})),old={kind:'normal',k:'1-2-3',pay:900,finish,pays:[['W:1-2',200]]},tickets=[{k:'W:1-2'},{k:'W:2-3'}],next={...old,pays:[['W:1-2',200],['W:2-3',350],['W:1-3',400]]};
+ for(const sport of [null,'auto','fune','keiba','chihou']){assert.equal(payoutPending({sport,frozen:{hou:'W',tickets},result:old}),true);assert.deepEqual(seisan(old,tickets),{hit:true,back:200,known:false});assert.equal(haraiAri(old,tickets),false)}
+ assert.deepEqual(verifiedPayoutAdd(old,next),[['W:2-3',350],['W:1-3',400]]);assert.equal(haraiAri(next,tickets),true);assert.deepEqual(seisan(next,tickets),{hit:true,back:550,known:true});
+ for(const n of [{...next,k:'1-2-4'},{...next,pay:1000},{...next,finish:finish.map(f=>({...f,rank:f.rank===1?2:f.rank===2?1:f.rank}))},{...next,pays:[['W:1-2',210],['W:2-3',350]]},{...next,pays:[['W:1-5',1000]]}])assert.deepEqual(verifiedPayoutAdd(old,n),[]);
+});
+test('7.1.7：追加の確定払戻を原本に追記し、再読込しても一致・重複なし',()=>{
+ const x=R.find(r=>r.result?.kind==='normal'&&r.result.pays?.some(([k])=>k.startsWith('W:'))),s=new System(emptyState(now0),{now:()=>new Date(Date.parse(x.close)+36e5).toISOString()}),{result,...open}=x;
+ s.fix(open,undefined,x.at);const partial={...result,pays:result.pays.slice(0,1)};s.append('result',{id:x.id,result:partial});s.rebuild();
+ const before=JSON.stringify(s.state.events);assert.equal(s.fillPayout(x.id,{...result,pay:result.pay+10}),false);assert.equal(s.fillPayout(x.id,result),true);const after=s.state.events.length;
+ assert.equal(JSON.stringify(s.state.events.slice(0,-1)),before);assert.equal(s.state.events.at(-1).type,'fill');assert.deepEqual(new Map(s.races.get(x.id).result.pays),new Map(result.pays));
+ assert.equal(s.fillPayout(x.id,result),false);assert.equal(s.state.events.length,after);assert.equal(s.integrity.ok,true);
+ const restored=new System(JSON.parse(JSON.stringify(s.state)));assert.deepEqual(restored.races.get(x.id).result.pays,s.races.get(x.id).result.pays);assert.equal(restored.integrity.ok,true);
+});
