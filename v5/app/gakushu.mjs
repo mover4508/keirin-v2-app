@@ -93,7 +93,7 @@ export function gakushu(m,{S}){
     if(G.pol?.noOdds)b.append(el('p','note',oto?'市場＝みんなの見方です。オッズは取らず、来た組の払戻から逆に計算して、ここでの採点にだけ使います。':'市場＝みんなの見方（オッズ）です。終わったレースのものを、採点に使っています。買うレースのオッズは見ていません。'));}});
   // 全部の方式の候補の組で、見込みと実際を比べる（7.0.0）
   if(S.reliab?.races>=10)fold(p2,'g-rel','見込みは、当たっているか',{note:num(S.reliab.races)+'レース',lazy:b=>{const L=S.reliab.rows,w=t=>t.lo?Math.round(100*t.lo)+'〜'+Math.round(100*t.hi)+'％':'20％より下',big=L.filter(t=>t.exp>=5),off=big.filter(t=>Math.abs(t.hit-t.exp)>2.5*Math.sqrt(t.exp*(1-t.exp/t.n)));
-    b.append(zu(off.length?'見込みとずれているのは「'+off.map(w).join('」と「')+'」の組':'見込みどおりに来ています（ちがいは運の範囲）',bars(L.map(t=>({name:'見込み'+w(t),sub:num(t.n)+'点',value:100*t.hit/t.n,pin:100*t.exp/t.n,now:off.includes(t)?true:undefined})),{max:100,format:v=>v.toFixed(v<20?1:0)+'％',tag:v=>v.toFixed(v<20?1:0)}),{how:'選ばなかった方式もふくめて、候補の組を全部、当たる見込みの高さで分けました。',keys:[['s1','本当に来た割合'],['pin','見込み']]}))}});
+    b.append(zu(off.length?'見込みとずれているのは「'+off.map(w).join('」と「')+'」の組':'見込みどおりに来ています（ちがいは運の範囲）',bars(L.map(t=>({name:'見込み'+w(t),sub:num(t.n)+'点',value:100*t.hit/t.n,pin:100*t.exp/t.n,now:off.includes(t)?true:undefined})),{max:100,format:v=>v.toFixed(v<20?1:0)+'％',tag:v=>v.toFixed(v<20?1:0)}),{how:S.sport?'選ばなかった方式もふくめて、候補の組を全部、当たる見込みの高さで分けました。':'3連複の穴・中穴・大穴の候補を、見込みと確定結果で比較しています。他の帯の確定結果も除外しません。',keys:[['s1','本当に来た割合'],['pin','見込み']]}))}});
   // 区分の見立て（7.0.0）：見立て×結果
   {const K=S.renshu?.kubun||H?.kubun;if(K?.n>=20)fold(p2,'g-kubun','区分の見立ては、当たっているか',{note:Math.round(100*K.hit/K.n)+'％',lazy:b=>{const T=['堅め','標準','荒れ'];b.append(el('p',null,num(K.n)+'レースのうち、見立てが合ったのは'+num(K.hit)+'回（'+pct(K.hit/K.n,0)+'）です。くじ引きなら33％です。'),
     table(['見立て＼結果',...T],T.map((t,i)=>[t,...K.c[i].map((n,j)=>i===j?el('b',null,num(n)):num(n))]),{num:[1,2,3]}),el('p','note','結果は、3連複の払戻を、それまでのレースの安い方・まん中・高い方の3つに分けたものです。'+(S.renshu?.kubun?'過去のレースの腕試しで数えました。':'')))}})}
@@ -114,7 +114,7 @@ export function gakushu(m,{S}){
 }
 function pdca(b,S){
   const P=S.pdca,C=P.check;
-  b.append(el('p','note','区分と方式を判別して予想した、全部のレースを数えています。'),el('h4',null,'計画'),table(['目標','計画','実績'],P.plan.map(k=>[k.name,k.plan,k.actual])));
+  b.append(el('p','note','現在の3連複・穴系専用の仮想予想を数えています。'),el('h4',null,'計画'),table(['目標','計画','実績'],P.plan.map(k=>[k.name,k.plan,k.actual])));
   for(const k of P.plan)if(k.check)b.append(el('p','note',k.name+'：'+k.check));
   b.append(el('h4',null,'実行'),el('p',null,'予想 '+P.do.predictions+'レース、結果あり '+P.do.settled+'、結果待ち '+P.do.pending+'、決め直し '+P.do.repaste+'。'),el('h4',null,'評価：計画との差'));
   if(C.totals.n){const X=[...C.causes].sort((x,y)=>y.yen-x.yen),big=C.causes.reduce((a,x)=>Math.abs(x.yen)>Math.abs(a.yen)?x:a);
@@ -133,7 +133,7 @@ function board(b,B,oto){
   for(const [k,name] of [['policy','方式と点数の選び方の案'],['buy','見込みの案'],['model','予想の案']]){const X=B[k];if(!X||X.step==='待ち')continue;
     b.append(el('h4',null,name),el('p','note',X.done+(X.total?'／'+X.total:'')+'通りを調べました。答えが変わらない案は'+X.inert+'通りです。'+(X.result?'結び：'+X.result+'。':'')));
     if(X.top.length)b.append(table(['案（良い順）',k==='model'?'外れ具合の差':oto?'回収率':'見込みの回収率','確かさ'],X.top.map(x=>[x.change,k==='model'?(x.gain>=0?'−':'+')+Math.abs(x.gain).toFixed(4):pct(x.base,0)+'→'+pct(x.cand,0),sure(x.z)]),{num:[1]}))}
-  if(wait)b.append(el('p','note','方式と点数の選び方の案は、方式ごとの払戻がそろったレースがたまったら調べ始めます（いま'+wait.n+'レース）。'));
+  if(wait)b.append(el('p','note','方式と点数の選び方の案は、検証に必要な確定記録がたまったら調べ始めます（いま'+wait.n+'レース）。'));
   b.append(el('p','note','過去の記録で比べているだけなので、良かった案も、はっきり良いと分かるまでは使いません。'));
 }
 function loop(b,S){
