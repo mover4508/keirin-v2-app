@@ -134,6 +134,8 @@ export const policyDefaults=Object.freeze({
   // 方式と区分の選び方（7.0.0、hou.mjs の erabu）。競艇の本物の6,083レースを、見送りなしで買った試算から決めた初めの値。学習のループが直す
   //  houA：当たりやすさの重み（大きいほど、戻りより当たりを優先）　houGoal：「増えた」とみなす戻り（使った分の何倍か。区分ごとに 堅め・標準・荒れ）　houOff：使わない方式
   houA:1,houGoal:[1.2,1.2,1.2],houOff:[],
+  //  houMin（7.2.0。競輪）：買う組に求める、当たる見込みの下限。届く組だけを1〜3点で買い、1つも無ければ見送る。初めの値は、本物の記録で、下限を上げるほど100円あたりの戻りが増え、半分に分けてもどちらも増えた所から
+  houMin:.03,
   minN:{hist:9,pay:15,drift:10,star:10}, // 記録の割合を使い始める件数（区分・払戻の境目・オッズの下がり・★）
   bandBy:'払戻'      // 買う帯の決め方：「払戻」（払戻の見込み＝オッズ×締切までの下がりが、結果の荒れ具合の3等分のどこに入るか）か「確率」（人気順に確率を3等分）。
                     // 5.7.0で「払戻」に：区分の当たり外れと同じ物差しにそろえる。過去156R（その時点より前の記録だけで計算）で的中20→32・損失−15,280→−7,700円。学習のループが「確率」に戻す案も試し続ける
@@ -148,7 +150,7 @@ export function driftFactor(pools,votes,q,min=10){
 export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,new Ranked());pools.get(k).push(v)}}
 // 見送りなし（利用者の決まり、6.6.0）：前の版の値に「見送り」や下限0があっても、区分と同じ帯・下限1点に読み替える
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
-  x.noOdds=MODE.noOdds;x.houA=x.houA>0?+x.houA:policyDefaults.houA;x.houGoal=[0,1,2].map(i=>x.houGoal?.[i]>0?+x.houGoal[i]:policyDefaults.houGoal[i]);x.houOff=(Array.isArray(x.houOff)?x.houOff:[]).filter(h=>/^[TFQWERS]$/.test(h));x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
+  x.noOdds=MODE.noOdds;x.houA=x.houA>0?+x.houA:policyDefaults.houA;x.houGoal=[0,1,2].map(i=>x.houGoal?.[i]>0?+x.houGoal[i]:policyDefaults.houGoal[i]);x.houMin=x.houMin>0&&x.houMin<.5?+x.houMin:policyDefaults.houMin;x.houOff=(Array.isArray(x.houOff)?x.houOff:[]).filter(h=>/^[TFQWERS]$/.test(h));x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
   // 6.15.0 買う帯は区分通り（利用者の運用）：前の版の採用や検証中の案の値も、この形にそろえる。帯を問わない「来やすい順」は「帯で来やすい順」に
   x.buyBand={堅め:'堅め',標準:'標準',荒れ:'荒れ'};if(x.pickMode==='来やすい順')x.pickMode='帯で来やすい順';delete x.gamiPick; // 帯を問わない選び方と、その取りガミ防止のしかたは 6.21.0 で消した
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));

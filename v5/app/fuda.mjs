@@ -32,6 +32,8 @@ export function kubunObi(kubun,type,cls=''){
 }
 // 当たると、いくら戻るか。使うお金は、組の数×100円。組が2つ以上なら、幅で言う
 export function ataruto(v){const L=v.tickets.map(t=>10*Math.round(t.yen/10)),a=Math.min(...L),b=Math.max(...L);return '約'+(a===b?yen(a):num(a)+'〜'+yen(b))}
+// ねらいめ（穴・中穴・大穴）を、短く言う。全部同じなら1つだけ、ちがえば数をつける（7.2.0）
+export function neraime(T){const C=new Map();for(const t of T)if(t.band)C.set(t.band,(C.get(t.band)||0)+1);return C.size>1?[...C].map(([b,n])=>b+' '+n+'組').join('・'):[...C.keys()][0]||''}
 // 1枚の券。time：残り時間を出す入れ物（app.mjs が1秒ごとに書きかえる）　win：当たった組（結果が出たとき）
 export function fuda(v,{time=null,sub='',win=[],foot=null,obi=true}={}){
   const a=el('article','fuda'),h=el('header','han'),b=el('div','mochi');
@@ -39,7 +41,7 @@ export function fuda(v,{time=null,sub='',win=[],foot=null,obi=true}={}){
   const L=el('div','kumis');for(const t of v.tickets)L.append(kumi(t.k,v.tickets.length>2?'mid':'big',win.includes(t.k)));
   if(v.miokuri){b.append(el('b',null,'見送り：0点・0円'),el('p','note',v.miokuri.reason));a.append(h,b);if(obi&&v.kubun)a.append(add(el('div','mitate'),el('p',null,'レースの見立て'),kubunObi(v.kubun,v.type)));if(foot)a.append(foot);return a}
   if(v.legacyForecast)b.append(el('p','note','旧予想の記録（現在の方式ではありません）'));
-  b.append(add(el('div','nani'),shiki(v.name,'big'),L),...(v.nerai?[el('p','nerai','ねらいめ：'+v.tickets.map(t=>kumiText(t.k)+' '+t.band).join(' ／ ')+'（推定払戻の相対順位）')]:[]),el('p','nerai',nerai(v)),add(el('p','atari'),ten(v.P),el('b',null,kai(v.P))),
+  b.append(add(el('div','nani'),shiki(v.name,'big'),L),...(v.nerai?[el('p','nerai','ねらいめ：'+neraime(v.tickets))]:[]),el('p','nerai',nerai(v)),add(el('p','atari'),ten(v.P),el('b',null,kai(v.P))),
     add(el('dl','futatsu'),add(el('div'),el('dt',null,'当たると、'+num(100*v.tickets.length)+'円が'),el('dd',null,ataruto(v))),add(el('div'),el('dt',null,'自信度'),add(el('dd'),hoshi(v.stars)))));
   a.append(h,b);if(obi&&v.kubun)a.append(add(el('div','mitate'),el('p',null,'レースの見立て'),kubunObi(v.kubun,v.type)));if(foot)a.append(foot);return a;
 }

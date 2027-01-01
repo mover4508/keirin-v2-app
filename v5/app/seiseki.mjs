@@ -18,8 +18,8 @@ export function seiseki(m,{S,render}){
   // 昨日のまとめ（6.32.0）：朝の知らせと同じ中身
   const M=S.matome;if(M){const row=(k,x)=>x?.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
     panel(section(m,'昨日のまとめ',{aside:md(M.day)}),'pad').append(facts([row('競輪',M.keirin),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean)))}
-  const s=section(m,'これまでの成績');s.classList.add('hero');if(!S.sport)s.append(el('p','note','3連複・穴系3帯の仮想成績です（実購入0円）。旧方式・旧帯の記録は別集計です。見送り判定の比較記録も集計に残し、個別一覧には表示しません。'));
-  if(!S.sport&&(H?.skipped||H?.skipWaiting))s.append(el('p','note','見送り：結果確定 '+num(H.skipped||0)+'件・結果待ち '+num(H.skipWaiting||0)+'件（支出0円、的中率に含めません）'));
+  const s=section(m,'これまでの成績');s.classList.add('hero');if(!S.sport)s.append(el('p','note','3連複の穴・中穴・大穴だけを、1点100円で買ったつもりの成績です（実際の購入は0円）。前の買い方の記録は、分けて数えています。'));
+  if(!S.sport&&(H?.skipped||H?.skipWaiting))s.append(el('p','note','見送り：'+num((H.skipped||0)+(H.skipWaiting||0))+'レース（0円。成績には入れていません）'));
   if(!A?.n)s.append(el('p','note','まだありません。予想したレースの結果が入ると、ここに出ます。'+(H?.mada?'いま、'+H.mada+'レースの払戻を確かめています。':'')));
   else{
     s.append(lap({value:per100(A),top:'100円が、平均',sub:'になっています',flag:'1周で100円（元どおり）'}),add(el('p','told'),ten(A.hit/A.n),el('b',null,'10回に'+kai1(A)+'回当たり')),
@@ -41,13 +41,14 @@ export function seiseki(m,{S,render}){
 // 同じレースで全3案を先に固定して照合できたものだけを比較。本予想の点数は自動で固定しない。
 function points(m,z){
   const p=panel(section(m,'点数のバランス'),'pad'),n=z.selection.reduce((a,b)=>a+b,0);
-  p.append(el('p','note','穴系3帯に限定してからの本予想 '+num(n)+'レース：'+z.selection.map((x,i)=>(i===3?'4点以上':(i+1)+'点')+' '+num(x)+'件'+(n?'（'+pct(x/n,0)+'）':'')).join(' ／ ')));
-  if(z.skipped)p.append(el('p','note','候補なしの見送り '+num(z.skipped)+'件（0点・0円、的中率には含めません）。'));
-  if(!z.n)p.append(el('p','note','同じレースの1・2・3点の成績は未確認です。締切前に全案を記録し、確定払戻が入ると集計します。'));
-  else p.append(table(['案','件数・的中率','回収率','仮想収支'],[['本予想',z.base],...z.plans.map(x=>[x.points+'点',x])].map(([k,x])=>[k,num(x.n)+'件・'+pct(x.hit/x.n,1),roi(x),cash(x.net)]),{num:[1,2,3]}),el('p','note','比較できた同一の確定'+num(z.n)+'レースだけ。点数ごとに同じ選定式で組を選び、1点100円の仮想計算で照合しています。'));
-  if(z.noSpend?.n)p.append(el('p','note','同じ'+num(z.noSpend.n)+'レースを全て見送り（参考）：0点・支出0円・収支0円。的中率と回収率は対象外です。'));
-  p.append(el('p','note','比較外：旧予想 '+num(z.legacy)+'件、案未記録 '+num(z.missing)+'件、候補不足 '+num(z.incomplete)+'件、結果待ち '+num(z.pending)+'件、時刻・払戻等未確認 '+num(z.unverified)+'件、同着・返還等 '+num(z.excluded)+'件。'));
-  p.append(el('p','note','過去の成績だけで点数の偏りが妥当とは断定できません。本予想の点数を強制せず、利益を保証しません。'));
+  p.append(facts(z.selection.map((x,i)=>x||i<3?[i===3?'4点以上':(i+1)+'点',num(x)+'レース'+(n?'（'+pct(x/n,0)+'）':'')]:null).filter(Boolean)));
+  if(!z.n)p.append(el('p','note','結果が出ると、1点・2点・3点のどれがよかったかを、同じレースどうしで比べます。'));
+  else p.append(el('p','note','同じ'+num(z.n)+'レースで、いつも1点・2点・3点買っていたら、次のとおりでした。'),table(['買い方','当たり','100円の戻り','収支'],[['出した予想',z.base],...z.plans.map(x=>['いつも'+x.points+'点',x])].map(([k,x])=>[k,num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}));
+  const out=[['前の買い方の予想',z.legacy],['比べる案が無い',z.missing+z.incomplete],['結果待ち',z.pending],['時刻か払戻を確かめられない',z.unverified],['同着・返還など',z.excluded]].filter(x=>x[1]);
+  if(out.length)fold(p,'points-out','比べていないレース',{cls:'plain',note:num(out.reduce((a,x)=>a+x[1],0))+'レース',lazy:b=>b.append(facts(out.map(([k,x])=>[k,num(x)+'レース'])))});
+  // 見送りの答え合わせ（7.2.0）：見送ったときに残した案を、もし買っていたら
+  const M=z.miokuri;if(z.skipped){const q=panel(section(m,'見送りの答え合わせ'),'pad');q.append(el('p','note','見送りは'+num(z.skipped)+'レース。'+(M?.n?'結果が出た'+num(M.n)+'レースを、もし買っていたら、次のとおりでした。':'結果が出ると、もし買っていたらどうなったかを、ここに出します。')));
+    if(M?.n)q.append(table(['もし買っていたら','当たり','100円の戻り','収支'],M.plans.map(x=>[x.points+'点',num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}),el('p','note','この戻りが、買ったレースの戻りより低ければ、見送りが役に立っています。少ない数では、運で大きく動きます。'))}
 }
 const matome1=x=>add(el('p','told'),ten(x.hit/x.n),el('b',null,'10回に'+kai1(x)+'回当たり、100円が平均'+num(per100(x))+'円'));
 // 方式・区分・自信度のどれで分けるか（どの表でも共通の切り替え）

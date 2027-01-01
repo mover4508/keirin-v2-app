@@ -15,7 +15,7 @@ import {Naoshi} from './naoshi.mjs';
 import {Harai} from './harai.mjs';
 import {Taisen} from './taisen.mjs';
 import {Minna} from './minna.mjs';
-import {Hou} from './hou.mjs';
+import {Hou,liteH} from './hou.mjs';
 
 const KINDS={Memory,StatModel,Combiner,Meta,Stack,Kau,Flow,Move,Hist,Haba,Kb,Mio,Naoshi,Harai,Taisen,Minna,Hou},NAME=new Map(Object.entries(KINDS).map(([k,c])=>[c,k]));
 // 競技ごとの部品（オートの統計の模型など）を足す
@@ -40,4 +40,5 @@ export function unfold(o){
 }
 // 学んだ状態（brain）を丸ごと。1レースごとの答え（derived）は数字と文字だけなので、そのまま入れる（中をたどらない）
 export const foldBrain=B=>({rest:fold({...B,derived:null}),derived:B.derived});
-export const unfoldBrain=x=>Object.assign(unfold(x.rest),{derived:x.derived});
+//  判別の表は、ファイルの中ではひらいた形なので、もう一度たたむ（7.2.0）
+export const unfoldBrain=x=>{for(const d of x.derived.values())if(d.lite?.hou)d.lite.hou=liteH(d.lite.hou);return Object.assign(unfold(x.rest),{derived:x.derived})};

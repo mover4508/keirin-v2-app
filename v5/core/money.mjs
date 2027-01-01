@@ -24,6 +24,8 @@ export function simulate(races,{n=20000,seed=1}={}){
 // 回収率の95%の範囲（レースを選び直して何度も計算する方法。決まった種）
 export function bootstrapROI(rows,{n=5000,seed=2}={}){
   if(rows.length<5)return null;
+  // レースが多いときは、選び直しを何千回も試す代わりに、式で出す（7.2.0。答えは、選び直したときとほぼ同じ）：回収率の、1レースごとのずれの散らばりから
+  if(rows.length>400){const S=rows.reduce((a,x)=>a+x.stake,0),r=rows.reduce((a,x)=>a+x.back,0)/S,m=rows.length;if(!(S>0))return null;const se=Math.sqrt(rows.reduce((a,x)=>a+(x.back-r*x.stake)**2,0)*m/(m-1))/S;return [Math.max(0,r-1.96*se),r+1.96*se]}
   const R=rng(seed),v=[];
   for(let s=0;s<n;s++){let st=0,bk=0;for(let i=0;i<rows.length;i++){const x=rows[Math.floor(R()*rows.length)];st+=x.stake;bk+=x.back}v.push(st?bk/st:0)}
   v.sort((a,b)=>a-b);return [q(v,.025),q(v,.975)];

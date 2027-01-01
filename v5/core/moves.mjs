@@ -17,7 +17,7 @@ const K_INT=new Set(['consTop36','selfBands']);
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 // 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
 //  6.63.0：意味のある範囲がせまい変数は、初めから細かく動かす。前は3倍・3分の1でしか試さず、増やす側が範囲の外に出るので、片方の遠い値しか試せていなかった（着の決まり方 0.8→2.4 は作れず、0.27だけ）
-const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02};
+const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02,houMin:1.2};
 export const widthOf=v=>SEMAI[v]?SEMAI[v]:v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:v==='aimFav'?.5:v==='aimVote'?.05:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
@@ -88,8 +88,10 @@ export function policyMoves(pol,W={},sport=null){
   if(houMode(p)){
     {const f=w('houA');for(const [d,v] of [['+',sig(p.houA*f)],['-',sig(p.houA/f)]])put('houA'+d,'方式を選ぶときの、当たりやすさの重み '+sig(p.houA)+'→'+v,{houA:v})}
     ['堅め','標準','荒れ'].forEach((t,i)=>{const d=.2*(w('houGoal'+i)-1);for(const [m,v] of [['+',sig(p.houGoal[i]+d)],['-',sig(p.houGoal[i]-d)]])if(v>=1)put('houGoal'+i+m,'「'+t+'」の区分で、増えたとみなす戻り '+sig(p.houGoal[i])+'倍→'+v+'倍',{houGoal:p.houGoal.map((x,j)=>j===i?v:x)})});
-    for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
-    const H=predictionHouList(sport,9);for(const h of H.length>1?H:[]){const off=p.houOff.includes(h);if(!off&&H.filter(x=>!p.houOff.includes(x)).length<2)continue;put('houOff.'+h,'「'+nameHou(h,sport)+'」を'+(off?'、また使う':'使わない'),{houOff:off?p.houOff.filter(x=>x!==h):[...p.houOff,h]})}
+    const H=predictionHouList(sport,9),rin=H.length===1; // 競輪（3連複だけ）は、1〜3点と、見送りの下限を動かす
+    for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1&&!(rin&&v>3))put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
+    if(rin){const f=w('houMin');for(const [d,v] of [['+',sig(p.houMin*f)],['-',sig(p.houMin/f)]])if(v<.5)put('houMin'+d,'買う組に求める、当たる見込みの下限 '+pt(p.houMin)+'→'+pt(v),{houMin:v})}
+    for(const h of H.length>1?H:[]){const off=p.houOff.includes(h);if(!off&&H.filter(x=>!p.houOff.includes(x)).length<2)continue;put('houOff.'+h,'「'+nameHou(h,sport)+'」を'+(off?'、また使う':'使わない'),{houOff:off?p.houOff.filter(x=>x!==h):[...p.houOff,h]})}
     return out;
   }
   // 予想だけで決めるとき（6.44.0）：効く変数だけを動かす。オッズに関わる変数は、答えが変わらないので試さない

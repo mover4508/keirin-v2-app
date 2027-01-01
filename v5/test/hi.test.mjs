@@ -7,30 +7,33 @@ import {keirinHi,autoHi,funeHi,keibaHi,chihouHi,tmp} from './hi.mjs';
 import {funeWorld} from './fune-world.mjs';
 import {mihari} from './ima.mjs';
 import {System} from '../core/system.mjs';
-import {sorotta} from '../core/hou.mjs';
+import {sorotta,validSkip} from '../core/hou.mjs';
 import {ataru,houOf,carsOf} from '../core/houshiki.mjs';
 import {FuneSystem} from '../fune/hontai.mjs';
 import {MODE} from '../core/policy.mjs';
 System.guard=true; // 出来事の中身を書き換えようとしたら止まるようにする
 // どの競技にも共通の確かめ。x：その競技の1日、n：その日のレースの数（予想できるもの）
 function tashikameru(x,day,n,name){
-  const s=x.sys,R=[...s.races.values()].filter(r=>r.date===day),S=x.summary();assert.equal(R.length,n,name+'：全部のレースを予想する');assert.deepEqual(R.filter(r=>r.result?.kind==='excluded'&&r.result.reason!=='中止・不成立').map(r=>r.id+' '+r.result.reason),[],name+'：中止のほかに、対象外になる結果は無い（7.0.0は、朝の予想だけのレースが全部「対象外」になっていた）');let hit=0,back=0,stake=0,mada=0;
-  for(const r of [...s.races.values()].filter(r=>r.date===day||r.result&&r.frozen?.hou)){const f=r.frozen,v=x.detail(r.id);assert.ok(sorotta(f),r.id+'：区分と方式の判別がそろっている');assert.ok(f.tickets.length>=1&&f.tickets.length<=3,r.id);assert.ok(Date.parse(r.at)<Date.parse(r.close||v.close),r.id+'：締切より前に決める');
+  const s=x.sys,R=[...s.races.values()].filter(r=>r.date===day),S=x.summary();assert.equal(R.length,n,name+'：全部のレースを予想する');assert.deepEqual(R.filter(r=>r.result?.kind==='excluded'&&r.result.reason!=='中止・不成立').map(r=>r.id+' '+r.result.reason),[],name+'：中止のほかに、対象外になる結果は無い（7.0.0は、朝の予想だけのレースが全部「対象外」になっていた）');let hit=0,back=0,stake=0,mada=0,miokuri=0;
+  for(const r of [...s.races.values()].filter(r=>r.date===day||r.result&&r.frozen?.hou)){const f=r.frozen,v=x.detail(r.id);assert.ok(sorotta(f),r.id+'：区分と方式の判別がそろっている');if(!s.sport&&validSkip(f)){assert.equal(f.tickets.length,0);assert.equal(v.stake,0);if(r.result?.kind==='normal')assert.equal(v.status,'見送り',r.id);miokuri++;continue}assert.ok(f.tickets.length>=1&&f.tickets.length<=3,r.id);if(!s.sport)assert.ok(f.tickets.every(t=>t.q>=s.pol.houMin-1e-4),r.id+'：当たる見込みが下限に届く組だけ');assert.ok(Date.parse(r.at)<Date.parse(r.close||v.close),r.id+'：締切より前に決める');
     assert.ok(v.name&&v.kubun.P.length===3&&(s.sport?v.hantei.length>=4:v.hou==='R'&&v.hantei.length===1)&&v.ooda.区分の判別&&v.ooda.方式の判別,r.id+'：画面に出す中身');
     if(r.result?.kind!=='normal')continue;const O=[...r.result.finish].filter(q=>/^[123]$/.test(String(q.rank))).sort((a,b)=>a.rank-b.rank).map(q=>+q.n),pay=new Map([[r.result.k,r.result.pay],...(r.result.pays||[])]),fuku=x.sys.sport==='fune'?2:x.sys.sport&&(r.riders.length||r.n)>=8?3:2,win=f.tickets.filter(t=>ataru(t.k,O,fuku)),refund=f.tickets.filter(t=>!win.includes(t)&&carsOf(t.k).some(c=>r.result.refund?.includes(c)));
     if(v.status==='払戻待ち'){mada++;continue}assert.equal(v.status,win.length?'的中':'不的中',r.id);const b=win.reduce((a,t)=>a+pay.get(t.k),0)+100*refund.length;assert.equal(v.back,b,r.id+'：戻った額');hit+=win.length?1:0;back+=b;stake+=100*f.tickets.length}
-  const A=S.hou.all;assert.deepEqual([A.hit,A.back,A.stake],[hit,back,stake],name+'：成績は、手で数えた値と同じ');assert.equal(S.hou.mada,mada);assert.equal(s.integrity.ok,true);assert.ok(s.kimari().every(r=>!r.bad.length),JSON.stringify(s.kimari().filter(r=>r.bad.length)));assert.ok(!S.races.some(v=>/見送/.test(v.status)),'見送りは無い');
+  const A=S.hou.all;assert.deepEqual([A.hit,A.back,A.stake],[hit,back,stake],name+'：成績は、手で数えた値と同じ');assert.equal(S.hou.mada,mada);assert.equal(s.integrity.ok,true);assert.ok(s.kimari().every(r=>!r.bad.length),JSON.stringify(s.kimari().filter(r=>r.bad.length)));if(s.sport)assert.ok(!S.races.some(v=>/見送/.test(v.status)),'見送りは無い');else assert.equal(S.hou.skipped+S.hou.skipWaiting,miokuri);
   return {R,S,A};
 }
 const allPays=R=>R.filter(r=>r.result?.kind==='normal').every(r=>new Set((r.result.pays||[]).map(([k])=>houOf(k))).size>=4);
 // 朝の予想が、画面に出せる形でそろっているか
-function asaOk(x,ids,name){for(const id of ids){const r=x.sys.races.get(id),v=x.detail(id);assert.equal(r?.asa,true,id);assert.ok(sorotta(r.frozen),id);assert.ok(v.riders.length>=5&&v.riders.every(q=>q.name),name+'：朝の予想でも、選手の表を出せる '+id);assert.ok(v.why?.length,name+'：選んだ理由 '+id);assert.equal(v.asa,true)}
-  const S=x.summary(),P=S.pending.filter(v=>ids.includes(v.id));assert.equal(P.length,ids.length,name+'：「このあと」に、全部のレースが並ぶ');assert.ok(P.every(v=>v.hou&&v.name&&v.type&&v.tickets.length&&v.stars>=1&&v.kubun.P.length===3))}
+function asaOk(x,ids,name){for(const id of ids){const r=x.sys.races.get(id),v=x.detail(id);assert.equal(r?.asa,true,id);assert.ok(sorotta(r.frozen),id);assert.ok(v.riders.length>=5&&v.riders.every(q=>q.name),name+'：朝の予想でも、選手の表を出せる '+id);assert.ok(v.why?.length||v.miokuri,name+'：選んだ理由 '+id);assert.equal(v.asa,true)}
+  const S=x.summary(),P=S.pending.filter(v=>ids.includes(v.id));assert.equal(P.length,ids.length,name+'：「このあと」に、全部のレースが並ぶ');assert.ok(P.every(v=>v.hou&&v.name&&v.type&&(v.tickets.length||!x.sys.sport&&v.miokuri)&&v.stars>=1&&v.kubun.P.length===3))}
 test('競輪の1日：朝に全部のレースを判別し、60分前と5分前に確かめ直す。サイトへ行く回数は増えない。結果のページから、全部の方式の払戻を読む。控えから戻しても、同じ答え',async t=>{
   const x=keirinHi(t,{fault:.02});await x.until('07:40');asaOk(x,x.races.filter(r=>Date.parse(r.close)-63*6e4>Date.parse(x.now())).map(r=>r.id),'競輪');const n0=x.seen.length;assert.ok(n0<=16+8,'朝に行くのは、一覧と、1レース1回の出走表だけ '+n0);
-  for(let h=8;h<=17;h++){await x.until(h+':00');const t0=Date.parse(x.now()),mada=x.races.filter(r=>Date.parse(r.close)-6e4>t0&&!(x.sys.races.get(r.id)?.versions?.length>=2)).length;if(x.fetch().today.races)mihari({sys:x.sys,fetch:x.fetch},x.now(),mada)}await x.until('22:00');
-  const {R}=tashikameru(x,'2026-12-23',16,'競輪');assert.ok(allPays(R));assert.ok(R.every(r=>r.versions?.length>=2&&r.versions[0].asa),'朝・60分前・5分前');assert.ok(x.seen.length<=8*16,'通信 '+x.seen.length);assert.equal(x.sys.state.events.filter(e=>e.type==='predict').length,0);assert.ok(x.sys.state.events.filter(e=>e.type==='asa').length<=4,'まとめて残す');
-  const J=JSON.parse(JSON.stringify(x.sys.exportJSON())),y=System.restore(J,{now:x.now});assert.equal(y.integrity.ok,true);for(const r of R)assert.deepEqual(y.brain.derived.get(r.id).decision,x.sys.brain.derived.get(r.id).decision,r.id);assert.deepEqual(y.summary().hou.all,x.summary().hou.all);const comp=x.summary().hou.pointCompare;assert.equal(comp.n,R.length);assert.ok(comp.plans.every(q=>q.n===R.length));assert.deepEqual(y.summary().hou.pointCompare,comp);
+  for(let h=8;h<=17;h++){await x.until(h+':00');const t0=Date.parse(x.now()),mada=x.races.filter(r=>Date.parse(r.close)-6e4>t0&&(g=>!g||g.asa)(x.sys.races.get(r.id))).length;if(x.fetch().today.races)mihari({sys:x.sys,fetch:x.fetch},x.now(),mada)}await x.until('22:00');
+  const {R}=tashikameru(x,'2026-12-23',16,'競輪');assert.ok(allPays(R));assert.ok(R.every(r=>!r.asa&&r.riders.length&&r.versions[0].asa),'朝に判別し、5分前に決め直す');
+  // 記録の大きさ（7.2.0）：60分前の確かめは、変わったときだけ小さく残す。選手の一覧は1レースに1回だけ
+  {const E=x.sys.state.events,n=t=>E.filter(e=>e.type===t);assert.equal(n('update').length,16);assert.ok(n('asa').filter(e=>e.data.again).length<=16);assert.ok(Object.values(x.f._state().races).every(q=>q.asaAt&&q.predAt&&q.updAt),'朝・60分前・5分前');assert.ok(E.every(e=>!e.data.result?.closing),'締切後のオッズは集めない');const per=JSON.stringify(E).length/16;assert.ok(per<12000,'1レースの記録 '+Math.round(per)+'文字')}
+  assert.ok(x.seen.length<=8*16,'通信 '+x.seen.length);assert.equal(x.sys.state.events.filter(e=>e.type==='predict').length,0);assert.ok(x.sys.state.events.filter(e=>e.type==='asa'&&!e.data.again).length<=4,'まとめて残す');
+  const J=JSON.parse(JSON.stringify(x.sys.exportJSON())),y=System.restore(J,{now:x.now});assert.equal(y.integrity.ok,true);for(const r of R)assert.deepEqual(y.brain.derived.get(r.id).decision,x.sys.brain.derived.get(r.id).decision,r.id);assert.deepEqual(y.summary().hou.all,x.summary().hou.all);const comp=x.summary().hou.pointCompare;assert.equal(comp.n+comp.skipped,R.length);assert.ok(comp.plans.every(q=>q.n===comp.n));assert.equal(comp.miokuri.n,comp.skipped);assert.deepEqual(y.summary().hou.pointCompare,comp);
 });
 test('オートの1日：朝に全部のレースの見立てを記録し、試走を見て決め直す。単勝・複勝もふくめて照合する',async t=>{
   const x=autoHi(t,{races:8});await x.until('09:20');{const L=[...x.sys.races.values()];assert.equal(L.length,16);const A=L.filter(r=>r.asa);assert.ok(A.length>=14,'まだ試走の前のレース '+A.length);asaOk(x,A.map(r=>r.id),'オート')}assert.deepEqual(x.summary().osusume.filter(q=>q.hou),[],'同じレースを、2つ並べない');
@@ -40,7 +43,7 @@ test('朝の予想のあと、スマホが止まっていた日：決め直せ�
   for(const [name,x,n,day] of [['競輪',keirinHi(t),16,'2026-12-23'],['オート',autoHi(t,{races:8}),16,'2026-12-25']]){
     await x.until('09:20');const asa=[...x.sys.races.values()].filter(r=>r.asa).map(r=>r.id);assert.ok(asa.length>=12,name+' '+asa.length);x.tobu('20:00');await x.until('21:30');
     const R=asa.map(id=>x.sys.races.get(id));assert.ok(R.every(r=>r.asa&&r.result?.kind==='normal'),name+'：'+JSON.stringify(R.filter(r=>r.result?.kind!=='normal').map(r=>[r.id,r.result?.kind,r.result?.reason])));assert.ok(R.every(r=>r.result.pays?.length>=4),name+'：いろいろな方式の払戻');
-    const V=R.map(r=>x.detail(r.id));assert.ok(V.every(v=>['的中','不的中'].includes(v.status)));assert.ok(V.some(v=>v.status==='的中'));assert.equal(x.summary().hou.all.n,[...x.sys.races.values()].filter(r=>r.result?.kind==='normal').length);assert.equal(x.sys.integrity.ok,true);
+    const V=R.map(r=>x.detail(r.id));assert.ok(V.every(v=>['的中','不的中',...(x.sys.sport?[]:['見送り'])].includes(v.status)));if(x.sys.sport)assert.ok(V.some(v=>v.status==='的中'));{const H=x.summary().hou;assert.equal(H.all.n+(H.skipped||0),[...x.sys.races.values()].filter(r=>r.result?.kind==='normal').length)}assert.equal(x.sys.integrity.ok,true);
     const y=x.sys.constructor.restore(JSON.parse(JSON.stringify(x.sys.exportJSON())),{now:x.now});assert.deepEqual(y.summary().hou.all,x.summary().hou.all,name+'：控えから戻しても同じ')}
 });
 test('競艇の1日：朝に全国の全レースを判別して1つの出来事に残し、締切前に確かめ直す。確かめ直すのは54レースまで。残りは朝の予想のまま、結果は空いた通信か、あすの朝のファイルで入る',async t=>{

@@ -46,5 +46,5 @@ test('実サーバーAPI：古い払戻待ち・正しい再貼付・鍵なし�
 });
 test('実画面：旧払戻待ちを結果検索から開ける、成績0件でも仮想と明示',async()=>{
  const s=await load();s.append('import',{from:'試験',races:world(10,{start:Date.UTC(2027,0,1),every:1440})});s.rebuild();const a=await open({sums:{keirin:{...s.screen(1),...base()}},race:(_k,id)=>s.detail(id)});
- try{assert.match(await a.all('kekka'),/結果サイト検索.*前橋 10R/);assert.match(await a.all('seiseki'),/3連複・穴系3帯の仮想成績です（実購入0円）/)}finally{a.close()}
+ try{assert.match(await a.all('kekka'),/結果サイト検索.*前橋 10R/);assert.match(await a.all('seiseki'),/買ったつもりの成績です（実際の購入は0円）/)}finally{a.close()}
 });
