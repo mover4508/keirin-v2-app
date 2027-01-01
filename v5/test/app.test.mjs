@@ -159,3 +159,7 @@ test('画面：色と書体は決まったものだけを使い、部品のフ�
   // 券と一覧の部品は、見た目が決めてある
   for(const c of ['fuda','han','mochi','nokori','shiki','kumis','nerai','atari','ten','futatsu','hoshi','mitate','obi','kub','kara','kekka','haraimodoshi','yotta','mikurabe','konkyo','wake','w-row','zen','strip'])assert.match(css,new RegExp('\\.'+c+'[\\s.{>:,+]'),c);
 });
+test('7.1.6 結果検索は5競技の画面で開けて、外部送信は本人がリンクを押すまでしない',async()=>buhin(async()=>{
+ const {resultSearchBox}=await import('../app/result-search.mjs'),day='2027-01-01',now=Date.parse(day+'T12:00:00Z');
+ for(const sport of ['keirin','auto','fune','keiba','chihou']){const v={id:day+'|試験|1',date:day,venue:'試験',round:1,status:'結果待ち',close:day+'T09:00:00Z'},b=resultSearchBox(v,{sport:sport==='keirin'?null:sport},now);assert.match(b.textContent,/結果サイトを検索.*確定結果・払戻を検索/);const links=[...b.walk()].filter(x=>x.tagName==='A');assert.ok(links.length>=2);assert.ok(links.every(x=>x.rel==='noopener noreferrer'&&x.target==='_blank'&&x.href.startsWith('https://')))}
+}));

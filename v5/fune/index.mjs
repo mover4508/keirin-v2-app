@@ -75,6 +75,15 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
       await run(()=>{sys.yosouAsa(L,Y.site);H.save(sys)});return L},
     yosou:d=>run(async()=>{const r=await sys.yosou({...d,techo,fan:T.fan});H.save(sys);return r}),
     kekka:(id,R)=>run(()=>{const r=sys.kekka(id,R);H.save(sys);return r}),
+    narImport:entries=>run(()=>{
+      if(key!=='chihou')throw Error('地方競馬のレース情報ではありません');
+      let checked=0,settled=0;for(const [id,R] of entries){const r=sys.races.get(id);if(!r?.frozen||r.result||!Number.isFinite(Date.parse(r.close))||Date.parse(r.close)>Date.parse(now()))continue;
+        // 出走番号の集合を保存済みの記録と照合。朝の圧縮記録でも頭数か番号集合を確認。
+        const actual=R.finish.map(x=>x.n).sort((a,b)=>a-b),expected=(r.riders?.length?r.riders.map(x=>x.n):Array.isArray(r.ns)?r.ns:[]).slice().sort((a,b)=>a-b);
+        if(expected.length?expected.join(',')!==actual.join(','):r.n!==actual.length)continue;
+        checked++;const out=sys.kekka(id,R,'地方競馬情報サイト（本人が取得した公式レース情報ZIP）');if(out.state==='照合')settled++;
+      }if(settled)H.save(sys);return {checked,settled};
+    }),
     // 1日分の成績：手帳に足し、結果がまだのレースを片づける
     //  番組表もいっしょに渡す（6.61.0、競艇：相手の強さとモーターは、番組表にしか書いていない）
     seiseki:K=>run(()=>{if(techo?.add(K,cardOf(K.day)))TFile.save(techo);tadasu(K);const L=[...sys.races.values()].filter(r=>r.date===K.day&&!r.result).map(r=>[r.id,resOf(K,r)]);if(sys.hou)sys.kekkaAll(L);else for(const [id,R] of L)sys.kekka(id,R);H.save(sys);return [...sys.races.values()].filter(r=>r.date===K.day&&(!r.result||repairableResult(r)&&resOf(K,r).state!=='中止')).map(r=>r.id)}),
