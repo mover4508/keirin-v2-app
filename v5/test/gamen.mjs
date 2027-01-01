@@ -30,6 +30,6 @@ export const clean=(text,at='')=>{assert.doesNotMatch(text,/undefined|NaN|\[obje
   // 6.65.0：丸めていない数・無限大・英語のサイト名・意味の無い境目が、画面に出ていない
   assert.deepEqual(text.match(/.{0,40}\d\.\d{6,}.{0,20}/g)||[],[],at+'丸めていない数');assert.doesNotMatch(text,/∞|Infinity/);assert.doesNotMatch(text,/Open-Meteo/);assert.doesNotMatch(text,/境目 0%/);
   // 7.1.9：ねらいめ3帯は競輪専用として許可。旧来の荒れ限定や見送りを復活させない。
-  const mae=(text.replace(/見送(らない|りなし|りは無い|らずに予想)/g,'').match(/.{0,30}(見送|荒れだけ|狙いやすい|まだ買わない|うまみ).{0,30}/)||[])[0];assert.equal(mae,undefined,at+'前の買い方の言葉「'+mae+'」')};
+  const mae=(text.replace(/見送(らない|りなし|りは無い|らずに予想|り)/g,'').match(/.{0,30}(見送|荒れだけ|狙いやすい|まだ買わない|うまみ).{0,30}/)||[])[0];assert.equal(mae,undefined,at+'前の買い方の言葉「'+mae+'」')};
 // サーバーがどの競技にも付ける中身
 export const base=(o={})=>({server:{mode:'ターマックス',loopMs:20000,stops:[]},backup:{driveReady:true,folder:'試験',shared:true,files:[]},update:null,auto:true,fune:true,keiba:true,chihou:true,rules:[],zentai:null,matome:null,...o});

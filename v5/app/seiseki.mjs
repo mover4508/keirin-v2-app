@@ -19,6 +19,7 @@ export function seiseki(m,{S,render}){
   const M=S.matome;if(M){const row=(k,x)=>x?.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
     panel(section(m,'昨日のまとめ',{aside:md(M.day)}),'pad').append(facts([row('競輪',M.keirin),row('オート',M.auto),row('競艇',M.fune),row('中央競馬',M.keiba),row('地方競馬',M.chihou),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean)))}
   const s=section(m,'これまでの成績');s.classList.add('hero');
+  if(!S.sport&&(H?.skipped||H?.skipWaiting))s.append(el('p','note','見送り：結果確定 '+num(H.skipped||0)+'件・結果待ち '+num(H.skipWaiting||0)+'件（支出0円、的中率に含めません）'));
   if(!A?.n)s.append(el('p','note','まだありません。予想したレースの結果が入ると、ここに出ます。'+(H?.mada?'いま、'+H.mada+'レースの払戻を確かめています。':'')));
   else{
     s.append(lap({value:per100(A),top:'100円が、平均',sub:'になっています',flag:'1周で100円（元どおり）'}),add(el('p','told'),ten(A.hit/A.n),el('b',null,'10回に'+kai1(A)+'回当たり')),
@@ -41,8 +42,10 @@ export function seiseki(m,{S,render}){
 function points(m,z){
   const p=panel(section(m,'点数のバランス'),'pad'),n=z.selection.reduce((a,b)=>a+b,0);
   p.append(el('p','note','穴系3帯に限定してからの本予想 '+num(n)+'レース：'+z.selection.map((x,i)=>(i===3?'4点以上':(i+1)+'点')+' '+num(x)+'件'+(n?'（'+pct(x/n,0)+'）':'')).join(' ／ ')));
+  if(z.skipped)p.append(el('p','note','候補なしの見送り '+num(z.skipped)+'件（0点・0円、的中率には含めません）。'));
   if(!z.n)p.append(el('p','note','同じレースの1・2・3点の成績は未確認です。締切前に全案を記録し、確定払戻が入ると集計します。'));
   else p.append(table(['案','件数・的中率','回収率','仮想収支'],[['本予想',z.base],...z.plans.map(x=>[x.points+'点',x])].map(([k,x])=>[k,num(x.n)+'件・'+pct(x.hit/x.n,1),roi(x),cash(x.net)]),{num:[1,2,3]}),el('p','note','比較できた同一の確定'+num(z.n)+'レースだけ。点数ごとに同じ選定式で組を選び、1点100円の仮想計算で照合しています。'));
+  if(z.noSpend?.n)p.append(el('p','note','同じ'+num(z.noSpend.n)+'レースを全て見送り（参考）：0点・支出0円・収支0円。的中率と回収率は対象外です。'));
   p.append(el('p','note','比較外：旧予想 '+num(z.legacy)+'件、案未記録 '+num(z.missing)+'件、候補不足 '+num(z.incomplete)+'件、結果待ち '+num(z.pending)+'件、時刻・払戻等未確認 '+num(z.unverified)+'件、同着・返還等 '+num(z.excluded)+'件。'));
   p.append(el('p','note','過去の成績だけで点数の偏りが妥当とは断定できません。本予想の点数を強制せず、利益を保証しません。'));
 }
