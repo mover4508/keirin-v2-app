@@ -84,9 +84,9 @@ test('画面：いまの様子の言い方。「記録だけ」のときは買�
   assert.deepEqual(q(true,{asa:['x']}),{fix:true,asa:true,buy:false,text:'朝に決めた予想です。このまま結果を待ちます。'});assert.match(q(false,{asa:['x']}).text,/12:20の締切までに買えます/);assert.match(q(false,{undone:['x']}).text,/締切前に確かめ直せなかったので、前の予想のままです。/);assert.match(yousu({...v,close:'2026-12-30T03:03:00Z'},S(true),now).text,/いま、もう一度確かめています。/);
   assert.match(yousu({...v,fetched:false},S(true),now).text,/取りやめの選手がいないか確かめてください/);assert.deepEqual([stillOpen(v,now),stillOpen({...v,close:'2026-12-30T02:59:00Z'},now),stillOpen({...v,close:null},now),stillOpen({...v,close:null,at:'2026-12-29T01:00:00Z'},now)],[true,false,true,false]);
 }));
-test('画面：「記録だけ」を切ると、決まったレースに「いま買えます」が付く。設定で切り替えられる',async()=>{
+test('画面：新方式は「記録だけ」の設定を切っても、実購入を勧めない。設定値の切り替えは残す',async()=>{
   const x=await keirin(),S0=x.summary(),up=S0.pending.filter(v=>Date.parse(v.close)>Date.parse(x.now())).sort(byClose),mk=kiroku=>structuredClone({...S0,...base(),fetch:{...S0.fetch,cfg:{...S0.fetch.cfg,kiroku},done:up.slice(0,2).map(v=>v.id)}});
-  const a=await open({sums:{keirin:mk(false)}});try{const t=a.go('yoso');assert.match(t,/\d\d:\d\dの締切までに買えます。/);assert.equal((t.match(/いま買えます/g)||[]).length,1,'一覧の2つめ');assert.doesNotMatch(t,/「記録だけ」なので、お金は使いません。くわしく/)}finally{a.close()}
+  const a=await open({sums:{keirin:mk(false)}});try{const t=a.go('yoso');assert.doesNotMatch(t,/いま買えます|までに買えます/);assert.match(t,/見送り判定：.*実購入0円/);assert.doesNotMatch(t,/「記録だけ」なので、お金は使いません。くわしく/)}finally{a.close()}
   const b=await open({sums:{keirin:mk(true)}});try{assert.doesNotMatch(b.go('yoso'),/いま買えます|までに買えます/);assert.match(b.go('hozon'),/記録だけにする（買わない）100円の戻りが、平均で100円を超えるまでのおすすめです/);const sent=[];globalThis.fetch=async(u,o)=>{sent.push([u,JSON.parse(o.body)]);const s=mk(false);return {ok:true,json:async()=>({fetch:s.fetch,summary:s})}};await b.find('記録だけにする').onclick();assert.deepEqual(sent,[['/api/fetch',{kiroku:false}]])}finally{b.close()}
 });
 test('画面：最後に確かめる時刻を選べる（自動取得が入のときだけ出る）。ほかの値が入っているときは、その値も選べる形で出す',async()=>{

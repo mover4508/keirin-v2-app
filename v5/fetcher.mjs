@@ -213,7 +213,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     else if(out.state==='締切後'||out.state==='対象外'){x.predAt=x.predAt||now();x.updAt=x.updAt||now();x.skip=out.state+(out.reason?'（'+out.reason+'）':'')}
     // 通知（6.38.0で1レース1回に）：買い目が決まって、買ってよくなったときだけ知らせる。前は1時間前にも「おすすめ」と知らせていたが、そのほとんどが後で変わっていた
     const v=out.race,keys=v?.tickets?.map(t=>t.k).join(' ')||'';
-    if(st.cfg.notify&&!st.cfg.kiroku&&phase==='last'&&!(v?.hou&&v.stars<SHIRASERU)&&['予想','更新','記録済み'].includes(out.state)&&v&&!v.result&&!v.legacyForecast&&!v.outOfScope&&keys&&!x.told){notify('いま買えます：'+r.venue+r.round+'R','締切'+hm(c.close)+'・'+v.tickets.length+'点'+100*v.tickets.length+'円　'+kauText(v));x.told=keys}
+    if(st.cfg.notify&&!st.cfg.kiroku&&phase==='last'&&!(v?.hou&&v.stars<SHIRASERU)&&['予想','更新','記録済み'].includes(out.state)&&v&&!v.result&&!v.reviewGate&&!v.legacyForecast&&!v.outOfScope&&keys&&!x.told){notify('いま買えます：'+r.venue+r.round+'R','締切'+hm(c.close)+'・'+v.tickets.length+'点'+100*v.tickets.length+'円　'+kauText(v));x.told=keys}
     return out;
   }
   // 朝の予想（7.1.0）：その日の全部のレースを、締切の1時間前を待たずに判別する。使った出走表は、くわしい中身を見せるために、その日の分だけスマホに置く（記録と控えには入れない）

@@ -11,6 +11,7 @@ import {fromV4} from './import.mjs';
 import {seisan,haraiText,haraiOk,houOf,carsOf,nameHou,ritu,predictionHouList} from './houshiki.mjs';
 import {sorotta,KUBUN,validNerai,validPointStudy,validSkip} from './hou.mjs';
 import {riyu} from './riyu.mjs';
+import {reviewGate} from './miokuri.mjs';
 import {isHou,haraiAri,seiseki as houSeiseki,houLedger,houRules,houAims,kubunSkill,nagare,SEN,pointCompare} from './hantei.mjs';
 import {replay,predict,settled,timeOf,relTable,newBrain,copyBrain,learnOne,sortRaces,lossSteps} from './brain.mjs';
 import {foldBrain,unfoldBrain} from './utsushi.mjs';
@@ -198,7 +199,7 @@ export class HouYard{
   spread(id,tickets){const L=this.sys.brain.derived.get(id)?.lite?.hou;if(!L)return 0;let v=0;for(const k of tickets){const T=L.nerai?.list?.k.includes(k)?L.nerai.list:L.list.find(x=>x.h===houOf(k)),i=T?T.k.indexOf(k):-1;v+=i<0?100*(100*ritu(houOf(k),this.sys.sport))**2:T.p[i]*T.y[i]**2}return v}
 }
 // 画面の一覧に送る、うすい形（7.0.0）：どのレースも予想するので、1行に要る分だけにする。くわしい中身は、押したときに1レースずつ取りに行く（detail）
-const usui=v=>v.hou?{id:v.id,label:v.label,date:v.date,venue:v.venue,round:v.round,source:v.source,status:v.status,reason:v.reason,type:v.type,hou:v.hou,name:v.name,stars:v.stars,P:v.P,E:v.E,n:v.field,tickets:v.tickets,...(v.nerai?{nerai:v.nerai}:{}),...(v.miokuri?{miokuri:v.miokuri}:{}),...(v.legacyForecast?{legacyForecast:true}:{}),...(v.status==='結果待ち'&&v.kubun?{kubun:{P:v.kubun.P}}:{}),close:v.close,closeBasis:v.closeBasis,at:v.at,stake:v.stake,back:v.back,before:v.before,fetched:v.fetched,...(v.asa?{asa:true}:{}),...(v.repaste?{repaste:v.repaste}:{}),result:v.result,...(v.resultClass?{resultClass:v.resultClass,kubunHit:v.kubunHit}:{})}
+const usui=v=>v.hou?{id:v.id,label:v.label,date:v.date,venue:v.venue,round:v.round,source:v.source,status:v.status,reason:v.reason,type:v.type,hou:v.hou,name:v.name,stars:v.stars,P:v.P,E:v.E,n:v.field,tickets:v.tickets,...(v.nerai?{nerai:v.nerai}:{}),...(v.miokuri?{miokuri:v.miokuri}:{}),...(v.reviewGate?{reviewGate:v.reviewGate}:{}),...(v.legacyForecast?{legacyForecast:true}:{}),...(v.status==='結果待ち'&&v.kubun?{kubun:{P:v.kubun.P}}:{}),close:v.close,closeBasis:v.closeBasis,at:v.at,stake:v.stake,back:v.back,before:v.before,fetched:v.fetched,...(v.asa?{asa:true}:{}),...(v.repaste?{repaste:v.repaste}:{}),result:v.result,...(v.resultClass?{resultClass:v.resultClass,kubunHit:v.kubunHit}:{})}
   :{id:v.id,label:v.label,date:v.date,venue:v.venue,round:v.round,source:v.source,status:v.status,type:v.type,close:v.close,at:v.at,stake:v.stake,back:v.back,mae:true,...(v.past?{past:true}:{}),tickets:v.tickets.map(t=>({k:t.k})),result:v.result};
 export class System{
   // 競技（6.45.0）：競輪は null。オートレースは auto/hontai.mjs の AutoSystem が 'auto' にする。予想の部品は、この印で選ばれる（engines.mjs の SPORTS）
@@ -752,12 +753,14 @@ export class System{
   }
   // 選んだ理由（6.68.0の競馬の「予想の根拠」を、7.0.0で全部の競技に広げた。riyu.mjs）：選んだ組に入っている人（艇・馬）の、ほかより良いと見た所。出せなくても、予想は止めない
   konkyo(race,f){if(!this.hou)return null;const ns=[...new Set((f.tickets||[]).flatMap(t=>carsOf(t.k)))].sort((a,b)=>a-b);if(!ns.length||!race.riders?.length)return null;try{return riyu(this.brain,race,ns)}catch{return null}}
+  // 同じ版・同じ模型/選定設定の、予想時点より前に確定した実績だけで判定する（仮想予想とは別）。
+  gate(f,now){if(this.sport||!this.hou)return null;const policy=sha256(VERSION+'|'+canonical(this.cfg)+'|'+canonical(this.pol));return reviewGate(this.races.values(),policy,now,f,this._skipAudit||(this._skipAudit={}),loopParams(this.state.loop.params).measure.boot)}
   // 予想して、出来事として記録する（競輪・オート共通）
   fix(race,old,now,cross=null){
     const id=race.id,f=this.trim(predict(this.brain,race));
     // 7.0.0（利用者の決まり「レースごとに、方式や区分の判別を、毎回、必ず行って、予想します」）：判別がそろっていない予想は、記録しない
     if(this.hou&&(!sorotta(f)||!this.sport&&!validPointStudy(f)&&!validSkip(f)))throw Error(label(race)+'：区分と方式を判別できなかったので、記録しませんでした。');
-    const why=this.konkyo(race,f);race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),...(this.hou?{}:{ooda:this.ooda(race,f)}),...(why?{why}:{})};
+    const why=this.konkyo(race,f),gate=this.gate(f,now);race.frozen={...f,...(gate?{reviewGate:gate}:{}),version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),...(this.hou?{}:{ooda:this.ooda(race,f)}),...(why?{why}:{})};
     this.append(old?'update':'predict',{race});this.rebuild();
     const after=this.races.get(id),cc=this.closeOf(after),maybeLate=old&&(!cc||Date.parse(now)>=Date.parse(cc.at));
     return {id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after),cross};
@@ -768,7 +771,7 @@ export class System{
   //  again（7.1.0）：朝の予想だけのレースを、いまの学びで判別し直す。方式・組・区分のどれかが変わったレースだけを残す
   yosouAsa(list,site=null,again=false){
     if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
-    const now=this.now(),out=[],mae=[];for(const {r,f=this.handan(r)} of list){const old=this.races.get(r.id);if(!f||!this.sport&&!validPointStudy(f)&&!validSkip(f)||Date.parse(now)>=Date.parse(r.close))continue;if(again){const g=old?.frozen;if(!old?.asa||old.result||g.type===f.type&&g.tickets.map(t=>t.k).join()===f.tickets.map(t=>t.k).join()&&(this.sport||validSkip(g)&&validSkip(f)||validPointStudy(g)&&g.tickets.map(t=>t.band).join()===f.tickets.map(t=>t.band).join()))continue}else if(old){if(!old.result&&!isHou(old.frozen))mae.push([r,old]);continue}const {noOdds,lead,...g}=f;void noOdds;void lead;const ns=r.riders.map(x=>+x.n);out.push({id:r.id,close:r.close,title:r.title||null,n:r.riders.length,...(!this.sport&&ns.some((n,i)=>n!==i+1)?{ns}:{}),...(r.fetched?.code?{code:r.fetched.code}:{}),f:g})}
+    const now=this.now(),out=[],mae=[];for(const {r,f=this.handan(r)} of list){const old=this.races.get(r.id);if(!f||!this.sport&&!validPointStudy(f)&&!validSkip(f)||Date.parse(now)>=Date.parse(r.close))continue;if(again){const g=old?.frozen;if(!old?.asa||old.result||g.type===f.type&&g.tickets.map(t=>t.k).join()===f.tickets.map(t=>t.k).join()&&(this.sport||validSkip(g)&&validSkip(f)||validPointStudy(g)&&g.tickets.map(t=>t.band).join()===f.tickets.map(t=>t.band).join()))continue}else if(old){if(!old.result&&!isHou(old.frozen))mae.push([r,old]);continue}const {noOdds,lead,...g}=f,gate=this.gate(f,now);if(gate)g.reviewGate=gate;void noOdds;void lead;const ns=r.riders.map(x=>+x.n);out.push({id:r.id,close:r.close,title:r.title||null,n:r.riders.length,...(!this.sport&&ns.some((n,i)=>n!==i+1)?{ns}:{}),...(r.fetched?.code?{code:r.fetched.code}:{}),f:g})}
     if(out.length)this.append('asa',{site,version:VERSION,cfg:sha256(canonical(this.cfg)).slice(0,12),...(again?{again:true}:{}),races:out});for(const [r,old] of mae)this.fix({...r,at:now},old,now);return [...out.map(x=>x.id),...mae.map(([r])=>r.id)];
   }
   // 自動取得（6.9.0）：Kドリームスの出走表とオッズで予想する（記録の形は貼り付けと同じ。締切後・結果の出たレースは受け付けない）
@@ -920,7 +923,7 @@ export class System{
   viewHou(r){
     const f=r.frozen,res=r.result,d=this.brain.derived.get(r.id),sp=this.sport,c=this.closeOf(r),T=f.tickets,ok=paid(r),{hit,back,known}=seisan(ok||res?.refund?res:null,T),stake=100*T.length,nm=h=>nameHou(h,sp);
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade||'',div:r.div||'',field:r.riders.length||r.n||0,source:r.source,close:c?.at||null,closeBasis:c?.basis||null,at:r.at,weather:r.weather,
-      hou:f.hou,name:nm(f.hou),type:f.type,kubun:f.kubun,stars:f.stars,P:f.P,E:f.E,G:f.G,goal:f.goal,tickets:hit?T.map(t=>({...t,hit:seisan(res,[t]).hit})):T,...(f.nerai?{nerai:f.nerai}:{}),...(!sp&&validSkip(f)?{miokuri:f.miokuri}:{}),...(!sp&&!validNerai(f)&&!validSkip(f)?{legacyForecast:true}:{}),...(!sp&&validPointStudy(f)?{pointStudy:f.pointStudy}:{}),stake,hantei:f.hantei.map(x=>({...x,name:nm(x.h)})),noOdds:true,version:f.version||null,top:f.top||[],lead:(f.lead||[]).map(x=>({name:engineName(x.id,f.version,sp),w:x.w})),
+      hou:f.hou,name:nm(f.hou),type:f.type,kubun:f.kubun,stars:f.stars,P:f.P,E:f.E,G:f.G,goal:f.goal,tickets:hit?T.map(t=>({...t,hit:seisan(res,[t]).hit})):T,...(f.nerai?{nerai:f.nerai}:{}),...(!sp&&validSkip(f)?{miokuri:f.miokuri}:{}),...(!sp&&f.reviewGate?{reviewGate:f.reviewGate}:{}),...(!sp&&!validNerai(f)&&!validSkip(f)?{legacyForecast:true}:{}),...(!sp&&validPointStudy(f)?{pointStudy:f.pointStudy}:{}),stake,hantei:f.hantei.map(x=>({...x,name:nm(x.h)})),noOdds:true,version:f.version||null,top:f.top||[],lead:(f.lead||[]).map(x=>({name:engineName(x.id,f.version,sp),w:x.w})),
       // 払戻待ち：当たっていそうだが、その方式の払戻が、まだ結果に無い（あとから取り直して補う）
       status:!res?'結果待ち':!ok?((['払戻を読み取れない'].includes(res.reason)&&['fune','keiba','chihou','auto'].includes(sp)||res.reason==='出走表と合わない'&&sp==='auto')?'払戻待ち':'対象外'):!sp&&validSkip(f)?'見送り':!known||!haraiAri(res,T)?'払戻待ち':hit?'的中':'不的中',reason:res?.reason||null,result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null,finish:(res.finish||[]).slice(0,3).map(x=>x.n)}:null,back,
       review:d?.review?.[0]?.skip?null:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[],fetched:!!r.fetched,lines:hasLines(r)?r.groups:null,...(r.asa?{asa:true}:{}),ooda:nagare(this,r,c?.at),...(f.why?{why:f.why}:{})};

@@ -86,7 +86,7 @@ function hero(m,v){
   const s=section(m,v?'つぎのレース':'つぎの予想'),F=S.fetch;s.classList.add('hero');dial=null;
   if(v){
     const time=el('div','nokori');s.append(fuda({...v,sport:S.sport||null},{time,sub:v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+' 締切':'締切は、まだ分かりません'}));if(v.close){dial={node:time,close:closeAt(v)};tick()}
-    const y=yousu(v,S,now());s.append(el('p','note yousu'+(y.buy?' buy':''),y.text+(auto()&&F.cfg.kiroku?'「記録だけ」なので、お金は使いません。'+(!S.sport?' 実購入は見送り・0円。':''):'')));
+    const y=yousu(v,S,now());s.append(el('p','note yousu'+(y.buy?' buy':''),y.text+(!S.sport&&v.reviewGate?' 見送り判定：'+v.reviewGate.decision+'・実購入0円。':'')+(auto()&&F.cfg.kiroku?'「記録だけ」なので、お金は使いません。'+(!S.sport?' 実購入は見送り・0円。':''):'')));
     fold(s,'hero|'+v.id,'くわしく見る',{cls:'plain',lazy:box=>nakami(box,v,ctx())});return}
   const say=(top,big,sub,more='')=>{s.append(karafuda(top,big,sub));if(more)s.append(el('p','note center',more))};
   if(!auto()){say('自動取得が','切れています',S.sport?'入れると、予想が始まります':'入れるか、出走表とオッズ表を貼ると予想します');

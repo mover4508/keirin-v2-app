@@ -6,6 +6,7 @@ import {houRules,pointCompare} from '../core/hantei.mjs';
 import {withPolicyDefaults} from '../core/policy.mjs';
 import {world} from './world.mjs';
 import {screen} from './dom.mjs';
+import {MI_OK,aimOf,evidenceRows,reviewGate} from '../core/miokuri.mjs';
 import {detail,yousu,raceRow} from '../app/race.mjs';
 import {fuda} from '../app/fuda.mjs';
 import {clean} from './gamen.mjs';
@@ -47,4 +48,28 @@ test('自動取得の実際の入口で見送り：結果照合し、欠車に�
  assert.equal(out.state,'照合');assert.equal(out.race.status,'見送り');assert.equal(out.race.stake,0);
  assert.equal(S.summary().hou.all.n,0);assert.equal(S.summary().hou.skipped,1);assert.equal(S.summary().learning.meta.races,1);
  assert.equal((await S.autoRace(c,null,{code:ref.code})).state,'記録済み');
+});
+
+test('見送り判定は確定済みの同じ版・設定・点数・穴系帯だけ：将来結果や違う区分を混ぜず、仮想予想を変えない',()=>{
+ const [w]=world(1,{seed:15,shiki:true}),{result,...r}=w,S=new System(emptyState(r.at),{now:()=>r.at});
+ S.fix(r,null,r.at);const f=S.races.get(r.id).frozen,g=f.reviewGate,a=aimOf(f),at=new Date(Date.parse(r.close)+36e5).toISOString();
+ assert.equal(g.kind,MI_OK);assert.equal(g.aim,a);assert.equal(g.decision,'見送り');assert.ok(g.reasons.includes('INSUFFICIENT_HISTORY'));assert.equal(g.observed.n,0);assert.equal(g.actualStake,0);assert.ok(f.tickets.length>0);
+ const proof={...result,kind:'normal',k:f.tickets[0].k,pay:f.stake*3,at:new Date(Date.parse(r.close)+600000).toISOString()};
+ const win=(id,extra={})=>({...r,id,frozen:f,result:proof,...extra});
+ const rows=Array.from({length:5},(_,i)=>win('good-'+i));
+ rows.push(win('future',{result:{...proof,at}}),win('other',{frozen:{...f,reviewGate:{...g,policy:'other'}}}),win('aim',{frozen:{...f,reviewGate:{...g,aim:'大穴・大穴'}}}),win('late',{frozen:{...f,at:r.close}}),win('refund',{result:{...proof,refund:[1]}}));
+ assert.deepEqual(evidenceRows(rows,g.policy,at,a).map(x=>x.id),Array.from({length:5},(_,i)=>'good-'+i));
+ const before=JSON.stringify(f),low=reviewGate(rows,g.policy,at,{...f,E:80}),high=reviewGate(rows,g.policy,at,{...f,E:110});
+ assert.equal(low.decision,'見送り');assert.ok(low.reasons.includes('ESTIMATE_NOT_ABOVE_COST'));assert.equal(high.decision,'比較専用');assert.equal(high.actualStake,0);assert.deepEqual(high.reasons,['RESEARCH_ONLY']);
+ const losing=reviewGate(rows.slice(0,5).map(x=>({...x,result:{...x.result,pay:100}})),g.policy,at,{...f,E:110});
+ if(f.stake>100)assert.ok(losing.reasons.includes('HISTORICAL_RETURN_NOT_ABOVE_COST'));
+ assert.equal(losing.actualStake,0);
+ assert.equal(JSON.stringify(f),before);assert.equal(yousu({...S.view(S.races.get(r.id)),reviewGate:high},{fetch:{cfg:{enabled:true,kiroku:false},done:[r.id]}},Date.parse(r.at)).buy,false);
+});
+
+test('新しい競輪の見送り判定では通知設定が入でも実購入を勧めない（既存の設定値を保つ）',async t=>{
+ const {keirinHi}=await import('./hi.mjs'),x=keirinHi(t,{places:['熊本'],rounds:1,seed:5,kiroku:false});
+ const auto=x.sys.autoRace.bind(x.sys);x.sys.autoRace=async(...args)=>{const o=await auto(...args);if(o.race)o.race={...o.race,stars:5};return o};
+ await x.until('11:25');
+ const r=[...x.sys.races.values()][0];assert.ok(r?.frozen?.reviewGate);assert.equal(r.frozen.reviewGate.actualStake,0);assert.equal(x.fetch().cfg.kiroku,false);assert.deepEqual(x.told,[]);assert.ok(r.result);
 });
