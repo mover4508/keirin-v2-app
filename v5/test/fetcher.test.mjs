@@ -394,3 +394,10 @@ test('7.1.4：着順と払戻が不一致の結果は保留し、正規の再取
  res=RES;S.at('2026-12-10T12:20:00Z');await S.f.tick();assert.equal(S.sys.races.get(id).result?.k,'1-2-4');
  const n=S.sys.state.events.length;S.at('2026-12-10T12:30:00Z');await S.f.tick();assert.equal(S.sys.state.events.length,n);assert.equal(S.sys.integrity.ok,true);
 });
+test('7.1.5：開催一覧の一時障害でも既知レースの結果を照合する',async()=>{
+ let outage=false;
+ const S=setup(url=>url.includes('/kaisai/')?(outage?500:IDX):url.includes('pageType=odds')?ODDS:url.includes('SHOW_RESULT')?RES:url.includes('/racedetail/')?CARD:404);
+ S.f.set({enabled:true,leadFirst:30,leadLast:5,tan:false});await S.f.tick();S.at('2026-12-10T11:23:00Z');await S.f.tick();
+ outage=true;S.f._state().indexAt={};S.at('2026-12-10T12:03:00Z');await S.f.tick();assert.equal(S.sys.races.get('2026-12-10|豊橋|1').result?.k,'1-2-4');
+ assert.ok(S.f._state().indexFail);assert.equal(S.sys.integrity.ok,true);
+});

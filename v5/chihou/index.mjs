@@ -14,7 +14,7 @@ export const CHIHOU_X={key:'chihou',Techo:ChihouTecho,studyRace,toRace,resultK:r
   // 走ったことのない馬が半分より多いレースは、材料が無いので予想しない
   skip:r=>{const L=r.riders.filter(x=>!x.gone);return L.length<5||L.filter(x=>x.past?.length).length<L.length/2},
   erabu:KEIBA_X.erabu,cap:18,bands:[1,8,20,35,60,120,300,Infinity],plans:{anas:[12,15,30,40,60],adds:[.015,.03,.04],pays:[2000,3000]},
-  hyo:(kako,day)=>readB(kako.get('B',day),day),
+  hyo:(kako,day)=>readB(kako.get('B',day),day),readResult:(kako,day)=>readK(kako.get('K',day),day),
   read(kako,day){const K=hit(()=>readK(kako.get('K',day),day)),C=hit(()=>readB(kako.get('B',day),day));return K&&C?{K,C}:null}};
 export const CHIHOU_Y={key:'chihou',name:'地方競馬',drive:'keirin-v5_chihou.json',PACK:'keirin-chihou-pack',FORMAT:'keirin-chihou',file:'chihou-hikae.json',src:path.dirname(fileURLToPath(import.meta.url)),site:SITE,CFG,Kind:ChihouSystem,empty:chihouState,X:CHIHOU_X,toru:createToru,sugu:true,zaiDays:60,ren:{warm:n=>n>=60?20:n>=20?5:n>=8?2:0,min:150}};
 export const unpackChihou=unpackOf(CHIHOU_Y),createChihou=o=>createKyogi(CHIHOU_Y,o);

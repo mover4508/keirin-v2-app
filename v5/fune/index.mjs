@@ -50,7 +50,21 @@ export function createKyogi(Y,{home,now,log=()=>{},send=null,after=()=>{},shared
   const resOf=(K,r)=>officialResultFor(K,r,resultK);
   // 7.0.0の誤りの直し（7.1.0）：朝の予想だけのレースの結果を「対象外」と書いてしまっていたものを、公式の成績で正しく数え直す
   const machigai=repairableResult,tadasu=(K,day=K.day)=>{const L=[...sys.races.values()].filter(r=>r.date===day&&machigai(r)).map(r=>[r.id,resOf(K,r)]),n=L.length?sys.tadasu(L):0;if(n)log(name+'：「対象外」と書いてしまっていた結果を、正しく数え直しました（'+day+'の'+n+'レース）');return n};
+  // 公式の一日分ファイルが既に端末にあるなら、ネットを使わず未照合の記録だけを再照合する。
+  // 予想・原本・手帳の順序は変えない。再試行は日付単位で1時間に1回まで。
+  const checkedCache=new Map();
   const rec={
+    pending:()=>[...sys.races.values()].filter(r=>r.frozen&&!r.result&&Date.parse(r.close)<=Date.parse(now())).map(r=>r.id),
+    recoverCached:()=>run(()=>{
+      const t=Date.parse(now()),days=[...new Set([...sys.races.values()].filter(r=>r.frozen&&(!r.result||machigai(r))&&Date.parse(r.close)<=t&&t-Date.parse(r.close)<=7*864e5).map(r=>r.date))];
+      for(const d of days){if(!kako.has('K',d)||(checkedCache.has(d)&&t-checkedCache.get(d)<3600e3))continue;checkedCache.set(d,t);
+        try{const K=X.readResult?.(kako,d)||X.read(kako,d)?.K;if(K?.day!==d)continue;
+          const before=sys.state.events.length;tadasu(K,d);const L=[...sys.races.values()].filter(r=>r.date===d&&r.frozen&&!r.result).map(r=>[r.id,resOf(K,r)]);
+          if(sys.hou)sys.kekkaAll(L);else for(const [id,R] of L)sys.kekka(id,R);
+          if(sys.state.events.length>before)H.save(sys);
+        }catch(e){log(name+'：保存済み成績の再照合：'+e.message)}
+      }
+    }),
     ready:()=>!!sys.taneEv||!sys.blank,lastDay:()=>techo?.days.at(-1)||null,
     // 今日の全レースに、荒れの見込みを付ける（記録には残さない）
     //  asa（6.68.0、地方競馬）：予想の前に、出馬表に書いてある前の走りを、手帳へ入れる

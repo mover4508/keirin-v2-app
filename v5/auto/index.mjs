@@ -41,7 +41,7 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
   const rec={card:d=>run(async()=>{K.card(d);const r=await sys.autoRace(K.races.get(d.id));H.save(sys);return r}),
     result:(id,R)=>run(()=>{K.result(id,R);let out;if(!sys.races.has(id)){sys.follow(K);out={state:sys.races.get(id)?.result?'照合':'待ち'}}else out=sys.autoResult(id,R);H.save(sys);return out}),
     chaku:(id,f)=>run(()=>{K.chaku(id,f);sys.autoFill(id,f);H.save(sys)}),
-    pre:d=>run(()=>{const x=sys.shitami(K.shitami(d));if(!x?.race)return x;H.save(sys);oki.add([x.race]);return {t:x.t}}),has:id=>sys.races.has(id)};
+    pre:d=>run(()=>{const x=sys.shitami(K.shitami(d));if(!x?.race)return x;H.save(sys);oki.add([x.race]);return {t:x.t}}),has:id=>sys.races.has(id),pending:id=>{const r=sys.races.get(id);return !!r?.frozen&&!r.result}};
   const T=createToru({dir,K,rec,settings,now,log,notify,fetchImpl,sleep}),size=()=>K.events.length+(sys.blank?0:sys.state.events.length);
   // ひと目で分かる要約（控えの頭に、縮めずに付ける）
   const digest=()=>{const S=sys.summary(),L=S.stats.live;return {版:S.version,レース:S.counts.races,成績:{レース:L.n,当たり:L.hit,使った円:L.stake,戻った円:L.back},予想の点数:S.learning.loss.points&&Math.round(S.learning.loss.points.all),学習のループ:{周:S.learning.loop.rounds,様子:S.learning.loop.status,使い始めた案:S.learning.adoptions.length}}};

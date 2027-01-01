@@ -156,12 +156,13 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
         if(t<c-min){if(!x.last&&!x.asa&&t>=c-lastMin()*min&&ok(x)&&!st.ban)out.push({kind:'last',due:c,x})}
         else if(t>=c+CFG.after*min&&!x.late&&ok(x)&&!st.ban&&(x.date===day||x.resultRecover&&x.date===back(day,1)))(x.asa||x.resultRecover?ato:out).push({kind:'result',due:c,x})}
     }
+    // 確定結果の取得を過去資料より優先する。朝の記録・再照合が1年分の収集終了まで待たされないようにする。
+    // 通信の上限と締切前の予約は従来どおり。
+    if(ready&&!out.length&&ato.length&&quiet(60,true)&&CFG.dailyMax-(st.count.day===day?st.count.n:0)-nokosu(day,h)>CFG.perTick)out.push(...ato.sort((a,b)=>a.due-b.due).slice(0,2));
     if(ready&&!out.length&&h>='05:30'&&(!st.fan?.next||st.fan.v!==FANV||Date.parse(st.fan.next)<=t))out.push({kind:'fan',day,due:9});
     // 1年分に増やす：ほかの用事が無く、3分以内に決めるレースも無いときに、余りの回数だけで
     if(nenOn()&&ready&&rec.lastDay()&&!out.length&&quiet(180,true)&&(!st.nen.next||Date.parse(st.nen.next)<=t)){const room=CFG.dailyMax-(st.count.day===day?st.count.n:0)-nokosu(day,h);
       if(room>=3&&fanLack())out.push({kind:'nenfan',day,due:0});else if(room>0)for(const [k,d] of nenLack().slice(0,Math.min(CFG.perTick,room)))out.push({kind:'nen',k,day:d,due:0})}
-    // 朝の予想のままのレースの結果（7.0.0）：ほかの用事が無く、回数が余っているときだけ見に行く。見に行けなくても、あすの朝に、公式が配っている成績のファイルで全部そろう
-    if(ready&&!out.length&&ato.length&&!nenOn()&&quiet(60,true)&&CFG.dailyMax-(st.count.day===day?st.count.n:0)-nokosu(day,h)>CFG.perTick)out.push(...ato.sort((a,b)=>a.due-b.due).slice(0,2));
     const RANK={last:0,K:1,B:2,result:3,study:5,fan:6,nenfan:7,nen:8};
     // 学び始めのファイルは、今日のレースの分の回数を残して取る
     if(!ready||!rec.lastDay())for(const [k,d] of lack().slice(0,CFG.perTick))out.push({kind:'study',k,day:d,due:0});
@@ -171,6 +172,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   async function tick(){
     if(!st.on||busy||(st.rest&&Date.parse(st.rest)>Date.parse(now()))||(st.netRest&&Date.parse(st.netRest)>Date.parse(now())))return;busy=true;
     try{
+      await rec.recoverCached?.();
       const day=dayOf(now());if(st.day!==day){st.day=day;st.bn=0;st.bNext=null;st.kNext=null;st.ban=false;card=null;machi.clear();if(st.cast)st.cast={...st.cast,ng:{}};kako.clean(day,st.nen?CFG.nen+35:CFG.keep);for(const [id,x] of Object.entries(st.races))if(x.date<back(day,2))delete st.races[id];for(const k of Object.keys(st.ng))if(k.slice(1)<back(day,days+5))delete st.ng[k]}
       let n=0;for(const j of jobs()){if(n++>=CFG.perTick)break;const x=j.x;
         try{
