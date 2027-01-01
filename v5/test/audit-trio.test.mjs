@@ -37,7 +37,7 @@ test('復元：別枝の追加払戻だけを同一確定結果へ復元し、�
 });
 test('実サーバーAPI：古い払戻待ち・正しい再貼付・鍵なし拒否・重複抑止・保存原本',async t=>{
  const s=await load(),home=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-audit-')),port=String(20000+Math.floor(Math.random()*20000));fs.writeFileSync(path.join(home,'state.json'),JSON.stringify(s.state));
- const child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:post,KEIRIN_LOOP_MS:'999999',KEIRIN_NO_UPDATE:'1',KEIRIN_NO_FETCH:'1',PATH:'/nonexistent'}});t.after(()=>{child.kill();fs.rmSync(home,{recursive:true,force:true})});
+ const child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,KEIRIN_HOME:home,KEIRIN_PORT:port,KEIRIN_TEST_NOW:post,KEIRIN_LOOP_MS:'999999',KEIRIN_NO_UPDATE:'1',KEIRIN_NO_FETCH:'1',PATH:'/nonexistent'}});t.after(async()=>{if(child.exitCode==null&&child.signalCode==null){const exited=new Promise(resolve=>child.once('exit',resolve));child.kill();await exited}fs.rmSync(home,{recursive:true,force:true,maxRetries:3,retryDelay:100})});
  await new Promise((ok,ng)=>{child.stdout.on('data',d=>String(d).includes('起動しました')&&ok());child.on('exit',c=>ng(Error('exit '+c)));setTimeout(()=>ng(Error('起動しない')),20000).unref()});
  const token=fs.readFileSync(path.join(home,'token'),'utf8').trim(),url='http://127.0.0.1:'+port,headers={'X-Keirin':token},get=async p=>(await fetch(url+p,{headers})).json(),put=(h=headers)=>fetch(url+'/api/paste',{method:'POST',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({text})});
  const a=await get('/api/summary');assert.equal(a.version,VERSION);assert.ok(a.races.some(v=>v.id===p.id&&v.status==='払戻待ち'));
