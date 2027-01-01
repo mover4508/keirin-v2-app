@@ -9,7 +9,7 @@ import {venues} from './venues.mjs';
 
 export const SITE='楽天Kドリームス';
 // 読み取りの版（6.10.1）：変えたら、前の版で読み取れなかったレースを取り直す
-export const PARSER='6';
+export const PARSER='7';
 // 保守（システムメンテナンス）中のページか（6.23.0）。どの住所を開いても、同じ短い知らせのページになる。終わる時刻が書いてあれば、それも返す
 //  ふつうのページにある「メンテナンスのお知らせ」と間違えないように、レースへのつながりが1つも無いページだけを見る
 // 中止のレースか（6.26.1、12/24の全場中止のページで確かめた）：①「中止になりました。」の文がある ②そのレースの日の欄が「中止」（日程は「情報（2日目）…ライブ映像／中止／レース詳細（2日目）」と、日の順に並ぶ）
@@ -337,8 +337,8 @@ export function parseResult(html){
   // 文字の並びから（表の作りが違っても読めるように）。「3連複」の直後に組と金額が続くものだけ（賭式の切り替えの見出しは数えない）
   for(const m of textOf(sec).matchAll(/3連複\s*((?:[1-9]\s*=\s*[1-9]\s*=\s*[1-9]\s*[\d,]+\s*円\s*(?:[(（]\s*\d+\s*(?:人気)?\s*[)）])?\s*)+)/g)){raws.push(m[1]);
     for(const x of m[1].matchAll(/([1-9])\s*=\s*([1-9])\s*=\s*([1-9])\s*([\d,]+)\s*円/g)){const key=[+x[1],+x[2],+x[3]].sort((a,b)=>a-b).join('-');if(!trio.some(y=>y.k===key))trio.push({k:key,pay:+x[4].replace(/,/g,'')})}}
-  const st3=textOf(sec).match(/3連複\s*[【\[]?\s*(未発売|返還|不成立)/);if(st3)raws.push(st3[1]);
-  const joined=raws.join(' '),trioState=trio.length?'paid':!raws.length?'none':/未発売/.test(joined)?'not_offered':/返還|返金|不成立/.test(joined)?'refund':'special';
+  const st3=textOf(sec).match(/3連複\s*[【\[]?\s*(未発売|返還|不成立|特払)/);if(st3)raws.push(st3[1]);
+  const joined=raws.join(' '),trioState=trio.length?'paid':!raws.length?'none':/未発売/.test(joined)?'not_offered':/返還|返金|不成立/.test(joined)?'refund':/特払/.test(joined)?'special':'none';
   const w=page.match(/天候\s*[:：]?\s*(晴|曇|雨|雪)/),wind=page.match(/風速\s*[:：]?\s*(\d+(?:\.\d+)?)\s*m/);
   const ranked=finish.filter(f=>/^\d+$/.test(f.rank)),cancelled=/レース不成立|競走不成立|レース中止/.test(page)||(!trio.length&&isCancelled(html));
   // 確定：3連複の払戻（または返還・未発売）が出ていれば。着順が読めなくても、払戻が結果を決める

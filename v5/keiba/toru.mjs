@@ -79,8 +79,8 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   const lackOf=m=>{const P=partOf(m),n=m.day===dayOf(now())?(loadCard(m.day)?.places.find(p=>p.code===m.code)?.races||[]).map(r=>r.no):Object.keys(m.L||{}).map(Number);return n.filter(no=>!P[no]&&tried(m,no)<CFG.tries*(m.day===dayOf(now())?3:1))};
   const wholeDay=day=>{const M=(st.S?.list||[]).filter(m=>m.day===day);return M.length>0&&(day!==dayOf(now())||M.length>=(loadCard(day)?.places.length||1))&&M.every(m=>m.L&&Object.keys(m.L).length&&!lackOf(m).length)};
   async function seeRace(m,no){
-    const l=m.L[no],html=await open(l);let R;try{R=parseResult(html);if(R.day!==m.day||R.code!==m.code)throw Error('別のレースのページです')}catch(e){sample('ng-result',{bad:e.message,text:slim(html).slice(0,200e3)});throw e}
-    if(R.wait){const k=keyOf(m)+'|'+no;st.ng[k]=(st.ng[k]||0)+1;(m.w||(m.w={}))[no]=later(8);return}
+    const l=m.L[no],html=await open(l);let R;try{R=parseResult(html);if(R.day!==m.day||R.code!==m.code||R.no!==no)throw Error('別のレースのページです')}catch(e){sample('ng-result',{bad:e.message,text:slim(html).slice(0,200e3)});throw e}
+    if(R.wait||resultOfK(R).state==='待ち'){const k=keyOf(m)+'|'+no;st.ng[k]=(st.ng[k]||0)+1;(m.w||(m.w={}))[no]=later(8);return}
     good('result',html);R.no=no;partOf(m)[no]=R;savePart();const id=idOf(m.day,m.venue,no),x=st.races[id];if(x){x.done=true;await rec.kekka(id,resultOfK(R))}
     if(wholeDay(m.day))finishDay(m.day);
   }

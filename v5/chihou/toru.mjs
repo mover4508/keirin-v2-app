@@ -67,7 +67,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   // 結果1レース
   async function seeResult(D,m,no){
     const html=await open(resultURL(m.id,no));let R;try{R=parseResult(html);if(R.day!==D.day||R.code!==m.code||R.no!==no)throw Error('別のレースのページです')}catch(e){sample('ng-result',{bad:e.message,url:resultURL(m.id,no),text:slim(html).slice(0,300e3)});throw e}
-    const w=m.w||(m.w={});if(R.wait){w[no]={n:(w[no]?.n||0)+1,at:later(12)};return}
+    const w=m.w||(m.w={});if(R.wait||resultOfK(R).state==='待ち'){w[no]={n:(w[no]?.n||0)+1,at:later(12)};return}
     good(R.ban?'bankekka':'result',html);partK(D.day)[keyOf(m,no)]=R;delete w[no];savePart();const id=idOf(D.day,m.venue,no),x=st.races[id];if(x){x.done=true;await rec.kekka(id,resultOfK(R))}
   }
   // まだ見ていない結果：発走から after 分たったもの。読めなかったものは、間をあけて4回まで（前の日の分は、もう1回だけ）

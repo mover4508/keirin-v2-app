@@ -28,6 +28,7 @@ export function toRace(r){
     riders:r.riders.filter(x=>!x.gone).map(({pc,...x})=>pc?{...x,ji:pc===baOf(r.place)?1:0}:x), // ji：地元（所属の場）の選手か（6.65.0）
     odds:[],at:r.cardAt,close:r.close,groups:[],scratched:r.riders.filter(x=>x.gone).map(x=>({n:x.n,name:x.name||''})),weather:null,fetched:{site:SITE}};
 }
+export const unverifiedAutoResult=r=>r?.kind==='excluded'&&['出走表と合わない','払戻を読み取れない'].includes(r.reason);
 export class AutoSystem extends System{
   get sport(){return 'auto'}
   // 方式別の記録（7.0以降）は、全方式の払戻を扱う共通の物差しを使う。旧3連複専用の試験だけは従来の物差し。
@@ -64,9 +65,10 @@ export class AutoSystem extends System{
   // 結果：着順と3連複の払戻で照合する。同着・中止・締切後に取り込んだものの数え方は、競輪と同じ
   autoResult(id,res){
     const race=this.races.get(id);if(!race)return {id,state:'記録なし'};
-    if(race.result)return {id,state:'照合済み',race:this.view(race)};
+    if(race.result&&!unverifiedAutoResult(race.result))return {id,state:'照合済み',race:this.view(race)};
     if(res.state==='待ち')return {id,state:'待ち'};
-    this.append('result',{id,result:resultOf(race,res,this.now())});this.rebuild();
+    const result=resultOf(race,res,this.now());if(unverifiedAutoResult(result))return {id,state:'待ち'};
+    if(race.result){if(!['normal','deadheat'].includes(result.kind))return {id,state:'待ち'};this.append('result-fix',{id,result,note:'公式確定結果を再照合'});}else this.append('result',{id,result});this.rebuild();
     return {id,state:'照合',race:this.view(this.races.get(id))};
   }
   // 後から届いた、全員の着順とタイム
@@ -79,10 +81,10 @@ export class AutoSystem extends System{
     const past=[];
     for(const r of K.races.values()){if(this.races.has(r.id))continue;const race={...toRace(r),...(r.yosou&&Date.parse(r.yosou.at)<Date.parse(r.close)?{at:r.yosou.at,frozen:oldFrozen(r.yosou)}:{})};
       // 予想していなくて結果も無いレース（締切に間に合わなかったもの）は、結果が届いてから足す
-      if(!race.frozen&&!r.result)continue;if(r.result&&r.result.state!=='待ち')race.result=resultOf(race,r.result,r.result.at);past.push(race)}
+      if(r.result&&r.result.state!=='待ち'){const result=resultOf(race,r.result,r.result.at);if(!unverifiedAutoResult(result))race.result=result}if(!race.frozen&&!race.result)continue;past.push(race)}
     if(past.length)this.append('import',{from:'オートのこれまでの記録',races:past});
     let n=past.length;
-    for(const r of K.races.values()){const x=this.races.get(r.id);if(!x)continue;if(!x.result&&r.result&&r.result.state!=='待ち'){this.append('result',{id:r.id,result:resultOf(x,r.result,r.result.at)});n++}
+    for(const r of K.races.values()){const x=this.races.get(r.id);if(!x)continue;if((!x.result||unverifiedAutoResult(x.result))&&r.result&&r.result.state!=='待ち'){const result=resultOf(x,r.result,r.result.at);if(!unverifiedAutoResult(result)&&(!x.result||['normal','deadheat'].includes(result.kind))){this.append(x.result?'result-fix':'result',{id:r.id,result,...(x.result?{note:'公式確定結果を再照合'}:{})});n++}}
       const f=finishOf(r.full);if(x.result&&f.length>(x.result.finish?.length||0)){this.append('fill',{id:r.id,source:SITE,finish:f});n++}}
     if(n)this.rebuild();this.defaultChanges();return n;
   }

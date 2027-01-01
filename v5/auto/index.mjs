@@ -39,7 +39,7 @@ export function createAuto({home,now,log=()=>{},send=null,after=()=>{},shared=nu
   try{Object.assign(st,JSON.parse(fs.readFileSync(SENT,'utf8')))}catch{}
   // 取ってきた物を、まず記録（kiroku.jsonl）に残してから、本体で予想・照合する
   const rec={card:d=>run(async()=>{K.card(d);const r=await sys.autoRace(K.races.get(d.id));H.save(sys);return r}),
-    result:(id,R)=>run(()=>{K.result(id,R);if(!sys.races.has(id))sys.follow(K);else sys.autoResult(id,R);H.save(sys)}),
+    result:(id,R)=>run(()=>{K.result(id,R);let out;if(!sys.races.has(id)){sys.follow(K);out={state:sys.races.get(id)?.result?'照合':'待ち'}}else out=sys.autoResult(id,R);H.save(sys);return out}),
     chaku:(id,f)=>run(()=>{K.chaku(id,f);sys.autoFill(id,f);H.save(sys)}),
     pre:d=>run(()=>{const x=sys.shitami(K.shitami(d));if(!x?.race)return x;H.save(sys);oki.add([x.race]);return {t:x.t}}),has:id=>sys.races.has(id)};
   const T=createToru({dir,K,rec,settings,now,log,notify,fetchImpl,sleep}),size=()=>K.events.length+(sys.blank?0:sys.state.events.length);

@@ -177,7 +177,7 @@ export function parseResult(json){
       const f=list.map(o=>({n:numOf(o[car]),rank:numOf(o[k]),raw:o})).filter(x=>x.rank!=null&&x.rank>=1&&x.rank<=8);
       if(![1,2,3].every(r=>f.filter(x=>x.rank===r).length===1)||new Set(f.map(x=>x.rank)).size<f.length)continue;
       const sc=(/order|arriv|chaku/i.test(k)?10:0)+f.length;if(!best||sc>best.sc)best={sc,f}}}
-  const cancelled=[...walk(b)].some(({node})=>typeof node==='string'&&/中止|不成立/.test(node)&&node.length<40);
+  const cancelled=[...walk(b)].some(({node,path})=>typeof node==='string'&&/^(?:レース|競走|開催)?(?:中止|不成立)(?:になりました|となりました|しました)?[。!！]?$/.test(node.trim())&&/^(?:message|status|raceStatus|cancelReason|chushi|cancel)$/i.test(String(path.at(-1))));
   // 同着：3連複の払戻が2つ以上ある。どれも当たりとして記録する（学びには使わない。6.29.0）
   const RF=b?.refundInfo?.rf3?.list,wins=(Array.isArray(RF)?RF:[]).map(o=>({c:[o?.['1thCarNo'],o?.['2thCarNo'],o?.['3thCarNo']].map(numOf),pay:numOf(o?.refund)})).filter(x=>x.c.every(n=>n>=1&&n<=9)&&new Set(x.c).size===3&&x.pay>=100).map(x=>({k:key3(x.c),pay:x.pay}));
   // ほかの方式の払戻（7.0.0）。名前は、本物の結果で確かめた：tns 単勝・fns 複勝・rfw 2連複・rtw 2連単・wid ワイド・rt3 3連単
@@ -186,9 +186,10 @@ export function parseResult(json){
   if(!best)return {state:cancelled?'中止':'待ち',finish:[],k:null,pay:null,track:trackOf(b)};
   const finish=best.f.sort((a,c)=>a.rank-c.rank).map(({n,rank,raw})=>{const L=leaves(raw),t=L.find(([k,v])=>/race.?time|run.?time|kyoso|compe|(^|[._])time$/i.test(k)&&!TRIAL.test(k)&&between(numOf(v),2.9,4.9)),s=L.find(([k,v])=>/(^|[._])st($|[^a-z])|start.?time/i.test(k)&&between(numOf(v),0,.9));return {n,rank,time:t?numOf(t[1]):null,st:s?numOf(s[1]):null}});
   const k=key3(finish.slice(0,3).map(f=>f.n)),pay3=[];
+  if(wins.length===1&&wins[0].k!==k)return {state:'待ち',finish,k,pay:null,track:trackOf(b)};
   for(const {path,node} of walk(b)){if(!node||typeof node!=='object')continue;for(const t of trios(node))if(key3(t.cars)===k&&t.v>=100&&Number.isInteger(t.v)&&t.v%10===0&&!/odds/i.test(t.k))if(/rf3|fuku|trio|3ren.?f/i.test(path.join('.')))pay3.push(t.v)}
   // 車番の書き方が分からなくても、3連複の払戻が1つだけなら、それを使う
   if(!pay3.length){const L=b?.refundInfo?.rf3?.list,v=Array.isArray(L)&&L.length===1?numOf(L[0]?.refund):null;if(v>=100&&v%10===0)pay3.push(v)}
   // full：4着より後ろも出そろっている（締切の8分後は、3着までしか出ていない。6.29.0）
-  return {state:'確定',finish,full:finish.length>3,k,pay:pay3[0]??null,...(pays.length&&haraiOk(pays,finish.slice(0,3).map(f=>f.n))?{pays}:{}),basis:pay3.length?'払戻':null,track:trackOf(b)};
+  return {state:pay3.length?'確定':'待ち',finish,full:finish.length>3,k,pay:pay3[0]??null,...(pays.length&&haraiOk(pays,finish.slice(0,3).map(f=>f.n))?{pays}:{}),basis:pay3.length?'払戻':null,track:trackOf(b)};
 }
