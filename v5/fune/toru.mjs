@@ -127,8 +127,9 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   }
   async function result(x){
     x.rtries=(x.rtries||0)+1;const url=pageURL('raceresult',x.code,x.date,x.no);await may(url);const html=await get(url),R=parseResult(html);
-    if(R.state==='待ち'){if(x.rtries>=CFG.resultTries){sample('result',html,'結果が見つからない');x.late=true}else x.next=new Date(Date.parse(now())+[6,10,20][x.rtries-1]*min).toISOString();return}
-    await rec.kekka(x.id,R);x.done=true;clear('result');
+    const out=R.state==='待ち'?{state:'待ち'}:await rec.kekka(x.id,R);
+    if(out?.state==='待ち'){if(x.rtries>=CFG.resultTries){sample('result',html,'結果が見つからない');x.late=true}else x.next=new Date(Date.parse(now())+[6,10,20][x.rtries-1]*min).toISOString();return}
+    x.done=true;clear('result');
   }
   // 選手の期別成績：配っているページに書いてある、いちばん新しい1つ。もう持っていれば、取らない
   //  6.62.0：いちばん新しいものは、書いてあっても、まだ置かれていないことがある（12/29に、スマホで「404」だった）。そのときは、1つずつ前のものを見る（新しい方から3つまで）。どこで読めなかったかも残す
@@ -153,7 +154,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
       if(h>='07:00'&&h<'21:00'&&!kako.has('B',day)&&st.bn<6&&(!st.bNext||Date.parse(st.bNext)<=t))out.push({kind:'B',day,due:1});
       for(const x of list()){if(x.done)continue;const c=Date.parse(x.close);if(x.kouho&&(x.last||t>=c-min)){x.done=true;continue}
         if(t<c-min){if(!x.last&&!x.asa&&t>=c-lastMin()*min&&ok(x)&&!st.ban)out.push({kind:'last',due:c,x})}
-        else if(t>=c+CFG.after*min&&!x.late&&ok(x)&&!st.ban&&x.date===day)(x.asa?ato:out).push({kind:'result',due:c,x})}
+        else if(t>=c+CFG.after*min&&!x.late&&ok(x)&&!st.ban&&(x.date===day||x.resultRecover&&x.date===back(day,1)))(x.asa||x.resultRecover?ato:out).push({kind:'result',due:c,x})}
     }
     if(ready&&!out.length&&h>='05:30'&&(!st.fan?.next||st.fan.v!==FANV||Date.parse(st.fan.next)<=t))out.push({kind:'fan',day,due:9});
     // 1年分に増やす：ほかの用事が無く、3分以内に決めるレースも無いときに、余りの回数だけで
@@ -174,7 +175,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
       let n=0;for(const j of jobs()){if(n++>=CFG.perTick)break;const x=j.x;
         try{
           if(j.kind==='study'||j.kind==='nen')await file(j.k,j.day);else if(j.kind==='nenfan')await seeFanOld();
-          else if(j.kind==='K'){const text=await file('K',j.day);await rec.seiseki(parseK(text,j.day));for(const x of list())if(x.date===j.day)x.done=true;st.kNext=null}
+          else if(j.kind==='K'){const text=await file('K',j.day);const left=new Set(await rec.seiseki(parseK(text,j.day))||[]);for(const x of list())if(x.date===j.day){if(left.has(x.id)&&!x.resultRecover){x.done=false;x.late=false;x.rtries=0;x.next=null;x.resultRecover=true}else if(!left.has(x.id))x.done=true}st.kNext=null}
           else if(j.kind==='B'){await file('B',day);st.bNext=null}
           else if(j.kind==='fan')await seeFan();
           else if(j.kind==='last')await finalize(x);else await result(x);

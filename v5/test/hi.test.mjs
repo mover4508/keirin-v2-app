@@ -80,11 +80,11 @@ test('朝の予想の決め直し（7.1.0）：学び直したあとと、新し
 test('7.0.0の誤りの直し（7.1.0）：朝の予想だけのレースの結果を「対象外」と書いてしまった記録を、公式の成績で読み直して、正しく数える。前の記録は消さない。中止のレースは変えない',async t=>{
   const x=await funeHi(t,{places:[2,12,24],people:300,cast:()=>403});await x.until('08:50');const s=x.sys,day='2026-12-29',asa=[...s.races.values()].filter(r=>r.date===day&&r.asa).map(r=>r.id),bad=asa.slice(0,5);assert.equal(bad.length,5);
   await x.until('09:00');for(const id of bad)s.append('result',{id,result:{at:x.now(),officialClose:s.races.get(id).close,finish:[],source:'ボートレース公式サイト',kind:'excluded',reason:'払戻を読み取れない',k:'1-2-3'}});s.append('result',{id:asa[5],result:{at:x.now(),officialClose:s.races.get(asa[5]).close,finish:[],source:'ボートレース公式サイト',kind:'excluded',reason:'中止・不成立'}});s.rebuild();x.A.save();
-  assert.ok(bad.every(id=>x.detail(id).status==='対象外'));await x.until('09:00',30,'2026-12-30');
+  assert.ok(bad.every(id=>x.detail(id).status==='払戻待ち'));await x.until('09:00',30,'2026-12-30');
   const F=s.state.events.filter(e=>e.type==='result-fix');assert.deepEqual(F.map(e=>e.data.id).sort(),[...bad].sort());for(const id of bad){const r=s.races.get(id),v=x.detail(id);assert.equal(r.result.kind,'normal',id);assert.ok(['的中','不的中'].includes(v.status));assert.ok(r.result.pays.length>=4)}
   assert.equal(s.races.get(asa[5]).result.reason,'中止・不成立');assert.equal(s.state.events.filter(e=>e.type==='result'&&bad.includes(e.data.id)).length,5,'前の記録は残る');assert.equal(s.integrity.ok,true);assert.ok(bad.every(id=>x.summary().races.some(v=>v.id===id&&v.status!=='対象外')));
   // 公式の成績が、もう手元にある日の分は、起動のときに直す
-  const id=bad[0],{createFune}=await import('../fune/index.mjs');s.append('result-fix',{id,result:{...s.races.get(id).result,kind:'excluded',reason:'払戻を読み取れない',pays:undefined}});x.A.save();assert.equal(x.detail(id).status,'対象外');
+  const id=bad[0],{createFune}=await import('../fune/index.mjs');s.append('result-fix',{id,result:{...s.races.get(id).result,kind:'excluded',reason:'払戻を読み取れない',pays:undefined}});x.A.save();assert.equal(x.detail(id).status,'払戻待ち');
   const y=createFune({home:x.home,now:x.now,fetchImpl:async()=>{throw Error('行かない')},days:8});assert.equal(y.sys.races.get(id).result.kind,'normal');assert.equal(y.sys.state.events.at(-1).type,'result-fix');assert.equal(y.sys.integrity.ok,true);
 });
 test('替わった日のオート：前の版が朝にした下準備（形が違う）は、済んだことにせず、やり直す。替わったあと数分で、これからの全部のレースが「このあと」に並ぶ（利用者の指摘、12/30）',async t=>{
@@ -92,4 +92,28 @@ test('替わった日のオート：前の版が朝にした下準備（形が�
   const st=a.A.T._st();assert.ok(Object.values(st.races).filter(x=>x.pre&&!x.first).length>=12,'前の版の下準備がある');for(const x of Object.values(st.races))delete x.preV;assert.ok(!Object.values(st.races).some(x=>x.pre?.kubun));fs.writeFileSync(path.join(home,'auto','toru.json'),JSON.stringify(st));a.A.T.stop();
   const {createAuto}=await import('../auto/index.mjs'),A=createAuto({home,now:a.S.now,fetchImpl:a.S.f,sleep:async()=>{},notify:()=>{},settings:()=>({kiroku:true,leadLast:5})}),n0=A.sys.races.size;assert.ok(n0<=4);for(let i=0;i<10;i++){await A.T.tick();a.S.step(30)}void S;
   const now=Date.parse(a.S.now()),yet=Object.values(A.T._st().races).filter(x=>x.close&&Date.parse(x.close)>now+25*6e4).map(x=>x.id),P=A.summary().pending.filter(v=>v.hou).map(v=>v.id);assert.ok(yet.length>=11);for(const id of yet)assert.ok(P.includes(id),id);assert.ok([...A.sys.races.values()].filter(r=>r.asa).every(r=>sorotta(r.frozen)));
+});
+test('7.1.3：欠損・読めない払戻は待機、確定結果だけで旧対象外を追記訂正（朝以外も）',async t=>{
+  const x=await funeHi(t,{places:[2,12,24],people:300,cast:()=>403});await x.until('08:50');const s=x.sys,day='2026-12-29';
+  const {parseB,parseK,resultK}=await import('../fune/yomi.mjs'),K=parseK(x.W.K(day),day),card=parseB(x.W.B(day),day);
+  const L=[...s.races.values()].filter(r=>r.date===day&&r.asa);assert.ok(L.length>=6);
+  const A=L[0],B=L[1],C=L[2],D=L[3],E=L[4];
+  await s.yosou({day,venue:B.venue,race:card.places.find(p=>p.venue===B.venue).races.find(q=>q.no===B.round),techo:null});assert.ok(!s.races.get(B.id).asa,'朝以外の予想');
+  const get=r=>K.places.find(p=>p.venue===r.venue).races.find(k=>k.no===r.round);
+  const {officialResultFor}=await import('../fune/index.mjs');assert.equal(officialResultFor({...K,places:[]},A,resultK).state,'待ち');assert.equal(officialResultFor({...K,day:'2026-12-28'},A,resultK).state,'待ち');assert.equal(officialResultFor(K,A,resultK).state,'確定');
+  const valid=r=>resultK(get(r)),bad={...valid(A),k:'7-8-9',wins:undefined};
+  assert.equal(resultK({...get(A),wins:[],void:false}).state,'待ち');
+  assert.equal(resultK({...get(A),wins:[],void:true}).state,'中止');
+  assert.equal(s.kekka(A.id,bad).state,'待ち');assert.ok(!s.races.get(A.id).result);
+  assert.equal(s.kekkaAll([[A.id,bad],[B.id,{state:'待ち',finish:[]}]]),0);
+  // A missing file row is not a cancellation. Verified result only then enters the journal.
+  const event=(r,reason)=>s.append('result',{id:r.id,result:{at:x.now(),officialClose:r.close,finish:[],source:'ボートレース公式サイト',kind:'excluded',reason}});
+  event(B,'中止・不成立');event(C,'払戻を読み取れない');event(D,'締切後の取込');event(E,'中止・不成立');s.rebuild();
+  const old=s.state.events.map(e=>e.hash);assert.equal(s.tadasu([[B.id,{state:'待ち',finish:[]}],[C.id,bad],[D.id,valid(D)],[E.id,{state:'中止',finish:[]}]]),0);
+  assert.equal(s.tadasu([[B.id,valid(B)],[B.id,valid(B)],[C.id,valid(C)]]),2);
+  assert.deepEqual(s.state.events.slice(0,old.length).map(e=>e.hash),old);
+  assert.equal(s.races.get(D.id).result.reason,'締切後の取込');assert.equal(s.races.get(E.id).result.reason,'中止・不成立');
+  assert.equal(s.tadasu([[B.id,valid(B)]]),0);
+  assert.equal(s.races.get(B.id).result.kind,'normal');assert.equal(s.races.get(C.id).result.kind,'normal');
+  assert.ok(['的中','不的中','払戻待ち'].includes(s.view(s.races.get(B.id)).status));assert.equal(s.integrity.ok,true)
 });

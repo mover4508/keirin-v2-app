@@ -35,7 +35,7 @@ function kekka(v){
   const b=el('div','kekka '+(v.status==='的中'?'hit':v.status==='不的中'?'miss':'')),R=v.result,F=R.finish||[],mine=new Set(v.tickets.map(t=>t.k)),W=[...(v.pays||[]).map(p=>[p.k,p.name,p.pay]),...(R.wins||(R.k?[{k:R.k,pay:R.pay}]:[])).map(w=>[w.k,'3連複',w.pay])].filter(w=>w[2]);
   b.append(el('h4',null,'結果'));if(F.length===3)b.append(add(el('p','jun'),...F.flatMap((n,i)=>[el('span',null,(i+1)+'着'),caps([n])])));
   if(v.status==='対象外')b.append(el('p','note','成績に数えません（'+(v.reason||'対象外')+'）。'));
-  else if(v.status==='払戻待ち')b.append(el('p','note','当たっていそうですが、'+(v.name||'この方式')+'の払戻を、まだ確かめています。'));
+  else if(v.status==='払戻待ち')b.append(el('p','note','確定した着順・'+(v.name||'この方式')+'の払戻を確認中です。未確認の間は成績に数えません。'));
   else if(v.tickets.length)b.append(add(el('p','net'),el('span',null,yen(v.stake)+'分の予想で'),el('b',v.back-v.stake>=0?'plus':'minus',v.back?yen(v.back)+'が戻り、'+signed(v.back-v.stake):'戻りなし、'+signed(-v.stake))));
   if(W.length){const l=el('ul','haraimodoshi');for(const [k,name,pay] of W)l.append(add(el('li',mine.has(k)?'on':''),el('span',null,name),el('b',null,kumiText(k)),el('span',null,yen(pay))));b.append(l)}
   return b;
