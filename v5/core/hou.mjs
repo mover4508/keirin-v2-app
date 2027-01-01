@@ -5,7 +5,7 @@
 //  ④区分：3連複の払戻が、これまでの下から3分の1（堅め）・まん中（標準）・上の3分の1（荒れ）のどれになりそうか
 //  ⑤いちばん「当たって、しかも増えやすく、戻りの見込みも悪くない」方式と組を選ぶ。どのレースでも、必ず1つ選ぶ（見送りなし）
 //  学びは、どれも逐次のベイズ。1レースごとに、結果が出た分だけ直す。固定は「1点100円」だけで、ほかは変数（policy.mjs の hou〜。学習のループが直す）
-import {HOU,houList,predictionHouList,keyHou,houOf,carsOf,ritu,fukuN} from './houshiki.mjs';
+import {HOU,predictionHouList,keyHou,houOf,carsOf,ritu,fukuN} from './houshiki.mjs';
 import {sportOf} from './engines.mjs';
 import {statFeatures} from './stat.mjs';
 export const HOU0=Object.freeze({top:20,gamma:1.2,lamJ:100,lamL:4,sg:.42,senY:5,senB:.6,senS:.25});
@@ -49,6 +49,8 @@ export function validSkip(f){
 }
 export const POINT_STUDY='3連複点数比較-v1';
 export const validTrio=k=>typeof k==='string'&&/^([1-9])-[1-9]-[1-9]$/.test(k)&&new Set(carsOf(k)).size===3&&keyHou('R',carsOf(k))===k;
+// Current cohort is defined by the frozen record, never by a reconstructed forecast.
+export const currentTrio=f=>validSkip(f)||!!(validNerai(f)&&f.tickets.every(t=>validTrio(t.k))&&new Set(f.tickets.map(t=>t.k)).size===f.tickets.length&&f.stake===100*f.tickets.length);
 export function validPointStudy(f){
   const a=f?.pointStudy,t=f?.tickets;
   if(!validNerai(f)||a?.kind!==POINT_STUDY||!Number.isInteger(a.available)||a.available<1||a.available>f.nerai.total||!Array.isArray(a.plans)||a.plans.length!==Math.min(3,a.available))return false;
@@ -113,7 +115,7 @@ export class Hou{
     for(let s=0;s<set.length;s++){const S=set[s];for(const [a,b] of [[0,1],[0,2],[1,2]])two(pW,S[a],S[b],q[s]);if(fuku===3)for(const i of S)pF[i]+=q[s];for(let k=0;k<6;k++){const v=O[s*6+k],[x,y]=P6[k],a=S[x],b=S[y];pT[a]+=v;pE[a*N+b]+=v;two(pQ,a,b,v);if(fuku===2){pF[a]+=v;pF[b]+=v}}}
     const one=M=>[...M.keys()].map(i=>[[i],M[i]]),pair=M=>{const L=[];for(let a=0;a<N;a++)for(let b=0;b<N;b++)if(M[a*N+b]>0)L.push([[a,b],M[a*N+b]]);return L},all={T:()=>one(pT),F:()=>one(pF),Q:()=>pair(pQ),W:()=>pair(pW),E:()=>pair(pE),R:()=>set.map((S,s)=>[S,q[s]]),S:()=>{const L=[];let lim=0;const T=[...O].sort((a,b)=>b-a);lim=T[Math.min(T.length-1,this.o.top)]||0;for(let s=0;s<set.length;s++)for(let k=0;k<6;k++)if(O[s*6+k]>=lim&&O[s*6+k]>0)L.push([P6[k].map(i=>set[s][i]),O[s*6+k]]);return L}};
     const at3=new Map(set.map((S,s)=>[[...S].sort((a,b)=>a-b).join(),q[s]])),S3=u=>at3.get(u.join())||0;
-    const list=houList(sport,N).map(h=>{const T=all[h]().filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,this.o.top),rate=ritu(h,sport),n=T.length,p=new Float32Array(n),y=new Float32Array(n),e=new Float32Array(n),[c0,c1]=this.sen(h,100*rate);
+    const list=predictionHouList(sport,N).map(h=>{const T=all[h]().filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,this.o.top),rate=ritu(h,sport),n=T.length,p=new Float32Array(n),y=new Float32Array(n),e=new Float32Array(n),[c0,c1]=this.sen(h,100*rate);
       T.forEach(([,pr],i)=>{const ey=this.yen(h,pr,rate),u=pr*ey;p[i]=pr;y[i]=ey;e[i]=Math.max(30*rate,Math.min(170*rate,c0+c1*(u-100*rate)))});const x=h==='W'?kasanaru(T.slice(0,MIRU).map(([I])=>I),S3):null;return {h,k:T.map(([I])=>keyHou(h,I.map(i=>ns[i]))),p,y,e,sg:this.sg(h),...(x?{x}:{})}});
     // ④ 区分：3連複の払戻の見込みを、これまでの払戻の3等分の境目と並べる（見込みの幅も入れる）
     const rR=ritu('R',sport),sg=this.sg('R'),C=(cuts||KUBUN0[key]||KUBUN0.rin).map(Math.log),K=[0,0,0];for(let s=0;s<set.length;s++){const ey=this.yen('R',q[s],rR),l=Math.log(ey),a=kara((C[0]-l)/sg),b=kara((C[1]-l)/sg);K[0]+=q[s]*a;K[1]+=q[s]*(b-a);K[2]+=q[s]*(1-b)}
@@ -129,7 +131,7 @@ export class Hou{
   learn(ctx,H,res,q){
     if(!H?._)return;const {ix}=H._,sport=H.sport,fin=(res.finish||[]).filter(f=>/^\d+$/.test(String(f?.rank))).sort((a,b)=>+a.rank-+b.rank),O=fin.slice(0,3).map(f=>+f.n),clean=O.length===3&&[0,1,2].every(i=>+fin[i].rank===i+1)&&[...O].sort((a,b)=>a-b).join('-')===res.k;
     if(clean)this.learnJ(H,O);
-    const by=new Map([[res.k,+res.pay],...(res.pays||[])]),has=new Set([...by.keys()].map(houOf));
+    const by=new Map([[res.k,+res.pay],...(res.pays||[]).filter(([k])=>sport&&sport!=='rin'||houOf(k)==='R')]),has=new Set([...by.keys()].map(houOf));
     for(const L of H.list){if(!has.has(L.h))continue;const rate=ritu(L.h,sport),R=100*rate,Q=this.l[L.h]||(this.l[L.h]={A:[0,0,0],b:[0,0],n:0});let any=0;
       // 線：買いそうな組（うまみ45円以上）だけで合わせる。重みは、1点ごとの戻りのゆれ（当たり外れの運）の逆
       L.k.forEach((k,i)=>{const p=L.p[i],u=p*L.y[i];if(u<45||p<.004)return;const pay=by.get(k)||0,w=1/Math.max(400,p*(1-p)*L.y[i]**2),d=u-R;Q.A[0]+=w;Q.A[1]+=w*d;Q.A[2]+=w*d*d;Q.b[0]+=w*(pay-R);Q.b[1]+=w*d*(pay-R);any=1});Q.n+=any}

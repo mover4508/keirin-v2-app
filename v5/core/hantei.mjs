@@ -2,7 +2,7 @@
 //  数え方：どのレースも、出した組を1点100円で買ったときの計算。その方式の払戻が結果に書いてあるレースだけを数える
 //  （書いていないレースは、外れだけが分かって当たりが分からないので、入れると実際より悪く見える。払戻は、あとから取り直して補う）
 import {seisan,houOf,carsOf,keyHou,nameHou,houList,HOU,TEN} from './houshiki.mjs';
-import {KUBUN,sorotta,validNerai,validPointStudy,validTrio,validSkip} from './hou.mjs';
+import {KUBUN,sorotta,currentTrio,validNerai,validPointStudy,validTrio,validSkip} from './hou.mjs';
 import {kotobaOf} from './engines.mjs';
 import {poissonBinomLower,tooFewHits,binomUpper} from './stats.mjs';
 export const SINCE7='7.0.0';
@@ -52,22 +52,22 @@ export function seiseki(sys){
   const key=sys.gen+'|'+sys.state.events.length;if(sys._hou?.key===key)return sys._hou.v;
   const sp=sys.sport,live=[],kub=[],sai=[],D=sys.brain.derived;let wait=0,mada=0,skipped=0,skipWaiting=0;
   for(const r of sys.races.values()){const f=r.frozen,res=r.result,ok=res?.kind==='normal'||res?.kind==='deadheat';
-    if(isHou(f)){if(!res){wait++;if(!sp&&validSkip(f))skipWaiting++;}else if(ok){if(!sp&&validSkip(f))skipped++;else if(haraiAri(res,f.tickets))live.push(rowOf(f,res,{id:r.id,date:r.date}));else mada++;if(res.kind==='normal')kub.push({type:f.type,pay:+res.pay,cuts:f.kubun.cuts})}}
-    if(res?.kind==='normal'){const d=D.get(r.id),x=d?.decision;if(x?.h&&haraiAri(res,x.tickets))sai.push(rowOf({hou:x.h,type:d.type,stars:d.stars,P:x.P,E:x.E,tickets:x.tickets},res,{id:r.id,date:r.date}))}}
-  const days=sai.map(x=>x.date).sort(),v={...wakeru(live,sp),wait,mada,...(!sp?{skipped,skipWaiting}:{}),kubun:kubunHit(kub),awase:awase(live),hazure:hazure(sys),sai:sai.length?{...wakeru(sai,sp),awase:awase(sai),from:days[0],to:days.at(-1)}:null,names:Object.fromEntries(houList(sp,9).map(h=>[h,nameHou(h,sp)]))};
+    if(sp?isHou(f):currentTrio(f)){if(!res){wait++;if(!sp&&validSkip(f))skipWaiting++;}else if(ok){if(!sp&&validSkip(f))skipped++;else if(haraiAri(res,f.tickets))live.push(rowOf(f,res,{id:r.id,date:r.date}));else mada++;if(res.kind==='normal')kub.push({type:f.type,pay:+res.pay,cuts:f.kubun.cuts})}}
+    if(res?.kind==='normal'){const d=D.get(r.id),x=d?.decision;if(x?.h&&x.tickets.length&&haraiAri(res,x.tickets))sai.push(rowOf({hou:x.h,type:d.type,stars:d.stars,P:x.P,E:x.E,tickets:x.tickets},res,{id:r.id,date:r.date}))}}
+  const days=sai.map(x=>x.date).sort(),v={...wakeru(live,sp),wait,mada,...(!sp?{skipped,skipWaiting}:{}),kubun:kubunHit(kub),awase:awase(live),hazure:hazure(sys),sai:sai.length?{...wakeru(sai,sp),awase:awase(sai),from:days[0],to:days.at(-1)}:null,names:Object.fromEntries((sp?houList(sp,9):['R']).map(h=>[h,nameHou(h,sp)]))};
   sys._hou={key,v,rows:live};return v;
 }
 export const liveRows=sys=>{seiseki(sys);return sys._hou.rows};
 // 外れの中身：買った組の人が、ねらいの着に何人入っていたか
 export function hazure(sys){
   const T={あと1人:0,'順番ちがい':0,'2人以上ちがい':0};let n=0;
-  for(const r of sys.races.values()){const f=r.frozen;if(!isHou(f)||!f.tickets.length||r.result?.kind!=='normal'||seisan(r.result,f.tickets).hit)continue;const fin=(r.result.finish||[]).filter(x=>/^[123]$/.test(String(x.rank))).sort((a,b)=>a.rank-b.rank).map(x=>+x.n);if(fin.length!==3)continue;n++;
+  for(const r of sys.races.values()){const f=r.frozen;if(!(sys.sport?isHou(f):currentTrio(f))||!f.tickets.length||r.result?.kind!=='normal'||seisan(r.result,f.tickets).hit)continue;const fin=(r.result.finish||[]).filter(x=>/^[123]$/.test(String(x.rank))).sort((a,b)=>a.rank-b.rank).map(x=>+x.n);if(fin.length!==3)continue;n++;
     const L=f.tickets.map(t=>{const h=houOf(t.k),c=carsOf(t.k),need=h==='T'?1:h==='Q'||h==='E'?2:3,left=c.filter(x=>!fin.slice(0,need).includes(x)).length;return left}),m=Math.min(...L);T[m===0?'順番ちがい':m===1?'あと1人':'2人以上ちがい']++}
   return {n,rows:Object.entries(T).map(([name,k])=>({name,n:k})).filter(x=>x.n)};
 }
 // PDCAの評価に使う、1レース分の計画（見込み）と実績（7.0.0）。見込みどおりに当たって、見込みどおりの払戻なら、差は0になる
 export function houLedger(r,close){
-  const f=r.frozen,T=f.tickets,{hit,back}=seisan(r.result,T),pay=t=>t.q>0?t.e/t.q:0,plan=T.reduce((a,t)=>a+t.e,0),at=T.filter(t=>seisan(r.result,[t]).hit).reduce((a,t)=>a+pay(t),0),stake=100*T.length,v0=r.versions?.find(v=>isHou(v.frozen));
+  const f=r.frozen,T=f.tickets,{hit,back}=seisan(r.result,T),pay=t=>t.q>0?t.e/t.q:0,plan=T.reduce((a,t)=>a+t.e,0),at=T.filter(t=>seisan(r.result,[t]).hit).reduce((a,t)=>a+pay(t),0),stake=100*T.length,v0=r.versions?.find(v=>currentTrio(f)?currentTrio(v.frozen):isHou(v.frozen));
   const row={id:r.id,date:r.date,type:f.type,h:f.hou,stars:f.stars,P:Math.min(1,f.P),Pq:Math.min(1,f.P),plan,stake,hit,back,sim:T.map(t=>({p:t.q,pay:pay(t)})),luck:at-plan,drop:back-at,gami:hit&&back<=stake,mins:close?(Date.parse(close)-Date.parse(r.at))/60e3:null,repaste:r.versions?.length||0,fetched:!!r.fetched};
   if(v0&&haraiAri(r.result,v0.frozen.tickets)){const x=seisan(r.result,v0.frozen.tickets);row.first={hit:x.hit,profit:x.back-100*v0.frozen.tickets.length,pm:null};row.final={hit,profit:back-stake,pm:null}}
   return row;

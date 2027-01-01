@@ -30,7 +30,7 @@ test('見送り非表示：予想・結果待ち・結果一覧・次の競輪�
  const before=JSON.stringify(S),stateBefore=JSON.stringify(x.sys.state.events);
  const orig=new Map([[shown.id,up[1].id],[legacy.id,up[2].id],[passed.id,done[0].id],[missing.id,up[1].id]]);const a=await open({sums:{keirin:S},race:(k,id)=>{const v=races.find(v=>v.id===id);return {...x.detail(orig.get(id)||id),...v}}});
  try {
-   const y=await a.all('yoso');clean(y);assert.match(y,/表示比較乙/);assert.match(y,/表示旧予想丙/);assert.match(y,/未取得待ち辛/);
+   const y=await a.all('yoso');clean(y);assert.match(y,/表示比較乙/);assert.doesNotMatch(y,/表示旧予想丙/);assert.match(y,/未取得待ち辛/);
    for(const name of ['非表示予想甲','非表示候補なし丁','非表示待ち庚','非表示結果戊'])assert.ok(!y.includes(name),name);
    const k=await a.all('kekka');clean(k);assert.match(k,/表示結果己/);assert.match(k,/未取得待ち辛/);
    for(const name of ['非表示予想甲','非表示候補なし丁','非表示待ち庚','非表示結果戊'])assert.ok(!k.includes(name),name);

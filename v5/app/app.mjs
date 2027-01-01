@@ -114,7 +114,7 @@ function tick(){
 }
 // 今日のここまで：当たりはずれの並びと、100円がいくらになったか
 function today(m){
-  const day=jstDay(S.now),L=S.races.filter(v=>v.date===day&&v.hou),T=tally(L),left=L.filter(v=>v.status==='結果待ち').length;if(!L.length)return;
+  const day=jstDay(S.now),L=S.races.filter(v=>v.date===day&&v.hou&&!v.legacyForecast),T=tally(L),left=L.filter(v=>v.status==='結果待ち').length;if(!L.length)return;
   const p=panel(section(m,'今日のここまで',{aside:md(day)}),'pad');const skips=L.filter(v=>skipHidden(v,S.sport)).length;if(skips)p.append(el('p','note','見送り判定 '+num(skips)+'件は個別非表示。仮想予想・照合・学習の記録は保持しています。'));if(!T.n){p.append(el('p',null,num(left)+'レースを予想しました。結果が出ると、ここに当たりはずれが並びます。'));return}
   const done=L.filter(v=>['的中','不的中'].includes(v.status)).sort(byClose);
   p.append(add(el('p','told'),el('b',null,num(T.n)+'レースで'+(T.hit?num(T.hit)+'回当たり':'当たり無し')),left?el('span',null,'結果待ち'+num(left)):null),strip(done.slice(-30).map(v=>v.status==='的中')),
@@ -133,7 +133,7 @@ function yoso(m){
   if(!auto()&&!S.sport&&!fresh)m.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして、ここに貼ってください。'));
   lastMessage(m);
   if(last?.kind==='予想')for(const it of last.items)if((it.state==='予想'||it.state==='更新')&&!skipHidden(it.race,S.sport)){const s=section(m,'いま予想したレース');add(panel(s,'pad'),detail(it.race,S,now()))}
-  const t=now(),off=new Set(gone(S).map(v=>v.id)),L=S.pending.filter(v=>v.hou&&!off.has(v.id)&&!skipHidden(v,S.sport)).sort(byClose),up=L.filter(v=>stillOpen(v,t)),hidden=S.pending.filter(v=>v.hou&&!off.has(v.id)&&skipHidden(v,S.sport)&&stillOpen(v,t)).length,wait=L.filter(v=>!stillOpen(v,t)),x=ctx();
+  const t=now(),off=new Set(gone(S).map(v=>v.id)),L=S.pending.filter(v=>v.hou&&!v.legacyForecast&&!off.has(v.id)&&!skipHidden(v,S.sport)).sort(byClose),up=L.filter(v=>stillOpen(v,t)),hidden=S.pending.filter(v=>v.hou&&!off.has(v.id)&&skipHidden(v,S.sport)&&stillOpen(v,t)).length,wait=L.filter(v=>!stillOpen(v,t)),x=ctx();
   // 締切の順に、はじめの1つを上の券に、残りを「このあと」に並べる（7.1.0から、どの競技も、朝のうちに今日の全部のレースが並ぶ）
   if(!fresh)hero(m,up[0],hidden);
   {const R=up.slice(1).map(v=>p=>raceRow(p,v,x));
@@ -152,21 +152,23 @@ function kekka(m){
   if(!auto()&&!S.sport&&!newcomer())m.append(pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして、ここに貼ってください（何レース分でも）。'));
   lastMessage(m);const x=ctx(),t=now();
   if(last?.kind==='結果'){const list=last.items.filter(it=>it.race&&!skipHidden(it.race,S.sport));if(list.length){const s=section(m,'いま記録した結果');for(const it of list)add(panel(s,'pad'),el('h3',null,nameOf(it.race)),detail(it.race,S,t))}}
-  const wait=S.pending.filter(v=>(v.tickets.length||v.miokuri)&&!skipHidden(v,S.sport)&&!stillOpen(v,t)).sort(byClose);
+  const allWait=S.pending.filter(v=>(v.tickets.length||v.miokuri)&&!skipHidden(v,S.sport)&&!stillOpen(v,t)).sort(byClose);
   // 待ち一覧から競輪の結果検索へ。自動取得は従来の設定・待ち時間・上限を尊重する。
-  const need=[...new Map([...wait,...S.races.filter(v=>v.status==='払戻待ち'&&!skipHidden(v,S.sport)&&!stillOpen(v,t))].map(v=>[v.id,v])).values()];
+  const wait=allWait.filter(v=>v.hou&&!v.legacyForecast),oldWait=allWait.filter(v=>!v.hou||v.legacyForecast);
+  if(oldWait.length)fold(panel(section(m,'')),'waitOld','旧方式・旧帯の結果待ち',{note:num(oldWait.length)+'レース',lazy:b=>{b.append(el('p','note','以前の予想はそのまま照合し、現在の成績とは分けています。'));for(const v of oldWait)raceRow(b,v,x)}});
+  const need=[...new Map([...allWait,...S.races.filter(v=>v.status==='払戻待ち'&&!skipHidden(v,S.sport)&&!stillOpen(v,t))].map(v=>[v.id,v])).values()];
   if(need.length)fold(panel(section(m,'')),'resultSearch','結果サイト検索',{note:num(need.length)+'レース',lazy:b=>{
     b.append(el('p','note','レースごとに日付・会場・番号を入れて検索します。確定結果がまだ取得できない間は待機します。'));
     if(auto()&&api.resultCheck)b.append(button('自動照合を再確認',q=>work(q,'確認中…',async()=>{const k=api,r=await k.resultCheck();if(k===api){take(r.summary);render();toast('自動照合を確認しました。未確定の結果は待機します。')}})));
     for(const v of need){const z=resultSearchBox(v,S,t);if(z)b.append(z)}
   }});
   if(wait.length)fold(panel(section(m,'')),'waitK','結果待ち',{note:num(wait.length)+'レース',lazy:b=>{b.append(el('p','note',auto()?S.sport==='fune'?'締切の15分ほどあとに入ります。未取得分は翌朝の公式成績で再確認し、欠損があれば待機します。':'締切の10〜20分ほどあとに、自動で入ります。':'結果詳細を貼ると、当たりはずれが入ります。'));for(const v of wait)raceRow(b,v,x)}});
-  const G=S.races.filter(v=>v.status!=='結果待ち'&&(v.tickets.length||v.miokuri)&&!skipHidden(v,S.sport)),mine=G.filter(v=>v.hou),mae=G.filter(v=>!v.hou),s=section(m,'これまでの結果');
+  const G=S.races.filter(v=>v.status!=='結果待ち'&&(v.tickets.length||v.miokuri)&&!skipHidden(v,S.sport)),mine=G.filter(v=>v.hou&&!v.legacyForecast),mae=G.filter(v=>!v.hou||v.legacyForecast),s=section(m,'これまでの結果');
   const list=(p,L,key,open)=>[...new Set(L.map(v=>v.date))].sort().reverse().forEach((day,i)=>{const D=L.filter(v=>v.date===day),T=tally(D,true),h=el('span','dh');
     h.append(el('b',null,md(day)),el('span',null,T.n?num(T.n)+'レースで'+(T.hit?num(T.hit)+'回当たり':'当たり無し'):'成績に数えないレース'),el('span','rr strong '+(T.n?(T.net>=0?'plus':'minus'):''),T.n?signed(T.net):'—'));
     fold(p,key+day,h,{open:open&&i===0,cls:'dayfold',lazy:box=>{const at=v=>closeAt(v)??0;for(const v of [...D].sort((a,b)=>at(b)-at(a)||a.venue.localeCompare(b.venue)||b.round-a.round))raceRow(box,v,x)}})});
   if(!mine.length)s.append(el('p','note',S.races.some(v=>skipHidden(v,S.sport)&&v.result)?'表示する結果はありません。見送り判定の記録・照合は保持しています。':'まだありません。結果が出ると、日ごとに並びます。'));else list(panel(s),mine,'day|',true);
-  if(mae.length)fold(panel(section(m,'')),'maeK','前の買い方のころの結果',{note:num(mae.length)+'レース',lazy:b=>{b.append(el('p','note in','3連複で穴だけを買っていたころ（12月29日まで）の結果です。いまの成績には入れていません。'));list(b,mae,'mae|',false)}});
+  if(mae.length)fold(panel(section(m,'')),'maeK','前の買い方のころの結果',{note:num(mae.length)+'レース',lazy:b=>{b.append(el('p','note in','旧方式・旧帯の結果です。現在の3連複・穴系専用の成績には入れていません。'));list(b,mae,'mae|',false)}});
   if(S.olderDays)s.append(el('p','note','それより前の'+S.olderDays+'日分は、成績に入っています。'));
   if(auto()&&!S.sport)fold(panel(section(m,'')),'pasteK','手で貼って結果を入れる',{lazy:box=>box.append(el('p','note','ふだんは要りません。自動で取れないときに使います。'),pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして、ここに貼ってください（何レース分でも）。'))});
 }

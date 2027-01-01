@@ -116,7 +116,7 @@ function riders(c,v){
 // 決めるまでの流れ：観察 → 区分の判別 → 方式の判別 → 実行 と、くわしい数字
 function nagare(box,v){
   if(v.ooda)box.append(facts(Object.entries(v.ooda).map(([k,t])=>[k,naosu(t,v.sport)]),'stack'));
-  if(v.top?.length)box.append(el('h4',null,'3着までに来やすい'+san(v)+'の組'),table(['組','来る見込み'],v.top.map(x=>[caps(x.k,'small'),pct(x.q)]),{num:[1]}));
+  if(v.top?.length&&(v.sport||v.legacyForecast))box.append(el('h4',null,'3着までに来やすい'+san(v)+'の組'),table(['組','来る見込み'],v.top.map(x=>[caps(x.k,'small'),pct(x.q)]),{num:[1]}));
   if(v.lead?.length)box.append(el('p','note','よく効いた手がかり：'+v.lead.map(x=>x.name).join('・')+'。'));
   if(v.version)box.append(el('p','note','Ver.'+v.version+'で予想しました。'));
 }

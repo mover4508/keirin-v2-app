@@ -68,7 +68,7 @@ test('画面：前の買い方のころの記録は、いまの成績に混ぜ�
   const x=await keirin(),S=structuredClone({...x.summary(),...base()}),v=S.races.find(v=>v.status==='不的中'),mae=(o={})=>({id:'2026-12-22|熊本|9',label:'12/22 熊本9R',date:'2026-12-22',venue:'熊本',round:9,source:'v5',status:'不的中',type:'荒れ',close:'2026-12-22T06:00:00Z',at:'2026-12-22T05:55:00Z',stake:200,back:0,mae:true,tickets:[{k:'1-2-3'},{k:'1-2-4'}],result:v.result,...o});
   S.races.push(mae());S.pending.push(mae({id:'2026-12-23|熊本|99',round:99,status:'結果待ち',date:'2026-12-23',close:new Date(Date.parse(x.now())+36e5).toISOString(),result:null}));S.mae={n:369,hit:81,stake:77400,back:52660,net:-24740,from:'2026-12-14',to:'2026-12-22'};
   const a=await open({sums:{keirin:S},race:(k,id)=>id==='2026-12-22|熊本|9'?{...mae(),scratched:[],riders:[]}:x.detail(id)});
-  try{assert.doesNotMatch(await a.all('yoso'),/熊本 99R/);const k=await a.all('kekka');assert.match(k,/前の買い方のころの結果1レース3連複で穴だけを買っていたころ（12月29日まで）の結果です。いまの成績には入れていません。/);assert.match(k,/前の買い方（3連複で穴だけを買っていたころ）の予想です。/);const s=await a.all('seiseki');assert.match(s,/前の買い方の成績12\/14〜12\/22.*369レースで81回当たり、77,400円が52,660円になりました（−24,740円）。/);assert.match(s,new RegExp('レース'+S.hou.all.n+'当たり'))}
+  try{assert.doesNotMatch(await a.all('yoso'),/熊本 99R/);const k=await a.all('kekka');assert.match(k,/前の買い方のころの結果1レース旧方式・旧帯の結果です。現在の3連複・穴系専用の成績には入れていません。/);assert.match(k,/前の買い方（3連複で穴だけを買っていたころ）の予想です。/);const s=await a.all('seiseki');assert.match(s,/前の買い方の成績12\/14〜12\/22.*369レースで81回当たり、77,400円が52,660円になりました（−24,740円）。/);assert.match(s,new RegExp('レース'+S.hou.all.n+'当たり'))}
   finally{a.close()}
 });
 test('画面：お知らせ。休み・保守・中止・止まっていた間・抜け・決まりの外れ・新しい版・点検の外れを、見ている競技の分だけ、上に短く出す',async()=>{

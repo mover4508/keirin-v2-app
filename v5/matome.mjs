@@ -7,7 +7,7 @@ export function count(list){const x={n:0,hit:0,stake:0,back:0,left:0,miss:{}};fo
 // keirin：競輪の画面用のレースの並び。auto：オートの画面用のレースの並び。どちらも無ければ null
 export function matome({day,keirin=[],auto=[],fune=[],keiba=[],chihou=[],stops=[],broken=0,hou=false}){
   // 競輪もオートも、画面用のレースは同じ形（6.45.0）。中止など、数えないレース（対象外）は、結果待ちにも入れない
-  const pick=L=>count(L.filter(v=>v.date===day&&v.source==='v5'&&v.status!=='対象外'&&(!hou||v.hou)).map(v=>({picks:v.tickets?.length,done:['的中','不的中'].includes(v.status),hit:v.status==='的中',stake:v.stake,back:v.back,miss:v.miss}))),K=pick(keirin),A=pick(auto),U=pick(fune),B=pick(keiba),C=pick(chihou),
+  const pick=L=>count(L.filter(v=>v.date===day&&v.source==='v5'&&v.status!=='対象外'&&(!hou||v.hou&&!v.legacyForecast)).map(v=>({picks:v.tickets?.length,done:['的中','不的中'].includes(v.status),hit:v.status==='的中',stake:v.stake,back:v.back,miss:v.miss}))),K=pick(keirin),A=pick(auto),U=pick(fune),B=pick(keiba),C=pick(chihou),
     say=(name,x)=>x.n?name+' '+x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'、'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':''):null,
     // 止まっていた時間（日本の日付で、その日に始まったもの）。30分より短いものは言わない
     off=stops.filter(s=>new Date(Date.parse(s.from)+9*3600e3).toISOString().slice(0,10)===day&&!/更新|keirin stop/.test(s.how||'')).reduce((a,s)=>a+(s.min||0),0),
