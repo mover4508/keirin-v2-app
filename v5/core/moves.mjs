@@ -7,7 +7,7 @@ import {enginesOf,sportOf,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {nameOf} from './kuse.mjs';
 import {withPolicyDefaults,STAR_BASES,OWN_ANA_MIN,houMode} from './policy.mjs';
-import {houList,nameHou} from './houshiki.mjs';
+import {predictionHouList,nameHou} from './houshiki.mjs';
 
 const sig=x=>+x.toPrecision(4),r10=x=>Math.round(10*x)/10;
 export const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率の上限',top3Floor10:'3連対率0の選手に残す確率',lineSize13:'ラインの人数の上乗せ',solo14:'単騎の差し引き',notNige14:'先頭が自力でないときの差し引き',
@@ -89,7 +89,7 @@ export function policyMoves(pol,W={},sport=null){
     {const f=w('houA');for(const [d,v] of [['+',sig(p.houA*f)],['-',sig(p.houA/f)]])put('houA'+d,'方式を選ぶときの、当たりやすさの重み '+sig(p.houA)+'→'+v,{houA:v})}
     ['堅め','標準','荒れ'].forEach((t,i)=>{const d=.2*(w('houGoal'+i)-1);for(const [m,v] of [['+',sig(p.houGoal[i]+d)],['-',sig(p.houGoal[i]-d)]])if(v>=1)put('houGoal'+i+m,'「'+t+'」の区分で、増えたとみなす戻り '+sig(p.houGoal[i])+'倍→'+v+'倍',{houGoal:p.houGoal.map((x,j)=>j===i?v:x)})});
     for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1)put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
-    const H=houList(sport,9);for(const h of H){const off=p.houOff.includes(h);if(!off&&H.filter(x=>!p.houOff.includes(x)).length<2)continue;put('houOff.'+h,'「'+nameHou(h,sport)+'」を'+(off?'、また使う':'使わない'),{houOff:off?p.houOff.filter(x=>x!==h):[...p.houOff,h]})}
+    const H=predictionHouList(sport,9);for(const h of H.length>1?H:[]){const off=p.houOff.includes(h);if(!off&&H.filter(x=>!p.houOff.includes(x)).length<2)continue;put('houOff.'+h,'「'+nameHou(h,sport)+'」を'+(off?'、また使う':'使わない'),{houOff:off?p.houOff.filter(x=>x!==h):[...p.houOff,h]})}
     return out;
   }
   // 予想だけで決めるとき（6.44.0）：効く変数だけを動かす。オッズに関わる変数は、答えが変わらないので試さない

@@ -37,9 +37,9 @@ test('画面：競輪の1日の途中。つぎのレースは券で、このあ�
     assert.ok(up.length>=3&&fin.length>=3);const t=flat(T.yoso.text),v=up[0];assert.ok(t.includes('つぎのレース'+v.venue+' '+v.round+'R'),t.slice(0,60));assert.match(t,/\d\d:\d\d 締切あと(\d+分|\d+:\d\d)/);assert.ok(t.includes(v.name));assert.match(t,/レースの見立て堅め\d+％標準\d+％荒れ\d+％/);assert.match(t,/「記録だけ」なので、お金は使いません。/);
     assert.match(t,new RegExp('このあと'+(up.length-1)+'レース'));for(const q of up.slice(1))assert.ok(t.includes(q.venue+' '+q.round+'R'),q.id);const day=fin.length,hit=fin.filter(v=>v.status==='的中').length;assert.match(t,new RegExp('今日のここまで.*'+day+'レースで'+(hit?hit+'回当たり':'当たり無し')));
     // くわしい中身：どの方式を、どう見比べたか・決めるまでの流れ
-    assert.match(t,/方式の見比べ方式組当たる見込み当たると/);assert.match(t,/決めるまでの流れ観察.*区分の判別「(堅め|標準|荒れ)」.*方式の判別5つの方式を見比べて/);assert.match(t,/並び/);
+    assert.match(t,/3連複の判別方式組当たる見込み当たると/);assert.match(t,/決めるまでの流れ観察.*区分の判別「(堅め|標準|荒れ)」.*方式の判別「3連複」固定/);assert.match(t,/並び/);
     // 使い方とことば：その競技で選べる方式だけを説明する（競輪に単勝・複勝は無い）
-    assert.match(t,/区分（どんなレースになりそうか）堅め.*標準.*荒れ/);assert.match(t,/方式（買い方の種類）ワイド3着までに入る2人の組を当てます/);assert.doesNotMatch(t,/単勝|複勝/);assert.match(t,/オッズ当たると何倍になるか。このアプリは、予想にも、組を選ぶのにも、オッズを使いません。/);
+    assert.match(t,/区分（どんなレースになりそうか）堅め.*標準.*荒れ/);assert.match(t,/方式（買い方の種類）3連複/);assert.doesNotMatch(t,/単勝|複勝/);assert.match(t,/オッズ当たると何倍になるか。このアプリは、予想にも、組を選ぶのにも、オッズを使いません。/);
     assert.match(T.kekka.text,/これまでの結果12月23日/);assert.match(T.kekka.text,/結果1着\d2着\d3着\d/);assert.match(T.kekka.text,/見直し/);assert.match(T.kekka.text,/(はずれ|当たり)/);
     const s=T.seiseki.text,A=S.hou.all;assert.match(s,new RegExp('100円が、平均'+Math.round(100*A.back/A.stake)+'円になっています'));assert.match(s,new RegExp('レース'+A.n+'当たり'+A.hit+'回'));assert.match(s,/分けて見る方式区分自信度/);assert.match(s,/見込みでは、当たり\d+回・100円が平均\d+円でした/);assert.match(s,/これまでのレースで試すと|版ごと/);
     const g=T.gakushu.text;ways(g);assert.match(g,/結果が出る前に、3人の組ごとの来やすさを出し、区分と方式を判別します。/);assert.match(g,/毎回、必ず、区分と方式を判別する/);assert.match(g,/どのレースも見送らない/);assert.match(g,/予想の点数88点.*いまの予想88点オッズまで、あと12点/);assert.match(g,/採点に使うだけで、予想にはオッズを使いません/);assert.match(T.hozon.text,/最後に確かめる時刻/);assert.match(T.hozon.text,/異常なし/);
@@ -50,8 +50,8 @@ test('画面：競輪の1日の途中。つぎのレースは券で、このあ�
 test('画面：一覧は、はじめに6つだけ。残りは押すと出る。1行を押すと、その場で中身が開き、30秒ごとの描き直しでは取り直さない。取れないときは、そう言う',async()=>{
   const x=keirinHi(null,{day:'2026-12-24',places:['熊本','宇都宮','松山'],rounds:11,every:12,seed:5});await x.until('10:35');const S={...x.summary(),...base()},a=await open({sums:{keirin:S},race:(k,id)=>id.includes('松山')?null:x.detail(id)});
   try{a.go('yoso');const n=S.pending.length;assert.ok(n>8);assert.equal(a.of('race').length,6);const more=a.fold(/^残りの\d+レースも見る$/);assert.ok(more);more.open=true;for(const f of more.handlers.toggle)f();assert.equal(a.of('race').length,n-1);
-    const row=a.of('race').find(d=>/熊本|宇都宮/.test(d.children[0].textContent)),ng=a.of('race').find(d=>/松山/.test(d.children[0].textContent)),tap=d=>{d.open=true;for(const f of d.handlers.toggle)f()};tap(row);assert.match(row.textContent,/読み込んでいます…/);await a.tick();assert.match(row.textContent,/方式の見比べ/);const c=a.sent.filter(q=>/race\?id/.test(q.url)).length;assert.equal(c,1);
-    a.go('yoso');await a.tick();assert.match(a.main.textContent,/方式の見比べ/);assert.equal(a.sent.filter(q=>/race\?id/.test(q.url)).length,c+0,'同じ中身は、覚えておく');tap(ng);await a.tick();assert.match(ng.textContent,/そのレースの記録がありません/)}
+    const row=a.of('race').find(d=>/熊本|宇都宮/.test(d.children[0].textContent)),ng=a.of('race').find(d=>/松山/.test(d.children[0].textContent)),tap=d=>{d.open=true;for(const f of d.handlers.toggle)f()};tap(row);assert.match(row.textContent,/読み込んでいます…/);await a.tick();assert.match(row.textContent,/3連複の判別/);const c=a.sent.filter(q=>/race\?id/.test(q.url)).length;assert.equal(c,1);
+    a.go('yoso');await a.tick();assert.match(a.main.textContent,/3連複の判別/);assert.equal(a.sent.filter(q=>/race\?id/.test(q.url)).length,c+0,'同じ中身は、覚えておく');tap(ng);await a.tick();assert.match(ng.textContent,/そのレースの記録がありません/)}
   finally{a.close()}
 });
 test('画面：成績は、方式・区分・自信度の1つの切り替えで分けて見る。どの分け方でも、足すと全部のレースになる',async()=>{

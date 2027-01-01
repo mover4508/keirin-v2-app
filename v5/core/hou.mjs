@@ -5,7 +5,7 @@
 //  ④区分：3連複の払戻が、これまでの下から3分の1（堅め）・まん中（標準）・上の3分の1（荒れ）のどれになりそうか
 //  ⑤いちばん「当たって、しかも増えやすく、戻りの見込みも悪くない」方式と組を選ぶ。どのレースでも、必ず1つ選ぶ（見送りなし）
 //  学びは、どれも逐次のベイズ。1レースごとに、結果が出た分だけ直す。固定は「1点100円」だけで、ほかは変数（policy.mjs の hou〜。学習のループが直す）
-import {HOU,houList,keyHou,houOf,carsOf,ritu,fukuN} from './houshiki.mjs';
+import {HOU,houList,predictionHouList,keyHou,houOf,carsOf,ritu,fukuN} from './houshiki.mjs';
 import {sportOf} from './engines.mjs';
 import {statFeatures} from './stat.mjs';
 export const HOU0=Object.freeze({top:20,gamma:1.2,lamJ:100,lamL:4,sg:.42,senY:5,senB:.6,senS:.25});
@@ -110,8 +110,9 @@ function doreka(I,p,x){
 //  houA：当たりやすさの重み（大きいほど、当たりを優先）　houGoal：区分ごとの goal　houOff：使わない方式　ptsCap：点数の上限
 //  組の番号（i）で答える：k（組の名前）が無くても使えるように（腕試しは、名前を持たずに、たくさんのレースを比べる）
 export function erabuI(H,pol){
-  const t=KUBUN.indexOf(H.kubun.type),a=pol.houA,goal=pol.houGoal[t]??pol.houGoal[0],off=pol.houOff||[],cap=Math.max(1,Math.round(pol.ptsCap||1)),out=[],some=H.list.some(x=>x.p.length&&!off.includes(x.h));
-  for(const L of H.list){const N=Math.min(MIRU,L.p.length);if(!N||some&&off.includes(L.h))continue;let best=null;
+  const allowed=Object.hasOwn(H,'sport')?predictionHouList(H.sport,H.n):null,list=allowed?H.list.filter(x=>allowed.includes(x.h)):H.list;
+  const t=KUBUN.indexOf(H.kubun.type),a=pol.houA,goal=pol.houGoal[t]??pol.houGoal[0],off=allowed?.length===1?[]:pol.houOff||[],cap=Math.max(1,Math.round(pol.ptsCap||1)),out=[],some=list.some(x=>x.p.length&&!off.includes(x.h));
+  for(const L of list){const N=Math.min(MIRU,L.p.length);if(!N||some&&off.includes(L.h))continue;let best=null;
     for(let n=1;n<=(L.h==='F'?1:Math.min(cap,N));n++){
       const g=[],v=[];for(let i=0;i<N;i++){g[i]=L.p[i]*kara(Math.log(L.y[i]/(100*n*goal))/L.sg);v[i]=Math.log(Math.max(1,L.e[i]))+a*Math.log(Math.max(g[i],1e-9))}
       const I=[...v.keys()].sort((x,y)=>v[y]-v[x]||L.p[y]-L.p[x]).slice(0,n);let sp=0,E=0,G=0;for(const i of I){sp+=L.p[i];E+=L.e[i];G+=g[i]}

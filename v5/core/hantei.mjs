@@ -64,6 +64,6 @@ export function nagare(sys,r,close){
     ba=!sp?(w?.sky?w.sky+(w.wind!=null?'・風'+w.wind+'m':''):''):sp==='fune'?(w?.wind!=null?'風'+w.wind+'m'+(w.wave!=null?'・波'+w.wave+'cm':''):r.riders.length?'展示の前':''):sp==='auto'?(r.track?'走路は'+r.track:''):(r.going?'馬場 '+r.going:''),n=r.riders.length||r.n||null,o=(f.hantei||[]).slice(1,3).map(x=>nameHou(x.h,sp)+'（'+pc(x.P)+'）').join('、');
   return {観察:[n?n+K.no+'の'+K.hyo:K.hyo,left,ba,f.learned?'学んだレース '+f.learned.toLocaleString('ja-JP'):''].filter(Boolean).join('・'),
     区分の判別:'「'+f.type+'」（'+KUBUN.map((t,i)=>t+pc(f.kubun.P[i])).join('・')+'）',
-    方式の判別:(f.hantei||[]).length+'つの方式を見比べて、「'+nameHou(f.hou,sp)+'」（当たる見込み'+pc(f.P)+'・100円が平均'+f.E+'円）'+(o?'。次の候補は '+o:''),
+    方式の判別:(!sp&&f.hou==='R'&&f.hantei?.length===1?'「3連複」固定（当たる見込み'+pc(f.P)+'・100円が平均'+f.E+'円）':(f.hantei||[]).length+'つの方式を見比べて、「'+nameHou(f.hou,sp)+'」（当たる見込み'+pc(f.P)+'・100円が平均'+f.E+'円）'+(o?'。次の候補は '+o:'')),
     実行:hm(r.at)+'に、'+f.tickets.length+'点・'+100*f.tickets.length+'円で記録。結果が出たら、区分・方式・順番・払戻の見込みを、それぞれ直す'};
 }
