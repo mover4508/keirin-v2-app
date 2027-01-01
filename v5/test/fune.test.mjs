@@ -119,3 +119,14 @@ test('8つの進め方・案・原因さがしの部品が、競艇にもそろ�
   const S=new FuneSystem(funeState(T0),{now:()=>T0});assert.equal(S.rate,.75);assert.equal(S.pol.areAll,true);const m=modelMoves(S.cfg),p=policyMoves(S.pol);assert.ok(m.length>80&&new Set(m.map(x=>x.id)).size===m.length);assert.ok(p.length>=5&&!p.some(x=>/^(typeQ|typeWin|minN)/.test(x.id)),'レースを選ぶ所は朝に決めるので、見送りを増やす案は作らない');assert.ok(m.every(x=>withDefaults(x.value).sport==='fune'));
   assert.ok(FUNE.every(k=>RELATED[k]&&m.some(x=>RELATED[k].test(x.id))),'どの原因にも、試す案がある');assert.equal(new System(emptyState(T0),{now:()=>T0}).pol.areAll,undefined);assert.equal(defaultsOf({sport:'fune'}).sport,'fune');
 });
+test('7.1.5：保存済み公式成績だけで未照合を追記し、通信や重複記録を起こさない',async t=>{
+ const {createKako}=await import('../fune/manabi.mjs');
+ const x=make(t),{A,S}=x;A.set(true);await x.go(15);S.at('2026-12-28T22:00:00Z');await x.go(3);
+ const day='2026-12-29',R=()=>[...A.sys.races.values()].filter(r=>r.date===day);assert.equal(R().length,12);
+ const before=A.sys.state.events.length,original=A.sys.state.events.slice(),kako=createKako(path.join(x.home,'fune'));
+ kako.put('K',day,textOf(W.zip('K',day)));S.at('2026-12-29T13:45:00Z');
+ A.T._st().count={day,n:CFG.dailyMax};const n=S.seen.length;await A.tick();
+ assert.ok(R().every(r=>r.result?.kind==='normal'));assert.equal(S.seen.length,n);
+ assert.deepEqual(A.sys.state.events.slice(0,before),original);const after=A.sys.state.events.length;assert.ok(after>before);
+ await A.tick();assert.equal(A.sys.state.events.length,after);assert.equal(A.sys.integrity.ok,true);
+});

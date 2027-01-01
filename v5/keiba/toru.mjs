@@ -70,7 +70,7 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     return L;
   }
   async function seeS(){
-    const L=await index('S'),day=dayOf(now()),old=new Map((st.S?.list||[]).map(m=>[keyOf(m),m]));st.S={at:now(),list:L.filter(m=>m.day<=day).map(m=>{const o=old.get(keyOf(m));return {code:m.code,venue:m.venue,day:m.day,kai:m.kai,nichi:m.nichi,link:small(m),L:o?.L||null,at:null}})};st.sNext=later(20);
+    const L=await index('S'),day=dayOf(now()),old=new Map((st.S?.list||[]).map(m=>[keyOf(m),m]));st.S={at:now(),list:L.filter(m=>m.day<=day).map(m=>{const o=old.get(keyOf(m));return {code:m.code,venue:m.venue,day:m.day,kai:m.kai,nichi:m.nichi,link:small(m),L:o?.L||null,at:null,...(o?.w?{w:o.w}:{}),...(o?.repairNext?{repairNext:o.repairNext}:{})}})};st.sNext=later(20);
   }
   // 開催1つ分の、レースごとのリンク
   async function seeMeet(m,kind){const html=await open(m.link),L=racesOf(html,kind,m);m.at=now();if(!L.length){if(m.day<dayOf(now())||kind==='dde'){sample('ng-M'+kind,{bad:'レースのリンクが見つかりません',text:slim(html).slice(0,120e3)});throw Error('レースのリンクが見つかりません')}m.L=m.L||{};return}m.L=Object.fromEntries(L.map(l=>[l.no,small(l)]))}
@@ -78,11 +78,22 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   // その開催の、まだ読んでいないレース（読めなかったものは2回まで）。今日の開催は、出馬表にある全レースが終わるまで「まだ」
   const lackOf=m=>{const P=partOf(m),n=m.day===dayOf(now())?(loadCard(m.day)?.places.find(p=>p.code===m.code)?.races||[]).map(r=>r.no):Object.keys(m.L||{}).map(Number);return n.filter(no=>!P[no]&&tried(m,no)<CFG.tries*(m.day===dayOf(now())?3:1))};
   const wholeDay=day=>{const M=(st.S?.list||[]).filter(m=>m.day===day);return M.length>0&&(day!==dayOf(now())||M.length>=(loadCard(day)?.places.length||1))&&M.every(m=>m.L&&Object.keys(m.L).length&&!lackOf(m).length)};
-  async function seeRace(m,no){
+  async function readOfficial(m,no){
     const l=m.L[no],html=await open(l);let R;try{R=parseResult(html);if(R.day!==m.day||R.code!==m.code||R.no!==no)throw Error('別のレースのページです')}catch(e){sample('ng-result',{bad:e.message,text:slim(html).slice(0,200e3)});throw e}
+    return {R,html};
+  }
+  async function seeRace(m,no){
+    const {R,html}=await readOfficial(m,no);
     if(R.wait||resultOfK(R).state==='待ち'){const k=keyOf(m)+'|'+no;st.ng[k]=(st.ng[k]||0)+1;(m.w||(m.w={}))[no]=later(8);return}
-    good('result',html);R.no=no;partOf(m)[no]=R;savePart();const id=idOf(m.day,m.venue,no),x=st.races[id];if(x){x.done=true;await rec.kekka(id,resultOfK(R))}
+    good('result',html);R.no=no;const id=idOf(m.day,m.venue,no),x=st.races[id];if(x){const out=await rec.kekka(id,resultOfK(R));if(out?.state==='待ち'){const k=keyOf(m)+'|'+no;st.ng[k]=(st.ng[k]||0)+1;(m.w||(m.w={}))[no]=later(8);return}x.done=true}partOf(m)[no]=R;savePart();
     if(wholeDay(m.day))finishDay(m.day);
+  }
+  // 通常の取得が終わった日も、本人の未照合記録だけは公式の一覧を再利用する。
+  // 3時間に1回、直近7日まで。古い日別ファイルや手帳は書き換えない。
+  const recent=(d,day)=>d<=day&&Date.parse(day)-Date.parse(d)<7*864e5;
+  async function repairRace(m,no){const id=idOf(m.day,m.venue,no);(st.recheck||(st.recheck={}))[id]=later(180);
+    const {R}=await readOfficial(m,no);if(R.wait||resultOfK(R).state==='待ち')return;
+    const out=await rec.kekka(id,resultOfK(R));if(out?.state!=='待ち'&&st.races[id])st.races[id].done=true;
   }
   // 1日分がそろったら、まとめて置く（名前は入れない）。
   function finishDay(day){
@@ -180,27 +191,36 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     // 一覧を見る：学び始め・今日の結果が出始めた・前の開催日の結果がまだ
     const older=ready&&kako.list('B').filter(d=>d<day&&d>(rec.lastDay()||'')&&!S.some(m=>m.day===d)).length;
     if((!S.length&&(!ready||!rec.lastDay())||any&&today.length<C.places.length||older)&&due(st.sNext))out.push({kind:'S',rank:3,due:0});
+    const pending=new Set(rec.pending?.()||[]);
+    if(pending.size&&due(st.sNext)&&[...pending].some(id=>{const [d,v]=id.split('|');return recent(d,day)&&!S.some(m=>m.day===d&&m.venue===v)}))out.push({kind:'S',rank:3,due:0});
     // 学び始めと1年分の成績は、今日のレースの分（150回）を残して進める。開催があるかをまだ調べていない間（朝7時より前など。6.66.1）も残す。
     //  前は、開催の日の夜中に1年分を取り始めると、朝までに今日の分を使い切って、その日の予想ができなくなる作りだった
     const room=used()<CFG.dailyMax-((busyDay||!D)&&h<'17:30'?150:0);
     for(const m of want){const now_=m.day===day;if(kako.has('K',m.day))continue;if(!now_&&(!room||m.bad>=3))continue;
       if(now_){const E=ended(m).filter(no=>lackOf(m).includes(no)&&due(m.w?.[no]));if(!E.length)continue;const have=E.filter(no=>m.L?.[no]);if(have.length<E.length&&(!m.at||t()-Date.parse(m.at)>=8*min))out.push({kind:'smeet',rank:3,due:1,m});for(const no of have)out.push({kind:'race',rank:st.races[idOf(day,m.venue,no)]?3:4,due:no,m,no})}
-      else if(!m.L){if(due(m.next))out.push({kind:'smeet',rank:5,due:-Date.parse(m.day),m})}else for(const no of lackOf(m))out.push({kind:'race',rank:5,due:-Date.parse(m.day)+no,m,no})}
+      else if(!m.L){if(due(m.next))out.push({kind:'smeet',rank:5,due:-Date.parse(m.day),m})}else for(const no of lackOf(m).filter(no=>due(m.w?.[no])))out.push({kind:'race',rank:5,due:-Date.parse(m.day)+no,m,no})}
+    if(ready&&room&&pending.size)for(const m of S.filter(m=>recent(m.day,day))){
+      const nos=[...pending].filter(id=>id.startsWith(m.day+'|'+m.venue+'|')&&due(st.recheck?.[id])).map(id=>+id.split('|').at(-1)).filter(no=>Number.isInteger(no)&&no>=1&&no<=12&&(kako.has('K',m.day)||m.day<=(rec.lastDay()||'')||tried(m,no)>=CFG.tries*(m.day===day?3:1)));
+      if(!nos.length)continue;
+      if(nos.some(no=>!m.L?.[no])&&due(m.repairNext))out.push({kind:'repairMeet',rank:4,due:0,m});
+      for(const no of nos.filter(no=>m.L?.[no]))out.push({kind:'repairRace',rank:4,due:no,m,no});
+    }
     if(ready&&D?.next&&!tested()&&st.mae?.day!==day&&(st.mae?.n||0)<3)out.push({kind:'mae',rank:3,due:9});
     // 1年分の成績：ほかの用事が済んだあとに、1日の上限の残りで
     if(ready&&rec.lastDay()&&room&&used()<CFG.dailyMax-5&&due(st.yNext)){if(!st.Y)out.push({kind:'year',rank:6,due:0});else if(!st.Y.done)yearLack().slice(0,CFG.perTick).forEach((x,i)=>out.push({kind:'pdf',rank:6,due:1+i,f:x}));else if(!st.Y.two)out.push({kind:'year2',rank:6,due:0})}
     return out.sort((a,b)=>a.rank-b.rank||a.due-b.due);
   }
-  const NAME={S:'結果の一覧',D:'出馬表の一覧',dmeet:'出馬表のレースの一覧',smeet:'結果のレースの一覧',card:'出馬表',last:'締切前の出馬表',race:'結果',mae:'出馬表の下見',year:'1年分の成績の一覧',year2:'前の年の成績の一覧',pdf:'年度別の成績'};
+  const NAME={repairMeet:'未照合の一覧',repairRace:'未照合の結果',S:'結果の一覧',D:'出馬表の一覧',dmeet:'出馬表のレースの一覧',smeet:'結果のレースの一覧',card:'出馬表',last:'締切前の出馬表',race:'結果',mae:'出馬表の下見',year:'1年分の成績の一覧',year2:'前の年の成績の一覧',pdf:'年度別の成績'};
   const label=j=>(j.x?j.x.venue+j.x.no+'R の':j.m?j.m.day.slice(5).replace('-','/')+' '+j.m.venue+(j.no?j.no+'R':'')+' の':'')+NAME[j.kind]+(j.f?'（'+j.f+'）':'');
   async function tick(){
     if(!st.on||busy||!due(st.rest)||!due(st.netRest))return;busy=true;
     try{
-      const day=dayOf(now());if(st.day!==day){st.day=day;st.ban=false;st.dNext=st.sNext=null;card=null;if(st.D?.day!==day)st.D=null;kako.clean(day,CFG.keep);const old=new Date(Date.parse(day)-3*864e5).toISOString().slice(0,10);for(const [id,x] of Object.entries(st.races))if(x.date<old)delete st.races[id];for(const k of Object.keys(st.ng))if(k<new Date(Date.parse(day)-60*864e5).toISOString().slice(0,10))delete st.ng[k];if(rec.ready())for(const k of Object.keys(part))if(k.slice(0,10)<=(rec.lastDay()||''))delete part[k]}
+      await rec.recoverCached?.();
+      const day=dayOf(now());if(st.day!==day){st.day=day;for(const id of Object.keys(st.recheck||{}))if(!recent(id.slice(0,10),day))delete st.recheck[id];st.ban=false;st.dNext=st.sNext=null;card=null;if(st.D?.day!==day)st.D=null;kako.clean(day,CFG.keep);const old=new Date(Date.parse(day)-3*864e5).toISOString().slice(0,10);for(const [id,x] of Object.entries(st.races))if(x.date<old)delete st.races[id];for(const k of Object.keys(st.ng))if(k<new Date(Date.parse(day)-60*864e5).toISOString().slice(0,10))delete st.ng[k];if(rec.ready())for(const k of Object.keys(part))if(k.slice(0,10)<=(rec.lastDay()||''))delete part[k]}
       let n=0;for(const j of jobs()){if(n++>=CFG.perTick)break;const {x,m,no}=j;if(m&&no&&!m.L?.[no])continue;
         try{
-          if(j.kind==='D')await seeD();else if(j.kind==='S')await seeS();else if(j.kind==='dmeet')await seeMeet(m,'dde');else if(j.kind==='smeet')await seeMeet(m,'sde');else if(j.kind==='card')await seeCard(m,no);else if(j.kind==='last')await finalize(x);else if(j.kind==='year')await seeYear();else if(j.kind==='year2')await seeYear2();else if(j.kind==='pdf')await seeYearOne(j.f);else if(j.kind==='mae')await shitami();else await seeRace(m,no);
-          clear(j.kind);clear('net');st.row=0;st.netN=0;st.netRest=null;if(['D','S','smeet','dmeet'].includes(j.kind))break}
+          if(j.kind==='D')await seeD();else if(j.kind==='S')await seeS();else if(j.kind==='dmeet')await seeMeet(m,'dde');else if(j.kind==='smeet')await seeMeet(m,'sde');else if(j.kind==='repairMeet'){m.repairNext=later(180);await seeMeet(m,'sde')}else if(j.kind==='repairRace')await repairRace(m,no);else if(j.kind==='card')await seeCard(m,no);else if(j.kind==='last')await finalize(x);else if(j.kind==='year')await seeYear();else if(j.kind==='year2')await seeYear2();else if(j.kind==='pdf')await seeYearOne(j.f);else if(j.kind==='mae')await shitami();else await seeRace(m,no);
+          clear(j.kind);clear('net');st.row=0;st.netN=0;st.netRest=null;if(['D','S','smeet','dmeet','repairMeet'].includes(j.kind))break}
         catch(e){if(e.stop)throw e;
           if(e.ban){st.ban=true;note(e.message,'ban');break}
           if(e.net){st.netRest=later(Math.min(8,2**st.netN++));note('サイトにつながりません。'+hmOf(st.netRest)+'に、もう一度試します','net');if(x&&Date.parse(x.close)-t()<2.5*min){x.last=now();x.lastNg=true}break}

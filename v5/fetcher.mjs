@@ -325,7 +325,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       if(!waitIdx&&(fi?.day===day||!st.indexAt[day]||Date.parse(st.indexAt[day])<Date.parse(t)-st.cfg.indexEvery*min)){
         // 0レースの日は無いので、読めなかったとみなして、間をあけて取り直す（6.23.0。前は次の一覧まで3時間待っていた）
         try{const {n,cut,off}=await index(day);if(cut||(!n&&!off))bad(cut?cut+'つの開催のページ':'開催の一覧');else st.indexFail=null;note('一覧',day+'：'+(off?'一覧に今日のレースがありません（中止か、順延でまだ載っていない）。30分おきに見直します':n+'レース'))}
-        catch(e){if(e.stop)throw e;bad('開催の一覧');throw e}}
+        catch(e){if(e.stop)throw e;bad('開催の一覧');note('失敗','開催の一覧：'+e.message)}}
       // 貼り付けで予想したレース（一覧にあるもの）も、結果と予想し直しの対象にする（番号は一覧から）
       let n=0,down=0;const asaL=[];
       for(const j of jobs()){

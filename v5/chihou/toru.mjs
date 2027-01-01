@@ -65,10 +65,18 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
   const races=m=>m.stop?[]:Object.keys(m.L||{}).map(Number).filter(no=>!m.L[no].void),cardLack=(D,m)=>D.ready?[]:races(m).filter(no=>!partB(D.day)[keyOf(m,no)]&&(m.ng[no]||0)<CFG.tries),yomeru=m=>!m.stop&&(m.bad||0)<4,cardsDone=D=>D.ready||D.M.every(m=>m.L||!yomeru(m))&&D.M.every(m=>!cardLack(D,m).length);
   function soroi(D){if(D.ready||!D.M.length||!cardsDone(D))return;const C=cardNow(D.day);if(C)kako.put('B',D.day,packB(D.day,C.places));D.ready=true;delete part.B[D.day];savePart();card=null}
   // 結果1レース
-  async function seeResult(D,m,no){
+  async function readOfficial(D,m,no){
     const html=await open(resultURL(m.id,no));let R;try{R=parseResult(html);if(R.day!==D.day||R.code!==m.code||R.no!==no)throw Error('別のレースのページです')}catch(e){sample('ng-result',{bad:e.message,url:resultURL(m.id,no),text:slim(html).slice(0,300e3)});throw e}
+    return {R,html};
+  }
+  async function seeResult(D,m,no){
+    const {R,html}=await readOfficial(D,m,no);
     const w=m.w||(m.w={});if(R.wait||resultOfK(R).state==='待ち'){w[no]={n:(w[no]?.n||0)+1,at:later(12)};return}
-    good(R.ban?'bankekka':'result',html);partK(D.day)[keyOf(m,no)]=R;delete w[no];savePart();const id=idOf(D.day,m.venue,no),x=st.races[id];if(x){x.done=true;await rec.kekka(id,resultOfK(R))}
+    good(R.ban?'bankekka':'result',html);const id=idOf(D.day,m.venue,no),x=st.races[id];if(x){const out=await rec.kekka(id,resultOfK(R));if(out?.state==='待ち'){w[no]={n:(w[no]?.n||0)+1,at:later(12)};return}x.done=true}partK(D.day)[keyOf(m,no)]=R;delete w[no];savePart();
+  }
+  async function repairResult(D,m,no){const id=idOf(D.day,m.venue,no);(st.recheck||(st.recheck={}))[id]=later(180);
+    const {R}=await readOfficial(D,m,no);if(R.wait||resultOfK(R).state==='待ち')return;
+    const out=await rec.kekka(id,resultOfK(R));if(out?.state!=='待ち'&&st.races[id])st.races[id].done=true;
   }
   // まだ見ていない結果：発走から after 分たったもの。読めなかったものは、間をあけて4回まで（前の日の分は、もう1回だけ）
   const resLack=(D,m)=>D.k?[]:races(m).filter(no=>{const l=m.L[no],w=m.w?.[no];return !!l.start&&!partK(D.day)[keyOf(m,no)]&&t()>=closeAt(D.day,l)+CFG.after*min&&(w?.n||0)<4&&due(w?.at)});
@@ -109,22 +117,27 @@ export function createToru({dir,kako,rec,settings=()=>({}),now=()=>new Date().to
     else for(const m of D.M){if(!m.L){if(due(m.next)&&yomeru(m))out.push({kind:'card',rank:3,due:0,D,m,no:Math.min(12,m.now?.no||1)})} // まず1つ読むと、その場のレースの数が分かる
       else {if(!D.ready)for(const no of cardLack(D,m)){const c=shime(D,m,no);out.push({kind:'card',rank:!c||c>t()+CFG.min*min?3:6,due:c||no,D,m,no})}
         for(const no of resLack(D,m))out.push({kind:'result',rank:st.races[idOf(day,m.venue,no)]&&!st.races[idOf(day,m.venue,no)].kouho?1:5,due:closeAt(day,m.L[no]),D,m,no})}}
+    const pending=new Set(rec.pending?.()||[]);
+    if(pending.size)for(const d of [...st.old,...(D?[D]:[])])for(const m of d.M)for(const no of races(m)){
+      const id=idOf(d.day,m.venue,no),l=m.L[no];if(pending.has(id)&&due(st.recheck?.[id])&&l.start&&t()>=closeAt(d.day,l)+CFG.after*min&&(d.k||(m.w?.[no]?.n||0)>=4))out.push({kind:'repair',rank:2,due:closeAt(d.day,l),D:d,m,no});
+    }
     // もうすぐ決め直しのレースがあるときは、ほかの用事を始めない（1回ごとに1分あけるので、間に合わなくなるため）
     const yoyaku=list().some(x=>!x.done&&!x.last&&!x.asa&&x.date===day&&Date.parse(x.close)-lastMin()*min-t()<CFG.gap&&Date.parse(x.close)-min>t());
     return out.filter(j=>j.rank===0||!yoyaku).sort((a,b)=>a.rank-b.rank||a.due-b.due);
   }
-  const NAME={robots:'サイトの決まり',D:'今日の開催',card:'出馬表',last:'締切前の出馬表',result:'結果'};
+  const NAME={repair:'未照合の結果',robots:'サイトの決まり',D:'今日の開催',card:'出馬表',last:'締切前の出馬表',result:'結果'};
   const label=j=>(j.x?j.x.venue+j.x.no+'R の':j.m?(j.D.day!==dayOf(now())?j.D.day.slice(5).replace('-','/')+' ':'')+j.m.venue+(j.no?j.no+'R':'')+' の':'')+NAME[j.kind];
   // 1回に1ページ。前の1ページから、61秒以上あける
   async function tick(){
     if(!st.on||busy||!due(st.rest)||!due(st.netRest))return;busy=true;
     try{
-      const day=dayOf(now());if(st.day!==day){st.day=day;st.ban=false;st.dNext=null;card=null;if(st.D&&st.D.day<day){st.old=[st.D,...st.old].slice(0,CFG.back);st.D=null}st.old=st.old.filter(o=>o.day>=plus(day,-CFG.back));kako.clean(day,CFG.keep);const lim=plus(day,-3);for(const [id,x] of Object.entries(st.races))if(x.date<lim)delete st.races[id];for(const K of [part.B,part.K])for(const d of Object.keys(K))if(d<plus(day,-CFG.back))delete K[d]}
+      await rec.recoverCached?.();
+      const day=dayOf(now());if(st.day!==day){st.day=day;for(const id of Object.keys(st.recheck||{}))if(id.slice(0,10)<plus(day,-CFG.back))delete st.recheck[id];st.ban=false;st.dNext=null;card=null;if(st.D&&st.D.day<day){st.old=[st.D,...st.old].slice(0,CFG.back);st.D=null}st.old=st.old.filter(o=>o.day>=plus(day,-CFG.back));kako.clean(day,CFG.keep);const lim=plus(day,-3);for(const [id,x] of Object.entries(st.races))if(x.date<lim)delete st.races[id];for(const K of [part.B,part.K])for(const d of Object.keys(K))if(d<plus(day,-CFG.back))delete K[d]}
       const j=due(st.next)?jobs()[0]:null;
       if(j){const {x,m,no,D}=j;
         try{
           if(j.kind==='robots'){let text='';try{text=await get('/robots.txt')}catch(e){if(!e.http)throw e}if(/^\s*</.test(text))text='';st.robots={day,text:text.slice(0,20e3)}}
-          else if(j.kind==='D')await seeD();else if(j.kind==='card')await seeCard(D,m,no);else if(j.kind==='last')await finalize(x);else await seeResult(D,m,no);
+          else if(j.kind==='D')await seeD();else if(j.kind==='card')await seeCard(D,m,no);else if(j.kind==='last')await finalize(x);else if(j.kind==='repair')await repairResult(D,m,no);else await seeResult(D,m,no);
           clear(j.kind);clear('net');st.row=0;st.netN=0;st.netRest=null}
         catch(e){if(e.stop)throw e;
           if(e.ban){st.ban=true;note(e.message,'ban')}

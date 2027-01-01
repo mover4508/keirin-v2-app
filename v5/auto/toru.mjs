@@ -102,7 +102,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
   async function result(x){
     x.rtries=(x.rtries||0)+1;const j=await ask('result',x),R=parseResult(j);
     const out=R.state==='待ち'?{state:'待ち'}:await rec.result(x.id,R);
-    if(out?.state==='待ち'){if(x.rtries>=CFG.resultTries){sample('result',j,'結果が見つからない');note(x.place+x.no+'R の結果を読み取れません（見本を残しました）','result');x.done=true}else x.next=new Date(Date.parse(now())+(x.rtries<3?4:15)*min).toISOString();return}
+    if(out?.state==='待ち'){if(x.rtries>=CFG.resultTries){sample('result',j,'結果が見つからない');note(x.place+x.no+'R の結果を読み取れません（時間をあけて再確認します）','result');x.next=new Date(Date.parse(now())+6*60*min).toISOString()}else x.next=new Date(Date.parse(now())+(x.rtries<3?4:15)*min).toISOString();return}
     sample('result',j,R.state==='確定'&&!R.pay?'3連複の払戻が見つからない':null);if(R.pay)clear('result');
     x.done=true;changed();
   }
@@ -134,6 +134,8 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     if(!st.on||busy||(st.rest&&Date.parse(st.rest)>Date.parse(now())))return;busy=true;
     try{
       const day=dayOf(now()),h=hmOf(now());
+      if(!st.resultQueueV){st.resultQueueV=1;for(const x of list())if(x.done&&x.close&&x.rtries>=CFG.resultTries&&rec.pending?.(x.id)&&Date.parse(now())-Date.parse(x.close)<2*864e5){x.done=false;x.next=null}}
+
       if(st.day!==day){st.day=day;st.places=null;st.todayAt=null;st.todayFail=0;for(const [id,x] of Object.entries(st.races))if(x.date<day&&(x.done||Date.parse(now())-Date.parse(x.date)>3*864e5))delete st.races[id];for(const id of Object.keys(st.full))if(Date.parse(now())-Date.parse(id.slice(0,10))>5*864e5)delete st.full[id]}
       // 開催は朝8時から調べる。見つからない・失敗したときは、間をのばしながら見直す（1日6回まで）
       if(h>='08:00'&&h<'22:30'&&(!st.todayAt||(!st.places?.length&&Date.parse(now())-Date.parse(st.todayAt)>180*min))&&st.todayFail<6&&(!st.nextToday||Date.parse(st.nextToday)<=Date.parse(now())))

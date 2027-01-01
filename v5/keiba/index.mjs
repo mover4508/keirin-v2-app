@@ -16,7 +16,7 @@ export const KEIBA_X={key:'keiba',Techo:KeibaTecho,studyRace,toRace,resultK:resu
   //  そこで、まず堅そうな3分の1を外し、残りから、買う組（穴）の当たりやすい順に選ぶ
   erabu:(L,n)=>[...L].sort((a,b)=>b.are-a.are).slice(0,Math.max(n,Math.ceil(L.length*2/3))).sort((a,b)=>b.p-a.p).slice(0,n),cap:18,
   bands:[1,10,30,50,100,200,500,Infinity],plans:{anas:[20,40,50,70,100],adds:[.01,.02,.03],pays:[3000,5000]},
-  hyo:(kako,day)=>readB(kako.get('B',day),day),
+  hyo:(kako,day)=>readB(kako.get('B',day),day),readResult:(kako,day)=>readK(kako.get('K',day),day),
   read(kako,day){const K=hit(()=>readK(kako.get('K',day),day));return K?{K,C:(kako.has('B',day)&&hit(()=>readB(kako.get('B',day),day)))||cardOf(K)}:null}};
 export const KEIBA_Y={key:'keiba',name:'中央競馬',drive:'keirin-v5_keiba.json',PACK:'keirin-keiba-pack',FORMAT:'keirin-keiba',file:'keiba-hikae.json',src:path.dirname(fileURLToPath(import.meta.url)),site:SITE,CFG,Kind:KeibaSystem,empty:keibaState,X:KEIBA_X,toru:createToru,ren:{warm:n=>n>=60?20:4,min:150}};
 export const unpackKeiba=unpackOf(KEIBA_Y),createKeiba=o=>createKyogi(KEIBA_Y,o);
