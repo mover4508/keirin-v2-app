@@ -30,7 +30,7 @@ function pasteBox(hint){
   const run=async text=>{out.replaceChildren();if(!text.trim()){out.append(el('p','msg ng','貼り付け欄が空です。表をコピーしてから、もう一度押してください。'));return}
     await work(go1,'読み取り中…',async()=>{try{const r=await api.paste(text);take(r.summary);draft='';last=r.out;render();
       // 新しく記録した件数をそのまま伝える（すでに記録済みのページだけなら、記録したとは言わない）
-      const fresh=r.out.kind==='結果'?r.out.items.filter(i=>i.state==='照合'||i.state==='訂正').length:0;
+      const fresh=r.out.kind==='結果'?r.out.items.filter(i=>i.state==='照合'||i.state==='訂正'||i.state==='払戻補完').length:0;
       toast(r.out.kind==='結果'?(fresh?'結果を'+fresh+'件記録しました':'新しい結果はありません（すでに記録済み）'):'読み取りました')}catch(e){out.append(el('p','msg ng',e.message))}})};
   const go1=button('読み取る',()=>run(ta.value),'main'),clip=button('コピーした表を取り込む',async()=>{try{const t=await navigator.clipboard.readText();ta.value=draft=t;await run(t)}catch{out.replaceChildren(el('p','msg ng','コピーした内容を読めませんでした。貼り付け欄を長押しして貼ってください。'))}});
   box.append(ta,add(el('div','btns'),clip,go1),out);return box;
@@ -45,6 +45,7 @@ function lastMessage(m){
     else if(it.state==='締切後')put('',it.race.label+'：締切を過ぎたため、前の予想のままです。');
     else if(it.state==='更新')put(it.maybeLate?'due':'ok',it.race.label+'：決め直しました。'+(it.maybeLate?(it.closeGuess?'締切（'+hm(it.closeGuess.at)+'ごろ・'+it.closeGuess.basis+'）を過ぎているかもしれません。':'締切の時刻がまだ分かりません。')+'締切のあとに貼った予想は、成績に数えません。':''));
     else if(it.state==='照合')put('ok',it.race.label+'：結果を記録しました（'+(it.race.status==='的中'?'当たり・払戻'+yen(it.race.back):it.race.status==='不的中'?'はずれ':it.race.status)+'）。');
+    else if(it.state==='払戻補完')put('ok',it.race.label+'：以前の払戻を追加しました（'+it.race.status+'）。');
     else if(it.state==='照合済み'&&it.other)put('due','貼ったのは'+it.race.label+'の結果で、すでに記録済みです。'+it.other+'の結果なら、KEIRIN.JPで日付が'+it.other.slice(0,5)+'の結果詳細を開いてコピーしてください。');
     else if(it.state==='照合済み')put('due',it.race.label+'：この結果はすでに記録済みです。'+(pending.length?'結果待ちのレース（'+pending.slice(0,3).map(v=>v.label).join('・')+(pending.length>3?'など':'')+'）の結果詳細を貼ってください。':''));
     else if(it.state==='訂正')put('',it.race.label+'：前は「同着・返還等」で数えていなかった結果を、同着の払戻で訂正しました。');
@@ -169,7 +170,7 @@ function kekka(m){
     fold(p,key+day,h,{open:open&&i===0,cls:'dayfold',lazy:box=>{const at=v=>closeAt(v)??0;for(const v of [...D].sort((a,b)=>at(b)-at(a)||a.venue.localeCompare(b.venue)||b.round-a.round))raceRow(box,v,x)}})});
   if(!mine.length)s.append(el('p','note',S.races.some(v=>skipHidden(v,S.sport)&&v.result)?'表示する結果はありません。見送り判定の記録・照合は保持しています。':'まだありません。結果が出ると、日ごとに並びます。'));else list(panel(s),mine,'day|',true);
   if(mae.length)fold(panel(section(m,'')),'maeK','前の買い方のころの結果',{note:num(mae.length)+'レース',lazy:b=>{b.append(el('p','note in','旧方式・旧帯の結果です。現在の3連複・穴系専用の成績には入れていません。'));list(b,mae,'mae|',false)}});
-  if(S.olderDays)s.append(el('p','note','それより前の'+S.olderDays+'日分は、成績に入っています。'));
+  if(S.olderDays)s.append(el('p','note','それより前の'+S.olderDays+'日分も原本に保持しています。未照合・払戻待ちは引き続き表示し、確定済みの成績は各記録の区分に集計します。'));
   if(auto()&&!S.sport)fold(panel(section(m,'')),'pasteK','手で貼って結果を入れる',{lazy:box=>box.append(el('p','note','ふだんは要りません。自動で取れないときに使います。'),pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして、ここに貼ってください（何レース分でも）。'))});
 }
 // ── 描く
