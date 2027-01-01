@@ -18,7 +18,7 @@ export function seiseki(m,{S,render}){
   // 昨日のまとめ（6.32.0）：朝の知らせと同じ中身
   const M=S.matome;if(M){const row=(k,x)=>x?.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
     panel(section(m,'昨日のまとめ',{aside:md(M.day)}),'pad').append(facts([row('競輪',M.keirin),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean)))}
-  const s=section(m,'これまでの成績');s.classList.add('hero');if(!S.sport&&S.races.some(v=>v.reviewGate?.decision==='見送り'))s.append(el('p','note','仮想成績です。見送り判定の比較記録も集計に残し、個別一覧には表示しません。'));
+  const s=section(m,'これまでの成績');s.classList.add('hero');if(!S.sport)s.append(el('p','note','3連複・穴系3帯の仮想成績です（実購入0円）。旧方式・旧帯の記録は別集計です。見送り判定の比較記録も集計に残し、個別一覧には表示しません。'));
   if(!S.sport&&(H?.skipped||H?.skipWaiting))s.append(el('p','note','見送り：結果確定 '+num(H.skipped||0)+'件・結果待ち '+num(H.skipWaiting||0)+'件（支出0円、的中率に含めません）'));
   if(!A?.n)s.append(el('p','note','まだありません。予想したレースの結果が入ると、ここに出ます。'+(H?.mada?'いま、'+H.mada+'レースの払戻を確かめています。':'')));
   else{

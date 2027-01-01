@@ -35,7 +35,7 @@ import {ceiling,shapes,kinds,kindsP,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} 
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope,houMode} from './policy.mjs';
 
-export const VERSION='7.1.14';
+export const VERSION='7.1.15';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -113,7 +113,7 @@ export function emptyState(now=new Date().toISOString(),sport=null){
   return {format:FORMAT,...(sport?{sport}:{}),version:VERSION,created:now,events:[],drafts:{},loop:{rounds:0,log:[],counts:{},trials:[],tests:0}};
 }
 // 学習に使う中身の目印（6.18.0）：どれかが別のものに替わったら、そのレースから後ろを作り直す
-const sigOf=r=>[r,r.riders,r.odds,r.sourcePages,r.weather,r.groups,r.scratched,r.frozen,r.tan,r.at,r.close,r.result,r.result?.k,r.result?.pay,r.result?.finish,r.result?.observedWeather,r.result?.officialClose,r.result?.closing];
+const sigOf=r=>[r,r.riders,r.odds,r.sourcePages,r.weather,r.groups,r.scratched,r.frozen,r.tan,r.at,r.close,r.result,r.result?.k,r.result?.pay,r.result?.pays,r.result?.finish,r.result?.observedWeather,r.result?.officialClose,r.result?.closing];
 // 途中の状態の写しを取る場所：後ろほど細かく（20・100・500・2500…レースごとの、いちばん後ろの2か所ずつ）
 export const stepsFor=n=>{const out=new Set();for(let s=20;s<=n;s*=5){const k=Math.floor(n/s)*s;for(const x of [k,k-s])if(x>0)out.add(x)}return out};
 const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data:ev.data}));
@@ -867,16 +867,23 @@ export class System{
   }
   results(s){
     const at=this.now(),pages=resultPages(s),items=[],hist=[...this.races.values()];
-    const found=[],fixes=[];
+    const found=[],fixes=[],fills=[],seen=new Set();
     for(const [i,page] of pages.entries()){
       try{
         const {race,result}=officialResult(page,hist,at);
-        if(found.some(x=>x.race.id===race.id))throw Error('同じレースが重複しています。');
+        if(seen.has(race.id))throw Error('同じレースが重複しています。');seen.add(race.id);
         if(race.result){
           const o=race.result;
           const same=o.kind===result.kind&&o.k===result.k&&o.pay===result.pay&&JSON.stringify(o.wins||null)===JSON.stringify(result.wins||null);
           // 同じ場・同じレース番号で、別の日のレースが結果待ちなら、そちらを伝える（前日の結果詳細をコピーしてしまったとき）
-          if(same){const other=hist.find(r=>!r.result&&r.venue===race.venue&&r.round===race.round&&r.date!==race.date);
+          if(same){
+            // 旧方式の払戻待ちを手で再照合：元の確定記録を置換せず、同一結果の追加分だけ追記する。
+            if(!this.sport&&isHou(race.frozen)&&!currentTrio(race.frozen)&&o.kind==='normal'&&!haraiAri(o,race.frozen.tickets)){
+              const pays=haraiText(result.raw),known=new Map(o.pays||[]),add=verifiedPayoutAdd(o,{...result,pays});
+              if(pays.some(([k,p])=>known.has(k)&&known.get(k)!==p))throw Error(label(race)+'：既存の払戻と異なるため保留しました。');
+              if(add.length){fills.push({race,add,finish:result.finish});continue}
+            }
+            const other=hist.find(r=>!r.result&&r.venue===race.venue&&r.round===race.round&&r.date!==race.date);
             items.push({id:race.id,state:'照合済み',race:this.view(race),other:other?label(other):null});continue}
           // 前の版で「同着・返還等」として対象外にしたものを、同着の払戻で読み直したときだけ訂正する（記録は追記で残る）
           if(o.kind==='excluded'&&o.reason==='同着・返還等'&&result.kind!=='excluded'){fixes.push({race,result});continue}
@@ -893,9 +900,11 @@ export class System{
       const {raw,...keep}=result;
       this.append('result-fix',{id:race.id,result:{...keep,raw:raw?.slice(0,4000)},note:'前の版は同着を対象外としていたため、同着の払戻で読み直して訂正'});
     }
-    if(found.length||fixes.length)this.rebuild();
+    for(const {race,add,finish} of fills)this.append('fill',{id:race.id,source:'手動再照合',paysAdd:add,...((race.result.finish?.length||0)<3?{finish}:{})});
+    if(found.length||fixes.length||fills.length)this.rebuild();
     for(const {race} of found)items.push({id:race.id,state:'照合',race:this.view(this.races.get(race.id))});
     for(const {race} of fixes)items.push({id:race.id,state:'訂正',race:this.view(this.races.get(race.id))});
+    for(const {race} of fills)items.push({id:race.id,state:'払戻補完',race:this.view(this.races.get(race.id))});
     return {kind:'結果',items};
   }
   importV4(json){
@@ -1191,7 +1200,7 @@ export class System{
   // 画面へ送る集計（6.18.0）：レースの一覧は直近 days 日分だけにする。それより前は、成績の集計にだけ入れる（記録が増えても、画面が重くならないように）
   screen(days=14){
     const S=this.summary(),list=[...new Set(S.races.map(v=>v.date))].sort().reverse(),keep=new Set(list.slice(0,days));
-    if(this.hou)return {...S,races:S.races.filter(v=>keep.has(v.date)||v.status==='結果待ち').map(usui),pending:S.pending.map(usui),recommend:undefined,olderDays:Math.max(0,list.length-days)};
+    if(this.hou)return {...S,races:S.races.filter(v=>keep.has(v.date)||v.status==='結果待ち'||v.status==='払戻待ち').map(usui),pending:S.pending.map(usui),recommend:undefined,olderDays:Math.max(0,list.length-days)};
     // 6.23.0：画面に中身を出さないレース（買わなかったもの・荒れ以外で買ったもの）は、数えるのに要る分だけにする（送る量が1.4MB→0.6MB。スマホの電池のため）
     const thin=v=>v.tickets.length&&inScope(v.type,this.pol)?v:{id:v.id,label:v.label,date:v.date,venue:v.venue,round:v.round,source:v.source,status:v.status,type:v.type,outOfScope:v.outOfScope,close:v.close,at:v.at,stake:v.stake,back:v.back,...(v.dropped?{dropped:true}:{}),...(v.past?{past:true}:{}),tickets:v.tickets.map(t=>({k:t.k}))};
     return {...S,races:S.races.filter(v=>keep.has(v.date)||v.status==='結果待ち').map(thin),pending:S.pending.map(thin),recommend:undefined,olderDays:Math.max(0,list.length-days)};
@@ -1283,7 +1292,19 @@ export class System{
       else if(ev.type==='update'){const r=sys.races.get(d.race.id);if(r&&!r.result){sys.append('update',d);added.updates++}}
       else if(ev.type==='result'){const r=sys.races.get(d.id);if(r&&!r.result){sys.append('result',d);added.results++}}
       else if(ev.type==='result-fix'){if(sys.races.has(d.id)){sys.append('result-fix',d);added.results++}}
-      else if(ev.type==='fill'){const r=sys.races.get(d.id);if(r&&((d.groups?.length&&!hasLines(r))||(d.finish?.length&&r.result&&!(r.result.finish?.length>=3))||(d.closing&&r.result&&!r.result.closing))){sys.append('fill',d);added.fills=(added.fills||0)+1}}
+      else if(ev.type==='fill'){
+        const r=sys.races.get(d.id);if(!r)continue;
+        // 旧枝の追加払戻は、同一の確定結果に結び付いているものだけ足す。
+        // 原本の払戻や既に照合した金額を置換しない。枝の全イベントは控えに残る。
+        const {pays,paysAdd,...other}=d,payouts=[...(pays||[]),...(paysAdd||[])],src=(()=>{
+          if(!payouts.length)return null;
+          for(let i=ev.seq-2;i>=0;i--){const x=cur[i];if((x.type==='result'||x.type==='result-fix')&&x.data.id===d.id)return x.data.result;
+            if(x.type==='import'){const q=x.data.races.find(q=>q.id===d.id);if(q?.result)return q.result}}
+          return null;
+        })(),add=src?verifiedPayoutAdd(r.result,{...src,finish:d.finish?.length?d.finish:src.finish?.length?src.finish:r.result?.finish,pays:payouts}):[];
+        if(add.length||(d.groups?.length&&!hasLines(r))||(d.finish?.length&&r.result&&!(r.result.finish?.length>=3))||(d.closing&&r.result&&!r.result.closing)){
+          sys.append('fill',{...other,...(add.length?{paysAdd:add}:{})});added.fills=(added.fills||0)+1}
+      }
     }
     sys.state.drafts={...(json.drafts||{}),...(current?.drafts||{})};
     if(added.races||added.updates||added.results||added.fills)sys.rebuild();
