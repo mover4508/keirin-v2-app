@@ -17,6 +17,7 @@ export function guide(box,done,seen=true,S=null){
   box.append(ol,el('h4',null,'お金を使うかどうか'),el('p',null,'はじめは「記録だけ」なので、お金は使いません。買ってみるときは、設定の「記録だけにする」を切ると、自信度が★'+SHIRASERU+'つ以上のレースを、締切の前に知らせます。このアプリは'+W.ken+'を買いません。買うのは自分です。'));
   const sub=(h,dl)=>box.append(el('h4',null,h),dl),dl=rows=>{const d=el('dl','words');for(const [k,t] of rows)d.append(add(el('dt'),k instanceof Node?k:el('span',null,k)),el('dd',null,t));return d};
   sub('区分（どんなレースになりそうか）',dl([[kubunChip('堅め'),'強い'+W.hito+'が、そのまま上位に来そうなレースです。当たりやすく、戻りは少なめです。'],[kubunChip('標準'),'堅めと荒れの、間くらいのレースです。'],[kubunChip('荒れ'),'思いがけない'+W.hito+'が上位に来そうなレースです。当たりにくく、戻りは大きくなります。']]));
+  if(!sp)sub('ねらいめ（競輪・3連複のみ）',dl([['穴・中穴・大穴','各レースの全3連複組を、過去の結果から学んだ推定払戻の低い順に4帯に分け、本命相当（下位1/4）を外します。同額は同じ帯です。実際の人気・オッズではありません。対象組だけから1〜3点を選びます。']])) ;
   // 方式：その競技で選べるものだけ
   const have=predictionHouList(sp,9),f=fukuN(sp,9);sub('方式（買い方の種類）',dl(HOUSHIKI.filter(([h])=>have.includes(h)).map(([h,t])=>[shiki(nameHou(h,sp)),t.replaceAll('{h}',W.hito).replaceAll('{n}',W.nin).replaceAll('{f}',f)+(h==='F'&&sp!=='fune'?'（7'+W.no+'立て以下は、2着まで）':'')])));
   sub('ことば',dl([[hoshi(3),'自信度です。当たりやすさと、戻りの見込みを合わせて付けています。★5つがいちばん高い自信です。'],

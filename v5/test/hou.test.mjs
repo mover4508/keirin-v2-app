@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {HOU,TEN,houList,predictionHouList,nameHou,ritu,fukuN,houOf,carsOf,keyHou,kumiText,kauText,ataru,haraiOf,haraiOk,seisan,haraiText} from '../core/houshiki.mjs';
-import {Hou,KUBUN,erabu,liteH,erabuI,chijimu,sorotta,MIRU,HAJIME} from '../core/hou.mjs';
+import {Hou,KUBUN,erabu,liteH,erabuI,chijimu,sorotta,MIRU,HAJIME,neraiTable,neraiBand,validNerai} from '../core/hou.mjs';
 import {seiseki,haraiAri,houRules,kubunHit,awase} from '../core/hantei.mjs';
 import {replay,look,learnOne} from '../core/brain.mjs';
 import {withPolicyDefaults,policyDefaults} from '../core/policy.mjs';
@@ -165,4 +165,28 @@ test('7.1.8 競輪の新規判別・復元した候補・旧設定は全て3連�
  for(const sport of ['auto','fune','keiba','chihou']){assert.deepEqual(predictionHouList(sport,9),houList(sport,9));const a=erabu({...H,sport},pol);assert.notEqual(a.h,'R');assert.ok(a.hantei.length>=4);assert.ok(policyMoves(pol,{},sport).some(x=>x.id.startsWith('houOff.')))}
  const s=new System(emptyState(now0),{now:()=>L[0].r.at}),{result,...o}=L[0].r;s.append('import',{from:'試験',races:R.slice(0,60)});
  const before=JSON.stringify(s.state.events);s.fix({...o,id:'2026-12-31|試験|1'},undefined,o.at);assert.equal(JSON.stringify(s.state.events.slice(0,-1)),before);const f=s.races.get('2026-12-31|試験|1').frozen;assert.equal(f.hou,'R');assert.equal(f.hantei.length,1);assert.equal(s.verify().ok,true);
+});
+
+test('7.1.9 ねらいめは全組の推定払戻を4帯に分けた穴・中穴・大穴のみ。同額は同じ帯、本命相当は候補に足さない',()=>{
+ const rows=Array.from({length:35},(_,i)=>({k:'1-'+(i+2)+'-'+(i+3),p:(35-i)/630,yen:200+i*100,e:70}));
+ rows[8].yen=rows[7].yen;rows[9].yen=rows[7].yen;
+ const A=neraiTable(rows,.42),B=A.list;
+ assert.equal(A.total,35);assert.ok(B.band.includes('穴'));assert.ok(B.band.includes('中穴'));assert.ok(B.band.includes('大穴'));
+ for(let i=0;i<B.k.length;i++){assert.ok(B.y[i]>A.low);assert.equal(B.band[i],neraiBand(B.rank2[i],35))}
+ const H={sport:null,n:7,kubun:{type:'荒れ'},list:[],nerai:A},p=withPolicyDefaults({houOff:['R']});
+ const d=erabu(H,p);assert.ok(validNerai({...d,hou:d.h}));assert.ok(d.tickets.every(x=>x.band&&x.yen>A.low));
+ assert.deepEqual(erabu(liteH(H),p),d);
+ assert.equal(validNerai({...d,hou:d.h,tickets:d.tickets.map(t=>({...t,band:'本命'}))}),false);
+ assert.equal(erabu({...H,nerai:neraiTable(rows.map(t=>({...t,yen:200})),.42)},p),null);
+ assert.equal(erabu({...H,nerai:undefined},p),null);
+});
+test('7.1.9 予想・締切前再判別・記録の判定に3帯を固定し、他競技は従来通り。変数の比較にも本命を入れない',()=>{
+ const pol=withPolicyDefaults({}),H=L[0].H;assert.ok(H.nerai.total>H.list.find(x=>x.h==='R').k.length);
+ for(const {H} of L){const d=erabu(H,pol);assert.ok(validNerai({...d,hou:d.h}));for(const a of policyMoves(pol,{},null)){const x=erabu(H,a.value);assert.ok(validNerai({...x,hou:x.h}))}}
+ for(const sport of ['auto','fune','keiba','chihou']){const {nerai,...oldH}=H;assert.deepEqual(erabu({...H,sport},pol),erabu({...oldH,sport},pol))}
+ const s=new System(emptyState(now0),{now:()=>L[0].r.at}),{result,...o}=L[0].r;s.append('import',{from:'試験',races:R.slice(0,60)});
+ const before=JSON.stringify(s.state.events);s.fix({...o,id:'2026-12-31|試験|1'},undefined,o.at);
+ const r=s.races.get('2026-12-31|試験|1'),v=s.view(r);assert.ok(validNerai(r.frozen));assert.ok(v.tickets.every(t=>t.band));assert.ok(s.summary().races.find(x=>x.id===r.id).nerai);
+ assert.equal(JSON.stringify(s.state.events.slice(0,-1)),before);assert.equal(s.verify().ok,true);
+ assert.ok([...policyOutcome(B.derived,pol,[...B.derived.keys()]).values()].every(x=>validNerai(x.f)));
 });

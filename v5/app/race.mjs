@@ -46,6 +46,7 @@ export function detail(v,S,now){
   if(!v.hou){c.append(el('p','note','前の買い方（3連複で穴だけを買っていたころ）の予想です。'));if(v.result)c.append(kekka(v));if(v.tickets.length)c.append(add(el('p','win'),el('span',null,'買った組'),...v.tickets.map(t=>kumi(t.k,'small'))));return c}
   if(live)c.append(fuda(v,{sub:v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+' 締切':''}),el('p','note',yousu(v,S,now).text));
   else{if(v.result)c.append(kekka(v));c.append(add(el('div','yotta'),el('h4',null,'予想'),add(el('p','nani'),shiki(v.name),...v.tickets.map(t=>kumi(t.k,'',winsOf(v).includes(t.k)))),el('p','note',kai(v.P)+'当たる見込みでした。'+(v.kubunHit==null?'':'レースの見立ては「'+v.type+'」で、結果は「'+v.resultClass+'」'+(v.kubunHit?'。合っていました。':'でした。'))),kubunObi(v.kubun,v.type,'usu')))}
+  if(v.nerai&&!live)c.append(el('p','note','ねらいめ：'+v.tickets.map(t=>kumiText(t.k)+' '+t.band).join(' ／ ')+'（推定払戻の相対順位）'));
   if(v.review?.length&&!live)minaoshi(c,v);
   // 方式の見比べ：このレースで、どの方式がどれくらい当たりそうだったか
   if(v.hantei?.length){const fixed=!S.sport&&v.hou==='R'&&v.hantei.length===1;c.append(el('h4',null,fixed?'3連複の判別':'方式の見比べ'),table(['方式','組','当たる見込み','当たると'],v.hantei.map((h,i)=>[add(el('span'),el('b',i?null:'era',h.name)),el('span','kumi-t',h.k.map(kumiText).join('　')),p100(h.P),'約'+num(10*Math.round(h.yen/h.k.length/10))+'円']),{num:[2,3],cls:'mikurabe'}),el('p','note',fixed?'競輪の方式は3連複に固定されています。':'いちばん上が、選んだ方式です。当たりやすさと、当たったときに増えるかどうかの両方を見て、毎回選びます。「当たると」は、使ったお金100円あたりの戻りの見込みです。'))}
@@ -116,7 +117,7 @@ function nagare(box,v){
 export function raceRow(parent,v,x){
   const {S,now}=x,s=el('span','row'),c=closeAt(v),done=v.status!=='結果待ち',mid=el('span','rm'),head=el('span','rn');
   head.append(el('b',null,nameOf(v)));if(v.hou)head.append(kubunChip(v.type));if(!done&&c>now&&v.hou&&yousu(v,S,now).buy)head.append(el('span','ima','いま買えます'));mid.append(head);
-  const k=el('span','rk');if(v.hou)k.append(shiki(v.name));for(const t of v.tickets)k.append(kumi(t.k,'small',!!t.hit));if(v.tickets.length)mid.append(k);
+  const k=el('span','rk');if(v.hou)k.append(shiki(v.name));for(const t of v.tickets)k.append(kumi(t.k,'small',!!t.hit),...(t.band?[el('small',null,t.band)]:[]));if(v.tickets.length)mid.append(k);
   if(done){const net=v.back-v.stake;head.append(!v.tickets.length||!['的中','不的中'].includes(v.status)?el('span','rr','—'):el('span','rr strong '+(net>=0?'plus':'minus'),signed(net)));s.append(mark(v),mid)}
   else{if(v.hou)head.append(add(el('span','rr'),hoshi(v.stars)));s.append(add(el('time','rt'+(c!=null&&c<=now?' past':'')),el('b',null,c==null?'—':hm(v.close)),el('small',null,c==null?'締切不明':c<=now?'結果待ち':c-now<36e5?'あと'+Math.max(1,Math.round((c-now)/6e4))+'分':'締切')),mid)}
   fold(parent,'race|'+v.id,s,{cls:'race',lazy:box=>nakami(box,v,x)});

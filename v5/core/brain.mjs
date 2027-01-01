@@ -76,7 +76,7 @@ function step(r,B){
     :{...clsH,by:'混戦度',value:ctx.h};
   const tags={...ctx.tagsBase,type:cls.type};
   // 方式の判別で選ぶとき（7.0.0）：自信度★は、選んだ方式の点数（当たりやすさと戻りの見込み）を、これまでのレースと並べて決める
-  if(H){const d=erabu(H,B.pol);if(!d)throw Error('方式を判別できません');const n=d.tickets.length,basis='当たりと戻り',sv={当たりと戻り:d.score,当たる確率:d.P,期待値:d.E/100,有利さ:d.E/100},star=stars(d.score,B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
+  if(H){const d=erabu(H,B.pol)||(settled(r)&&H.nerai?{h:'R',tickets:[],P:0,E:0,G:0,score:0,goal:1,hantei:[]}:null);if(!d)throw Error('対象のねらいめがありません');const n=d.tickets.length,basis='当たりと戻り',sv={当たりと戻り:d.score,当たる確率:d.P,期待値:d.E/100,有利さ:d.E/100},star=stars(d.score,B.edges,B.pol.starQ,N.star,B.pol.starInit,basis);
     const decision={tickets:d.tickets,P:d.P,edge:d.E/100,skip:false,expected:Math.round(d.E*n),stake:100*n,candidates:H.list.reduce((a,L)=>a+L.k.length,0),drift:1,mode:'方式',hou:d};
     return {ctx,logs,trace,tq,q,qc,qc0,MF,ZF,tilt,pick:null,cls,aim:null,tags,decision,star,edge0:d.E/100,sv,basis,o:null,oP,cuts,gamma:1,vt:null,H}}
   // ②自信度は、まず指針どおり（1〜3点）に選んだときの有利さで決め、③その自信度に合わせて点数と買い目を決める
@@ -164,7 +164,7 @@ export function learnOne(B,r,keep=true){
     const key=groupKey(r.div,ctx.field);B.vt.hist.add(+r.result.pay,key,ctx.field);B.vt.keys.set(key,ctx.field)}
   d.edge0=edge0;d.sv=sv;
   B.hist.h.add(ctx.h,ctx.field);if(o!=null)B.hist.o.add(o,ctx.field);if(ctx.fav!=null)B.hist.fav.add(ctx.fav,ctx.field);if(oP)B.hist.are.add(oP[2],ctx.field);if(s.aim!=null)B.hist.aim.add(s.aim,ctx.field);
-  if(!d.decision?.outOfScope)B.edges.push(sv[basis]); // ★は、買うレースどうしで比べる（6.26.0。前は、買わない堅いレースも混ぜて比べていた）
+  if(!decision.tickets?.length&&H)d.decision=null;else if(!d.decision?.outOfScope)B.edges.push(sv[basis]); // ★は、買うレースどうしで比べる（6.26.0。前は、買わない堅いレースも混ぜて比べていた）
   B.derived.set(r.id,d);
 }
 export function replay(races,{keep=true,...o}={}){const B=newBrain(o);for(const r of sortRaces(races))learnOne(B,r,keep);return B}
@@ -214,7 +214,7 @@ export function predict(B,race){
   const weights=B.meta.engineWeights(race,tags);
   const lead=[...weights.keys()].sort((a,b)=>weights[b]-weights[a]).slice(0,5).map(i=>({id:i+1,w:weights[i]}));
   // 方式と区分の判別の記録（7.0.0）：区分（それぞれの見込み）・方式（ほかの方式と比べた表）・組・当たる見込み・当たったときの目安・戻りの見込み
-  if(H){const d=decision.hou;return chijimu({hou:d.h,type:cls.type,kubun:H.kubun,hantei:d.hantei,goal:d.goal,tickets:d.tickets,P:d.P,G:d.G,E:d.E,stars:star,starValue:d.score,cap:Math.max(1,Math.round(B.pol.ptsCap)),top:topOf(ctx,q,5),lead,learned:B.meta.n})}
+  if(H){const d=decision.hou;return chijimu({hou:d.h,nerai:d.nerai,type:cls.type,kubun:H.kubun,hantei:d.hantei,goal:d.goal,tickets:d.tickets,P:d.P,G:d.G,E:d.E,stars:star,starValue:d.score,cap:Math.max(1,Math.round(B.pol.ptsCap)),top:topOf(ctx,q,5),lead,learned:B.meta.n})}
   // 見込み（来やすさ×締切のオッズの見込み×見込みの甘さ。100円あたり）を買い目ごとに付ける。来やすさは、3連単があれば予想・3連複・3連単を合わせた確率、無ければ補正した市場の確率。
   //  oc：締切のオッズの見込み、cheap：3連単と比べた今の割安さ
   const pc=ctx.free?q:ctx.p3?qc:calProbs(ctx.pm,ctx.gamma||1),dm=ctx.dmed||1;
