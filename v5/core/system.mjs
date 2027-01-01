@@ -8,7 +8,7 @@ import {readCard} from './card.mjs';
 import {ridersFrom,oddsFrom,key as comboKey} from './text.mjs';
 import {sourceText,SITE} from './kdreams.mjs';
 import {fromV4} from './import.mjs';
-import {seisan,haraiText,haraiOk,houOf,carsOf,nameHou,ritu} from './houshiki.mjs';
+import {seisan,haraiText,haraiOk,houOf,carsOf,nameHou,ritu,predictionHouList} from './houshiki.mjs';
 import {sorotta,KUBUN} from './hou.mjs';
 import {riyu} from './riyu.mjs';
 import {isHou,haraiAri,seiseki as houSeiseki,houLedger,houRules,houAims,kubunSkill,nagare,SEN} from './hantei.mjs';
@@ -34,7 +34,7 @@ import {ceiling,shapes,kinds,kindsP,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} 
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope,houMode} from './policy.mjs';
 
-export const VERSION='7.1.7';
+export const VERSION='7.1.8';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -756,19 +756,19 @@ export class System{
   fix(race,old,now,cross=null){
     const id=race.id,f=this.trim(predict(this.brain,race));
     // 7.0.0（利用者の決まり「レースごとに、方式や区分の判別を、毎回、必ず行って、予想します」）：判別がそろっていない予想は、記録しない
-    if(this.hou&&!sorotta(f))throw Error(label(race)+'：区分と方式を判別できなかったので、記録しませんでした。');
+    if(this.hou&&(!sorotta(f)||!this.sport&&f.hou!=='R'))throw Error(label(race)+'：区分と方式を判別できなかったので、記録しませんでした。');
     const why=this.konkyo(race,f);race.frozen={...f,version:VERSION,at:now,cfg:sha256(canonical(this.cfg)).slice(0,12),...(this.hou?{}:{ooda:this.ooda(race,f)}),...(why?{why}:{})};
     this.append(old?'update':'predict',{race});this.rebuild();
     const after=this.races.get(id),cc=this.closeOf(after),maybeLate=old&&(!cc||Date.parse(now)>=Date.parse(cc.at));
     return {id,state:old?'更新':'予想',maybeLate,closeGuess:cc?{at:cc.at,basis:cc.basis}:null,race:this.view(after),cross};
   }
   // 判別だけをする（記録はしない）。区分・方式・組がそろわなければ null
-  handan(r){try{const f=this.trim(predict(this.brain,r));return sorotta(f)?f:null}catch{return null}}
+  handan(r){try{const f=this.trim(predict(this.brain,r));return sorotta(f)&&(this.sport||f.hou==='R')?f:null}catch{return null}}
   // 朝の予想（7.0.0、競艇・競馬）：その日の全レースの判別を、1つの出来事にまとめて残す。list：[{r：本体のレース, f：判別（無ければ、ここで出す）}]。もう予想のあるレースと、締切を過ぎたレースは入れない。前の買い方（7.0.0より前）で決めたレースは、新しい判別で決め直す
   //  again（7.1.0）：朝の予想だけのレースを、いまの学びで判別し直す。方式・組・区分のどれかが変わったレースだけを残す
   yosouAsa(list,site=null,again=false){
     if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
-    const now=this.now(),out=[],mae=[];for(const {r,f=this.handan(r)} of list){const old=this.races.get(r.id);if(!f||Date.parse(now)>=Date.parse(r.close))continue;if(again){const g=old?.frozen;if(!old?.asa||old.result||g.type===f.type&&g.tickets.map(t=>t.k).join()===f.tickets.map(t=>t.k).join())continue}else if(old){if(!old.result&&!isHou(old.frozen))mae.push([r,old]);continue}const {noOdds,lead,...g}=f;void noOdds;void lead;const ns=r.riders.map(x=>+x.n);out.push({id:r.id,close:r.close,title:r.title||null,n:r.riders.length,...(!this.sport&&ns.some((n,i)=>n!==i+1)?{ns}:{}),...(r.fetched?.code?{code:r.fetched.code}:{}),f:g})}
+    const now=this.now(),out=[],mae=[];for(const {r,f=this.handan(r)} of list){const old=this.races.get(r.id);if(!f||!this.sport&&f.hou!=='R'||Date.parse(now)>=Date.parse(r.close))continue;if(again){const g=old?.frozen;if(!old?.asa||old.result||g.type===f.type&&g.tickets.map(t=>t.k).join()===f.tickets.map(t=>t.k).join())continue}else if(old){if(!old.result&&!isHou(old.frozen))mae.push([r,old]);continue}const {noOdds,lead,...g}=f;void noOdds;void lead;const ns=r.riders.map(x=>+x.n);out.push({id:r.id,close:r.close,title:r.title||null,n:r.riders.length,...(!this.sport&&ns.some((n,i)=>n!==i+1)?{ns}:{}),...(r.fetched?.code?{code:r.fetched.code}:{}),f:g})}
     if(out.length)this.append('asa',{site,version:VERSION,cfg:sha256(canonical(this.cfg)).slice(0,12),...(again?{again:true}:{}),races:out});for(const [r,old] of mae)this.fix({...r,at:now},old,now);return [...out.map(x=>x.id),...mae.map(([r])=>r.id)];
   }
   // 自動取得（6.9.0）：Kドリームスの出走表とオッズで予想する（記録の形は貼り付けと同じ。締切後・結果の出たレースは受け付けない）
@@ -1063,9 +1063,9 @@ export class System{
   }
   // 方式で買うときの変数（7.0.0）
   varsHou(list){
-    const P=this.pol,L='学習のループ',sp=this.sport,hou=sp?['F','T','W','Q','E','R','S']:['W','Q','E','R','S'],keep=/^(予想に使う|学習の控えめさ|統計の模型|メタループ|エンジン|\d+エンジン|学習者の分け方|外れの原因|休まずに探す|まず使ってみる|変数ごとの動かす幅|採用の|判定|調べ直し)/,x=v=>'使った分の'+(+v.toPrecision(3))+'倍';
+    const P=this.pol,L='学習のループ',sp=this.sport,hou=predictionHouList(sp,9),keep=/^(予想に使う|学習の控えめさ|統計の模型|メタループ|エンジン|\d+エンジン|学習者の分け方|外れの原因|休まずに探す|まず使ってみる|変数ごとの動かす幅|採用の|判定|調べ直し)/,x=v=>'使った分の'+(+v.toPrecision(3))+'倍';
     return [list[0],{name:'買うレース',value:'予想できるレースは、全部（見送りなし）',how:'利用者が決める（学習のループは動かさない）'},{name:'区分と方式の判別',value:'どのレースでも、毎回、必ず行う。そろわない予想は、記録しない',how:'利用者が決める（学習のループは動かさない）'},
-      {name:'選べる方式',value:hou.map(h=>nameHou(h,sp)+(P.houOff.includes(h)?'（いまは使わない）':'')).join('・'),how:L},{name:'方式を選ぶときの、当たりやすさの重み',value:String(+P.houA.toPrecision(3))+'（大きいほど、戻りより当たりを優先）',how:L},
+      {name:'選べる方式',value:hou.map(h=>nameHou(h,sp)+(hou.length>1&&P.houOff.includes(h)?'（いまは使わない）':'')).join('・')+(hou.length===1?'（固定）':''),how:hou.length===1?'利用者が決める（自動変更しない）':L},{name:'方式を選ぶときの、当たりやすさの重み',value:String(+P.houA.toPrecision(3))+'（大きいほど、戻りより当たりを優先）',how:L},
       {name:'「増えた」とみなす戻り',value:KUBUN.map((t,i)=>t+'は'+x(P.houGoal[i])).join('・'),how:L},{name:'1レースの点数の上限',value:P.ptsCap+'点（当たりやすさと戻りで、1点から決める）',how:L},{name:'区分の境目',value:'これまでの3連複の払戻を、3等分した所',how:'記録から'},
       {name:'方式ごとの払戻の見込み・順番の学び',value:'終わったレースの結果と払戻だけから、1レースごとに直す',how:'記録から'},{name:'オッズ',value:'予想にも、方式と組を選ぶのにも使わない',how:'利用者が決める（学習のループは動かさない）'},...list.slice(1).filter(v=>keep.test(v.name))];
   }

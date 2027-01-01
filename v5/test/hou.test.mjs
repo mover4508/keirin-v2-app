@@ -2,7 +2,7 @@
 //  利用者の指示（12/30）「このシステムを、3連複専用、穴中穴大穴専用ではなく、レースごとに的中しやすい方式、区分で予想する。」「その分、見送りは無くなります。」「レースごとに、方式や区分の判別を、毎回、必ず行って、予想します」
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {HOU,TEN,houList,nameHou,ritu,fukuN,houOf,carsOf,keyHou,kumiText,kauText,ataru,haraiOf,haraiOk,seisan,haraiText} from '../core/houshiki.mjs';
+import {HOU,TEN,houList,predictionHouList,nameHou,ritu,fukuN,houOf,carsOf,keyHou,kumiText,kauText,ataru,haraiOf,haraiOk,seisan,haraiText} from '../core/houshiki.mjs';
 import {Hou,KUBUN,erabu,liteH,erabuI,chijimu,sorotta,MIRU,HAJIME} from '../core/hou.mjs';
 import {seiseki,haraiAri,houRules,kubunHit,awase} from '../core/hantei.mjs';
 import {replay,look,learnOne} from '../core/brain.mjs';
@@ -28,7 +28,7 @@ import * as OY from '../auto/yomi.mjs';
 const near=(a,b,e=1e-6)=>assert.ok(Math.abs(a-b)<e,a+' と '+b),sorted=L=>[...L].sort((a,b)=>a[0].localeCompare(b[0]));
 
 test('方式：競技ごとの名前と、選べる種類。競輪には単勝と複勝が無い。複勝は、競艇が2着まで、オートと競馬は8人（頭）から3着まで',()=>{
-  assert.deepEqual(houList(null,7),['W','Q','E','R','S']);assert.deepEqual(houList('fune',6),HOU);assert.deepEqual(houList('keiba',4),['T','Q','E','R','S'],'4頭以下は、複勝もワイドも売らない');
+  assert.deepEqual(houList(null,7),['W','Q','E','R','S']);assert.deepEqual(predictionHouList(null,7),['R']);assert.deepEqual(houList('fune',6),HOU);assert.deepEqual(houList('keiba',4),['T','Q','E','R','S'],'4頭以下は、複勝もワイドも売らない');
   assert.deepEqual(['Q','E','W'].map(h=>nameHou(h)),['2車複','2車単','ワイド']);assert.deepEqual(['Q','E','W'].map(h=>nameHou(h,'keiba')),['馬連','馬単','ワイド']);assert.equal(nameHou('W','fune'),'拡連複');assert.equal(nameHou('E','auto'),'2連単');
   assert.deepEqual([fukuN('fune',6),fukuN('auto',8),fukuN('auto',7),fukuN('keiba',18),fukuN('keiba',4)],[2,3,2,3,0]);assert.deepEqual([ritu('T','keiba'),ritu('S','keiba'),ritu('W'),ritu('W','auto')],[.8,.725,.75,.7]);
   // 組の書き方：順番のない方式は小さい順、順番のある方式はそのまま
@@ -71,10 +71,10 @@ test('全部の方式の当たる確率：3連複の予想から、つじつま�
     near(sum([...H.p3]),3,1e-5);const T=by('R');near(T.p[0],Math.max(...q),1e-6);assert.equal(T.k[0],ctx.keys[q.indexOf(Math.max(...q))]);assert.ok(H.list.every(x=>x.p.every((p,i)=>!i||p<=x.p[i-1]+1e-9)),'当たりやすい順');assert.deepEqual(H.list.map(x=>x.h),houList(null,7))}
 });
 test('方式と組の選び方：いちばん点数の高い方式と組。点数は1点から上限まで。ワイドを2点以上買うときの当たる見込みは、重なりを引いた本当の値',()=>{
-  const pol=withPolicyDefaults({});for(const {H} of L){const {out,goal}=erabuI(H,pol),D=erabu(H,pol);assert.equal(goal,pol.houGoal[KUBUN.indexOf(H.kubun.type)]);assert.ok(out.every((x,i)=>!i||x.s<=out[i-1].s));assert.equal(D.h,out[0].h);assert.ok(D.tickets.length>=1&&D.tickets.length<=pol.ptsCap);assert.equal(new Set(D.tickets.map(t=>t.k)).size,D.tickets.length);assert.ok(D.tickets.every(t=>houOf(t.k)===D.h&&t.q>0&&t.yen>=1&&t.e>0));assert.equal(D.hantei.length,H.list.length,'どの方式も、必ず見比べる');
+  const pol=withPolicyDefaults({});for(const {H} of L){const {out,goal}=erabuI(H,pol),D=erabu(H,pol);assert.equal(goal,pol.houGoal[KUBUN.indexOf(H.kubun.type)]);assert.ok(out.every((x,i)=>!i||x.s<=out[i-1].s));assert.equal(D.h,out[0].h);assert.ok(D.tickets.length>=1&&D.tickets.length<=pol.ptsCap);assert.equal(new Set(D.tickets.map(t=>t.k)).size,D.tickets.length);assert.ok(D.tickets.every(t=>houOf(t.k)===D.h&&t.q>0&&t.yen>=1&&t.e>0));assert.equal(D.h,'R');assert.equal(D.hantei.length,1,'競輪は3連複固定');
     for(const x of out){const O=H._.O,P6=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]],K=x.I.map(i=>x.L.k[i]);let p=0;H._.set.forEach((I,s)=>P6.forEach((o,k)=>{const F=o.map(j=>H.ns[I[j]]);if(K.some(z=>ataru(z,F)))p+=O[s*6+k]}));near(x.P,p,2e-6)}
     // 残す形（liteH）でも、同じ答え。使わない方式は選ばない。全部使わないことにはできない（見送りは無い）
-    assert.deepEqual(erabu(liteH(H),pol),D);assert.notEqual(erabu(H,{...pol,houOff:[D.h]}).h,D.h);assert.ok(erabu(H,{...pol,houOff:[...HOU]}).tickets.length>=1);assert.equal(erabu(H,{...pol,ptsCap:1}).tickets.length,1);
+    assert.deepEqual(erabu(liteH(H),pol),D);assert.equal(erabu(H,{...pol,houOff:[D.h]}).h,'R','旧設定で3連複を除外しても固定を維持');assert.ok(erabu(H,{...pol,houOff:[...HOU]}).tickets.length>=1);assert.equal(erabu(H,{...pol,ptsCap:1}).tickets.length,1);
     // 当たりやすさを重く見るほど、当たる見込みは下がらない
     assert.ok(erabu(H,{...pol,houA:3}).G>=erabu(H,{...pol,houA:.3}).G-1e-9)}
   assert.ok(new Set(L.map(x=>x.decision.hou.h)).size>=1);assert.equal(MIRU,12);
@@ -83,7 +83,7 @@ test('学び：見込みどおりに当たる。払戻の見込みは、本当�
   const W=world(900,{seed:21,shiki:true}),Z=replay(W),D=[...Z.derived.values()].slice(300),P=D.reduce((a,d)=>a+d.decision.P,0),hit=D.filter(d=>d.hit).length,sd=Math.sqrt(D.reduce((a,d)=>a+d.decision.P*(1-d.decision.P),0));
   assert.ok(Math.abs(hit-P)<3*sd,'見込み'+P.toFixed(0)+' 当たり'+hit);for(const h of ['W','Q','E','R'])assert.ok(Z.hou.y[h].n>500,h);
   // 当たった組の、払戻の見込みと本当の払戻
-  let yen=0,pay=0,n=0;const by=new Map(W.map(r=>[r.id,new Map([[r.result.k,r.result.pay],...r.result.pays])]));for(const [id,d] of [...Z.derived].slice(300))for(const t of d.decision.tickets){const y=by.get(id).get(t.k);if(y){yen+=t.yen;pay+=y;n++}}assert.ok(n>200&&Math.abs(pay/yen-1)<.1,'払戻 本当／見込み '+(pay/yen).toFixed(3));
+  let yen=0,pay=0,n=0;const by=new Map(W.map(r=>[r.id,new Map([[r.result.k,r.result.pay],...r.result.pays])]));for(const [id,d] of [...Z.derived].slice(300)){const {sport,...historical}=d.lite.hou;for(const t of erabu(historical,withPolicyDefaults({})).tickets){const y=by.get(id).get(t.k);if(y){yen+=t.yen;pay+=y;n++}}}assert.ok(n>200&&Math.abs(pay/yen-1)<.1,'払戻 本当／見込み '+(pay/yen).toFixed(3));
   assert.equal(Z.hou.n,900);const M7=replay(world(600,{seed:8,shiki:true,mura:1.5})),k7=M7.hou.k;assert.ok(k7.hit/k7.n>.42,'力の差がいろいろな世界での、区分の見立て '+(k7.hit/k7.n).toFixed(3));
   // 区分の見込みは、「荒れ」と言いすぎない：平均すると、本当の割合と同じくらいになる
   const P7=[...M7.derived.values()].slice(200).map(d=>d.oP),m7=[0,1,2].map(i=>P7.reduce((a,p)=>a+p[i],0)/P7.length);assert.ok(m7.every(v=>v>.26&&v<.41),'区分の見込みの平均 '+m7.map(v=>v.toFixed(2)));
@@ -91,13 +91,13 @@ test('学び：見込みどおりに当たる。払戻の見込みは、本当�
   const M=replay(world(60,{seed:5}));assert.deepEqual(Object.entries(M.hou.y).filter(([,v])=>v.n).map(([h])=>h),['R']);
 });
 test('学び：ある方式だけ、払戻がいつも高い世界では、その方式を選ぶことが増える（結果の払戻だけから、自分で見つける）',()=>{
-  const share=up=>{const W=world(700,{seed:33,shiki:true}).map(r=>({...r,result:{...r.result,pays:r.result.pays.map(([k,y])=>[k,up&&houOf(k)==='Q'?10*Math.round(y*.16):y])}}));const D=[...replay(W).derived.values()].slice(400);return D.filter(d=>d.decision.h==='Q').length/D.length},a=share(false),b=share(true);assert.ok(b>a+.2,'2車複を選ぶ割合 '+a.toFixed(2)+'→'+b.toFixed(2));
+  const share=up=>{const W=world(700,{seed:33,shiki:true}).map(r=>({...r,result:{...r.result,pays:r.result.pays.map(([k,y])=>[k,up&&houOf(k)==='Q'?10*Math.round(y*.16):y])}}));const D=[...replay(W).derived.values()].slice(400);assert.ok(D.every(d=>d.decision.h==='R'));return D.filter(d=>{const {sport,...H}=d.lite.hou;return erabu(H,withPolicyDefaults({}))?.h==='Q'}).length/D.length},a=share(false),b=share(true);assert.ok(b>a+.2,'2車複を選ぶ割合 '+a.toFixed(2)+'→'+b.toFixed(2));
 });
 // ── 記録と、決まり
 const now0='2026-12-20T00:00:00Z';
 test('毎回、必ず：区分・方式・組・方式どうしの見比べがそろわない予想は、記録しない。そろった形は小さくまとめ、どれか1つでも欠ければ「そろっていない」',()=>{
   const {r}=L[0],D=L[0].decision,f=chijimu({hou:D.hou.h,type:L[0].H.kubun.type,kubun:L[0].H.kubun,hantei:D.hou.hantei,goal:D.hou.goal,tickets:D.tickets,P:D.P,G:D.hou.G,E:D.hou.E,stars:3,starValue:1,cap:3,top:[],lead:[],learned:1});assert.equal(sorotta(f),true);assert.ok(JSON.stringify(f).length<1500);
-  for(const x of [{type:undefined},{kubun:null},{kubun:{P:[.5,.5]}},{hou:undefined},{hou:'X'},{tickets:[]},{tickets:[{k:'1-2-3',q:.1}]},{tickets:[{...f.tickets[0],q:0}]},{hantei:[]},{hantei:[...f.hantei].reverse()}])assert.equal(sorotta({...f,...x}),false,JSON.stringify(x));assert.equal(sorotta(null),false);
+  for(const x of [{type:undefined},{kubun:null},{kubun:{P:[.5,.5]}},{hou:undefined},{hou:'X'},{tickets:[]},{tickets:[{k:'W:1-2',q:.1}]},{tickets:[{...f.tickets[0],q:0}]},{hantei:[]},{hantei:[{...f.hantei[0],h:'W'}]}])assert.equal(sorotta({...f,...x}),false,JSON.stringify(x));assert.equal(sorotta(null),false);
   const s=new System(emptyState(now0),{now:()=>r.at});s.append('import',{from:'試験',races:R.slice(0,60)});const {result,...open}=r;void result;s.fix({...open,id:'2026-12-31|試験|1'},undefined,r.at);const v=s.races.get('2026-12-31|試験|1');assert.ok(sorotta(v.frozen));assert.equal(v.frozen.version,VERSION);
   // 判別ができないとき：記録に残さず、止まる
   const keep=s.trim;s.trim=()=>({...v.frozen,hantei:[]});const n=s.state.events.length;assert.throws(()=>s.fix({...open,id:'2026-12-31|試験|2'},undefined,r.at),/区分と方式を判別できなかった/);assert.equal(s.state.events.length,n);assert.equal(s.handan({...open,id:'x'}),null);s.trim=keep;
@@ -108,7 +108,7 @@ test('決まりの点検：判別の抜け・見送り・点数・組の書き�
 });
 test('成績の数え方：その方式の払戻が書いてあるレースだけを数える。まだ無いレースは「はずれ」にせず、払戻を補ってから数える。前の買い方のレースは混ぜない',()=>{
   const s=new System(emptyState(now0),{now:()=>new Date(Date.parse(R.at(-1).close)+36e5).toISOString()}),W=R.slice(0,80);s.append('import',{from:'試験',races:W.slice(0,40)});
-  for(const x of W.slice(40)){const {result,...o}=x;s.fix({...o,id:'n'+x.id},undefined,x.at);s.append('result',{id:'n'+x.id,result:{...result,pays:undefined,at:x.close}});s.rebuild()}
+  for(const x of W.slice(40)){const {result,...o}=x,H=look(s.brain,o).H,{sport,...oldH}=H,D=erabu({...oldH,list:H.list.filter(h=>h.h==='W')},s.pol),f=chijimu({hou:D.h,type:H.kubun.type,kubun:H.kubun,hantei:D.hantei,goal:D.goal,tickets:D.tickets,P:D.P,G:D.G,E:D.E,stars:3,starValue:D.score,cap:3,top:[],lead:[],learned:1});s.append('predict',{race:{...o,id:'n'+x.id,frozen:{...f,version:'7.1.7',at:x.at}}});s.append('result',{id:'n'+x.id,result:{...result,pays:undefined,at:x.close}});s.rebuild()}
   const a=seiseki(s),need=W.slice(40).filter(x=>!haraiAri(s.races.get('n'+x.id).result,s.races.get('n'+x.id).frozen.tickets)).length;assert.ok(need>30);assert.equal(a.mada,need);assert.equal(a.all.n,40-need);assert.equal(s.summary().stats.live.n,40-need);
   assert.ok(s.summary().races.filter(v=>v.status==='払戻待ち').length>0);assert.ok(s.summary().races.filter(v=>v.hou).every(v=>v.status!=='払戻待ち'||v.back===0));
   // 補ったあと：全部を数え、手で数えた当たりと戻りに合う
@@ -122,7 +122,7 @@ test('区分の見立てと、見込みと実際の表：数え方',()=>{
   assert.deepEqual(awase([{P:.25,hit:true},{P:.29,hit:false},{P:1,hit:true}]),[{lo:.2,hi:.3,n:2,exp:.5,hit:1},{lo:.8,hi:1,n:1,exp:1,hit:1}]);
 });
 test('学習のループ：選び方の変数は、固定（1点100円）と利用者の決まり（全部のレース・毎回の判別・オッズなし）を除いて、全部動かす。どの案でも、見送りは作れない',()=>{
-  const p=withPolicyDefaults({}),M=policyMoves(p,{},null),key=v=>JSON.stringify(v),moved=new Set(M.flatMap(m=>Object.keys(m.value).filter(k=>key(m.value[k])!==key(p[k]))));assert.deepEqual([...moved].sort(),['houA','houGoal','houOff','ptsCap']);for(const k of ['houA','houGoal','houOff','ptsCap'])assert.ok(k in policyDefaults);
+  const p=withPolicyDefaults({}),M=policyMoves(p,{},null),key=v=>JSON.stringify(v),moved=new Set(M.flatMap(m=>Object.keys(m.value).filter(k=>key(m.value[k])!==key(p[k]))));assert.deepEqual([...moved].sort(),['houA','houGoal','ptsCap']);for(const k of ['houA','houGoal','houOff','ptsCap'])assert.ok(k in policyDefaults);
   assert.equal(new Set(M.map(m=>m.id)).size,M.length);assert.ok(M.every(m=>!/NaN|undefined/.test(m.change)));assert.ok(policyMoves(p,{},'fune').some(m=>/単勝|複勝/.test(m.change)));assert.ok(!M.some(m=>/単勝|複勝/.test(m.change)),'競輪に無い方式の案は出さない');
   const r=rng(7);let q=p;for(let i=0;i<300;i++){const P=policyMoves(q,{},'fune');q=P[Math.floor(r()*P.length)].value;assert.ok(q.ptsCap>=1&&q.houA>0&&q.houGoal.every(x=>x>=1)&&q.houOff.length<HOU.length,JSON.stringify([q.ptsCap,q.houA,q.houGoal,q.houOff]))}
   const X=policyOutcome(B.derived,q,[...B.derived.keys()].slice(-60));for(const x of X instanceof Map?X.values():X)assert.ok((x.stake??x[1]?.stake)>=100,'どのレースも買う');
@@ -158,4 +158,11 @@ test('7.1.7：追加の確定払戻を原本に追記し、再読込しても一
  assert.equal(JSON.stringify(s.state.events.slice(0,-1)),before);assert.equal(s.state.events.at(-1).type,'fill');assert.deepEqual(new Map(s.races.get(x.id).result.pays),new Map(result.pays));
  assert.equal(s.fillPayout(x.id,result),false);assert.equal(s.state.events.length,after);assert.equal(s.integrity.ok,true);
  const restored=new System(JSON.parse(JSON.stringify(s.state)));assert.deepEqual(restored.races.get(x.id).result.pays,s.races.get(x.id).result.pays);assert.equal(restored.integrity.ok,true);
+});
+test('7.1.8 競輪の新規判別・復元した候補・旧設定は全て3連複、その他4競技の選択は従来通り',()=>{
+ const pol=withPolicyDefaults({houOff:['R']}),H=L[0].H;
+ for(const sport of [null,'rin']){const a=erabu({...H,sport},pol);assert.equal(a.h,'R');assert.deepEqual(a.hantei.map(x=>x.h),['R']);assert.ok(a.tickets.every(t=>houOf(t.k)==='R'));assert.ok(!policyMoves(pol,{},sport).some(x=>x.id.startsWith('houOff.')))}
+ for(const sport of ['auto','fune','keiba','chihou']){assert.deepEqual(predictionHouList(sport,9),houList(sport,9));const a=erabu({...H,sport},pol);assert.notEqual(a.h,'R');assert.ok(a.hantei.length>=4);assert.ok(policyMoves(pol,{},sport).some(x=>x.id.startsWith('houOff.')))}
+ const s=new System(emptyState(now0),{now:()=>L[0].r.at}),{result,...o}=L[0].r;s.append('import',{from:'試験',races:R.slice(0,60)});
+ const before=JSON.stringify(s.state.events);s.fix({...o,id:'2026-12-31|試験|1'},undefined,o.at);assert.equal(JSON.stringify(s.state.events.slice(0,-1)),before);const f=s.races.get('2026-12-31|試験|1').frozen;assert.equal(f.hou,'R');assert.equal(f.hantei.length,1);assert.equal(s.verify().ok,true);
 });

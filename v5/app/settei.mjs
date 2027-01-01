@@ -1,6 +1,6 @@
 // 設定タブ：自動取得の入・切、記録の保存と復元、更新、安全の確かめ。使い方とことばの説明もここに置く。
 import {kyogi,HOUSHIKI} from './kyogi.mjs';
-import {houList,nameHou,fukuN,SHIRASERU} from '../core/houshiki.mjs';
+import {predictionHouList,nameHou,fukuN,SHIRASERU} from '../core/houshiki.mjs';
 import {kubunChip,hoshi,shiki} from './fuda.mjs';
 import {el,add,yen,hm,num,fold,section,panel,facts,button,toggle,toast} from './parts.mjs';
 import {chips} from './charts.mjs';
@@ -18,7 +18,7 @@ export function guide(box,done,seen=true,S=null){
   const sub=(h,dl)=>box.append(el('h4',null,h),dl),dl=rows=>{const d=el('dl','words');for(const [k,t] of rows)d.append(add(el('dt'),k instanceof Node?k:el('span',null,k)),el('dd',null,t));return d};
   sub('区分（どんなレースになりそうか）',dl([[kubunChip('堅め'),'強い'+W.hito+'が、そのまま上位に来そうなレースです。当たりやすく、戻りは少なめです。'],[kubunChip('標準'),'堅めと荒れの、間くらいのレースです。'],[kubunChip('荒れ'),'思いがけない'+W.hito+'が上位に来そうなレースです。当たりにくく、戻りは大きくなります。']]));
   // 方式：その競技で選べるものだけ
-  const have=houList(sp,9),f=fukuN(sp,9);sub('方式（買い方の種類）',dl(HOUSHIKI.filter(([h])=>have.includes(h)).map(([h,t])=>[shiki(nameHou(h,sp)),t.replaceAll('{h}',W.hito).replaceAll('{n}',W.nin).replaceAll('{f}',f)+(h==='F'&&sp!=='fune'?'（7'+W.no+'立て以下は、2着まで）':'')])));
+  const have=predictionHouList(sp,9),f=fukuN(sp,9);sub('方式（買い方の種類）',dl(HOUSHIKI.filter(([h])=>have.includes(h)).map(([h,t])=>[shiki(nameHou(h,sp)),t.replaceAll('{h}',W.hito).replaceAll('{n}',W.nin).replaceAll('{f}',f)+(h==='F'&&sp!=='fune'?'（7'+W.no+'立て以下は、2着まで）':'')])));
   sub('ことば',dl([[hoshi(3),'自信度です。当たりやすさと、戻りの見込みを合わせて付けています。★5つがいちばん高い自信です。'],
     ['10回に6回くらい','同じようなレースを10回予想したら、6回くらい当たりそう、という見込みです。'],
     ['100円が','当たりはずれをならした、100円あたりの戻りです。100円を超えると、増えている計算です。'+W.hiku+'がふつうです。'],

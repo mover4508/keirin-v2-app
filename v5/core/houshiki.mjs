@@ -8,6 +8,9 @@ const NA={T:'単勝',F:'複勝',Q:'2連複',W:'ワイド',E:'2連単',R:'3連複
 const RITU={rin:.75,auto:.7,fune:.75,keiba:{T:.8,F:.8,Q:.775,W:.775,E:.75,R:.75,S:.725},chihou:{T:.8,F:.8,Q:.76,W:.75,E:.75,R:.75,S:.725}};
 export const kisei=sport=>sport||'rin';
 export const houList=(sport,n=9)=>HOU.filter(h=>(kisei(sport)!=='rin'||h!=='T'&&h!=='F')&&(h!=='F'||fukuN(sport,n)>0)&&(h!=='W'||n>=5));
+// 7.1.8（本人指定）：競輪の新規予想で許可する方式は3連複だけ。他競技・過去の払戻の定義は維持。
+// houListは実際に存在する方式の一覧、predictionHouListは現在の予想で選べる方式の一覧。
+export const predictionHouList=(sport,n=9)=>kisei(sport)==='rin'?['R']:houList(sport,n);
 export const nameHou=(h,sport=null)=>YOBI[kisei(sport)]?.[h]||NA[h]||'3連複';
 export const ritu=(h,sport=null)=>{const r=RITU[kisei(sport)];return typeof r==='number'?r:r[h]};
 // 複勝が、何着までか：競艇は2着まで。オートと競馬は、8人（頭）以上なら3着まで、7人（頭）以下は2着まで、4人（頭）以下は売らない
