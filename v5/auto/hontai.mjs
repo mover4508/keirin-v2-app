@@ -1,6 +1,7 @@
 // オートの本体（6.45.0）：競輪の本体（core/system.mjs）を、そのまま使う。予想・買い方・成績・点検・学習のループ・8つの進め方は、どれも同じ部品。
 //  ちがうのは、予想の材料（auto/enjin.mjs）と、結果の受け取り方と、採点の物差しだけ。オッズは、取りに行かず、どこにも使わない
 import './enjin.mjs';
+import {payoutPending} from '../core/hantei.mjs';
 import {System,emptyState,hasCombo,label} from '../core/system.mjs';
 import {settled,look} from '../core/brain.mjs';
 import {ownCuts,withPolicyDefaults,ownAre,decide} from '../core/policy.mjs';
@@ -65,11 +66,11 @@ export class AutoSystem extends System{
   // 結果：着順と3連複の払戻で照合する。同着・中止・締切後に取り込んだものの数え方は、競輪と同じ
   autoResult(id,res){
     const race=this.races.get(id);if(!race)return {id,state:'記録なし'};
-    if(race.result&&!unverifiedAutoResult(race.result))return {id,state:'照合済み',race:this.view(race)};
+    if(race.result&&!unverifiedAutoResult(race.result)){if(payoutPending(race)){if(res.state==='確定')this.fillPayout(id,resultOf(race,res,this.now()));const r=this.races.get(id);return {id,state:payoutPending(r)?'待ち':'訂正',race:this.view(r)}}return {id,state:'照合済み',race:this.view(race)}};
     if(res.state==='待ち')return {id,state:'待ち'};
     const result=resultOf(race,res,this.now());if(unverifiedAutoResult(result))return {id,state:'待ち'};
     if(race.result){if(!['normal','deadheat'].includes(result.kind))return {id,state:'待ち'};this.append('result-fix',{id,result,note:'公式確定結果を再照合'});}else this.append('result',{id,result});this.rebuild();
-    return {id,state:'照合',race:this.view(this.races.get(id))};
+    const r=this.races.get(id);return {id,state:payoutPending(r)?'待ち':'照合',race:this.view(r)};
   }
   // 後から届いた、全員の着順とタイム
   autoFill(id,finish){
@@ -85,6 +86,7 @@ export class AutoSystem extends System{
     if(past.length)this.append('import',{from:'オートのこれまでの記録',races:past});
     let n=past.length;
     for(const r of K.races.values()){const x=this.races.get(r.id);if(!x)continue;if((!x.result||unverifiedAutoResult(x.result))&&r.result&&r.result.state!=='待ち'){const result=resultOf(x,r.result,r.result.at);if(!unverifiedAutoResult(result)&&(!x.result||['normal','deadheat'].includes(result.kind))){this.append(x.result?'result-fix':'result',{id:r.id,result,...(x.result?{note:'公式確定結果を再照合'}:{})});n++}}
+      if(payoutPending(x)&&r.result?.state==='確定'&&this.fillPayout(r.id,resultOf(x,r.result,r.result.at)))n++;
       const f=finishOf(r.full);if(x.result&&f.length>(x.result.finish?.length||0)){this.append('fill',{id:r.id,source:SITE,finish:f});n++}}
     if(n)this.rebuild();this.defaultChanges();return n;
   }

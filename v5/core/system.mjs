@@ -1,3 +1,4 @@
+import {verifiedPayoutAdd} from './houshiki.mjs';
 // 競輪予想 Ver.7 のシステム本体（記録の形はVer.5と同じ keirin-v5）。ブラウザでもターマックスでも、同じこの部品が動く。
 // 記録は「出来事（取り込み・予想・結果・採用）」を追記するだけ。各出来事は前の出来事のハッシュを含み、
 // 1文字でも書き換えると検出できる（システムが出した値は、利用者も含め誰も手で変えられない）。
@@ -33,7 +34,7 @@ import {ceiling,shapes,kinds,kindsP,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} 
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope,houMode} from './policy.mjs';
 
-export const VERSION='7.1.6';
+export const VERSION='7.1.7';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -616,6 +617,7 @@ export class System{
       if(r.result&&d.weather?.sky&&!r.result.observedWeather)r.result.observedWeather={...d.weather};
       if(r.result&&d.closing&&!r.result.closing)r.result.closing=d.closing;
       if(r.result&&d.pays?.length&&!r.result.pays)r.result.pays=d.pays;
+      if(r.result&&d.paysAdd?.length){const m=new Map(r.result.pays||[]);for(const [k,p] of d.paysAdd)if(!m.has(k))m.set(k,p);r.result.pays=[...m]}
       r.filled=ev.at}}
     if(ev.type==='adopt'){if(d.kind==='model')this.cfg=withDefaults(d.value);if(d.kind==='policy')this.pol=withPolicyDefaults({...(sportOf(this)?.pol||{}),...(d.hajime?{}:newer650(d.value))});this.adoptions.push({seq:ev.seq,at:ev.at,...d,value:undefined})}
   }
@@ -830,6 +832,11 @@ export class System{
   }
   // 後から補う（6.15.0）：並び（出走表の項目）や着順（結果の項目）が抜けているレースに、後で取れた値を足す。list：[{id,groups,finish,weather,trio}]
   //  足すのは、出走した選手と車番がぴったり合う並びと、記録した払戻の組と上位3着が合う着順だけ（推定で埋めない）。払戻が記録と違うときは足さずに知らせる
+  // 方式の払戻が後から公開された場合、確定済み3連複・着順との同一性を確かめ、既存記録に追記。
+  fillPayout(id,next){
+    const r=this.races.get(id),add=verifiedPayoutAdd(r?.result,next);if(!add.length)return false;
+    this.append('fill',{id,source:next.source||SITE,paysAdd:add,...((r.result.finish?.length||0)<3?{finish:next.finish}:{})});this.rebuild();return true;
+  }
   autoFill(list){
     if(!this.integrity.ok)throw Error('記録の書き換えが見つかったため、止めています（'+this.integrity.message+'）。');
     const out=[];
@@ -847,7 +854,8 @@ export class System{
       }
       if(w.length&&!r.result.closing&&closingOK(closing,w)){d.closing=closing;added.push('締切後のオッズ')}
       // ほかの方式の払戻（7.0.0）：着順と合うものだけ
-      if(w.length&&!r.result.pays&&hoka?.length){const O=(d.finish||r.result.finish||[]).filter(f=>/^[123]$/.test(String(f.rank))).sort((a,b)=>a.rank-b.rank).map(f=>+f.n);if(O.length===3&&haraiOk(hoka,O)){d.pays=hoka;added.push('払戻')}}
+      if(r.result?.kind==='normal'&&hoka?.length&&trio?.length===1){const p=trio[0],add=verifiedPayoutAdd(r.result,{kind:'normal',k:comboKey(p.k),pay:+p.pay,finish:finish||[],pays:hoka});if(add.length){d.paysAdd=add;added.push('払戻')}}
+
       if(added.length)this.append('fill',d);
       out.push({id,added,why,left:lacksOf(this.races.get(id))});
     }
@@ -914,7 +922,7 @@ export class System{
     const v={id:r.id,label:label(r),venue:r.venue,round:r.round,date:r.date,grade:r.grade||'',div:r.div||'',field:r.riders.length||r.n||0,source:r.source,close:c?.at||null,closeBasis:c?.basis||null,at:r.at,weather:r.weather,
       hou:f.hou,name:nm(f.hou),type:f.type,kubun:f.kubun,stars:f.stars,P:f.P,E:f.E,G:f.G,goal:f.goal,tickets:hit?T.map(t=>({...t,hit:seisan(res,[t]).hit})):T,stake,hantei:f.hantei.map(x=>({...x,name:nm(x.h)})),noOdds:true,version:f.version||null,top:f.top||[],lead:(f.lead||[]).map(x=>({name:engineName(x.id,f.version,sp),w:x.w})),
       // 払戻待ち：当たっていそうだが、その方式の払戻が、まだ結果に無い（あとから取り直して補う）
-      status:!res?'結果待ち':!ok?((['払戻を読み取れない'].includes(res.reason)&&['fune','keiba','chihou','auto'].includes(sp)||res.reason==='出走表と合わない'&&sp==='auto')?'払戻待ち':'対象外'):hit?'的中':known?'不的中':'払戻待ち',reason:res?.reason||null,result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null,finish:(res.finish||[]).slice(0,3).map(x=>x.n)}:null,back,
+      status:!res?'結果待ち':!ok?((['払戻を読み取れない'].includes(res.reason)&&['fune','keiba','chihou','auto'].includes(sp)||res.reason==='出走表と合わない'&&sp==='auto')?'払戻待ち':'対象外'):!known||!haraiAri(res,T)?'払戻待ち':hit?'的中':'不的中',reason:res?.reason||null,result:res?{k:res.k,pay:res.pay,wins:res.kind==='deadheat'?res.wins:null,finish:(res.finish||[]).slice(0,3).map(x=>x.n)}:null,back,
       review:d?.review?.[0]?.skip?null:d?.review||null,repaste:r.versions?.length||0,lateRepaste:r.lateVersions?.length||0,scratched:r.scratched||[],fetched:!!r.fetched,lines:hasLines(r)?r.groups:null,...(r.asa?{asa:true}:{}),ooda:nagare(this,r,c?.at),...(f.why?{why:f.why}:{})};
     // 競輪の選手の表（7.1.0。ほかの競技は、それぞれの本体が足す）
     if(!sp&&r.riders.length){v.riders=r.riders.map(x=>({n:+x.n,name:x.name||null,pref:x.pref||null,cls:x.cls||null,style:x.style||null,score:x.score??null,top3:x.top3??null}));v.finish=(res?.finish||[]).slice(0,3).map(x=>+x.n)}

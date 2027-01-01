@@ -8,7 +8,8 @@ import {poissonBinomLower,tooFewHits,binomUpper} from './stats.mjs';
 export const SINCE7='7.0.0';
 export const isHou=f=>!!f?.hou;
 // その組の方式の払戻が、結果に書いてあるか
-export const haraiAri=(res,tickets)=>{const has=new Set((res?.pays||[]).map(([k])=>houOf(k)));if(res?.k!=null||res?.wins?.length)has.add('R');return (tickets||[]).every(t=>has.has(houOf(t.k)))};
+export const haraiAri=(res,tickets)=>{const has=new Set((res?.pays||[]).map(([k])=>houOf(k)));if(res?.k!=null||res?.wins?.length)has.add('R');return (tickets||[]).every(t=>has.has(houOf(t.k)))&&seisan(res,tickets).known};
+export const payoutPending=r=>!!(isHou(r?.frozen)&&['normal','deadheat'].includes(r.result?.kind)&&!haraiAri(r.result,r.frozen.tickets));
 const zero=()=>({n:0,hit:0,up:0,stake:0,back:0,P:0,E:0});
 // 1レース分：h 方式・type 区分・s 自信度・P どれか当たる見込み・E 100円あたりの戻りの見込み
 export const rowOf=(f,res,more={})=>{const {hit,back}=seisan(res,f.tickets),stake=100*f.tickets.length;return {h:f.hou,type:f.type,s:f.stars,P:f.P,E:f.E,n:f.tickets.length,hit,back,stake,...more}};

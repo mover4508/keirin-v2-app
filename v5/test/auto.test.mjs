@@ -254,3 +254,9 @@ test('7.1.4：オートの未取得・別組の払戻は待機し、後の確定
  const old=JSON.stringify(A.sys.state.events);assert.equal((await A.rec.result(id,good)).state,'照合');assert.equal(A.sys.races.get(id).result.kind,'normal');assert.equal(A.K.races.get(id).result.pay,good.pay);assert.equal(A.sys.state.events.at(-1).type,'result-fix');
  assert.equal(JSON.stringify(A.sys.state.events.slice(0,-1)),old);const n=A.sys.state.events.length;assert.equal((await A.rec.result(id,good)).state,'照合済み');assert.equal(A.sys.state.events.length,n);assert.equal(A.sys.integrity.ok,true)
 });
+test('7.1.7：オートの取得原本も欠損払戻だけを追記、再起動でも復元する',t=>{
+ const dir=tmp(t),K=new Kiroku(dir),id='2027-01-01|川口|1',c=M.parseCard(cardA(make(4)));K.card({id,place:'川口',no:1,date:'2027-01-01',close:'2027-01-01T00:00:00Z',riders:c.riders,distance:3100,track:'良'});
+ const finish=[1,2,3,4,5,6,7,8].map((n,i)=>({n,rank:i+1})),base={state:'確定',k:'1-2-3',pay:900,finish,pays:[['W:1-2',200]]},next={...base,pays:[['W:1-2',200],['W:2-3',400]]};K.result(id,base);const old=JSON.stringify(K.events);
+ assert.equal(K.result(id,{...next,pay:1000}),null);assert.equal(K.result(id,next).type,'payout-fill');assert.equal(JSON.stringify(K.events.slice(0,-1)),old);
+ assert.equal(K.result(id,next),null);const copy=new Kiroku(dir);assert.deepEqual(copy.races.get(id).result.pays,next.pays);
+});

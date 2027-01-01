@@ -30,8 +30,19 @@ export const haraiOk=(pays,O,fuku=3)=>O.length<3||pays.every(([k])=>ataru(k,O,ho
 //  refund（競艇・競馬）：欠場・取消の艇や馬が入った組は、買ったお金がそのまま戻る（当たりには数えない）
 export function seisan(res,tickets){
   const w=new Map([...(res?.kind==='normal'?[[res.k,+res.pay]]:res?.kind==='deadheat'?res.wins.map(x=>[x.k,+x.pay]):[]),...(res?.pays||[])]),has=new Set([...w.keys()].map(houOf)),rf=res?.refund,fin=(res?.finish||[]).filter(f=>/^\d+$/.test(String(f?.rank))).sort((a,b)=>+a.rank-+b.rank),O=fin.length>=3&&[0,1,2].every(i=>+fin[i].rank===i+1)?fin.slice(0,3).map(f=>+f.n):null;let back=0,hit=false,known=true;
-  for(const t of tickets||[]){const pay=w.get(t.k),h=houOf(t.k);if(pay!=null){hit=true;back+=pay}else if(rf?.length&&w.size&&carsOf(t.k).some(n=>rf.includes(n)))back+=100;else if(w.size&&!has.has(h)&&(!O||ataru(t.k,O)))known=false}
+  for(const t of tickets||[]){const pay=w.get(t.k),h=houOf(t.k);if(pay!=null){hit=true;back+=pay}else if(rf?.length&&w.size&&carsOf(t.k).some(n=>rf.includes(n)))back+=100;else if(w.size&&((!has.has(h)&&(!O||ataru(t.k,O)))||(O&&(h==='W'&&ataru(t.k,O)||h==='F'&&(O.slice(0,2).includes(carsOf(t.k)[0])||fin.length>=8&&O.includes(carsOf(t.k)[0]))))))known=false}
   return {hit,back,known};
+}
+// 同じ確定結果で、欠けていた方式の払戻だけを補う。既存金額・着順と矛盾するページは採用しない。
+const topOf=r=>{const a=(r?.finish||[]).filter(f=>/^\d+$/.test(String(f.rank))).sort((a,b)=>+a.rank-+b.rank);return a.length>=3&&[0,1,2].every(i=>+a[i].rank===i+1)&&!a.slice(3).some(f=>+f.rank<=3)?a.slice(0,3).map(f=>+f.n):null};
+export function verifiedPayoutAdd(old,next){
+ if(old?.kind!=='normal'||next?.kind!=='normal'||old.k!==next.k||+old.pay!==+next.pay||!(old.pay>=100))return [];
+ const O=topOf(next),prev=topOf(old);if(!O||new Set(O).size!==3||keyHou('R',O)!==old.k||prev&&prev.join('|')!==O.join('|'))return [];
+ const got=new Map(old.pays||[]),out=new Map();
+ for(const item of next.pays||[]){if(!Array.isArray(item)||item.length!==2)return [];const [k,p]=item,h=houOf(k),cars=carsOf(k);
+   if(h==='R'||!TEN[h]||cars.length!==TEN[h]||new Set(cars).size!==cars.length||!cars.every(n=>Number.isInteger(n)&&n>=1&&n<=18)||keyHou(h,cars)!==k||!Number.isInteger(p)||p<100||!ataru(k,O)||got.has(k)&&got.get(k)!==p||out.has(k)&&out.get(k)!==p)return [];
+   if(!got.has(k))out.set(k,p);
+ }return [...out];
 }
 // 文字の並び（「2車単 1-5 350円 (2)　ワイド 1=2 110円 1=5 160円 …」）から、方式ごとの組と金額を拾う（競輪。結果のページと、貼り付けた結果）。枠の方式は使わない
 const LAB={'2車複':'Q','2車単':'E',ワイド:'W','3連単':'S'};

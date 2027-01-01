@@ -130,3 +130,8 @@ test('7.1.5：保存済み公式成績だけで未照合を追記し、通信や
  assert.deepEqual(A.sys.state.events.slice(0,before),original);const after=A.sys.state.events.length;assert.ok(after>before);
  await A.tick();assert.equal(A.sys.state.events.length,after);assert.equal(A.sys.integrity.ok,true);
 });
+test('7.1.7：競艇・競馬共通の結果受取りは、着順と違う払戻の組を確定しない',()=>{
+ const race={close:'2026-12-20T03:00:00Z',at:'2026-12-20T02:00:00Z',frozen:{},riders:[1,2,3,4,5,6].map(n=>({n}))},res={state:'確定',k:'1-2-4',pay:900,finish:[{n:1,rank:1},{n:2,rank:2},{n:3,rank:3}]};
+ assert.equal(resultOf(race,res,'2026-12-20T03:15:00Z').kind,'excluded');
+ const ok=resultOf(race,{...res,k:'1-2-3',pays:[['W:1-4',200]]},'2026-12-20T03:15:00Z');assert.equal(ok.kind,'normal');assert.equal(ok.pays,undefined);
+});

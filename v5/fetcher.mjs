@@ -8,6 +8,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import * as K from './core/kdreams.mjs';
 import {lacksOf} from './core/system.mjs';
+import {payoutPending} from './core/hantei.mjs';
 import {kauText,SHIRASERU} from './core/houshiki.mjs';
 import {createOki} from './store.mjs';
 
@@ -240,7 +241,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
   function fills(){
     const t=Date.parse(now()),out=[];
     for(const r of getSys().races.values()){
-      if(!r.fetched?.code||!r.result||r.asa||!lacksOf(r).length)continue;
+      if(!r.fetched?.code||!r.result||r.asa&&!payoutPending(r)||!lacksOf(r).length)continue;
       const f=st.fill?.[r.id];if(f&&(f.n>=FILL.tries||(f.next&&Date.parse(f.next)>t)))continue;
       const close=Date.parse(r.result.officialClose||r.close||r.at);if(!(t>=close+FILL.after*min))continue;
       out.push({r,close});
@@ -252,8 +253,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     const got=[];let stop=null;
     for(const r of fills().slice(0,FILL.per)){
       const slug=/kdreams\.jp\/([a-z0-9_-]+)\/racedetail\//.exec(r.sourcePages?.card||'')?.[1]||null,f=(st.fill||(st.fill={}))[r.id]||(st.fill[r.id]={n:0});
-      try{const html=await get(K.resultURL({slug,code:r.fetched.code})),res=K.parseResult(html),lu=K.parseLineup(html,r.riders.map(x=>x.n));
-        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,pays:res.pays,lineup:lu.state,closing:K.closingOdds(html,r.riders.map(x=>x.n))})}
+      try{const html=await get(K.resultURL({slug,code:r.fetched.code})),res=K.parseResult(html),lu=r.asa?{groups:[],state:'未取得'}:K.parseLineup(html,r.riders.map(x=>x.n));
+        f.n++;got.push({id:r.id,groups:lu.groups,finish:res.finish,weather:res.weather,trio:res.trio,pays:res.pays,lineup:lu.state,closing:r.asa?null:K.closingOdds(html,r.riders.map(x=>x.n))})}
       catch(e){if(e.stop){stop=e;break}f.error=e.message;if(e.net&&!e.http){f.next=new Date(Date.parse(now())+10*min).toISOString();break}f.n++}
       f.next=new Date(Date.parse(now())+(FILL.waits[f.n-1]??FILL.waits.at(-1))*min).toISOString();
     }
@@ -318,6 +319,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
       const t=now(),day=jstDay(t);
       // 日が変わったら：結果待ちのレースだけ残す
       if(st.day!==day){const sys=getSys();for(const [id,x] of Object.entries(st.races)){const r=sys.races.get(id);if(x.date<day&&(!r||r.result||Date.parse(day)-Date.parse(x.date)>RESULT_DAYS*DAY))delete st.races[id]}st.day=day;st.meetings={};st.kept=null;hoka?.tidy(day)}
+      if(!st.payoutQueueV){st.payoutQueueV=1;for(const r of getSys().races.values())if(payoutPending(r)&&Date.parse(day)-Date.parse(r.date)<=RESULT_DAYS*DAY)delete (st.fill||{})[r.id]}
       if(st.kept!==day){st.kept=day;waiting(day)}
       // 一覧が取れないときは、間をあけて取り直す（2・4・8…分、上限60分。6.9.2）
       const fi=st.indexFail,waitIdx=fi&&fi.day===day&&Date.parse(fi.at)+Math.min(60,2**fi.n)*min>Date.parse(t);

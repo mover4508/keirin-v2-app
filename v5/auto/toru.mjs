@@ -134,7 +134,7 @@ export function createToru({dir,K,rec={card:async d=>{K.card(d);return {}},resul
     if(!st.on||busy||(st.rest&&Date.parse(st.rest)>Date.parse(now())))return;busy=true;
     try{
       const day=dayOf(now()),h=hmOf(now());
-      if(!st.resultQueueV){st.resultQueueV=1;for(const x of list())if(x.done&&x.close&&x.rtries>=CFG.resultTries&&rec.pending?.(x.id)&&Date.parse(now())-Date.parse(x.close)<2*864e5){x.done=false;x.next=null}}
+      for(const x of list())if(x.done&&x.close&&x.recheckDay!==day&&rec.pending?.(x.id)&&Date.parse(now())-Date.parse(x.close)<2*864e5){x.done=false;x.next=null;x.recheckDay=day}
 
       if(st.day!==day){st.day=day;st.places=null;st.todayAt=null;st.todayFail=0;for(const [id,x] of Object.entries(st.races))if(x.date<day&&(x.done||Date.parse(now())-Date.parse(x.date)>3*864e5))delete st.races[id];for(const id of Object.keys(st.full))if(Date.parse(now())-Date.parse(id.slice(0,10))>5*864e5)delete st.full[id]}
       // 開催は朝8時から調べる。見つからない・失敗したときは、間をのばしながら見直す（1日6回まで）
