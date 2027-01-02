@@ -17,8 +17,8 @@ test('見送りだけを非表示にする（記録だけ・旧予想・比較�
  assert.equal(skipHidden({...skip,stake:100}),false);assert.equal(skipHidden({...skip,source:'v4'}),false);
 });
 test('見送り非表示：予想・結果待ち・結果一覧・次の競輪の案内から外し、保持した仮想成績と学習履歴は変わらない',async t=>{
- const x=keirinHi(t,{places:['熊本'],rounds:6,every:20,seed:21});x.sys.pol={...x.sys.pol,houMin:1e-4};x.sys.brain.pol=x.sys.pol;await x.until('11:20');
- const raw=x.summary(),now=Date.parse(raw.now),up=raw.pending.filter(v=>Date.parse(v.close)>now),done=raw.races.filter(v=>v.result);
+ const x=keirinHi(t,{places:['熊本'],rounds:6,every:20,seed:21});x.sys.pol={...x.sys.pol,houMin:1e-4,miMin:.01};x.sys.brain.pol=x.sys.pol;await x.until('11:20');
+ const raw=x.summary(),now=Date.parse(raw.now),up=raw.pending.filter(v=>Date.parse(v.close)>now),done=raw.races.filter(v=>v.result&&v.tickets.length);
  assert.ok(up.length>=3&&done.length>=1);
  const patch=(v,o)=>({...v,...o,venue:o.venue||v.venue,label:(o.venue||v.venue)+' '+v.round+'R'});
  const held=patch({...up[0],reviewGate:{...up[0].reviewGate,decision:'見送り'}},{venue:'非表示予想甲'}),shown=patch(compare(up[1]),{venue:'表示比較乙'}),legacy=patch({...up[2],reviewGate:undefined,legacyForecast:true},{venue:'表示旧予想丙'});

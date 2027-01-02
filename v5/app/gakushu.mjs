@@ -81,6 +81,9 @@ export function gakushu(m,{S}){
   if(G.genin?.n){const K=G.genin;fold(p2,'g-genin','外れた原因・当たった原因の取り込み',{note:num(K.hito)+'人',lazy:b=>b.append(el('p',null,num(K.n)+'レースの結果から、'+num(K.hito)+'人の「見込みとのちがい」を覚えています。同じ選手が次に走るとき、見込みを上げ下げします。'),
     facts([['高く見すぎ',num(K.taka)+'回（次は下げて見る）'],['低く見すぎ',num(K.hiku)+'回（次は上げて見る）'],['使う強さ',Math.round(100*K.use)+'％'],['効き目',K.gain>0?'直したほうが、当たりに近づいています':'まだ、はっきりしません']]),
     el('p','note','使う強さは50％から始めて、当たりに近づけば上がり、外せば下がります。落車や失格は、数えません。ラインの位置・場・脚質などの原因も見張っていて（使う強さ'+Math.round(100*K.hoka.use)+'％）、効き始めたら自動で使います。'))})}
+  // レースの種類ごとの直し（7.12.0、shurui.mjs）
+  if(G.shurui?.length){const L=G.shurui.filter(x=>x.n>=20);if(L.length)fold(p2,'g-shurui','レースの種類ごとの読み',{note:L[0].gain>1.5?L[0].name.replace('種目 ','')+'を直し中':'',lazy:b=>b.append(el('p',null,L[0].gain>1.5?'「'+L[0].name.replace('種目 ','')+'」は、ほかのレースと同じ読み方では合わないので、直しています。':'どの種類も、同じ読み方でだいたい合っています。'),
+    table(['種類','レース','使う強さ','効き目'],L.map(x=>[x.name.replace('種目 ','種目：'),num(x.n),Math.round(100*x.use)+'％',x.gain>1.5?'良くなった':x.gain<-1.5?'悪くなった':'まだ不明']),{num:[1,2]}),el('p','note','直すのは、競走得点の重みと、読みの強さ（本命寄りにするか、平らにするか）です。使う強さは30％から始めて、当たりに近づけば上がり、外せば下がります。'))})}
   // 材料の学び（6.48.0）：コメント・対戦の成績・ほかのサイトの見方が、予想に効いているか
   if(G.kiki?.n&&G.pol?.noOdds){const K=G.kiki,L=K.top.filter(t=>Math.abs(t.z)>=.5);fold(p2,'g-kiki','材料の効き目',{note:'使う強さ '+Math.round(100*K.use)+'％',lazy:b=>b.append(el('p',null,K.use>=.5?'材料を足すと、予想が良くなっています。':'材料の効き目は、まだ小さく見ています。'),
     el('p','note','使う強さは10％から始めて、当たりに近づけば上がり、外せば下がります（'+num(K.n)+'レースで学習）。'),

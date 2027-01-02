@@ -157,6 +157,15 @@ export function lineupOf(root,cars){
   }
   return {groups,state};
 }
+// 種目（予選・準決勝・一般など。7.12.0）：出走表のページの見出しに書いてある。スマホ向けは racecard_header の status、パソコン向けは「1R」のとなり。読めなければ null（予想は止めない）
+//  同じページなので、取りに行く回数は増えない。読み方は、手元の見本に合わせた。本物で読めているかは、記録に残った数で確かめる
+const SHU=/^(?:[ＳSＡAＬL]級|チャレンジ|ガールズ)?[^\s\d０-９RＲ]{0,8}(?:予選|準決勝?|決勝|一般|選抜|特選|優秀|ドリーム)[^\s]{0,6}$/;
+export function shumokuIn(root,round){
+  try{const ok=t=>{const s=String(t||'').replace(/\s/g,'');return s.length<=16&&SHU.test(s)?s:null};
+    for(const h of byClass(root,'racecard_header')){const s=find(h,x=>hasClass(x,'status')),v=s&&ok(textOf(s));if(v)return v}
+    for(const b of byClass(root,'race_info')){const L=all(b,x=>x.tag==='span').map(textOf).map(x=>x.replace(/\s/g,'')),i=L.indexOf(round+'R'),v=i>=0&&ok(L[i+1]);if(v)return v}
+  }catch{}return null;
+}
 // 結果や出走表のページから、並びだけを読む（後から補うとき。6.15.0）
 export const parseLineup=(html,cars)=>lineupOf(parse(html),cars);
 // 出走表のページ
@@ -211,8 +220,8 @@ export function parseCard(html,ref={}){
   const active=roster.filter(r=>!r.scratched);
   const div=active.every(r=>r.cls==='L1')?'ガールズ':active.every(r=>!r.cls.startsWith('L'))?'男子':why('種別が混在しています。');
   // 並び予想（6.15.0：スマホ向けのページの作りも読む。前はパソコン向けだけを読んでいて、12/20〜22の自動取得はすべて並びが抜けていた）
-  const line=lineupOf(root,active.map(r=>r.n)),groups=line.groups;
-  return {site:SITE,venue,date,round,grade,dayLabel,div,
+  const line=lineupOf(root,active.map(r=>r.n)),groups=line.groups,shumoku=shumokuIn(root,round);
+  return {site:SITE,venue,date,round,grade,dayLabel,div,...(shumoku?{shumoku}:{}),
     close:close?date+'T'+pad(close[1])+':'+close[2]+':00+09:00':null,start:start?date+'T'+pad(start[1])+':'+start[2]+':00+09:00':null,
     riders:roster,groups,lineup:line.state,scratched:roster.filter(r=>r.scratched).map(r=>({n:r.n,name:r.name}))};
 }
