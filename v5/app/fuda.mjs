@@ -20,6 +20,21 @@ export function nerai(v,n=v.n||v.field||9){
     R:all+'が、みんな3着までに入れば当たり（順番は自由）',S:b(0)+'が1着、'+b(1)+'が2着、'+b(2)+'が3着なら当たり'}[h];
   return 'どれかの組が、'+{T:'1着なら',F:f+'着までに入れば',W:'どちらも3着までに入れば',Q:'1着と2着なら（どちらが先でも）',E:'順番どおりに1着・2着なら',R:'みんな3着までに入れば（順番は自由）',S:'順番どおりに1着・2着・3着なら'}[h].replace(/^(.*?)(（.*）)?$/,'$1当たり$2');
 }
+// 方式を組み合わせた予想（競輪、7.4.0）：組ごとに、方式の札をつけて見せる
+export const kongo=v=>v.hou==='X';
+// 1組ずつの、方式の札と車番（一覧の1行用）
+export const kumiTo=(t,cls='small',win=!!t.hit)=>add(el('span','kt'),shiki(nameHou(houOf(t.k))),kumi(t.k,cls,win));
+// 券の中の、組の一覧：方式・車番・ねらいめ・当たると戻る額。下に、どうなれば当たりか
+export function kumiHyou(v,win=[]){
+  const g=el('ul','kumihyou');for(const t of v.tickets)g.append(add(el('li',win.includes(t.k)?'hit':''),add(el('p','kh'),shiki(nameHou(houOf(t.k))),kumi(t.k,'mid',win.includes(t.k)),el('span','ky',(t.band||'')+'　約'+yen(10*Math.round(t.yen/10)))),el('p','kn',nerai({hou:houOf(t.k),tickets:[t],n:v.n||v.field||9}))));
+  return g;
+}
+// 展開の読み（競輪、7.4.0）：軸と、先に動きそうな人。並びの分からないレースは、軸だけ
+export function yomiBun(v){
+  const y=v.yomi;if(!y)return [];const L=[['軸',y.j+'番',y.q?'いちばん頼れる選手。3着までに入る見込み'+p100(y.q):'']];
+  if(y.s)L.push(['先に動きそう',y.s+'番','そのまま1着'+p100(y.p[0])+(y.m?'・後ろの'+y.m+'番が抜いて1着'+p100(y.p[1]):'')]);return L;
+}
+export const yomiHyou=v=>{const L=yomiBun(v);if(!L.length)return null;const d=el('dl','yomi');for(const [k,a,b] of L)d.append(add(el('div'),el('dt',null,k),add(el('dd'),caps([parseInt(a,10)],'small'),el('span',null,b))));return d};
 // 自信度：★の数
 export function hoshi(n){const b=el('span','hoshi');b.setAttribute('role','img');b.setAttribute('aria-label','自信度'+n+'（5がいちばん高い）');for(let i=1;i<=5;i++)b.append(el('i',i<=n?'on':'','★'));return b}
 // 当たりやすさ：点10個のうち、色のついた数
@@ -41,7 +56,9 @@ export function fuda(v,{time=null,sub='',win=[],foot=null,obi=true}={}){
   const L=el('div','kumis');for(const t of v.tickets)L.append(kumi(t.k,v.tickets.length>2?'mid':'big',win.includes(t.k)));
   if(v.miokuri){b.append(el('b',null,'見送り：0点・0円'),el('p','note',v.miokuri.reason));a.append(h,b);if(obi&&v.kubun)a.append(add(el('div','mitate'),el('p',null,'レースの見立て'),kubunObi(v.kubun,v.type)));if(foot)a.append(foot);return a}
   if(v.legacyForecast)b.append(el('p','note','旧予想の記録（現在の方式ではありません）'));
-  b.append(add(el('div','nani'),shiki(v.name,'big'),L),...(v.nerai?[el('p','nerai','ねらいめ：'+neraime(v.tickets))]:[]),el('p','nerai',nerai(v)),add(el('p','atari'),ten(v.P),el('b',null,kai(v.P))),
+  if(kongo(v))b.append(...[yomiHyou(v)].filter(Boolean),kumiHyou(v,win));else b.append(add(el('div','nani'),shiki(v.name,'big'),L),...(v.nerai?[el('p','nerai','ねらいめ：'+neraime(v.tickets))]:[]),el('p','nerai',nerai(v)));
+  if(kongo(v)&&v.tickets.length>1)b.append(el('p','kn dore1','どれか1つでも当たる見込み'));
+  b.append(add(el('p','atari'),ten(v.P),el('b',null,kai(v.P))),
     add(el('dl','futatsu'),add(el('div'),el('dt',null,'当たると、'+num(100*v.tickets.length)+'円が'),el('dd',null,ataruto(v))),add(el('div'),el('dt',null,'自信度'),add(el('dd'),hoshi(v.stars)))));
   a.append(h,b);if(obi&&v.kubun)a.append(add(el('div','mitate'),el('p',null,'レースの見立て'),kubunObi(v.kubun,v.type)));if(foot)a.append(foot);return a;
 }

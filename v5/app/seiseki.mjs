@@ -18,7 +18,7 @@ export function seiseki(m,{S,render}){
   // 昨日のまとめ（6.32.0）：朝の知らせと同じ中身
   const M=S.matome;if(M){const row=(k,x)=>x?.n?[k,x.n+'レースで'+(x.hit?x.hit+'回当たり':'当たり無し')+'　'+yen(x.stake)+'→'+yen(x.back)+(x.left?'（結果待ち'+x.left+'）':'')]:null;
     panel(section(m,'昨日のまとめ',{aside:md(M.day)}),'pad').append(facts([row('競輪',M.keirin),M.off>=30?['止まっていた時間',M.off+'分']:null].filter(Boolean)))}
-  const s=section(m,'これまでの成績');s.classList.add('hero');if(!S.sport)s.append(el('p','note','3連単の穴・中穴・大穴だけを、1点100円で買ったつもりの成績です（実際の購入は0円）。前の買い方（3連複など）の記録は、分けて数えています。'));
+  const s=section(m,'これまでの成績');s.classList.add('hero');if(!S.sport)s.append(el('p','note','穴・中穴・大穴だけを、1点100円で買ったつもりの成績です（実際の購入は0円）。前の買い方（3連単だけ・3連複だけなど）の記録は、分けて数えています。'));
   if(!S.sport&&(H?.skipped||H?.skipWaiting))s.append(el('p','note','見送り：'+num((H.skipped||0)+(H.skipWaiting||0))+'レース（0円。成績には入れていません）'));
   if(!A?.n)s.append(el('p','note','まだありません。予想したレースの結果が入ると、ここに出ます。'+(H?.mada?'いま、'+H.mada+'レースの払戻を確かめています。':'')));
   else{
@@ -34,7 +34,7 @@ export function seiseki(m,{S,render}){
   kako(m,S,render);
   // これまでのレースを、いまの判別で予想し直した試算（実際に出した予想ではない）
   const Z=H?.sai;if(Z?.all.n>=20)fold(panel(section(m,'')),'s-sai','これまでのレースで試すと',{note:num(Z.all.n)+'レース',open:!A?.n,lazy:b=>{b.append(el('p','note',md(Z.from)+'から'+md(Z.to)+'までの、払戻が分かるレースを、いまの予想のしかたで予想し直した試算です。どのレースも、そのレースより前の記録だけで予想しています。実際に出した予想の成績ではありません。'),matome1(Z.all));hyou(b,{...Z,awaseKey:'s-awase2'},render)}});
-  const B=S.mae;if(B?.n)fold(panel(section(m,'')),'s-mae','前の買い方（3連複など）の成績',{note:short(B.from)+'〜'+short(B.to),lazy:b=>b.append(add(el('p',null,'3連複などで予想していたころの成績です。'+num(B.n)+'レースで'+num(B.hit)+'回当たり、'+yen(B.stake)+'が'+yen(B.back)+'になりました（'),cash(B.net),'）。'),el('p','note','いまの成績には入れていません。記録は、消さずに残してあります。'))});
+  const B=S.mae;if(B?.n)fold(panel(section(m,'')),'s-mae','前の買い方の成績',{note:short(B.from)+'〜'+short(B.to),lazy:b=>b.append(add(el('p',null,'3連単だけ・3連複だけなどで予想していたころの成績です。'+num(B.n)+'レースで'+num(B.hit)+'回当たり、'+yen(B.stake)+'が'+yen(B.back)+'になりました（'),cash(B.net),'）。'),el('p','note','いまの成績には入れていません。記録は、消さずに残してあります。'))});
   if(A?.n){const more=panel(section(m,'くわしく'));fold(more,'s-ahead','これからの見通し',{lazy:b=>ahead(b,S)});
     if(S.byVersion?.length){const V=S.byVersion.filter(x=>+x.ver.split('.')[0]>=7);if(V.length)fold(more,'s-han','版ごと',{lazy:b=>b.append(table(['版','当たり','100円が','収支'],V.map(x=>['Ver.'+x.ver,x.hit+'／'+x.n,num(per100(x))+'円',cash(x.back-x.stake)]),{num:[1,2,3]}))})}}
 }
@@ -59,7 +59,7 @@ function hyou(p,D,render){
   p.append(chips([['hou','方式'],['type','区分'],['star','自信度']],mikata,k=>{mikata=k;render()}));
   g.append(add(el('div','w-head'),el('span',null,name),el('span',null,'10回に'),el('span','r','100円が')));
   for(const r of L)g.append(add(el('div','w-row'),add(el('span','w-na'),head(r),el('small',null,num(r.n)+'レース')),add(el('span','w-kai'),ten(r.hit/r.n),el('b',null,kai1(r)+'回')),add(el('span','w-en r'),el('b',per100(r)>=100?'plus':null,num(per100(r))),el('small',null,'円'))));p.append(g);
-  p.append(el('p','note',mikata==='hou'?'方式は3連単だけです。ねらいめは穴・中穴・大穴だけです。':mikata==='type'?'区分は、3連複の払戻が安そう（堅め）か高そう（荒れ）かの見立てです。'+(D.kubun?.n?'見立てが合ったのは'+num(D.kubun.n)+'レースのうち'+pct(D.kubun.hit/D.kubun.n,0)+'（くじ引きなら33％）。':''):'自信度は、当たりやすさと戻りの見込みを合わせた点数を、これまでのレースと並べて付けています。'));
+  p.append(el('p','note',mikata==='hou'?'1つのレースで、いくつかの方式を組み合わせます。その方式の組だけを数えた成績なので、足すと、レースの数より多くなります。':mikata==='type'?'区分は、3連複の払戻が安そう（堅め）か高そう（荒れ）かの見立てです。'+(D.kubun?.n?'見立てが合ったのは'+num(D.kubun.n)+'レースのうち'+pct(D.kubun.hit/D.kubun.n,0)+'（くじ引きなら33％）。':''):'自信度は、当たりやすさと戻りの見込みを合わせた点数を、これまでのレースと並べて付けています。'));
   if(D.awase?.length)fold(p,D.awaseKey,'見込みどおりに当たっているか',{cls:'plain',lazy:b=>awase(b,D.awase)});
 }
 // 見込みと実際：当たる見込みの高さで分けて、本当に当たった割合と並べる

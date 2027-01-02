@@ -2,7 +2,7 @@
 // 既存の回収率95%の範囲（bootstrapROI）と、100円に対する元本という物差しだけを使用する。
 import {seisan} from './houshiki.mjs';
 import {haraiAri} from './hantei.mjs';
-import {validPointStudy,validSkip,validTrio,isSkipKind,SKIP_LOW,SKIP_KATA} from './hou.mjs';
+import {validPointStudy,validSkip,validTrio,isSkipKind,SKIP_LOW,SKIP_KATA,SKIP_UNI} from './hou.mjs';
 import {bootstrapROI} from './money.mjs';
 export const MI_OK='見送り判定-v1';
 // 表示だけの更新では、7.1.11からの同じ判定の履歴を分断しない。
@@ -17,6 +17,7 @@ export const MI_REASON={
   NO_CANDIDATE:'対象3帯の候補なし',
   LOW_CHANCE:'どの組も、当たる見込みが下限に届かない',
   FIRM_RACE:'本命で決まりそうな、堅いレース',
+  LOW_ANY:'どれか1つでも当たる見込みが、線に届かない',
   ESTIMATE_UNAVAILABLE:'払戻見込みを確認できない',
   ESTIMATE_NOT_ABOVE_COST:'100円あたりの戻りの見込みが、100円以下',
   INSUFFICIENT_HISTORY:'同じ買い方の結果が、まだ足りない',
@@ -40,7 +41,7 @@ export function reviewGate(races,policy,at,f,cache={},boot=5000){
   const aim=aimOf(f),rows=evidenceRows(races,policy,at,aim),key=policy+'|'+aim+'|'+rows.map(x=>[x.id,x.stake,x.back].join(':')).join('|');
   if(cache.key!==key){cache.key=key;cache.v={n:rows.length,stake:rows.reduce((s,x)=>s+x.stake,0),back:rows.reduce((s,x)=>s+x.back,0),ci:bootstrapROI(rows,{n:Math.max(400,Math.min(boot,Math.round(5e6/Math.max(1,rows.length))))})}}
   const e=cache.v,reasons=[];
-  const skip=validSkip(f);if(skip)reasons.push({[SKIP_LOW]:'LOW_CHANCE',[SKIP_KATA]:'FIRM_RACE'}[f.miokuri.kind]||'NO_CANDIDATE');
+  const skip=validSkip(f);if(skip)reasons.push({[SKIP_LOW]:'LOW_CHANCE',[SKIP_KATA]:'FIRM_RACE',[SKIP_UNI]:'LOW_ANY'}[f.miokuri.kind]||'NO_CANDIDATE');
   else if(!validPointStudy(f)||!Number.isFinite(f.E))reasons.push('ESTIMATE_UNAVAILABLE');
   else if(f.E<=100)reasons.push('ESTIMATE_NOT_ABOVE_COST');
   if(!e.ci)reasons.push('INSUFFICIENT_HISTORY');

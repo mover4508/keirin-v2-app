@@ -127,6 +127,11 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .shiki{flex:none;display:inline-block;padding:1px 7px;border-radius:4px;background:var(--tsuyo);color:var(--tsuyo-ji);font-size:.78rem;font-weight:700;line-height:1.6;white-space:nowrap}
 .shiki.big{padding:4px 12px;border-radius:7px;font-size:1.12rem;line-height:1.5}
 .kumis{display:flex;flex-wrap:wrap;gap:10px 18px}
+/* 方式を組み合わせた予想（7.4.0） */
+.yomi{display:grid;gap:8px;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--keisen)}.yomi div{display:grid;grid-template-columns:6.4em 1fr;align-items:center;gap:8px}.yomi dt{font-size:.84rem;color:var(--usu)}.yomi dd{display:flex;align-items:center;gap:8px;font-size:.88rem;line-height:1.5}
+.kumihyou{display:grid;gap:14px;list-style:none;margin:0;padding:0}.kumihyou .kh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.kumihyou .shiki{min-width:4.2em;text-align:center}.kumihyou .ky{margin-left:auto;font-weight:700;white-space:nowrap}.kumihyou .kn{margin-top:4px;font-size:.84rem;line-height:1.5;color:var(--usu)}
+.dore1{margin-top:16px;font-size:.84rem;color:var(--usu)}.dore1+.atari{margin-top:6px}
+.kt{display:inline-flex;align-items:center;gap:6px}
 .nerai{margin-top:12px;font-size:.98rem;line-height:1.6}
 .atari{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:12px}.atari b{font-size:1.16rem;line-height:1.4}
 /* 当たりやすさ：点10個 */

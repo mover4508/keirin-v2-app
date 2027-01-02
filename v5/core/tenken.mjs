@@ -68,7 +68,7 @@ function tenkenHou(sys,put,done){
   // 戻りの見込み：当たり外れの運の幅（1点ごとの、当たる見込み×払戻の2乗）を入れて、見込みと実際をくらべる
   {const L=own.filter(r=>haraiAri(r.result,r.frozen.tickets)).slice(-300),n=L.length;let e=0,b=0,v=0,s=0;for(const r of L){b+=seisan(r.result,r.frozen.tickets).back;s+=100*r.frozen.tickets.length;for(const t of r.frozen.tickets){e+=t.e;v+=t.q>0?t.e*t.e*(1/t.q-1)*1.2:0}}const z=v>0?(b-e)/Math.sqrt(v):0;put('modori','戻りの見込み','見込みと実際が、運の幅の中で合う',n<50?null:Math.abs(z)<Z,n<50?'まだ（'+n+'レース）':'100円が見込み'+Math.round(100*e/s)+'円・実際'+Math.round(100*b/s)+'円')}
   // 払戻の読み取り：結果に、いろいろな方式の払戻が書いてあるか（サイトの作りが変わると、読めなくなる）
-  {const L=own.slice(-30),k=L.filter(r=>sys.sport?r.result.pays?.length>=3:validTrio(r.result.k)&&r.result.pays?.some(([k])=>houOf(k)===RIN)).length;put('harai',sys.sport?'方式ごとの払戻の読み取り':nameHou(RIN)+'の払戻の読み取り','ほとんどの結果で読める',L.length<10?null:k/L.length>=.7,L.length<10?'まだ':'直近'+L.length+'レースで'+pc(k/L.length))}
+  {const L=own.slice(-30),k=L.filter(r=>sys.sport?r.result.pays?.length>=3:validTrio(r.result.k)&&['S','E','Q','W'].every(h=>r.result.pays?.some(([k])=>houOf(k)===h))).length;put('harai','方式ごとの払戻の読み取り','ほとんどの結果で読める',L.length<10?null:k/L.length>=.7,L.length<10?'まだ':'直近'+L.length+'レースで'+pc(k/L.length))}
 }
 // 点検して、直せるものを直す。変わったことだけを残す。返り値：この回で直したこと（無ければ null）
 export function runTenken(sys,fixIt){

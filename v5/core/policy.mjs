@@ -137,12 +137,14 @@ export const policyDefaults=Object.freeze({
   houA:1,houGoal:[1.2,1.2,1.2],houOff:[],
   //  競輪（3連単だけ。7.3.0）
   //   honYen：穴とみなす線。当たったときの戻りの見込みが、この額より安い組は、本命とみなして買わない
-  //   houMin：買う組に求める、当たる見込みの下限。届く組だけを1〜3点で買い、1つも無ければ見送る
-  //   honMax：本命で決まる見込み（穴の線より安い着順の見込みの合計）が、これ以上のレースは見送る
-  //   wakuMin：中穴の枠に求める、当たる見込みの下限（大穴は、その半分）。届く組があれば、2点以上のレースの、いちばん後の1点をその組にする
+  //   houMin：1点ごとに求める、当たる見込みの増え方の下限（ほかの組と重なる分は引く）。届く組だけを1〜3点で選ぶ
+  //   miMin：選んだ組の、どれか1つでも当たる見込みが、これに届かないレースは見送る（7.4.0）
+  //   modoB：組を選ぶときの、戻りの見込みの重み（大きいほど、方式ごとの戻りの良さを重く見る。7.4.0）
+  //   wakuMin：中穴の枠に求める、当たる見込みの下限（大穴は、額の割合だけ下げる）。届く組があれば、3点のレースの、いちばん後の1点をその組にする
+  //   jikuN：軸（どの組にも入れる選手）の候補。3着までに入る見込みが高い順に、この人数まで（1＝いちばん頼れる人に決める。7.4.0）
   //   houRin：どの方式のための値か。前の方式（3連複）のころに決まった線と下限を、3連単に使わないための印
   //   初めの値は、本物の記録（約1,040レース）を、そのレースより前の結果だけで予想し直して決めた。線1,200〜2,200円・下限0〜3％のほとんどで、ほぼ同じ戻り（運の幅の中）だったので、まん中あたりで、点数が1〜3点に散らばる所にした
-  houMin:.025,honYen:2000,honMax:.45,wakuMin:.012,houRin:RIN,
+  houMin:.055,honYen:1000,miMin:.07,wakuMin:.022,modoB:3,jikuN:1,houRin:RIN,
   minN:{hist:9,pay:15,drift:10,star:10}, // 記録の割合を使い始める件数（区分・払戻の境目・オッズの下がり・★）
   bandBy:'払戻'      // 買う帯の決め方：「払戻」（払戻の見込み＝オッズ×締切までの下がりが、結果の荒れ具合の3等分のどこに入るか）か「確率」（人気順に確率を3等分）。
                     // 5.7.0で「払戻」に：区分の当たり外れと同じ物差しにそろえる。過去156R（その時点より前の記録だけで計算）で的中20→32・損失−15,280→−7,700円。学習のループが「確率」に戻す案も試し続ける
@@ -157,7 +159,7 @@ export function driftFactor(pools,votes,q,min=10){
 export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,new Ranked());pools.get(k).push(v)}}
 // 見送りなし（利用者の決まり、6.6.0）：前の版の値に「見送り」や下限0があっても、区分と同じ帯・下限1点に読み替える
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
-  x.noOdds=MODE.noOdds;x.houA=x.houA>0?+x.houA:policyDefaults.houA;x.houGoal=[0,1,2].map(i=>x.houGoal?.[i]>0?+x.houGoal[i]:policyDefaults.houGoal[i]);x.houMin=x.houMin>0&&x.houMin<.5?+x.houMin:policyDefaults.houMin;x.honMax=x.honMax>=.1&&x.honMax<=1?+x.honMax:policyDefaults.honMax;x.wakuMin=x.wakuMin>=.001&&x.wakuMin<=.2?+x.wakuMin:policyDefaults.wakuMin;x.honYen=x.honYen>=500&&x.honYen<4000?Math.round(x.honYen):policyDefaults.honYen;x.houRin=RIN;x.houOff=(Array.isArray(x.houOff)?x.houOff:[]).filter(h=>/^[TFQWERS]$/.test(h));x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
+  x.noOdds=MODE.noOdds;x.houA=x.houA>0?+x.houA:policyDefaults.houA;x.houGoal=[0,1,2].map(i=>x.houGoal?.[i]>0?+x.houGoal[i]:policyDefaults.houGoal[i]);x.houMin=x.houMin>0&&x.houMin<.5?+x.houMin:policyDefaults.houMin;delete x.honMax;x.miMin=x.miMin>=.01&&x.miMin<=.5?+x.miMin:policyDefaults.miMin;x.modoB=x.modoB>=.1&&x.modoB<=20?+x.modoB:policyDefaults.modoB;x.jikuN=x.jikuN>=1&&x.jikuN<=9?Math.round(x.jikuN):policyDefaults.jikuN;x.wakuMin=x.wakuMin>=.001&&x.wakuMin<=.2?+x.wakuMin:policyDefaults.wakuMin;x.honYen=x.honYen>=500&&x.honYen<2500?Math.round(x.honYen):policyDefaults.honYen;x.houRin=RIN;x.houOff=(Array.isArray(x.houOff)?x.houOff:[]).filter(h=>/^[TFQWERS]$/.test(h));x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
   // 6.15.0 買う帯は区分通り（利用者の運用）：前の版の採用や検証中の案の値も、この形にそろえる。帯を問わない「来やすい順」は「帯で来やすい順」に
   x.buyBand={堅め:'堅め',標準:'標準',荒れ:'荒れ'};if(x.pickMode==='来やすい順')x.pickMode='帯で来やすい順';delete x.gamiPick; // 帯を問わない選び方と、その取りガミ防止のしかたは 6.21.0 で消した
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));

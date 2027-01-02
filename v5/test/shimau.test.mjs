@@ -11,7 +11,8 @@ import {tsumeKata,tabaneru,dokomade,yukkuri,utsusu} from '../core/shimau.mjs';
 import {liteH,erabu} from '../core/hou.mjs';
 import {poissonBinomLower} from '../core/stats.mjs';
 import {goukeiP} from '../core/pdca.mjs';
-import {seisan} from '../core/houshiki.mjs';
+import {seisan,houOf} from '../core/houshiki.mjs';
+import {ichiran} from '../core/kumiai.mjs';
 import {sha,TSUME} from '../store.mjs';
 System.guard=true;
 const plain=x=>JSON.stringify(x,(k,v)=>v instanceof Map?[...v]:ArrayBuffer.isView(v)?Array.from(v,n=>Number.isFinite(n)?n:String(n)):v),fuda=o=>Object.keys(o).filter(k=>Object.getOwnPropertyDescriptor(o,k).get);
@@ -54,7 +55,7 @@ test('縮める範囲：新しいレースの出来事の手前まで。毎日�
 });
 test('たくさんのレースでも速い計算に替えた所は、前の計算と同じ答え：たたんだ表・照合・検定・見込みの合計',()=>{
   const s=new System(emptyState('2026-12-20T00:00:00Z'),{now:()=>'2026-12-20T00:00:00Z'});s.append('import',{from:'試験',races:structuredClone(world(80,{seed:4,shiki:true}))});s.rebuild();
-  for(const d of [...s.brain.derived.values()].slice(20,40)){const H=d.lite.hou,A={...H},B=liteH(A);assert.deepEqual(fuda(H),['p3','list']);assert.equal(plain(A),plain(B));assert.deepEqual(erabu(A,s.pol),erabu(B,s.pol));assert.ok(A.list.every(L=>L.k.length===L.p.length&&L.k.length<=12&&L.p.every((p,i)=>!i||p<=L.p[i-1])));const w=structuredClone(A.list[0].k);H.list=A.list.slice(0,1);assert.deepEqual(H.list[0].k,w);assert.deepEqual(fuda(H),['p3'],'入れ直せば、ふつうの項目に戻る')}
+  for(const d of [...s.brain.derived.values()].slice(20,40)){const H0=d.lite.hou;assert.deepEqual(erabu(H0,s.pol),erabu(liteH(H0),s.pol),'競輪');const Z=ichiran(H0.nerai),{nerai,yomi,...H1}={...H0};void nerai;void yomi;const H=liteH({...H1,sport:'auto',list:['W','Q','E','R','S'].map(h=>{const J=[...Z.k.keys()].filter(i=>houOf(Z.k[i])===h).sort((a,b)=>Z.p[b]-Z.p[a]);return {h,k:J.map(i=>Z.k[i]),p:Float32Array.from(J,i=>Z.p[i]),y:Float32Array.from(J,i=>Z.y[i]),e:Float32Array.from(J,i=>Z.e[i]),sg:.4}})}),A={...H},B=liteH(A);assert.deepEqual(fuda(H),['p3','list']);assert.equal(plain(A),plain(B));assert.deepEqual(erabu(A,s.pol),erabu(B,s.pol));assert.ok(A.list.every(L=>L.k.length===L.p.length&&L.k.length<=12&&L.p.every((p,i)=>!i||p<=L.p[i-1])));const w=structuredClone(A.list[0].k);H.list=A.list.slice(0,1);assert.deepEqual(H.list[0].k,w);assert.deepEqual(fuda(H),['p3'],'入れ直せば、ふつうの項目に戻る')}
   // 検定：見込みの近くだけを計算しても、全部を計算したときと同じ
   const g=(ps,k)=>{const d=new Float64Array(k+1);d[0]=1;ps.forEach((p,i)=>{for(let j=Math.min(i+1,k);j>=1;j--)d[j]=d[j]*(1-p)+d[j-1]*p;d[0]*=1-p});return Math.min(1,d.reduce((a,b)=>a+b,0))};let r=3;const u=()=>(r=r*16807%2147483647)/2147483647;
   for(const n of [5,60,700,2500]){const ps=Array.from({length:n},()=>.1+.8*u()),m=ps.reduce((a,b)=>a+b,0);for(const k of [0,Math.floor(m*.8),Math.floor(m),Math.ceil(m+2*Math.sqrt(n)/2),n])assert.ok(Math.abs(poissonBinomLower(ps,k)-g(ps,k))<1e-12,n+' '+k)}

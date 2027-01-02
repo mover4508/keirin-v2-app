@@ -7,7 +7,7 @@ import {enginesOf,sportOf,withDefaults} from './engines.mjs';
 import {grid} from './meta.mjs';
 import {nameOf} from './kuse.mjs';
 import {withPolicyDefaults,STAR_BASES,OWN_ANA_MIN,houMode} from './policy.mjs';
-import {predictionHouList,nameHou} from './houshiki.mjs';
+import {predictionHouList,kongo,nameHou} from './houshiki.mjs';
 
 const sig=x=>+x.toPrecision(4),r10=x=>Math.round(10*x)/10;
 export const K_NAMES={floor:'全組に残す確率',capTop3:'学習の3着内の確率の上限',top3Floor10:'3連対率0の選手に残す確率',lineSize13:'ラインの人数の上乗せ',solo14:'単騎の差し引き',notNige14:'先頭が自力でないときの差し引き',
@@ -17,7 +17,7 @@ const K_INT=new Set(['consTop36','selfBands']);
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 // 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
 //  6.63.0：意味のある範囲がせまい変数は、初めから細かく動かす。前は3倍・3分の1でしか試さず、増やす側が範囲の外に出るので、片方の遠い値しか試せていなかった（着の決まり方 0.8→2.4 は作れず、0.27だけ）
-const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02,houMin:1.2,honYen:1.2,honMax:1.1,wakuMin:1.1};
+const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02,houMin:1.2,honYen:1.15,miMin:1.2,wakuMin:1.1,modoB:1.4};
 export const widthOf=v=>SEMAI[v]?SEMAI[v]:v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:v==='aimFav'?.5:v==='aimVote'?.05:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
@@ -86,15 +86,17 @@ export function policyMoves(pol,W={},sport=null){
   const edge=(id,label,arr,i,set)=>{const d=w(id);for(const [k,v] of [['+',sig(arr[i]+d)],['-',sig(arr[i]-d)]]){const a=[...arr];a[i]=v;if(a.every((x,j)=>x>0&&x<1&&(j===0||x>a[j-1])))put(id+k,label+' '+pt(arr[i])+'→'+pt(v),set(a))}};
   // 方式と区分を判別するとき（7.0.0）：当たりやすさの重み・区分ごとの「増えた」とみなす戻り・点数の上限・使う方式
   if(houMode(p)){
-    {const f=w('houA');for(const [d,v] of [['+',sig(p.houA*f)],['-',sig(p.houA/f)]])put('houA'+d,'方式を選ぶときの、当たりやすさの重み '+sig(p.houA)+'→'+v,{houA:v})}
-    ['堅め','標準','荒れ'].forEach((t,i)=>{const d=.2*(w('houGoal'+i)-1);for(const [m,v] of [['+',sig(p.houGoal[i]+d)],['-',sig(p.houGoal[i]-d)]])if(v>=1)put('houGoal'+i+m,'「'+t+'」の区分で、増えたとみなす戻り '+sig(p.houGoal[i])+'倍→'+v+'倍',{houGoal:p.houGoal.map((x,j)=>j===i?v:x)})});
-    const H=predictionHouList(sport,9),rin=H.length===1; // 競輪（方式は1つだけ）は、1〜3点と、見送りの下限と、穴とみなす線を動かす
+    const H=predictionHouList(sport,9),rin=kongo(sport); // 競輪（方式を組み合わせる）は、組の選び方の変数が別（kumiai.mjs）
+    if(!rin){const f=w('houA');for(const [d,v] of [['+',sig(p.houA*f)],['-',sig(p.houA/f)]])put('houA'+d,'方式を選ぶときの、当たりやすさの重み '+sig(p.houA)+'→'+v,{houA:v})}
+    if(!rin)['堅め','標準','荒れ'].forEach((t,i)=>{const d=.2*(w('houGoal'+i)-1);for(const [m,v] of [['+',sig(p.houGoal[i]+d)],['-',sig(p.houGoal[i]-d)]])if(v>=1)put('houGoal'+i+m,'「'+t+'」の区分で、増えたとみなす戻り '+sig(p.houGoal[i])+'倍→'+v+'倍',{houGoal:p.houGoal.map((x,j)=>j===i?v:x)})});
     for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1&&!(rin&&v>3))put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
-    if(rin){const f=w('houMin');for(const [d,v] of [['+',sig(p.houMin*f)],['-',sig(p.houMin/f)]])if(v<.5)put('houMin'+d,'買う組に求める、当たる見込みの下限 '+pt(p.houMin)+'→'+pt(v),{houMin:v})}
-    if(rin){const d=w('honMax')-1;for(const [m,v] of [['+',sig(p.honMax+d*p.honMax)],['-',sig(p.honMax-d*p.honMax)]])if(v>=.1&&v<=1)put('honMax'+m,'見送る線（本命で決まる見込み） '+pt(p.honMax)+'以上→'+pt(v)+'以上',{honMax:v})}
-    if(rin){const f=w('wakuMin');for(const [d,v] of [['+',sig(p.wakuMin*f)],['-',sig(p.wakuMin/f)]])if(v>=.001&&v<=.2)put('wakuMin'+d,'中穴・大穴の枠に求める、当たる見込みの下限 '+pt(p.wakuMin)+'→'+pt(v)+'（大穴は半分）',{wakuMin:v})}
-    if(rin){const f=w('honYen');for(const [d,v] of [['+',10*Math.round(p.honYen*f/10)],['-',10*Math.round(p.honYen/f/10)]])if(v>=500&&v<4000&&v!==p.honYen)put('honYen'+d,'穴とみなす線（当たったときの戻りの見込み） '+p.honYen.toLocaleString('ja-JP')+'円→'+v.toLocaleString('ja-JP')+'円',{honYen:v})}
-    for(const h of H.length>1?H:[]){const off=p.houOff.includes(h);if(!off&&H.filter(x=>!p.houOff.includes(x)).length<2)continue;put('houOff.'+h,'「'+nameHou(h,sport)+'」を'+(off?'、また使う':'使わない'),{houOff:off?p.houOff.filter(x=>x!==h):[...p.houOff,h]})}
+    if(rin){const f=w('houMin');for(const [d,v] of [['+',sig(p.houMin*f)],['-',sig(p.houMin/f)]])if(v<.5)put('houMin'+d,'1点ごとに求める、当たる見込みの増え方の下限 '+pt(p.houMin)+'→'+pt(v),{houMin:v})}
+    if(rin){const f=w('miMin');for(const [d,v] of [['+',sig(p.miMin*f)],['-',sig(p.miMin/f)]])if(v>=.01&&v<=.5)put('miMin'+d,'見送る線（どれか1つでも当たる見込み） '+pt(p.miMin)+'未満→'+pt(v)+'未満',{miMin:v})}
+    if(rin)for(const v of [p.jikuN+1,p.jikuN-1])if(v>=1&&v<=5)put('jikuN.'+v,'軸の候補 '+p.jikuN+'人→'+v+'人',{jikuN:v});
+    if(rin){const f=w('modoB');for(const [d,v] of [['+',sig(p.modoB*f)],['-',sig(p.modoB/f)]])if(v>=.1&&v<=20)put('modoB'+d,'組を選ぶときの、戻りの見込みの重み '+sig(p.modoB)+'→'+v,{modoB:v})}
+    if(rin){const f=w('wakuMin');for(const [d,v] of [['+',sig(p.wakuMin*f)],['-',sig(p.wakuMin/f)]])if(v>=.001&&v<=.2)put('wakuMin'+d,'中穴・大穴の枠に求める、当たる見込みの下限 '+pt(p.wakuMin)+'→'+pt(v)+'（大穴は、もっと低くてよい）',{wakuMin:v})}
+    if(rin){const f=w('honYen');for(const [d,v] of [['+',10*Math.round(p.honYen*f/10)],['-',10*Math.round(p.honYen/f/10)]])if(v>=500&&v<2500&&v!==p.honYen)put('honYen'+d,'穴とみなす線（当たったときの戻りの見込み） '+p.honYen.toLocaleString('ja-JP')+'円→'+v.toLocaleString('ja-JP')+'円',{honYen:v})}
+    for(const h of rin?[]:H){const off=p.houOff.includes(h);if(!off&&H.filter(x=>!p.houOff.includes(x)).length<2)continue;put('houOff.'+h,'「'+nameHou(h,sport)+'」を'+(off?'、また使う':'使わない'),{houOff:off?p.houOff.filter(x=>x!==h):[...p.houOff,h]})}
     return out;
   }
   // 予想だけで決めるとき（6.44.0）：効く変数だけを動かす。オッズに関わる変数は、答えが変わらないので試さない
