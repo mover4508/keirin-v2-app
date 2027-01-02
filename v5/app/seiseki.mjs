@@ -66,7 +66,7 @@ function hyou(p,D,render){
   p.append(chips([['hou','方式'],['type','区分'],['star','自信度']],mikata,k=>{mikata=k;render()}));
   g.append(add(el('div','w-head'),el('span',null,name),el('span',null,'10回に'),el('span','r','100円が')));
   for(const r of L)g.append(add(el('div','w-row'),add(el('span','w-na'),head(r),el('small',null,num(r.n)+'レース')),add(el('span','w-kai'),ten(r.hit/r.n),el('b',null,kai1(r)+'回')),add(el('span','w-en r'),el('b',per100(r)>=100?'plus':null,num(per100(r))),el('small',null,'円'))));p.append(g);
-  p.append(el('p','note',mikata==='hou'?'1つのレースで、いくつかの方式を組み合わせます。その方式の組だけを数えた成績なので、足すと、レースの数より多くなります。':mikata==='type'?'区分は、3連複の払戻が安そう（堅め）か高そう（荒れ）かの見立てです。'+(D.kubun?.n?'見立てが合ったのは'+num(D.kubun.n)+'レースのうち'+pct(D.kubun.hit/D.kubun.n,0)+'（くじ引きなら33％）。':''):'自信度は、当たりやすさと戻りの見込みを合わせた点数を、これまでのレースと並べて付けています。'));
+  p.append(el('p','note',mikata==='hou'?'1つのレースで、いくつかの方式を組み合わせます。その方式の組だけを数えた成績なので、足すと、レースの数より多くなります。':mikata==='type'?'区分は、3連複の払戻が安そう（堅め）か高そう（荒れ）かの見立てです。'+(D.kubun?.n?'見立てが合ったのは'+num(D.kubun.n)+'レースのうち'+pct(D.kubun.hit/D.kubun.n,0)+'（くじ引きなら33％）。3つのうち1つを当てるものなので、半分ほどは違います。':''):'自信度は、当たりやすさと戻りの見込みを合わせた点数を、これまでのレースと並べて付けています。'));
   if(D.awase?.length)fold(p,D.awaseKey,'見込みどおりに当たっているか',{cls:'plain',lazy:b=>awase(b,D.awase)});
 }
 // 見込みと実際：当たる見込みの高さで分けて、本当に当たった割合と並べる

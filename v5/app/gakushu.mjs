@@ -96,7 +96,7 @@ export function gakushu(m,{S}){
     b.append(zu(off.length?'見込みとずれているのは「'+off.map(w).join('」と「')+'」の組':'見込みどおりに来ています（ちがいは運の範囲）',bars(L.map(t=>({name:'見込み'+w(t),sub:num(t.n)+'点',value:100*t.hit/t.n,pin:100*t.exp/t.n,now:off.includes(t)?true:undefined})),{max:100,format:v=>v.toFixed(v<20?1:0)+'％',tag:v=>v.toFixed(v<20?1:0)}),{how:S.sport?'選ばなかった方式もふくめて、候補の組を全部、当たる見込みの高さで分けました。':'3連複の穴・中穴・大穴の候補を、見込みと確定結果で比較しています。他の帯の確定結果も除外しません。',keys:[['s1','本当に来た割合'],['pin','見込み']]}))}});
   // 区分の見立て（7.0.0）：見立て×結果
   {const K=S.renshu?.kubun||H?.kubun;if(K?.n>=20)fold(p2,'g-kubun','区分の見立ては、当たっているか',{note:Math.round(100*K.hit/K.n)+'％',lazy:b=>{const T=['堅め','標準','荒れ'];b.append(el('p',null,num(K.n)+'レースのうち、見立てが合ったのは'+num(K.hit)+'回（'+pct(K.hit/K.n,0)+'）です。くじ引きなら33％です。'),
-    table(['見立て＼結果',...T],T.map((t,i)=>[t,...K.c[i].map((n,j)=>i===j?el('b',null,num(n)):num(n))]),{num:[1,2,3]}),el('p','note','結果は、3連複の払戻を、それまでのレースの安い方・まん中・高い方の3つに分けたものです。'+(S.renshu?.kubun?'過去のレースの腕試しで数えました。':'')))}})}
+    table(['見立て＼結果',...T],T.map((t,i)=>[t,...K.c[i].map((n,j)=>i===j?el('b',null,num(n)):num(n))]),{num:[1,2,3]}),el('p','note','結果は、3連複の払戻を、それまでのレースの安い方・まん中・高い方の3つに分けたものです。'+(S.sport?'':'3つのうち1つを当てるものなので、半分ほどは違います。終わったレースの本物のオッズで見立て直しても、合うのは約46％でした。')+(S.renshu?.kubun?'過去のレースの腕試しで数えました。':'')))}})}
 
   const p3=group('shikumi','しくみ','');
   fold(p3,'g-engine',G.weights.length+'エンジンの重み',{lazy:b=>{const A=[...G.groups].sort((x,y)=>y.w-x.w),W=G.weights,one=v=>v.toFixed(1)+'％',row=w=>({name:w.name,value:100*w.w});

@@ -216,7 +216,7 @@ test('7.1.9 予想・締切前再判別・記録の判定に3帯を固定し、�
  assert.ok([...policyOutcome(B.derived,pol,[...B.derived.keys()]).values()].every(x=>x.stake?validNerai(x.f):validSkip({...x.f,stake:0})));
 });
 test('競輪の点数と見送り（7.4.0）：1点足すごとに、当たる見込みがしっかり増える組だけを1〜3点。1つも無い・どれか当たる見込みが低いレースは見送り。「もし買っていたら」の案を残し、書き換えた記録は受け付けない',()=>{
- const p=withPolicyDefaults({});assert.deepEqual([p.houMin,p.honYen,p.miMin,p.miTen,p.wakuMin,p.modoB,p.jikuN,p.houRin],[.054,1000,.16,.5,.027,3,1,'X']);
+ const p=withPolicyDefaults({});assert.deepEqual([p.houMin,p.honYen,p.miMin,p.miTen,p.wakuMin,p.modoB,p.jikuN,p.houRin],[.054,1000,.16,.5,.03,3,1,'X']);
  const H=tsukuri(tsuyoi([8,5,4,3,2,1,1])),d=erabu(H,p);assert.ok(d.tickets.length>=2&&d.tickets.every(t=>carsOf(t.k).includes(1)));assert.equal(skipDecision(H,p),null);assert.ok(validPointStudy({...d,hou:d.h,cap:3}));assert.ok(d.pointStudy.plans.length===3&&d.pointStudy.plans.every((x,i)=>x.tickets.length===i+1));
  // 下限を上げると点数が減り、届く組が無くなると見送り
  const n=[.01,.055,.07,.3].map(houMin=>erabu(H,{...p,houMin})?.tickets.length||0);assert.ok(n.every((v,i)=>!i||v<=n[i-1])&&n[0]===3&&n[3]===0,n.join());

@@ -168,7 +168,7 @@ function kekka(m){
   const list=(p,L,key,open)=>[...new Set(L.map(v=>v.date))].sort().reverse().forEach((day,i)=>{const D=L.filter(v=>v.date===day),T=tally(D,true),h=el('span','dh');
     h.append(el('b',null,md(day)),el('span',null,T.n?num(T.n)+'レースで'+(T.hit?num(T.hit)+'回当たり':'当たり無し'):'成績に数えないレース'),el('span','rr strong '+(T.n?(T.net>=0?'plus':'minus'):''),T.n?signed(T.net):'—'));
     fold(p,key+day,h,{open:open&&i===0,cls:'dayfold',lazy:box=>{const at=v=>closeAt(v)??0;for(const v of [...D].sort((a,b)=>at(b)-at(a)||a.venue.localeCompare(b.venue)||b.round-a.round))raceRow(box,v,x)}})});
-  if(!mine.length)s.append(el('p','note',S.races.some(v=>skipHidden(v,S.sport)&&v.result)?'表示する結果はありません。見送ったレースの結果も、学習には使っています。':'まだありません。結果が出ると、日ごとに並びます。'));else list(panel(s),mine,'day|',true);
+  if(!mine.length)s.append(el('p','note',S.races.some(v=>skipHidden(v,S.sport)&&v.result)?'表示する結果はありません。見送ったレースの結果も、学習には使っています。':'まだありません。結果が出ると、日ごとに並びます。'));else{s.append(el('p','note','青い札は、結果で決まった区分です。走る前の見立ては、レースを押すと出ます。'));list(panel(s),mine,'day|',true)}
   if(mae.length)fold(panel(section(m,'')),'maeK','前の買い方のころの結果',{note:num(mae.length)+'レース',lazy:b=>{b.append(el('p','note in','前の買い方（3連単だけ・3連複だけなど）の結果です。いまの成績には入れていません。'));list(b,mae,'mae|',false)}});
   if(S.olderDays)s.append(el('p','note','それより前の'+S.olderDays+'日分も原本に保持しています。未照合・払戻待ちは引き続き表示し、確定済みの成績は各記録の区分に集計します。'));
   if(auto()&&!S.sport)fold(panel(section(m,'')),'pasteK','手で貼って結果を入れる',{lazy:box=>box.append(el('p','note','ふだんは要りません。自動で取れないときに使います。'),pasteBox('KEIRIN.JPの「結果詳細」のページを全部コピーして、ここに貼ってください（何レース分でも）。'))});
