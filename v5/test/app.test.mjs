@@ -100,7 +100,7 @@ test('画面：最後に確かめる時刻を選べる（自動取得が入の�
 test('画面：競輪の朝。「つぎの予想は9:21」だけの空の画面にしない。今日の全部のレースを「このあと」に並べ、押すと選手の表と選んだ理由が見られる（利用者の指摘、12/30）',async()=>{
   const x=layoutHi(null);await x.until('07:30');const all=x.sys.races.size,L=mieru(x.summary().pending).sort(byClose),n=L.length;assert.ok(all>=14,'朝のうちに '+all+'レース');assert.ok(n>=5&&n<all);const S={...x.summary(),...base()},a=await open({sums:{keirin:S},race:(k,id)=>x.detail(id)});
   try{const t=flat(a.go('yoso'));assert.ok(t.startsWith('つぎのレース'+L[0].venue+' '+L[0].round+'R'),t.slice(0,60));assert.ok(t.includes('ほかに、見送りが'+(all-n)+'レース'));assert.ok(t.includes('このあと'+(n-1)+'レース'),t.slice(0,300));if(n>7)assert.match(t,/残りの\d+レースも見る/);assert.match(t,/\d+:\d\dに、もう一度確かめて決めます。/);assert.doesNotMatch(t,/つぎの予想は/);
-    const u=await a.all('yoso');clean(u);assert.match(u,/軸\dいちばん頼れる選手。.*(穴|中穴|大穴)　約[\d,]+円/);assert.match(u,/車選手得点3着まで/);assert.match(u,/最高/);assert.match(u,/選んだ理由/);assert.match(u,/(逃げ|追い込み|両方)/)}finally{a.close()}
+    const u=await a.all('yoso');clean(u);assert.match(u,/\d軸（いちばん頼れる選手）3着までに入る見込み.*(穴|中穴|大穴)　約[\d,]+円/);assert.match(u,/車選手得点3着まで/);assert.match(u,/最高/);assert.match(u,/選んだ理由/);assert.match(u,/(逃げ|追い込み|両方)/)}finally{a.close()}
 });
 test('7.1.13 競輪専用：以前の競技選択・旧全競技集計があっても切替も表示も行わない',async()=>{
   const x=await keirin(),S={...x.summary(),...base({matome:{day:'2026-12-22',keirin:{n:1,hit:0,stake:100,back:0},auto:{n:2,hit:1,stake:200,back:500}},zentai:{rows:[{k:'keirin',name:'競輪'},{k:'auto',name:'オート'}]}})};

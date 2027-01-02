@@ -275,14 +275,19 @@ const OLD_NAMES={1:'市場そのまま',2:'本命寄りの市場',3:'穴寄り�
   29:'競輪場ごとの人気帯',30:'グレード・車立の人気帯',31:'力と人気のずれ',35:'混戦の度合い',37:'統計の模型（細かめ）',38:'統計の模型（中くらい）',39:'統計の模型（控えめ）'};
 export function engineName(id,version,sport=null){if(sport)return enginesOf({sport})[id-1]?.name||id+'番';const old=version&&parseInt(String(version),10)<6;return (old&&OLD_NAMES[id])||engines[id-1]?.name||id+'番'}
 
-// すべてのエンジンを動かし、対数の確率（エンジン×組）を返す。
-export function runEngines(ctx,mem,cfg=defaults){
+// 確信の強さ：出した確率を k 乗して、合計を1に直す（対数のまま）
+const tsuyomeru=(l,k)=>{if(k===1)return l;let m=-Infinity;for(let i=0;i<l.length;i++){l[i]*=k;if(l[i]>m)m=l[i]}let z=0;for(let i=0;i<l.length;i++)z+=Math.exp(l[i]-m);z=m+Math.log(z);for(let i=0;i<l.length;i++)l[i]-=z;return l};
+// 前に計算した36個の答え（確信の強さを掛ける前）から、案の値で仕上げる（7.6.0、学習のループの使い回し）
+export const shiage=(raw,cfg,ids)=>{const N=raw.length/ids.length;return ids.map((id,i)=>tsuyomeru(raw.slice(i*N,(i+1)*N),cfg.sharpen?.[id]??1))};
+// この値が同じなら、確信の強さを掛ける前の36個の答えは、いつも同じ（使うエンジン・まとめ方・着順の読み・買う側の値には、よらない）
+export const genKey=({sharpen,use,meta,jun,comb,gamma,shapeK,...c})=>c;
+// すべてのエンジンを動かし、対数の確率（エンジン×組）を返す。gen：確信の強さを掛ける前の答えも受け取りたいときの入れ物
+export function runEngines(ctx,mem,cfg=defaults,gen=null){
   const done=new Map(),logs=[];
   for(const e of enginesOf(ctx.race)){
     const p=floor(e.run(ctx,mem,cfg,done),cfg.k.floor);
-    done.set(e.id,p);const l=Float64Array.from(p,Math.log),k=cfg.sharpen?.[e.id]??1;
-    if(k!==1){let m=-Infinity;for(let i=0;i<l.length;i++){l[i]*=k;if(l[i]>m)m=l[i]}let z=0;for(let i=0;i<l.length;i++)z+=Math.exp(l[i]-m);z=m+Math.log(z);for(let i=0;i<l.length;i++)l[i]-=z}
-    logs.push(l);
+    done.set(e.id,p);const l=Float64Array.from(p,Math.log);gen?.push(Float64Array.from(l));
+    logs.push(tsuyomeru(l,cfg.sharpen?.[e.id]??1));
   }
   return logs;
 }
