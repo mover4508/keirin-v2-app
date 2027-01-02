@@ -31,10 +31,10 @@ export function kumiHyou(v,win=[]){
 }
 // 展開の読み（競輪、7.4.0）：軸と、先に動きそうな人。並びの分からないレースは、軸だけ
 export function yomiBun(v){
-  const y=v.yomi;if(!y)return [];const L=[['軸',y.j+'番',y.q?'いちばん頼れる選手。3着までに入る見込み'+p100(y.q):'']];
+  const y=v.yomi;if(!y)return [];const L=[['軸（いちばん頼れる選手）',y.j+'番',y.q?'3着までに入る見込み'+p100(y.q):'']];
   if(y.s)L.push(['先に動きそう',y.s+'番','そのまま1着'+p100(y.p[0])+(y.m?'・後ろの'+y.m+'番が抜いて1着'+p100(y.p[1]):'')]);return L;
 }
-export const yomiHyou=v=>{const L=yomiBun(v);if(!L.length)return null;const d=el('dl','yomi');for(const [k,a,b] of L)d.append(add(el('div'),el('dt',null,k),add(el('dd'),caps([parseInt(a,10)],'small'),el('span',null,b))));return d};
+export const yomiHyou=v=>{const L=yomiBun(v);if(!L.length)return null;const d=el('dl','yomi');for(const [k,a,b] of L)d.append(add(el('div'),add(el('dt'),caps([parseInt(a,10)],'small'),el('span',null,k)),add(el('dd'),...b.split('・').map((x,i)=>el('span',null,(i?'・':'')+x)))));return d};
 // 自信度：★の数
 export function hoshi(n){const b=el('span','hoshi');b.setAttribute('role','img');b.setAttribute('aria-label','自信度'+n+'（5がいちばん高い）');for(let i=1;i<=5;i++)b.append(el('i',i<=n?'on':'','★'));return b}
 // 当たりやすさ：点10個のうち、色のついた数

@@ -5,6 +5,8 @@
 import zlib from 'node:zlib';
 import {RECORD,PART} from './core/hikae.mjs';
 const C=zlib.constants;
+// ほどいたあとの大きさの上限（7.6.0）：細工された控え（163KB）を取り込むと、ほどくときに約2GBのメモリを使い、スマホなら落ちていた。本物の1枚は、縮めて30MBまで＝ほどいて約170MBまで
+const HODOKU_MAX=+(process.env.KEIRIN_HODOKU_MAX||300e6);
 export const PART_MAX=+(process.env.KEIRIN_PART_MAX||30e6); // 1つの控えの大きさの上限（ドライブの受け口は1回に約50MBまで）
 export async function packEvents(events,{from=1,to=events.length,head={},tail={},max=PART_MAX,chunk=300}={}){
   const out=[],stamp={version:head.version,exportedAt:head.exportedAt},base=from>1?events[from-2]?.hash:undefined;
@@ -30,6 +32,7 @@ export function unpack(json){
   if(json?.format!=='keirin-v5-gz'&&json?.format!=='keirin-v5-pack')return json;
   if(typeof json.data!=='string')throw Error('縮めた控えの中身がありません。');
   const b=Buffer.from(json.data,'base64');
-  try{return JSON.parse((json.縮め方==='br'?zlib.brotliDecompressSync(b):zlib.gunzipSync(b)).toString('utf8'))}
-  catch(e){throw Error('控えの中身が壊れています（'+e.message+'）。別の控えを選んでください。')}
+  const max={maxOutputLength:HODOKU_MAX};
+  try{return JSON.parse((json.縮め方==='br'?zlib.brotliDecompressSync(b,max):zlib.gunzipSync(b,max)).toString('utf8'))}
+  catch(e){if(e?.code==='ERR_BUFFER_TOO_LARGE')throw Error('控えの中身が大きすぎるので、取り込みませんでした。このアプリが作った控えではない可能性があります。');throw Error('控えの中身が壊れています（'+e.message+'）。別の控えを選んでください。')}
 }

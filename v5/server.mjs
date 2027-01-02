@@ -16,7 +16,7 @@ import {forecast} from './core/weather.mjs';
 import {sendDrive,setupDrive} from './drive.mjs';
 import {createFetcher,defaultNotify} from './fetcher.mjs';
 import {createHoka} from './hoka.mjs';
-import {lookNew,viaMerge,HOME_REPO} from './miharu.mjs';
+import {lookNew,viaMerge,HOME_REPO,shomei} from './miharu.mjs';
 import {matome,dayBefore} from './matome.mjs';
 import {packEvents,unpack} from './pack.mjs';
 import {readState,writeState,writeAtomic,addJournal,readStash,writeStash,codeOf,sha} from './store.mjs';
@@ -165,6 +165,8 @@ const saveUpd=()=>{try{writeAtomic(UPD,JSON.stringify(upd))}catch(e){log('更新
 const update={current:VERSION,latest:null,available:false,checked:null,error:null,busy:false,hold:null,sha:null,wait:null,get auto(){return upd.auto},get bad(){return upd.bad},get last(){return upd.last}};
 const git=(args,timeout=60000)=>new Promise(ok=>execFile('git',['-C',REPO,...args],{timeout,maxBuffer:64e6},(e,out,err)=>ok({ok:!e,out:String(out||''),err:String(err||e?.message||'')})));
 const verNum=v=>String(v||'').split('.').map(Number).reduce((a,x)=>a*1000+(x||0),0);
+// ギットハブに、署名が正しいかを聞く（読むだけ。合言葉も記録も送らない）
+async function kiku(url){const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),15e3);try{const r=await fetch(process.env.KEIRIN_TEST_SHOMEI?url.replace(/^https:\/\/api\.github\.com/,process.env.KEIRIN_TEST_SHOMEI):url,{headers:{Accept:'application/vnd.github+json','User-Agent':'keirin-yoso'},redirect:'error',signal:ctl.signal});if(!r.ok)throw Error('答え '+r.status);const s=await r.text();if(s.length>5e6)throw Error('答えが大きすぎます');return JSON.parse(s)}finally{clearTimeout(t)}}
 let checking=null,lastTry=0;
 // 画面を開いたときにも確かめる（前に確かめてから3分たっていれば。通信できなかったときも3分は待つ）。合流してすぐに「更新する」が出るように（6.3.3、6.6.0で10分→3分。保存タブの「新しい版を確かめる」ですぐにも確かめられる）
 const checkSoon=()=>{if(checking||process.env.KEIRIN_NO_UPDATE||Date.now()-lastTry<3*60e3)return;lastTry=Date.now();checking=checkUpdate().catch(()=>{}).finally(()=>{checking=null})};
@@ -175,13 +177,15 @@ async function checkUpdate(){
   // 調べた物と入れる物を、必ず同じにする（6.32.0）：ここで決めた1つの変更（sha）を調べ、自動ではその変更だけを入れる。前は、調べたあとに増えた変更が、調べずに入ることがあった
   const sha=(await git(['rev-parse','origin/main'])).out.trim(),s=await git(['show',sha+':v5/core/system.mjs']);
   const v=/export const VERSION='([\d.]+)'/.exec(s.out)?.[1]||null;
-  const newer=!!v&&verNum(v)>verNum(VERSION);let hold=null;
+  const newer=!!v&&verNum(v)>verNum(VERSION);let hold=null,mada=false;
   // 自動で切り替える前の見張り（6.31.0）：新しい接続先や危ない命令が増えていれば、自動では入れない
-  if(newer)try{const w=await lookNew(git,'HEAD',sha),m=process.env.KEIRIN_UPDATE_ANY==='1'?null:await viaMerge(git,'HEAD',sha);if(m)w.unshift(m);if(w.length)hold=w.join('／')}catch(e){hold=e.message}
+  if(newer)try{const w=await lookNew(git,'HEAD',sha),m=process.env.KEIRIN_UPDATE_ANY==='1'?null:await viaMerge(git,'HEAD',sha);if(m)w.unshift(m);
+    // ギットハブの署名（7.6.0）：つながらなかっただけなら、知らせずに待って、次の見回りでもう一度確かめる
+    else if(!w.length&&(process.env.KEIRIN_UPDATE_ANY!=='1'||process.env.KEIRIN_TEST_SHOMEI)){const s=await shomei(git,kiku,'HEAD',sha);if(s){w.push(s.why);update.madaAt=s.net?update.madaAt||Date.now():null;mada=!!s.net&&Date.now()-update.madaAt<3*3600e3}else update.madaAt=null}if(w.length)hold=w.join('／')}catch(e){hold=e.message}
   Object.assign(update,{latest:v,available:newer,checked:new Date().toISOString(),error:null,hold,sha});
   // 見張りが、このスマホで本当に動くかを、版ごとに1回だけ確かめて、控えに残す（6.61.0。スマホの中だけで失敗していても、前は気づけなかった）
   if(!newer&&upd.guard?.v!==VERSION){let why=null;try{if((await lookNew(git,'HEAD','HEAD',{all:true})).length)why='同じ版どうしなのに、ちがいが出ました'}catch(e){why=e.message}upd.guard={v:VERSION,ok:!why,why};saveUpd();if(why)log('新しい版の見張りが、このスマホでは動きません：'+why)}
-  if(hold&&upd.told!==v){upd.told=v;saveUpd();log('新しい版（Ver.'+v+'）は、自動では入れません：'+hold);defaultNotify('新しい版を、自動では入れませんでした','Ver.'+v+'：'+hold)}
+  if(hold&&!mada&&upd.told!==v){upd.told=v;saveUpd();log('新しい版（Ver.'+v+'）は、自動では入れません：'+hold);defaultNotify('新しい版を、自動では入れませんでした','Ver.'+v+'：'+hold)}
 }
 setTimeout(checkSoon,5000);setInterval(checkSoon,10*60e3).unref(); // 6.59.0で、30分→10分ごと（合流してから入るまでを短くする。1回の通信は数KB）
 const trial=()=>new Promise(ok=>{const f=path.join(ROOT,'tameshi.mjs');if(!fs.existsSync(f))return ok({ok:true});execFile(process.execPath,['--optimize-for-size','--max-semi-space-size=2',f,HOME],{timeout:5*60e3,maxBuffer:1e6},(e,out)=>ok({ok:!e,cut:!!(e&&(e.killed||e.signal)),why:String(out||'').trim().split('\n').pop()||'理由不明'}))}); // cut＝答えが出る前に、スマホに止められた（版が悪いとは限らない）

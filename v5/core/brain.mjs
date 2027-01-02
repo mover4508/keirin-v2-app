@@ -1,6 +1,8 @@
 // 予想の頭脳：記録をレース順に「予想→結果で学習」とたどり直して（再現）、今の状態を作る。
 // 同じ記録からは必ず同じ状態になる。予想の時点より後の結果は、その予想に使わない。
-import {context,runEngines,Memory,defaults,remember,withDefaults,useMask,shapeFix,shapeLearn} from './engines.mjs';
+import {context,runEngines,shiage,genKey,engines as ENGINES,Memory,defaults,remember,withDefaults,useMask,shapeFix,shapeLearn} from './engines.mjs';
+import {canonical} from './sha256.mjs';
+import {shirushi} from './shimau.mjs';
 import {Meta} from './meta.mjs';
 import {calProbs} from './money.mjs';
 import {entropyRatio} from './combos.mjs';
@@ -182,17 +184,41 @@ export function beatOf(q,p,y){
 //  start：はじめの学びから始めた人では、案も同じ所から始めて比べる（6.52.0）。turn：途中で学び直していれば、案も同じ所で切り替える（6.56.0）
 //  quit（6.57.0）：ここまでの外れ具合を見て、はっきり悪い案なら途中でやめる
 //  tap（6.62.0）：1レースごとに、結果で学ぶ前の状態を渡す（くせ探し。kuse.mjs）
+// 使い回し（7.6.0、競輪）：案を比べる計算のうち、ほとんどの案で同じ答えになるものを、2段に分けて覚えておく。答えは1けたも変わらない（test/tsukaimawashi.test.mjs）
+//  ① 統計の模型の答え（sq）と、着順の読みの外れ具合（jun）：cfg.stat・cfg.jun とレースの並びだけで決まる。新しい方から2組まで
+//  ② 36エンジンの、確信の強さを掛ける前の答え（gen）：genKey の値とレースの並びだけで決まる。使うエンジン・確信の強さ・まとめ方の案（全体の約7割）で使える。1組だけ（1レース約10KB。GEN_MAX レースを超えたら覚えない）
+//  レースが増えたときは、覚えておいた終わりの状態から続ける。中身が変わったレースがあれば使わず、はじめから計算する
+const ENGINE_IDS=ENGINES.map(e=>e.id),OBOE=[],GEN_MAX=6000;let GEN=null;
+const sigL=r=>[r.id,shirushi(r,'riders'),r.groups,r.weather,r.scratched,r.result,r.result?.k,r.result?.finish],sameL=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]),tsuzuki=(E,sig)=>!!E&&E.sig.length<=sig.length&&E.sig.every((s,j)=>sameL(s,sig[j]));
+// 36個の答えを、1つの並びにたたむ（小さな入れ物をたくさん持つと、メモリを食うため）
+const tatamu=g=>{const n=g[0].length,f=new Float64Array(n*g.length);g.forEach((l,i)=>f.set(l,i*n));return f};
+// 統計の模型を除いた、件数の記録の写し
+const memCopy=m=>{const s=m.stats;m.stats=undefined;const c=m.copy();m.stats=s;return c};
+export const wasureL=()=>{OBOE.length=0;GEN=null};
 export function* lossSteps(races,cfg,every=4,start=null,turn=null,quit=null,tap=null){
   cfg=withDefaults(cfg);const S={cfg,mem:new Memory(),meta:new Meta(cfg.meta,useMask(cfg)),hou:MODE.hou?new Hou(cfg.jun):null,kb:{}};start?.(S);let {mem,meta}=S,done=!turn;const loss=[];let n=0;
   // もう並べてある置き場所（fune/zenbu.mjs の Hako）は、少しずつほどきながら進む（6.63.0。全部を一度にほどくと、メモリを使いすぎるため）
-  for(const r of races.sorted?races:sortRaces(races)){
+  const kei=!races.sorted&&!cfg.sport&&MODE.hou&&!turn&&!tap,L0=races.sorted?races:sortRaces(races).filter(settled),sig=kei?L0.map(sigL):null,keyE=kei?canonical([cfg.stat,cfg.jun]):'',keyG=kei&&!(cfg.shapeK>0)&&L0.length<=GEN_MAX?canonical(genKey(cfg)):null;
+  let E=kei?OBOE.find(x=>x.key===keyE&&x.start===start&&tsuzuki(x,sig))||null:null,G=E&&keyG&&GEN?.key===keyG&&GEN.start===start&&GEN.sig.length<=E.sig.length&&tsuzuki(GEN,sig)?GEN:null;
+  const K=kei?{key:keyE,start,sig,sq:[],jun:[],end:null}:null,N=keyG?{key:keyG,start,sig,gen:[],end:null}:null;let at=-1;
+  if(E)mem.stats=undefined;
+  for(const r of L0){
     if(!settled(r))continue;if(!done&&r.date>turn.until){turn.go(S);({mem,meta}=S);done=true}
-    let ctx,logs;try{ctx=context(r,weatherOf(r));logs=runEngines(ctx,mem,cfg)}catch{continue}
+    at++;const hit=!!E&&at<E.sig.length,hitG=!!G&&at<G.sig.length;
+    if(G&&at===G.sig.length){mem=memCopy(G.end)}
+    if(E&&at===E.sig.length){mem.stats=E.end.stats?.map(x=>x.copy());S.hou=E.end.hou.copy()}
+    let ctx,logs,gen=null;if(K){K.sq.push(null);K.jun.push(null)}N?.gen.push(null);
+    try{ctx=context(r,weatherOf(r));if(hitG){if(!G.gen[at])continue;gen=G.gen[at];logs=shiage(gen,cfg,ENGINE_IDS)}else{if(hit&&E.sq[at])ctx.sq=[...E.sq[at]];gen=N?[]:null;logs=runEngines(ctx,mem,cfg,gen)}}catch{continue}
     const y=ctx.keys.indexOf(r.result.k);if(y<0)continue;
-    const t=meta.predict(logs,r,ctx.tagsBase),q=shapeFix(ctx,t.q,mem,cfg)||t.q,jun=S.hou&&!r.sport?S.hou.tameshi(ctx,mem,r.result):null;shapeLearn(ctx,t.q,mem,cfg,y);loss.push({id:r.id,...(jun==null?{}:{jun}),model:-Math.log(q[y]),raw:-Math.log(Math.max(q[y],1e-12)),market:-Math.log(ctx.pm[y]),beat:beatOf(q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
-    tap?.(ctx,mem,r);meta.update(t,logs,y,ctx.pm[y]);remember(mem,ctx,r.result.k,r.result.finish);
-    if(++n%every===0)yield n;if(quit&&n%200===0&&quit(loss))break;
+    const t=meta.predict(logs,r,ctx.tagsBase),q=shapeFix(ctx,t.q,mem,cfg)||t.q,jun=hit?E.jun[at]:S.hou&&!r.sport?S.hou.tameshi(ctx,mem,r.result):null;if(K){K.sq[at]=hit?E.sq[at]:ctx.sq?[...ctx.sq]:null;K.jun[at]=jun}if(N)N.gen[at]=hitG?gen:tatamu(gen);
+    shapeLearn(ctx,t.q,mem,cfg,y);loss.push({id:r.id,...(jun==null?{}:{jun}),model:-Math.log(q[y]),raw:-Math.log(Math.max(q[y],1e-12)),market:-Math.log(ctx.pm[y]),beat:beatOf(q,closingShares(r.result.closing,ctx.keys)?.tan||null,y)});
+    tap?.(ctx,mem,r);meta.update(t,logs,y,ctx.pm[y]);if(!hitG)remember(mem,ctx,r.result.k,r.result.finish);
+    if(++n%every===0)yield n;if(quit&&n%200===0&&quit(loss))return loss;
   }
+  // 終わりの状態といっしょに覚える（途中でやめたときは、覚えない）
+  if(K&&at>=0){const all=at+1;K.end=E?.sig.length===all?E.end:{stats:mem.stats?.map(x=>x.copy()),hou:S.hou.copy()};const j=OBOE.findIndex(x=>x.key===keyE&&x.start===start);if(j>=0)OBOE.splice(j,1);OBOE.unshift(K);OBOE.length=Math.min(OBOE.length,2);
+    // ②は、今の値（はじめて比べた値）の1組だけ。たまにしか使わない値で、上書きしない
+    if(N&&(!GEN||GEN.key===keyG||GEN.start!==start||!tsuzuki(GEN,sig))){N.end=G?.sig.length===all?G.end:memCopy(mem);GEN=N}}
   return loss;
 }
 export const lossOf=(races,cfg)=>{const g=lossSteps(races,cfg,Infinity);let x;while(!(x=g.next()).done);return x.value};

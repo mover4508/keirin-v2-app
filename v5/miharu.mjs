@@ -27,5 +27,17 @@ export async function viaMerge(git,from,to){
     const [head,...body]=c.out.split('\n\n'),parents=(head.match(/^parent /gm)||[]).length;if(parents!==2||!/^Merge pull request #\d+ from mover4508\//.test(body.join('\n\n')))return '合流の手続きを通っていない変更があります'}
   return null;
 }
+// 合流が、本当にギットハブの中で行われたか（7.6.0）：上の viaMerge が見ている文面は、だれでもまねできる。ギットハブの中で合流すると、ギットハブ自身の署名が付く。
+//  署名はまねできないので、正しいかどうかを、ギットハブに聞いて確かめる（1つの変更につき1回だけ。読むだけで、鍵や記録は送らない）
+//  get：決まった住所の続きを受けて、答えの中身を返すもの。返り値：{why:入れない理由, net:つながらなかっただけか}。null＝確かめられた
+export const SHOMEI='https://api.github.com/repos/mover4508/keirin-v2-app/commits/';
+const sumi=new Set();
+export async function shomei(git,get,from,to){
+  const L=await git(['rev-list','--first-parent','--max-count=51',from+'..'+to]);if(!L.ok)return {why:'変更の道すじを調べられません',net:true};
+  for(const id of L.out.trim().split('\n').filter(Boolean)){if(sumi.has(id))continue;if(!/^[0-9a-f]{40}$/.test(id))return {why:'変更の番号が正しくありません'};
+    let x;try{x=await get(SHOMEI+id)}catch(e){return {why:'ギットハブの署名を確かめられません（'+String(e?.message||e).slice(0,60)+'）。あとでもう一度確かめます',net:true}}
+    if(x?.sha!==id||x.commit?.verification?.verified!==true||x.committer?.login!=='web-flow')return {why:'ギットハブの中で合流したことを示す署名がありません'};sumi.add(id)}
+  return null;
+}
 // このシステムの置き場所（受け取るのは、ここからだけ）
 export const HOME_REPO=/^https:\/\/github\.com\/mover4508\/keirin-v2-app(\.git)?\/?$/;
