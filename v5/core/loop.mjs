@@ -86,10 +86,13 @@ export function measureModel(baseLoss,candLoss,ids=null,own=false){
 //  今の値の外れ具合は1回だけ計算して取っておく。良くなる見込みの無い案は、途中でやめて次へ行く（本当に良い案を途中でやめてしまうのは、100回に1〜2回）
 const zenOf=sys=>sys.zen||null,modelSize=sys=>zenOf(sys)?.n??sys.brain.loss.length;
 const noComb=cfg=>canonical({...withDefaults(cfg),comb:null});
+//  とちゅうでやめる決まり。sa：1レース分の差（正なら案の方が良い。比べられなければ null）
+const yameru=sa=>{let at=0,n=0,a=0,b=0;return L=>{for(;at<L.length;at++){const d=sa(L[at]);if(d==null)continue;n++;a+=d;b+=d*d}const sd=n>1?Math.sqrt(Math.max(0,(b-a*a/n)/(n-1))):0,z=sd>0?a/n/(sd/Math.sqrt(n)):0;return n>=600&&z<-1||n>=1500&&z<0}};
 export function* tryModel(sys,value,ids=null,quit=true){
-  const Z=zenOf(sys);if(!Z)return measureModel(sys.brain.loss,yield* lossSteps(sys.frozenRaces(),value,4,sys.start,sys.turn),ids,!!sys.pol.noOdds);
+  //  7.7.0（競輪）：600レースまで比べて、はっきり悪い案は、そこでやめて次へ行く（本当に良い案をやめてしまうのは、100回に1〜2回。新しい結果だけで比べるとき ids は、最後まで計算する）
+  const Z=zenOf(sys);if(!Z){const B=sys.brain.loss,by=quit&&!ids&&sys.pol.noOdds?new Map(B.map(x=>[x.id,x])):null;return measureModel(B,yield* lossSteps(sys.frozenRaces(),value,4,sys.start,sys.turn,by?yameru(L=>{const b=by.get(L.id);return b?b.raw-L.raw+(Number.isFinite(b.jun)&&Number.isFinite(L.jun)?b.jun-L.jun:0):null}):null),ids,!!sys.pol.noOdds)}
   const key=Z.key+noComb(sys.cfg);if(sys._zen?.key!==key){const loss=(yield* lossSteps(Z.races,sys.cfg)).filter(x=>x.id.slice(0,10)>=Z.from);sys._zen={key,loss,by:new Map(loss.map(x=>[x.id,x.raw]))}}
-  const {loss,by}=sys._zen;let at=0,n=0,a=0,b=0;const stop=L=>{for(;at<L.length;at++){const v=by.get(L[at].id);if(v===undefined)continue;const d=v-L[at].raw;n++;a+=d;b+=d*d}const sd=n>1?Math.sqrt(Math.max(0,(b-a*a/n)/(n-1))):0;const z=sd>0?a/n/(sd/Math.sqrt(n)):0;return n>=600&&z<-1||n>=1500&&z<0};
+  const {loss,by}=sys._zen;const stop=yameru(L=>{const v=by.get(L.id);return v===undefined?null:v-L.raw});
   return measureModel(loss,yield* lossSteps(Z.races,value,4,null,null,quit?stop:null),ids,true);
 }
 // ── くせ探し（6.62.0、kuse.mjs）：決まった案（約200通り）を順番に試す前に、いまの予想に残っているくせを、約2,000通りの掛け合わせから一度に探す。
