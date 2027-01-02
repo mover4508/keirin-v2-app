@@ -27,6 +27,8 @@ export function seiseki(m,{S,render}){
     const last=S.races.filter(v=>v.hou&&!v.legacyForecast&&['的中','不的中'].includes(v.status)).sort((a,b)=>(closeAt(a)??Date.parse(a.at))-(closeAt(b)??Date.parse(b.at))).slice(-30);
     if(last.length>=5)s.append(strip(last.map(v=>v.status==='的中')),el('p','note','直近'+last.length+'レース（右が新しい）。緑が当たりです。'));
     s.append(el('p','note','見込みでは、当たり'+num(A.P)+'回・100円が平均'+num(100*A.E/A.stake)+'円でした。'+(A.n<200?'まだレースが少ないので、運で大きく動きます。':'')+(H.mada?'払戻を確かめている'+H.mada+'レースは、入っていません。':'')));
+    // 穴だけを選ぶときの、当たりの上限（7.10.0）：払い戻される割合75％÷穴の線×3点
+    if(!S.sport&&S.sen?.hon)s.append(el('p','note','当たると'+num(S.sen.hon)+'円以上になりそうな組だけを、3点まで選びます。そのため当たりは、いちばん良くても100回に'+Math.floor(3*7500/S.sen.hon)+'回くらいです。'));
     hyou(panel(section(m,'分けて見る'),'pad'),{...H,awaseKey:'s-awase'},render);
     money(m,S,render);hibi(m,S);
   }
