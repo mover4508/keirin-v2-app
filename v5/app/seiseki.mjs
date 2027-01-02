@@ -28,7 +28,8 @@ export function seiseki(m,{S,render}){
     if(last.length>=5)s.append(strip(last.map(v=>v.status==='的中')),el('p','note','直近'+last.length+'レース（右が新しい）。緑が当たりです。'));
     s.append(el('p','note','見込みでは、当たり'+num(A.P)+'回・100円が平均'+num(100*A.E/A.stake)+'円でした。'+(A.n<200?'まだレースが少ないので、運で大きく動きます。':'')+(H.mada?'払戻を確かめている'+H.mada+'レースは、入っていません。':'')));
     // 穴だけを選ぶときの、当たりの上限（7.10.0）：払い戻される割合75％÷穴の線×3点
-    if(!S.sport&&S.sen?.hon)s.append(el('p','note','当たると'+num(S.sen.hon)+'円以上になりそうな組だけを、3点まで選びます。そのため当たりは、いちばん良くても100回に'+Math.floor(3*7500/S.sen.hon)+'回くらいです。'));
+    // 市場を超えているか（7.11.0、利用者の指示「オッズや市場を超える」）：競輪は売上の75％が払い戻されるので、みんなの平均は100円あたり75円
+    if(!S.sport){const d=per100(A)-75;s.append(el('p','note',(d>=0?'みんなの平均（75円）を、'+num(d)+'円上回っています。':'みんなの平均（75円）より、'+num(-d)+'円少なくなっています。')+(A.se?'運だけで、±'+num(A.se)+'円ほど動きます。':'')+(A.up<A.hit?'当たり'+num(A.hit)+'回のうち、使った額より増えたのは'+num(A.up)+'回です。':'')))}
     hyou(panel(section(m,'分けて見る'),'pad'),{...H,awaseKey:'s-awase'},render);
     money(m,S,render);hibi(m,S);
   }
@@ -43,7 +44,8 @@ export function seiseki(m,{S,render}){
 // 同じレースで全3案を先に固定して照合できたものだけを比較。本予想の点数は自動で固定しない。
 function points(m,z){
   const p=panel(section(m,'点数のバランス'),'pad'),n=z.selection.reduce((a,b)=>a+b,0);
-  p.append(facts(z.selection.map((x,i)=>x||i<3?[i===3?'4点以上':(i+1)+'点',num(x)+'レース'+(n?'（'+pct(x/n,0)+'）':'')]:null).filter(Boolean)));
+  const W=[[1,3],[4,6],[7,9],[10,99]].map(([a,b])=>[a>9?a+'点以上':a+'〜'+b+'点',Object.entries(z.tensu||{}).reduce((s,[k,v])=>s+(+k>=a&&+k<=b?v:0),0)]);
+  p.append(facts(W.filter(([,x],i)=>x||i<2).map(([k,x])=>[k,num(x)+'レース'+(n?'（'+pct(x/n,0)+'）':'')])),el('p','note','点数に、決まった上限はありません。足すと「当たって、使った額より増える見込み」が高くなる間だけ、1点ずつ足します。'));
   if(!z.n)p.append(el('p','note','結果が出ると、1点・2点・3点のどれがよかったかを、同じレースどうしで比べます。'));
   else p.append(el('p','note','同じ'+num(z.n)+'レースで、いつも1点・2点・3点買っていたら、次のとおりでした。'),table(['買い方','当たり','100円の戻り','収支'],[['出した予想',z.base],...z.plans.map(x=>['いつも'+x.points+'点',x])].map(([k,x])=>[k,num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}));
   const out=[['前の買い方の予想',z.legacy],['比べる案が無い',z.missing+z.incomplete],['結果待ち',z.pending],['時刻か払戻を確かめられない',z.unverified],['同着・返還など',z.excluded]].filter(x=>x[1]);
@@ -55,7 +57,7 @@ function miokuri(m,H,sen){
   const q=panel(section(m,'見送りの答え合わせ'),'pad');
   if(ok){const a=A.hit/A.n,b=B.hit/B.n,row=(name,x,now)=>({name,sub:num(x.n)+'レース',value:100*x.hit/x.n,now});
     q.append(zu(a>b?'見送る側のほうが、当たりにくいです':'見送る側のほうが、当たっています',bars([row('予想する',A),row('見送る',B,false)],{max:Math.max(30,110*Math.max(a,b)),format:v=>v.toFixed(1)+'％'}),{how:'これまでのレースを、いまの線で分けました。当たった割合です。'}),
-      el('p','note','100円あたりの戻りは、予想する側が'+num(per100(A))+'円、見送る側が'+num(per100(B))+'円です。'+(sen?.mi?'線は、どれか1つでも当たる見込みが、3点なら'+pct(sen.mi[2],0)+'、2点なら'+pct(sen.mi[1],0)+'です。':'')));}
+      el('p','note','100円あたりの戻りは、予想する側が'+num(per100(A))+'円、見送る側が'+num(per100(B))+'円です。'+(sen?.mi?'線は、どれか1つでも当たる見込みが、3点なら'+pct(sen.mi[2],0)+'、7点なら'+pct(sen.mi[6],0)+'です。':'')));}
   if(z.skipped)fold(q,'s-miokuri','本当に見送ったレース',{cls:'plain',note:num(z.skipped)+'レース',lazy:q=>{q.append(el('p','note',M?.n?'結果が出た'+num(M.n)+'レースを、もし買っていたら、次のとおりでした。':'結果が出ると、もし買っていたらどうなったかを、ここに出します。'));
     if(M?.n)q.append(table(['点数','当たり','100円の戻り','収支'],M.plans.map(x=>[x.points+'点',num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}),el('p','note','この戻りが、買ったレースの戻りより低ければ、見送りが役に立っています。少ない数では、運で大きく動きます。'))}});
 }

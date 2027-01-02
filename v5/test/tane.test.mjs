@@ -28,7 +28,7 @@ test('公開するファイル：中身と指紋が合い、名前・レース�
     // 入っている言葉は、短い区分と場の名前だけ
     const words=new Set(JSON.stringify(T).match(/[\u3040-\u30ff\u4e00-\u9fff]+/g));assert.ok([...words].every(w=>w.length<=6),[...words].join())}
   for(const [sport,s] of [[null,new System(emptyState(T0),opt)],['auto',new AutoSystem(autoState(T0),opt)]]){const T=TANE.get(newest(sport)),B=plant(newBrain({cfg:s.cfg,pol:s.pol}),T);
-    assert.deepEqual(B.planted.got,sport?['mem','stats','meta','kiki','harai','minna','hist']:['mem','stats','meta','kiki','harai','minna','maze','taiki','hist','hou'],(sport||'競輪')+'：植えられない部品があれば、予想の作りが変わっている。scripts/tane.mjs で、新しい番号のファイルを足す')}
+    assert.deepEqual(B.planted.got,sport?['mem','stats','meta','kiki','harai','minna','hist']:['mem','stats','meta','kiki','harai','nedan','taiki','hist','hou'],(sport||'競輪')+'：植えられない部品があれば、予想の作りが変わっている。scripts/tane.mjs で、新しい番号のファイルを足す')}
 });
 test('検査：名前・レースの番号・レースごとの項目が混ざっていれば、見つける',()=>{
   const T=put('試し','2026-01-01');assert.deepEqual(check(T,W.flatMap(r=>r.riders.map(x=>x.name))),[]);

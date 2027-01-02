@@ -26,7 +26,8 @@ export const MI_REASON={
   RESEARCH_ONLY:'記録を比べるための資料で、買うことをすすめるものではない'
 };
 // 点数と穴系3帯の内訳が同じものだけを集める。人気・オッズは使わない。
-export const aimOf=f=>(f.tickets||[]).map(t=>t.band||'?').sort().join('・');
+//  4点以上（7.11.0、点数の上限なし）は、点数をそろえずに、帯の組み合わせだけで同じ買い方とみなす
+export const aimOf=f=>{const L=(f.tickets||[]).map(t=>t.band||'?').sort();return L.length>3?'4点以上：'+[...new Set(L)].join('・'):L.join('・')};
 export function evidenceRows(races,policy,at,aim){
   const time=Date.parse(at),out=[],seen=new Set();if(!Number.isFinite(time))return out;
   for(const r of races){const f=r.frozen,res=r.result;

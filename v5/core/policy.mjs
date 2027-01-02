@@ -151,7 +151,13 @@ export const policyDefaults=Object.freeze({
   //   jikuN：軸（どの組にも入れる選手）の候補。3着までに入る見込みが高い順に、この人数まで（1＝いちばん頼れる人に決める。7.4.0）
   //   houRin：どの方式のための値か。前の方式（3連複）のころに決まった線と下限を、3連単に使わないための印
   //   初めの値は、本物の記録（約1,040レース）を、そのレースより前の結果だけで予想し直して決めた。線1,200〜2,200円・下限0〜3％のほとんどで、ほぼ同じ戻り（運の幅の中）だったので、まん中あたりで、点数が1〜3点に散らばる所にした
-  houMin:.053,honYen:1000,miMin:.16,miTen:.5,wakuMin:.03,obi:[3000,10000],modoB:3,jikuN:1,houRin:RIN,
+  //  7.11.0（利用者の指示「点数も制限なし」）：競輪は、点数の上限（ptsCap）を使わない。何点にするかは、「当たって、使った額の masu 倍より多く戻る見込み」がいちばん高くなる所で決まる（kumiai.mjs の erande）
+  //   masu：「増えた」とみなす倍率。本物の記録 約1,090レースで、1〜1.5倍のどれでも、増えて終わったレースは約33％で同じだった。1.5倍は、その中で、使う額と取りガミがいちばん少ない（当たりのうち取りガミは、1倍で3割・1.5倍で1割）
+  //   houMin を5.3％→2％（来やすい組から、増える見込みが伸びる間だけ足すので、下限は低くてよい）。miMin を16％→23.5％（見送りの割合を、前と同じ約3分の1にするため。3点なら24％・5点なら30％・7点なら36％）
+  //   modoB を3→0（自分の見込みの高い順に、そのまま選ぶ）。市場と比べた「うまみ」で重みを付けるほど、本当の戻りは下がる向きだった（重み0で88円・1で86円・3で85円。比の2乗で重くすると74円）。利用者の指示「市場に近づけるようなことはしないこと」
+  //   wakuMin を3％→3.1％（中穴か大穴の入るレースを、前と同じ10レースに1つほどにするため）
+  //   tenNashi：点数の上限をなくした後に決まった値か。前の値（上限3点のときの下限と線）を、使い続けないための印
+  houMin:.02,honYen:1000,miMin:.235,miTen:.5,tenNashi:true,masu:1.5,wakuMin:.031,obi:[3000,10000],modoB:0,jikuN:1,houRin:RIN,
   minN:{hist:9,pay:15,drift:10,star:10}, // 記録の割合を使い始める件数（区分・払戻の境目・オッズの下がり・★）
   bandBy:'払戻'      // 買う帯の決め方：「払戻」（払戻の見込み＝オッズ×締切までの下がりが、結果の荒れ具合の3等分のどこに入るか）か「確率」（人気順に確率を3等分）。
                     // 5.7.0で「払戻」に：区分の当たり外れと同じ物差しにそろえる。過去156R（その時点より前の記録だけで計算）で的中20→32・損失−15,280→−7,700円。学習のループが「確率」に戻す案も試し続ける
@@ -166,7 +172,7 @@ export function driftFactor(pools,votes,q,min=10){
 export function addDrift(pools,votes,samples){for(const v of samples)for(const k of [voteClass(votes),'all']){if(!pools.has(k))pools.set(k,new Ranked());pools.get(k).push(v)}}
 // 見送りなし（利用者の決まり、6.6.0）：前の版の値に「見送り」や下限0があっても、区分と同じ帯・下限1点に読み替える
 export const withPolicyDefaults=p=>{const x={...structuredClone(policyDefaults),...structuredClone(p||{})};
-  x.noOdds=MODE.noOdds;x.houA=x.houA>0?+x.houA:policyDefaults.houA;x.houGoal=[0,1,2].map(i=>x.houGoal?.[i]>0?+x.houGoal[i]:policyDefaults.houGoal[i]);x.houMin=x.houMin>0&&x.houMin<.5?+x.houMin:policyDefaults.houMin;delete x.honMax;x.miMin=x.miMin>=.01&&x.miMin<=.5?+x.miMin:policyDefaults.miMin;x.miTen=x.miTen>=0&&x.miTen<=1?+x.miTen:policyDefaults.miTen;x.modoB=x.modoB>=.1&&x.modoB<=20?+x.modoB:policyDefaults.modoB;x.jikuN=x.jikuN>=1&&x.jikuN<=9?Math.round(x.jikuN):policyDefaults.jikuN;x.wakuMin=x.wakuMin>=.001&&x.wakuMin<=.2?+x.wakuMin:policyDefaults.wakuMin;x.honYen=x.honYen>=500&&x.honYen<2500?Math.round(x.honYen):policyDefaults.honYen;x.obi=(o=>Array.isArray(o)&&o.length===2&&o.every(Number.isFinite)&&o[0]>=2500&&o[0]<o[1]&&o[1]<=100000?o.map(Math.round):[...policyDefaults.obi])(x.obi);x.houRin=RIN;x.houOff=(Array.isArray(x.houOff)?x.houOff:[]).filter(h=>/^[TFQWERS]$/.test(h));x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
+  x.noOdds=MODE.noOdds;x.houA=x.houA>0?+x.houA:policyDefaults.houA;x.houGoal=[0,1,2].map(i=>x.houGoal?.[i]>0?+x.houGoal[i]:policyDefaults.houGoal[i]);x.houMin=x.houMin>0&&x.houMin<.5?+x.houMin:policyDefaults.houMin;delete x.honMax;x.miMin=x.miMin>=.01&&x.miMin<=.5?+x.miMin:policyDefaults.miMin;x.miTen=x.miTen>=0&&x.miTen<=1?+x.miTen:policyDefaults.miTen;x.modoB=x.modoB>=0&&x.modoB<=20?+x.modoB:policyDefaults.modoB;x.jikuN=x.jikuN>=1&&x.jikuN<=9?Math.round(x.jikuN):policyDefaults.jikuN;x.wakuMin=x.wakuMin>=.001&&x.wakuMin<=.2?+x.wakuMin:policyDefaults.wakuMin;x.honYen=x.honYen>=500&&x.honYen<2500?Math.round(x.honYen):policyDefaults.honYen;x.obi=(o=>Array.isArray(o)&&o.length===2&&o.every(Number.isFinite)&&o[0]>=2500&&o[0]<o[1]&&o[1]<=100000?o.map(Math.round):[...policyDefaults.obi])(x.obi);x.houRin=RIN;x.tenNashi=true;x.masu=x.masu>=1&&x.masu<=5?+x.masu:policyDefaults.masu;x.houOff=(Array.isArray(x.houOff)?x.houOff:[]).filter(h=>/^[TFQWERS]$/.test(h));x.ownAna=Math.max(OWN_ANA_MIN,+x.ownAna||policyDefaults.ownAna);
   // 6.15.0 買う帯は区分通り（利用者の運用）：前の版の採用や検証中の案の値も、この形にそろえる。帯を問わない「来やすい順」は「帯で来やすい順」に
   x.buyBand={堅め:'堅め',標準:'標準',荒れ:'荒れ'};if(x.pickMode==='来やすい順')x.pickMode='帯で来やすい順';delete x.gamiPick; // 帯を問わない選び方と、その取りガミ防止のしかたは 6.21.0 で消した
   if(Array.isArray(x.ptsMin))x.ptsMin=x.ptsMin.map(v=>Math.max(PTS_MIN,Number.isFinite(+v)?Math.round(+v):1));

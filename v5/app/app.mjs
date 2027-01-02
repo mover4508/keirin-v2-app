@@ -88,7 +88,7 @@ function hero(m,v,hidden=0){
     fold(s,'hero|'+v.id,'くわしく見る',{cls:'plain',lazy:box=>nakami(box,v,ctx())});return}
   const say=(top,big,sub,more='')=>{s.append(karafuda(top,big,sub));if(more)s.append(el('p','note center',more))};
   if(!S.sport&&hidden){say('このあとの'+num(hidden)+'レースは','見送りです','当たる見込みの低い組しか無いためです');s.append(el('p','note center','締切の60分前と5分前に確かめ直します。買う組が見つかれば、ここに出ます。'));return}
-  if(!auto()){say('自動取得が','切れています',S.sport?'入れると、予想が始まります':'入れるか、出走表とオッズ表を貼ると予想します');
+  if(!auto()){say('自動取得が','切れています',S.sport?'入れると、予想が始まります':'入れるか、出走表を貼ると予想します');
     if(F)s.append(button('自動取得を入れる',b=>work(b,'入れています…',async()=>{const r=await api.fetchSet({enabled:true});take(r.summary);render();toast('自動取得を入れました')}),'main wide'));return}
   const N=F.nextFirst,num1=x=>num(x),hiddenNext=!S.sport&&S.pending.some(v=>skipHidden(v,S.sport)&&v.venue+v.round+'R'===N?.race);
   if(S.sport&&F.pausedUntil)return say('自動取得は',hm(F.pausedUntil)+'まで休み','サイトから読み取れなかったため');
@@ -131,7 +131,7 @@ function hajime(m){
 const ICHI=6; // はじめに並べるレースの数。残りは、押したときに出す
 function yoso(m){
   alerts(m);tenkenAlert(m,S.tenken);const fresh=newcomer();if(fresh)hajime(m);
-  if(!auto()&&!S.sport&&!fresh)m.append(pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして、ここに貼ってください。'));
+  if(!auto()&&!S.sport&&!fresh)m.append(pasteBox('チャリロトの「出走表詳細」のページを全部コピーして、ここに貼ってください。'));
   lastMessage(m);
   if(last?.kind==='予想')for(const it of last.items)if((it.state==='予想'||it.state==='更新')&&!skipHidden(it.race,S.sport)){const s=section(m,'いま予想したレース');add(panel(s,'pad'),detail(it.race,S,now()))}
   const t=now(),off=new Set(gone(S).map(v=>v.id)),L=S.pending.filter(v=>v.hou&&!v.legacyForecast&&!off.has(v.id)&&!skipHidden(v,S.sport)).sort(byClose),up=L.filter(v=>stillOpen(v,t)),hidden=S.pending.filter(v=>v.hou&&!off.has(v.id)&&skipHidden(v,S.sport)&&stillOpen(v,t)).length,wait=L.filter(v=>!stillOpen(v,t)),x=ctx();
@@ -143,7 +143,7 @@ function yoso(m){
   if(!auto()&&S.drafts.length){const s=section(m,'受け取り途中');for(const d of S.drafts)s.append(el('p','msg'+(d.error?' due':''),d.id.replace(/\|/g,' ')+'：'+(d.error?'読み取れませんでした（'+d.error+'）':(d.has.join('・')||'なし')+'を受け取り済み。残りの表を貼ってください。')))}
   const more=panel(section(m,''));
   fold(more,'guide','使い方とことば',{note:'はじめての方へ',open:!seen()&&!fresh,lazy:box=>guide(box,()=>{remember();setOpen('guide',false);render()},seen(),S)});
-  if((auto()||fresh)&&!S.sport)fold(more,'pasteY','手で貼って予想する',{lazy:box=>box.append(el('p','note','ふだんは要りません。自動で取れないときに使います。'),pasteBox('チャリロトの「出走表詳細」と「オッズ表詳細」のページを全部コピーして、ここに貼ってください。'))});
+  if((auto()||fresh)&&!S.sport)fold(more,'pasteY','手で貼って予想する',{lazy:box=>box.append(el('p','note','ふだんは要りません。自動で取れないときに使います。'),pasteBox('チャリロトの「出走表詳細」のページを全部コピーして、ここに貼ってください。'))});
 }
 // 使い方は、読み終えるまで開いておく（読んだ印はこの端末のブラウザに置く。使えないときは閉じたままにする）。7.0.0で中身が変わったので、もう1度だけ開く
 const seen=()=>{try{return localStorage.getItem('keirin-guide')==='7'}catch{return true}},remember=()=>{try{localStorage.setItem('keirin-guide','7')}catch{}};
