@@ -239,6 +239,8 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     if(res.state!=='確定'){x.resultNext=new Date(Date.parse(now())+(x.resultTries>=st.cfg.resultTries?60:st.cfg.resultEvery)*min).toISOString();if(x.resultTries>=3&&!st.resultNgSaved){sample('result',r.id,html,'結果が読めないまま');st.resultNgSaved=true}return {state:'待ち'}}
     // 結果のページに載っている、締切後のオッズも残す（6.17.0。無くても結果は記録する）
     const race=getSys().races.get(r.id);if(race&&!race.asa&&!getSys().hou)res.closing=K.closingOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
+    // 競輪（7.5.0）：みんなの選び方の練習に使う、確定した3連複のオッズ。同じページに載っているので、通信は増えない
+    if(race&&getSys().hou&&!getSys().sport)res.moto=K.owariOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
     try{const out=await run(async()=>{const y=getSys().autoResult(r.id,res);save();return y});
       if(out.state==='照合'){x.resultError=null;x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result,ry=out.race?.pays?.find(p=>p.name==='3連単');note('照合',r.venue+r.round+'R の結果'+(ry?'（3連単 '+kumiText(ry.k)+' '+ry.pay+'円）':rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
       else if(out.state==='照合済み'||out.state==='記録なし')x.resultAt=now();

@@ -31,6 +31,10 @@ export const defaults=Object.freeze({
   // 初めの値は5.16.0で10・30・100（207R）、6.21.0で1・10・100（450R。記録が増えて、もっとゆるくしても当てはめ過ぎなくなった）。学習のループが新しい結果で直す
   stat:{lams:[1,10,100],lam2:5,lamT:20,newton:3,depth:99},
   comb:KAU,      // 買う側の見込みの変数（6.21.0、closing.mjs）。予想には関わらない。学習のループが「見込みの回収率」で比べて動かす
+  // 着順の読み（7.5.0で変数にした。hou.mjs）：3人の中の、だれが1着・2着かの学び方。学習のループが、着順まで含めた外れ具合で比べて動かす
+  //  gamma：統計の模型の順番を、どれだけ信じるか　lamJ：選手の材料・lamL：ラインの前後・lamB：先頭のバックの回数の、控えめさ　sen：先頭のバックの回数を使うか（1＝使う）
+  //  本物の記録 1,046レースで、gamma .9〜1.5・lamJ 30〜1000・lamL 1〜30 を比べて、どれも今の値より良くならなかった
+  jun:{gamma:1.2,lamJ:100,lamL:4,lamB:20,sen:1},
   // 予想に使うエンジンの番号（変数）。初めは36個全部（6.21.0）。学習のループが1つずつ「使うのをやめる／使い始める」を試す
   use:null,
   // エンジンの中の数（6.3.0で変数にした。初めの値は前と同じなので、予想は変わらない）。学習のループが1つずつ試す
@@ -58,7 +62,7 @@ export function migrate(cfg){
 // 以前に採用された値に、新しく増えた変数の初期値を足す（古い記録もそのまま使える）。
 // 買う側の変数：今ある名前だけを受け取る（6.19.0までの tan・flow は、式を作り直したので使わない）
 const combOf=c=>Object.fromEntries(Object.entries(defaults.comb).map(([k,v])=>[k,c?.[k]!==undefined?structuredClone(c[k]):structuredClone(v)]));
-export const withDefaults=raw=>{const cfg=migrate(raw),defaults=defaultsOf(cfg);return {...structuredClone(defaults),...structuredClone(cfg||{}),k:{...defaults.k,...(cfg?.k||{})},beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...defaults.meta,...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:combOf(cfg?.comb),sharpen:{...(cfg?.sharpen||{})},use:useOf(cfg),engineSet:ENGINE_SET}};
+export const withDefaults=raw=>{const cfg=migrate(raw),defaults=defaultsOf(cfg);return {...structuredClone(defaults),...structuredClone(cfg||{}),k:{...defaults.k,...(cfg?.k||{})},beta:{...defaults.beta,...(cfg?.beta||{})},meta:{...defaults.meta,...(cfg?.meta||{})},gamma:{...defaults.gamma,...(cfg?.gamma||{})},stat:{...defaults.stat,...(cfg?.stat||{})},comb:combOf(cfg?.comb),...(defaults.jun?{jun:{...defaults.jun,...(cfg?.jun||{})}}:{}),sharpen:{...(cfg?.sharpen||{})},use:useOf(cfg),engineSet:ENGINE_SET}};
 
 // 学習データ（③）：結果が出たレースから、項目ごとに「実際に3着以内に入った数」と「基準の数」をためる。
 export class Memory{

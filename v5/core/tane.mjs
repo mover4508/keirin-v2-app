@@ -27,9 +27,9 @@ const lastR=r=>{const c=new r.constructor(),L=Array.from(r);for(const v of L.sli
 // 学んだ状態から、まとめた数だけを取り出す
 export function makeTane(B,{id,sport=null,races,until}){
   const {stats,...mem}=B.mem;
-  return {format:'keirin-tane',id,sport,races,until,signs:signs(B),parts:out({mem:fold(Object.assign(new Memory(),mem)),stats:(stats||[]).map(fold),meta:fold(B.meta),kiki:fold(B.kiki),harai:fold(B.harai),minna:fold(Object.assign(B.minna.copy(),{w:null})),histA:fold(last(B.hist.are)),
-    // 7.0.0：方式と区分の判別の学び（順番・払戻・戻りの線）と、自信度をくらべる相手（新しい方から LAST 件の点数）・払戻の3等分に使う、これまでの払戻
-    ...(B.hou?.n?{hou:fold(B.hou),edges:fold(lastR(B.edges)),pays:fold(last(B.kb.pays))}:{})})};
+  return {format:'keirin-tane',id,sport,races,until,signs:signs(B),parts:out({mem:fold(Object.assign(new Memory(),mem)),stats:(stats||[]).map(fold),meta:fold(B.meta),kiki:fold(B.kiki),harai:fold(B.harai),minna:fold(Object.assign(B.minna.copy(),{w:null})),...(B.maze?.n?{maze:fold(B.maze)}:{}),...(B.taiki?.n?{taiki:fold(B.taiki)}:{}),histA:fold(last(B.hist.are)),
+    // 7.0.0：方式と区分の判別の学び（順番・払戻・戻りの線）と、自信度をくらべる相手（新しい方から LAST 件の点数）（払戻の一覧は入れない。7.5.0で外した）
+    ...(B.hou?.n?{hou:fold(B.hou),edges:fold(lastR(B.edges))}:{})})};
 }
 // 学びの初めの状態 B に、数値を植える。合わない部品は、そのまま（初めから学ぶ）
 export function plant(B,T,only=null){
@@ -38,7 +38,7 @@ export function plant(B,T,only=null){
   if(S.stat===T.signs.stat){const now=newStats(B.cfg),L=P.stats.map(unfold);for(const x of L)x?.grow?.(B.cfg.stat?.kake);if(L.length===now.length&&L.every((x,i)=>shape(x)===shape(now[i])))put('stats',()=>{B.mem.stats=L})}
   if(S.meta===T.signs.meta)put('meta',()=>{B.meta=unfold(P.meta)});
   if(B.kiki){const x=unfold(P.kiki);if(shape(x.L)===shape(B.kiki.L))put('kiki',()=>{B.kiki=x});
-    put('harai',()=>{B.harai=unfold(P.harai)});put('minna',()=>{B.minna=unfold(P.minna)});if(S.pol===T.signs.pol)put('hist',()=>{B.hist.are=unfold(P.histA)});if(P.hou&&B.hou)put('hou',()=>{B.hou=unfold(P.hou).awase();B.edges=unfold(P.edges);B.kb.pays=unfold(P.pays)})}
+    put('harai',()=>{B.harai=unfold(P.harai)});put('minna',()=>{B.minna=unfold(P.minna)});if(P.maze)put('maze',()=>{B.maze=unfold(P.maze)});if(P.taiki)put('taiki',()=>{B.taiki=unfold(P.taiki)});if(S.pol===T.signs.pol)put('hist',()=>{B.hist.are=unfold(P.histA)});if(P.hou&&B.hou)put('hou',()=>{const o=B.hou.o;B.hou=Object.assign(unfold(P.hou).awase(),{o});B.edges=unfold(P.edges);if(P.pays)B.kb.pays=unfold(P.pays)})}
   B.planted={id:T.id,got};return B;
 }
 // 学んだ数値が、今の作り方と合っているか（6.57.0）。合わなければ、学び直しがいる

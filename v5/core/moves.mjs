@@ -17,7 +17,7 @@ const K_INT=new Set(['consTop36','selfBands']);
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 // 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
 //  6.63.0：意味のある範囲がせまい変数は、初めから細かく動かす。前は3倍・3分の1でしか試さず、増やす側が範囲の外に出るので、片方の遠い値しか試せていなかった（着の決まり方 0.8→2.4 は作れず、0.27だけ）
-const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02,houMin:1.2,honYen:1.15,miMin:1.2,wakuMin:1.1,modoB:1.4};
+const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02,houMin:1.2,honYen:1.15,obi0:1.15,obi1:1.3,miMin:1.2,wakuMin:1.1,modoB:1.4};
 export const widthOf=v=>SEMAI[v]?SEMAI[v]:v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:v==='aimFav'?.5:v==='aimVote'?.05:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
@@ -49,6 +49,9 @@ export function modelMoves(cfg,W={},kuse=[]){
     // 外してあった材料が見つかったときは、足すのではなく、また使うようにする
     for(const p of kuse){const i=p[1]==null&&Sp?Sp.kuse.names.indexOf(p[0]):-1;if(i>=0&&i<Sp.kuse.base){if(c.stat.off.includes(i))put('stat.kake+'+nameOf(p),'外してあった材料「'+p[0]+'」を、また使う（くせ探し）',x=>{x.stat.off=c.stat.off.filter(j=>j!==i)})}
       else if(!has.has(nameOf(p)))put('stat.kake+'+nameOf(p),'材料に「'+nameOf(p)+'」を足す（くせ探し）',x=>{x.stat.kake=[...K,p]})}}
+  // 着順の読み（7.5.0、競輪）：これまで、ここの数値だけは、学習のループの外にあった
+  if(c.jun){scale('jun.gamma','着順の読みで、統計の模型の順番を信じる強さ',c.jun.gamma,(x,v)=>{x.jun.gamma=v});scale('jun.lamJ','着順の読みの控えめさ（選手の材料）',c.jun.lamJ,(x,v)=>{x.jun.lamJ=v});scale('jun.lamL','着順の読みの控えめさ（ラインの前後）',c.jun.lamL,(x,v)=>{x.jun.lamL=v});
+    if(c.jun.sen>0)scale('jun.lamB','着順の読みの控えめさ（先頭のバックの回数）',c.jun.lamB,(x,v)=>{x.jun.lamB=v});put('jun.sen','着順の読みに、先頭のバックの回数を'+(c.jun.sen>0?'使うのをやめる':'使う'),x=>{x.jun.sen=c.jun.sen>0?0:1})}
   // メタループ
   const m={...grid,...c.meta},list=a=>a.join('・');
   for(const k of Sp?Sp.scopes:SCOPES){const on=m.scope.includes(k);if(on&&m.scope.length<2)continue;put('scope.'+k,'学習者の分け方'+(on?'から「'+(Sp?.scopeName?.[k]||k)+'」を外す':'に「'+(Sp?.scopeName?.[k]||k)+'」を戻す'),x=>{x.meta.scope=on?m.scope.filter(s=>s!==k):[...m.scope,k]})}
@@ -95,6 +98,7 @@ export function policyMoves(pol,W={},sport=null){
     if(rin)for(const v of [p.jikuN+1,p.jikuN-1])if(v>=1&&v<=5)put('jikuN.'+v,'軸の候補 '+p.jikuN+'人→'+v+'人',{jikuN:v});
     if(rin){const f=w('modoB');for(const [d,v] of [['+',sig(p.modoB*f)],['-',sig(p.modoB/f)]])if(v>=.1&&v<=20)put('modoB'+d,'組を選ぶときの、戻りの見込みの重み '+sig(p.modoB)+'→'+v,{modoB:v})}
     if(rin){const f=w('wakuMin');for(const [d,v] of [['+',sig(p.wakuMin*f)],['-',sig(p.wakuMin/f)]])if(v>=.001&&v<=.2)put('wakuMin'+d,'中穴・大穴の枠に求める、当たる見込みの下限 '+pt(p.wakuMin)+'→'+pt(v)+'（大穴は、もっと低くてよい）',{wakuMin:v})}
+    if(rin)for(const [i,nm] of [[0,'中穴'],[1,'大穴']]){const f=w('obi'+i);for(const [d,v] of [['+',10*Math.round(p.obi[i]*f/10)],['-',10*Math.round(p.obi[i]/f/10)]]){const o=p.obi.map((x,j)=>j===i?v:x);if(o[0]>=2500&&o[0]<o[1]&&o[1]<=100000&&v!==p.obi[i])put('obi'+i+d,nm+'とみなす線（当たったときの戻りの見込み） '+p.obi[i].toLocaleString('ja-JP')+'円→'+v.toLocaleString('ja-JP')+'円',{obi:o})}}
     if(rin){const f=w('honYen');for(const [d,v] of [['+',10*Math.round(p.honYen*f/10)],['-',10*Math.round(p.honYen/f/10)]])if(v>=500&&v<2500&&v!==p.honYen)put('honYen'+d,'穴とみなす線（当たったときの戻りの見込み） '+p.honYen.toLocaleString('ja-JP')+'円→'+v.toLocaleString('ja-JP')+'円',{honYen:v})}
     for(const h of rin?[]:H){const off=p.houOff.includes(h);if(!off&&H.filter(x=>!p.houOff.includes(x)).length<2)continue;put('houOff.'+h,'「'+nameHou(h,sport)+'」を'+(off?'、また使う':'使わない'),{houOff:off?p.houOff.filter(x=>x!==h):[...p.houOff,h]})}
     return out;
