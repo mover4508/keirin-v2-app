@@ -30,7 +30,7 @@ export function seiseki(m,{S,render}){
     hyou(panel(section(m,'分けて見る'),'pad'),{...H,awaseKey:'s-awase'},render);
     money(m,S,render);hibi(m,S);
   }
-  if(!S.sport&&H?.pointCompare)points(m,H.pointCompare);
+  if(!S.sport&&H){miokuri(m,H,S.sen);if(H.pointCompare)points(m,H.pointCompare)}
   kako(m,S,render);
   // これまでのレースを、いまの判別で予想し直した試算（実際に出した予想ではない）
   const Z=H?.sai;if(Z?.all.n>=20)fold(panel(section(m,'')),'s-sai','これまでのレースで試すと',{note:num(Z.all.n)+'レース',open:!A?.n,lazy:b=>{b.append(el('p','note',md(Z.from)+'から'+md(Z.to)+'までの、払戻が分かるレースを、いまの予想のしかたで予想し直した試算です。どのレースも、そのレースより前の記録だけで予想しています。実際に出した予想の成績ではありません。'),matome1(Z.all));hyou(b,{...Z,awaseKey:'s-awase2'},render)}});
@@ -46,9 +46,16 @@ function points(m,z){
   else p.append(el('p','note','同じ'+num(z.n)+'レースで、いつも1点・2点・3点買っていたら、次のとおりでした。'),table(['買い方','当たり','100円の戻り','収支'],[['出した予想',z.base],...z.plans.map(x=>['いつも'+x.points+'点',x])].map(([k,x])=>[k,num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}));
   const out=[['前の買い方の予想',z.legacy],['比べる案が無い',z.missing+z.incomplete],['結果待ち',z.pending],['時刻か払戻を確かめられない',z.unverified],['同着・返還など',z.excluded]].filter(x=>x[1]);
   if(out.length)fold(p,'points-out','比べていないレース',{cls:'plain',note:num(out.reduce((a,x)=>a+x[1],0))+'レース',lazy:b=>b.append(facts(out.map(([k,x])=>[k,num(x)+'レース'])))});
-  // 見送りの答え合わせ（7.2.0）：見送ったときに残した案を、もし買っていたら
-  const M=z.miokuri;if(z.skipped){const q=panel(section(m,'見送りの答え合わせ'),'pad');q.append(el('p','note','見送りは'+num(z.skipped)+'レース。'+(M?.n?'結果が出た'+num(M.n)+'レースを、もし買っていたら、次のとおりでした。':'結果が出ると、もし買っていたらどうなったかを、ここに出します。')));
-    if(M?.n)q.append(table(['点数','当たり','100円の戻り','収支'],M.plans.map(x=>[x.points+'点',num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}),el('p','note','この戻りが、買ったレースの戻りより低ければ、見送りが役に立っています。少ない数では、運で大きく動きます。'))}
+}
+// 見送りの答え合わせ。上（7.8.0）：これまでのレースを、いまの線で「予想する」と「見送る」に分けて、当たり方を並べる。下（7.2.0）：本当に見送ったレースを、もし買っていたら
+function miokuri(m,H,sen){
+  const Z=H.sai,A=Z?.all,B=Z?.mi,z=H.pointCompare||{},M=z.miokuri,ok=A?.n>=20&&B?.n>=20;if(!ok&&!z.skipped)return;
+  const q=panel(section(m,'見送りの答え合わせ'),'pad');
+  if(ok){const a=A.hit/A.n,b=B.hit/B.n,row=(name,x,now)=>({name,sub:num(x.n)+'レース',value:100*x.hit/x.n,now});
+    q.append(zu(a>b?'見送る側のほうが、当たりにくいです':'見送る側のほうが、当たっています',bars([row('予想する',A),row('見送る',B,false)],{max:Math.max(30,110*Math.max(a,b)),format:v=>v.toFixed(1)+'％'}),{how:'これまでのレースを、いまの線で分けました。当たった割合です。'}),
+      el('p','note','100円あたりの戻りは、予想する側が'+num(per100(A))+'円、見送る側が'+num(per100(B))+'円です。'+(sen?.mi?'線は、どれか1つでも当たる見込みが、3点なら'+pct(sen.mi[2],0)+'、2点なら'+pct(sen.mi[1],0)+'です。':'')));}
+  if(z.skipped)fold(q,'s-miokuri','本当に見送ったレース',{cls:'plain',note:num(z.skipped)+'レース',lazy:q=>{q.append(el('p','note',M?.n?'結果が出た'+num(M.n)+'レースを、もし買っていたら、次のとおりでした。':'結果が出ると、もし買っていたらどうなったかを、ここに出します。'));
+    if(M?.n)q.append(table(['点数','当たり','100円の戻り','収支'],M.plans.map(x=>[x.points+'点',num(x.hit)+'回（'+pct(x.hit/x.n,1)+'）',num(per100(x))+'円',cash(x.net)]),{num:[1,2,3]}),el('p','note','この戻りが、買ったレースの戻りより低ければ、見送りが役に立っています。少ない数では、運で大きく動きます。'))}});
 }
 const matome1=x=>add(el('p','told'),ten(x.hit/x.n),el('b',null,'10回に'+kai1(x)+'回当たり、100円が平均'+num(per100(x))+'円'));
 // 方式・区分・自信度のどれで分けるか（どの表でも共通の切り替え）

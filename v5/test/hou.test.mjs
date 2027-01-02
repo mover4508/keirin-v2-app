@@ -6,7 +6,7 @@ import {HOU,TEN,validKumi,nameKumi,houList,predictionHouList,nameHou,ritu,fukuN,
 import {Hou,KUBUN,erabu,skipDecision,validSkip,validPointStudy,liteH,erabuI,chijimu,sorotta,MIRU,HAJIME,neraiTable,neraiBand,neraiObi,validNerai,imaNo,SKIP_KATA,SKIP_UNI} from '../core/hou.mjs';
 import {seiseki,haraiAri,houRules,kubunHit,awase} from '../core/hantei.mjs';
 import {reviewGate} from '../core/miokuri.mjs';
-import {MIX,hyou,kazuMix,narabe,yenOf,zenbu,ichiran,nameOf,erande,tenkai,yakuOf} from '../core/kumiai.mjs';
+import {MIX,hyou,kazuMix,narabe,yenOf,zenbu,ichiran,nameOf,erande,tenkai,yakuOf,miSen} from '../core/kumiai.mjs';
 import {newTaiki,taisenOnly,TAISEN,KIKIME} from '../core/kikime.mjs';
 import {replay,look,learnOne} from '../core/brain.mjs';
 import {withPolicyDefaults,policyDefaults} from '../core/policy.mjs';
@@ -135,7 +135,7 @@ test('区分の見立てと、見込みと実際の表：数え方',()=>{
   assert.deepEqual(awase([{P:.25,hit:true},{P:.29,hit:false},{P:1,hit:true}]),[{lo:.2,hi:.3,n:2,exp:.5,hit:1},{lo:.8,hi:1,n:1,exp:1,hit:1}]);
 });
 test('学習のループ：選び方の変数は、固定（1点100円）と利用者の決まり（全部のレース・毎回の判別・オッズなし）を除いて、全部動かす。競輪の点数は1〜3点、見送りは0点',()=>{
-  const p=withPolicyDefaults({}),M=policyMoves(p,{},null),key=v=>JSON.stringify(v),moved=new Set(M.flatMap(m=>Object.keys(m.value).filter(k=>key(m.value[k])!==key(p[k]))));assert.deepEqual([...moved].sort(),['honYen','houMin','jikuN','miMin','modoB','obi','ptsCap','wakuMin']);for(const k of ['houA','houGoal','houOff','ptsCap'])assert.ok(k in policyDefaults);
+  const p=withPolicyDefaults({}),M=policyMoves(p,{},null),key=v=>JSON.stringify(v),moved=new Set(M.flatMap(m=>Object.keys(m.value).filter(k=>key(m.value[k])!==key(p[k]))));assert.deepEqual([...moved].sort(),['honYen','houMin','jikuN','miMin','miTen','modoB','obi','ptsCap','wakuMin']);for(const k of ['houA','houGoal','houOff','ptsCap'])assert.ok(k in policyDefaults);
   assert.equal(new Set(M.map(m=>m.id)).size,M.length);assert.ok(M.every(m=>!/NaN|undefined/.test(m.change)));assert.ok(policyMoves(p,{},'fune').some(m=>/単勝|複勝/.test(m.change)));assert.ok(!M.some(m=>/単勝|複勝/.test(m.change)),'競輪に無い方式の案は出さない');
   const r=rng(7);let q=p;for(let i=0;i<300;i++){const P=policyMoves(q,{},'fune');q=P[Math.floor(r()*P.length)].value;assert.ok(q.ptsCap>=1&&q.houA>0&&q.houGoal.every(x=>x>=1)&&q.houOff.length<HOU.length,JSON.stringify([q.ptsCap,q.houA,q.houGoal,q.houOff]))}
   let k=p;for(let i=0;i<300;i++){const P=policyMoves(k,{},null);k=P[Math.floor(r()*P.length)].value;assert.ok(k.ptsCap>=1&&k.ptsCap<=3&&k.houMin>0&&k.houMin<.5&&k.honYen>=500&&k.honYen<2500&&k.miMin>=.01&&k.miMin<=.5&&k.modoB>=.1&&k.modoB<=20&&k.jikuN>=1&&k.jikuN<=5&&k.wakuMin>=.001&&k.wakuMin<=.2)}
@@ -195,7 +195,7 @@ test('着順の表（7.4.0）：どの人数でも、組と着順の対応が正
 test('ねらいめ（7.4.0）：どの方式でも、当たると戻る額の見込みで、本命・穴・中穴・大穴に分ける。本命と、いちばん安い組は選ばない。前の3連単だけ・3連複だけの記録も、前の決まりで読める',()=>{
  assert.deepEqual([999,1000,2999,3000,9999,10000].map(y=>neraiObi(y,1000)),[null,'穴','穴','中穴','中穴','大穴']);assert.deepEqual([1999,2000,4999,5000,9999,10000].map(y=>neraiObi(y,2000,'S')),[null,'穴','穴','中穴','中穴','大穴']);assert.deepEqual([999,1000,2999,3000,9999,10000].map(y=>neraiObi(y,1000,'R')),[null,'穴','穴','中穴','中穴','大穴']);
  const H=tsukuri(tsuyoi([8,5,4,3,2,1,1])),p=withPolicyDefaults({}),d=erabu(H,p),f={...d,hou:d.h};assert.ok(validNerai(f));assert.ok(d.tickets.every(t=>t.yen>=1000&&t.yen<3000&&t.band==='穴'||t===d.tickets[2]));assert.equal(d.nerai.hon,1000);assert.equal(d.nerai.low,Math.min(...zenbu(H.nerai).y));assert.deepEqual(erabu(liteH(H),p),d);
- assert.ok(erabu(H,{...p,honYen:2000,houMin:.02}).tickets.every(t=>t.yen>=2000));
+ assert.ok(erabu(H,{...p,honYen:2000,houMin:.02,miMin:.01}).tickets.every(t=>t.yen>=2000));
  for(const t of [{band:'本命'},{band:'大穴'},{yen:900},{yen:50}])assert.equal(validNerai({...f,tickets:d.tickets.map(x=>({...x,...t}))}),false,JSON.stringify(t));assert.equal(validNerai({...f,nerai:{...f.nerai,hon:50}}),false);assert.equal(validNerai({...f,nerai:{...f.nerai,kind:'別の分け方'}}),false);assert.equal(validNerai({...f,hou:'R'}),false,'方式と分け方が合わない');
  // 表が無いとき・計算できない値があるときは、選ばない（見送りにもしない）
  assert.equal(erabu({...H,nerai:{...H.nerai,O:null}},p),null);assert.equal(skipDecision({...H,nerai:{...H.nerai,O:null}},p),null);assert.equal(skipDecision({...H,nerai:{...H.nerai,O:H.nerai.O.map((v,i)=>i?v:NaN)}},p),null);assert.equal(skipDecision({...H,nerai:{...H.nerai,total:9}},p),null);
@@ -208,7 +208,7 @@ test('ねらいめ（7.4.0）：どの方式でも、当たると戻る額の見
 });
 test('7.1.9 予想・締切前再判別・記録の判定に3帯を固定し、他競技は従来通り。変数の比較にも本命を入れない',()=>{
  const pol=withPolicyDefaults({}),H=L[0].H;
- for(const {H} of L)for(const v of [pol,...policyMoves(pol,{},null).map(a=>a.value)]){const d=erabu(H,v);if(d)assert.ok(validNerai({...d,hou:d.h})&&d.P>=v.miMin-1e-6&&d.tickets.every((t,i)=>t.q>=v.houMin-1e-6||i===2&&t.band!=='穴'&&t.q>=v.wakuMin*(t.band==='大穴'?v.obi[0]/v.obi[1]:1)-1e-6),JSON.stringify(d.tickets));else assert.ok(skipDecision(H,v))}
+ for(const {H} of L)for(const v of [pol,...policyMoves(pol,{},null).map(a=>a.value)]){const d=erabu(H,v);if(d)assert.ok(validNerai({...d,hou:d.h})&&d.P>=miSen(v,d.tickets.length)-1e-6&&d.tickets.every((t,i)=>t.q>=v.houMin-1e-6||i===2&&t.band!=='穴'&&t.q>=v.wakuMin*(t.band==='大穴'?v.obi[0]/v.obi[1]:1)-1e-6),JSON.stringify(d.tickets));else assert.ok(skipDecision(H,v))}
   const s=new System(emptyState(now0),{now:()=>L[0].r.at}),{result,...o}=L[0].r;s.append('import',{from:'試験',races:R.slice(0,60)});s.pol={...s.pol,houMin:1e-4,miMin:.01};s.brain.pol=s.pol;
  const before=JSON.stringify(s.state.events);s.fix({...o,id:'2026-12-31|試験|1'},undefined,o.at);
  const r=s.races.get('2026-12-31|試験|1'),v=s.view(r);assert.ok(validNerai(r.frozen));assert.ok(v.tickets.every(t=>t.band));assert.ok(s.summary().races.find(x=>x.id===r.id).nerai);
@@ -216,7 +216,7 @@ test('7.1.9 予想・締切前再判別・記録の判定に3帯を固定し、�
  assert.ok([...policyOutcome(B.derived,pol,[...B.derived.keys()]).values()].every(x=>x.stake?validNerai(x.f):validSkip({...x.f,stake:0})));
 });
 test('競輪の点数と見送り（7.4.0）：1点足すごとに、当たる見込みがしっかり増える組だけを1〜3点。1つも無い・どれか当たる見込みが低いレースは見送り。「もし買っていたら」の案を残し、書き換えた記録は受け付けない',()=>{
- const p=withPolicyDefaults({});assert.deepEqual([p.houMin,p.honYen,p.miMin,p.wakuMin,p.modoB,p.jikuN,p.houRin],[.054,1000,.07,.027,3,1,'X']);
+ const p=withPolicyDefaults({});assert.deepEqual([p.houMin,p.honYen,p.miMin,p.miTen,p.wakuMin,p.modoB,p.jikuN,p.houRin],[.054,1000,.16,.5,.027,3,1,'X']);
  const H=tsukuri(tsuyoi([8,5,4,3,2,1,1])),d=erabu(H,p);assert.ok(d.tickets.length>=2&&d.tickets.every(t=>carsOf(t.k).includes(1)));assert.equal(skipDecision(H,p),null);assert.ok(validPointStudy({...d,hou:d.h,cap:3}));assert.ok(d.pointStudy.plans.length===3&&d.pointStudy.plans.every((x,i)=>x.tickets.length===i+1));
  // 下限を上げると点数が減り、届く組が無くなると見送り
  const n=[.01,.055,.07,.3].map(houMin=>erabu(H,{...p,houMin})?.tickets.length||0);assert.ok(n.every((v,i)=>!i||v<=n[i-1])&&n[0]===3&&n[3]===0,n.join());
@@ -258,7 +258,7 @@ test('7.4.0 対戦の成績：ほかの材料と分けて学ぶ。効く世界�
  assert.equal(taisenOnly(combos.map(()=>new Float64Array(KIKIME.length))),null);assert.equal(taisenOnly(null),null);
 });
 test('中穴・大穴の枠（7.4.0）：3点のレースの最後の1点は、軸の入った、見込みのある中穴か大穴。無ければ、そのまま。点数は増やさない',()=>{
- const p=withPolicyDefaults({houMin:.05});let some=0;
+ const p=withPolicyDefaults({houMin:.05,miMin:.07});let some=0;
  for(const w of [[8,5,4,3,2,1,1],[9,7,4,3,2,2,1],[10,6,5,4,3,2,1],[6,5,4,4,3,2,2]]){const H=tsukuri(tsuyoi(w)),a=erabu(H,{...p,wakuMin:.2}),b=erabu(H,{...p,wakuMin:.02}),c=erabu(H,{...p,wakuMin:.02,ptsCap:2});assert.ok(a.tickets.every(t=>t.band==='穴'));assert.equal(a.tickets.length,b.tickets.length);assert.ok(c.tickets.every(t=>t.band==='穴'));
   if(b.tickets.length===3&&b.tickets[2].band!=='穴'){some++;assert.deepEqual(a.tickets.slice(0,2),b.tickets.slice(0,2));assert.ok(b.tickets[2].yen>=3000&&b.tickets[2].q>=.02*(b.tickets[2].yen<10000?1:.3)-1e-9);assert.ok(carsOf(b.tickets[2].k).includes(b.yomi.j));assert.ok(validPointStudy({...b,hou:b.h,cap:3}))}}
  assert.ok(some>=1);

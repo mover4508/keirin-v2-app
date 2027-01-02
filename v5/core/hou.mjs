@@ -6,7 +6,7 @@
 //  ⑤いちばん「当たって、しかも増えやすく、戻りの見込みも悪くない」方式と組を選ぶ。どのレースでも、必ず1つ選ぶ（見送りなし）
 //  学びは、どれも逐次のベイズ。1レースごとに、結果が出た分だけ直す。固定は「1点100円」だけで、ほかは変数（policy.mjs の hou〜。学習のループが直す）
 import {HOU,RIN,validKumi,kongo,predictionHouList,keyHou,houOf,carsOf,ritu,fukuN} from './houshiki.mjs';
-import {MIX,kazuMix,narabe,yenOf,zenbu,ichiran,nameOf,banOf,erande,tenkai} from './kumiai.mjs';
+import {MIX,kazuMix,narabe,yenOf,zenbu,ichiran,nameOf,banOf,erande,tenkai,miSen,naosuP} from './kumiai.mjs';
 import {sportOf} from './engines.mjs';
 import {statFeatures} from './stat.mjs';
 export const HOU0=Object.freeze({top:20,gamma:1.2,lamJ:100,lamL:4,lamB:20,sen:1,sg:.42,senY:5,senB:.6,senS:.25});
@@ -54,6 +54,10 @@ export const SKIP_LOW='当たる見込みが低い-v1',SKIP_LOW_REASON='どの�
 export const SKIP_KATA='本命で決まりそう-v1',SKIP_KATA_REASON='本命で決まりそうな、堅いレースです';
 //  7.4.0：方式を組み合わせる形にして測り直すと、堅いレースでも荒れそうなレースでも、当たり方は見込みどおりだった。前の基準（SKIP_KATA）は、3連単だけのときの、見込みのずれから来ていたので、もう使わない（前の記録は、そのまま読む）。
 //  はっきり当たりにくかったのは「選んだ組の、どれか1つでも当たる見込み」が低いレースだけ。この見込みには、エンジンが読んでいる情報の全部が入っている
+//  7.8.0（利用者の指示「見送りの基準の再構築」）：線を7％から16％へ上げ、点数に合わせた（2点なら13％・1点なら9％）。測り直したこと（本物の記録 約1,060レース。どのレースも、それより前の結果だけで予想し直した）
+//   ・見込みは、どの高さでも、ほぼ本当の当たり方と合っていた（12％と見て11％、14％と14％、18％と18％、20％と20％）。だから、見込みで分けるのが、いちばん確か
+//   ・新しい線より下のレースは100回に9回、上のレースは18回の当たり。前半でも後半でも同じ向き。払戻の分かるレースでは、100円あたり、前の線で81円・新しい線で87円（どちらも、運だけで±10円ほど動く）。線は同じ記録を見て決めたので、戻りの差は未検証
+//   ・並び・得点・印・記者の点数・対戦・天気・競輪場・その日の荒れ方など、70近い情報を1つずつ、また全部まとめて試したが、見込みより良く見分けられるものは無かった。情報は、もう見込みの中に入っている。あとから効き始めたら使えるように、mikiwame.mjs が見張り続ける
 export const SKIP_UNI='どれも当たりにくい-v1',SKIP_UNI_REASON='どれか1つでも当たる見込みが、低いレースです';
 export const isSkipKind=k=>k===SKIP_KIND||k===SKIP_LOW||k===SKIP_KATA||k===SKIP_UNI;
 const kazu=(h,n)=>h==='X'?kazuMix(n):n*(n-1)*(n-2)/(h==='S'?1:6); // 全部の組の数
@@ -63,7 +67,7 @@ export function skipDecision(H,pol){
   const x=erande(a,pol,obiOf(pol)),d={h:RIN,nerai:{kind:a.kind,total:a.total,low:a.low,hon:honOf(pol),obi:[...obiOf(pol)]},tickets:[],P:0,E:0,G:0,score:0,goal:pol.houGoal[KUBUN.indexOf(H.kubun.type)]??1,hantei:[]};
   if(!x.A.length)return {...d,miokuri:{kind:SKIP_KIND,field:n,reason:SKIP_REASON}};
   if(!x.ids.length)return {...d,miokuri:{kind:SKIP_LOW,field:n,reason:SKIP_LOW_REASON,min:pol.houMin,best:Math.floor(Math.min(x.best,pol.houMin*.99999)*1e5)/1e5},pointStudy:studyOf(a,x,pol)};
-  return x.P<pol.miMin-1e-7?{...d,miokuri:{kind:SKIP_UNI,field:n,reason:SKIP_UNI_REASON,min:pol.miMin,best:Math.floor(x.P*1e5)/1e5},pointStudy:studyOf(a,x,pol)}:null;
+  const P=naosuP(x.P,a.mi),sen=miSen(pol,x.ids.length);return P<sen-1e-7?{...d,miokuri:{kind:SKIP_UNI,field:n,reason:SKIP_UNI_REASON,min:+sen.toFixed(5),best:Math.min(Math.floor(P*1e5)/1e5,+sen.toFixed(5)-1e-5),ten:x.ids.length,...(a.mi?{naoshi:a.mi}:{})},pointStudy:studyOf(a,x,pol)}:null;
 }
 export function validSkip(f){
   const s=f?.miokuri,a=f?.nerai,h=HOU_OF[a?.kind];
@@ -220,7 +224,7 @@ export function erabuI(H,pol){
 const studyOf=(N,x,pol)=>x.plans.length?{kind:POINT_STUDY,available:x.A.length,plans:x.plans.map((I,i)=>({n:i+1,tickets:I.map(j=>({k:nameOf(N,x.Z.T.L[j]),yen:x.Z.y[j],band:neraiObi(x.Z.y[j],honOf(pol),RIN,obiOf(pol))}))}))}:null;
 // 競輪（7.4.0）：方式を組み合わせて選ぶ（kumiai.mjs）。選べないとき・見送るときは null（理由は skipDecision）
 function erabuX(H,pol,an=true){
-  const N=H.nerai;if(!N?.O)return null;const obi=obiOf(pol),x=erande(N,pol,obi,an),hon=honOf(pol);if(!x.ids.length||x.P<pol.miMin-1e-7)return null;
+  const N=H.nerai;if(!N?.O)return null;const obi=obiOf(pol),x=erande(N,pol,obi,an),hon=honOf(pol);if(!x.ids.length||naosuP(x.P,N.mi)<miSen(pol,x.ids.length)-1e-7)return null;
   const {Z}=x,n=x.ids.length,goal=pol.houGoal[KUBUN.indexOf(H.kubun.type)]??1,E=x.ids.reduce((s,i)=>s+Z.e[i],0)/n,sp=x.ids.reduce((s,i)=>s+Z.p[i],0),pointStudy=an?studyOf(N,x,pol):null,
     G=x.P*x.ids.reduce((s,i)=>s+Z.p[i]*kara(Math.log(Z.y[i]/(100*n*goal))/HOU0.sg),0)/Math.max(1e-9,sp);
   const tickets=x.ids.map(i=>({k:nameOf(N,Z.T.L[i]),q:Z.p[i],yen:Z.y[i],e:Math.round(Z.e[i]),band:neraiObi(Z.y[i],hon,RIN,obi)}));

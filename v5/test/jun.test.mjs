@@ -62,5 +62,5 @@ test('中穴・大穴の線も変数。使った線を予想といっしょに�
   const ids=policyMoves(policyDefaults,{},null).map(m=>m.id);assert.ok(ids.includes('obi0+')&&ids.includes('obi1-'));assert.ok(policyMoves(policyDefaults,{},null).every(m=>{const o=withPolicyDefaults(m.value).obi;return o[0]<o[1]}));
 });
 test('自動点検：軸の入っていない予想があれば、決まりの外れとして出る',()=>{
-  const s=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-20T00:00:00Z'}),r=s.kimari().find(x=>x.name==='軸の選手が、どの組にも入っている');assert.ok(r);assert.equal(r.bad.length,0);const s2=s.summary();assert.deepEqual(s2.sen,{hon:policyDefaults.honYen,obi:policyDefaults.obi});
+  const s=new System(emptyState('2026-12-01T00:00:00Z'),{now:()=>'2026-12-20T00:00:00Z'}),r=s.kimari().find(x=>x.name==='軸の選手が、どの組にも入っている');assert.ok(r);assert.equal(r.bad.length,0);const s2=s.summary();assert.deepEqual([s2.sen.hon,s2.sen.obi],[policyDefaults.honYen,policyDefaults.obi]);
 });
