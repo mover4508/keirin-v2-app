@@ -9,7 +9,7 @@ import {spawn} from 'node:child_process';
 import * as K from './core/kdreams.mjs';
 import {lacksOf,VERSION} from './core/system.mjs';
 import {payoutPending} from './core/hantei.mjs';
-import {kauText,SHIRASERU} from './core/houshiki.mjs';
+import {kauText,kumiText,SHIRASERU} from './core/houshiki.mjs';
 import {createOki} from './store.mjs';
 
 // 段取りの値（分・回）。予想の中身ではなく、取りに行く時刻と回数
@@ -240,7 +240,7 @@ export function createFetcher({home,getSys,run,save,backup,now=()=>new Date().to
     // 結果のページに載っている、締切後のオッズも残す（6.17.0。無くても結果は記録する）
     const race=getSys().races.get(r.id);if(race&&!race.asa&&!getSys().hou)res.closing=K.closingOdds(html,race.riders.map(y=>y.n).filter(n=>!(race.scratched||[]).some(y=>+y.n===+n)));
     try{const out=await run(async()=>{const y=getSys().autoResult(r.id,res);save();return y});
-      if(out.state==='照合'){x.resultError=null;x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result;note('照合',r.venue+r.round+'R の結果'+(rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
+      if(out.state==='照合'){x.resultError=null;x.resultAt=now();if(!st.resultOk){sample('result',r.id,html);st.resultOk=true}const rr=out.race?.result,ry=out.race?.pays?.find(p=>p.name==='3連単');note('照合',r.venue+r.round+'R の結果'+(ry?'（3連単 '+kumiText(ry.k)+' '+ry.pay+'円）':rr?.k?'（3連複 '+rr.k+' '+rr.pay+'円）':''),r.id);backup?.('自動取得の結果')}
       else if(out.state==='照合済み'||out.state==='記録なし')x.resultAt=now();
       else x.resultNext=new Date(Date.parse(now())+st.cfg.resultEvery*min).toISOString();
       return out}
