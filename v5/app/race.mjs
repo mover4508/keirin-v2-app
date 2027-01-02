@@ -1,8 +1,9 @@
 // レースの見せ方（7.0.0で作り直し）：一覧の1行と、開いた中身。1行を押すと、その場で中身が開く（中身は、押したときに1レースずつ取りに行く）
 import {el,add,pct,yen,signed,num,hm,jstDay,ago,caps,lineup,fold,facts,table} from './parts.mjs';
 import {naosu,isUma,KONKYO,kyogi,san} from './kyogi.mjs';
-import {fuda,neraime,shiki,kumi,hoshi,kubunChip,kubunObi,kai,p100,KUBUN} from './fuda.mjs';
-import {kumiText} from '../core/houshiki.mjs';
+import {fuda,neraime,shiki,kumi,kongo,kumiTo,yomiHyou,hoshi,kubunChip,kubunObi,kai,p100,KUBUN} from './fuda.mjs';
+import {kumiText,nameHou,houOf} from '../core/houshiki.mjs';
+import {yakuOf} from '../core/kumiai.mjs';
 import {MI_REASON} from '../core/miokuri.mjs';
 import {resultSearchBox} from './result-search.mjs';
 
@@ -16,7 +17,7 @@ export const mark=v=>v.status==='的中'?el('span','mark hit','当たり'):v.sta
 // いまの様子（7.0.0）：fix＝もう変わらない、text＝1文。締切前にもう一度確かめるレースは、その時刻を伝える（組が変わることがある）
 export function yousu(v,S,now){
   if(!S.sport&&v.miokuri)return {fix:true,buy:false,text:'見送り（0点・0円）。'+v.miokuri.reason+'。確定結果は学習に残します。'};
-  if(!S.sport&&v.legacyForecast)return {fix:true,text:'前の買い方（3連複など）で出した予想です。いまの3連単の成績には入れません。'};
+  if(!S.sport&&v.legacyForecast)return {fix:true,text:'前の買い方（3連単だけ・3連複だけなど）で出した予想です。いまの成績には入れません。'};
   const F=S.fetch?.cfg,on=!!F?.enabled&&v.fetched!==false,c=closeAt(v),left=c==null?null:(c-now)/6e4,only=!!F?.kiroku||!S.sport&&!!v.reviewGate,L=F?.leadLast??5;
   if(!on||left==null)return {fix:true,text:'締切までに、取りやめの'+(kyogi(S).hito)+'がいないか確かめてください。'};
   if(S.fetch.done?.includes(v.id))return {fix:true,buy:!only,text:only?'決まりました。結果を待ちます。':hm(v.close)+'の締切までに買えます。'};
@@ -36,7 +37,7 @@ export function nakami(box,v,x){
 }
 // 結果：3着までの番号と、方式ごとの払戻。買った組に印を付ける
 function kekka(v){
-  const b=el('div','kekka '+(v.status==='的中'?'hit':v.status==='不的中'?'miss':'')),R=v.result,F=R.finish||[],mine=new Set(v.tickets.map(t=>t.k)),W=[...(v.pays||[]).map(p=>[p.k,p.name,p.pay]),...(v.sport||!v.hou||v.hou==='R'?R.wins||(R.k?[{k:R.k,pay:R.pay}]:[]):[]).map(w=>[w.k,'3連複',w.pay])].filter(w=>w[2]);
+  const b=el('div','kekka '+(v.status==='的中'?'hit':v.status==='不的中'?'miss':'')),R=v.result,F=R.finish||[],mine=new Set(v.tickets.map(t=>t.k)),W=[...(v.pays||[]).map(p=>[p.k,p.name,p.pay]),...(v.sport||!v.hou||v.hou==='R'||kongo(v)?R.wins||(R.k?[{k:R.k,pay:R.pay}]:[]):[]).map(w=>[w.k,'3連複',w.pay])].filter(w=>w[2]);
   b.append(el('h4',null,'結果'));if(F.length===3)b.append(add(el('p','jun'),...F.flatMap((n,i)=>[el('span',null,(i+1)+'着'),caps([n])])));
   if(v.status==='見送り')b.append(el('p','note','見送り：0点・0円。的中・不的中には数えません。'));
   else if(v.status==='対象外')b.append(el('p','note','成績に数えません（'+(v.reason||'対象外')+'）。'));
@@ -50,13 +51,15 @@ export function detail(v,S,now){
   if(!v.hou){c.append(el('p','note','前の買い方（3連複で穴だけを買っていたころ）の予想です。'));if(v.result)c.append(kekka(v));if(v.tickets.length)c.append(add(el('p','win'),el('span',null,'買った組'),...v.tickets.map(t=>kumi(t.k,'small'))));return c}
   if(live)c.append(fuda(v,{sub:v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+' 締切':''}),el('p','note',yousu(v,S,now).text),...(!S.sport&&!v.miokuri&&S.fetch?.cfg?.kiroku?[el('p','note','記録だけです。お金は使いません。')]:[]));
   else if(v.miokuri){if(v.result)c.append(kekka(v));c.append(el('p','note',v.miokuri.reason),kubunObi(v.kubun,v.type,'usu'))}
-  else{if(v.result)c.append(kekka(v));c.append(add(el('div','yotta'),el('h4',null,'予想'),add(el('p','nani'),shiki(v.name),...v.tickets.map(t=>kumi(t.k,'',winsOf(v).includes(t.k)))),el('p','note',kai(v.P)+'当たる見込みでした。'+(v.kubunHit==null?'':'レースの見立ては「'+v.type+'」で、結果は「'+v.resultClass+'」'+(v.kubunHit?'。合っていました。':'でした。'))),kubunObi(v.kubun,v.type,'usu')))}
+  else{if(v.result)c.append(kekka(v));c.append(add(el('div','yotta'),el('h4',null,'予想'),add(el('p','nani'),...(kongo(v)?v.tickets.map(t=>kumiTo(t,'')):[shiki(v.name),...v.tickets.map(t=>kumi(t.k,'',winsOf(v).includes(t.k)))])),el('p','note',kai(v.P)+'当たる見込みでした。'+(v.kubunHit==null?'':'レースの見立ては「'+v.type+'」で、結果は「'+v.resultClass+'」'+(v.kubunHit?'。合っていました。':'でした。'))),kubunObi(v.kubun,v.type,'usu')))}
   if(v.reviewGate){const g=v.reviewGate,e=g.observed,ci=e.ci;fold(c,'gate|'+v.id,'実際に買ってもよいかの点検',{cls:'plain',lazy:b=>b.append(el('p','note',(v.miokuri?'見送り':'まだ、おすすめできません（記録だけ）')+'。理由：'+g.reasons.map(x=>MI_REASON[x]||'確かめられない項目がある').join('。')+'。'),el('p','note','同じ買い方の、これまでの結果は'+num(e.n)+'レース。'+(e.stake?yen(e.stake)+'使って、'+yen(e.back)+'戻った計算です。':'')+(ci?'100円あたりの戻りは、'+Math.floor(ci[0]*100)+'〜'+Math.ceil(ci[1]*100)+'円の間と見られます（95％の範囲）。':'')))})}
   if(v.nerai&&!v.miokuri&&!live)c.append(el('p','note','ねらいめ：'+neraime(v.tickets)));
   if(v.review?.length&&!live)minaoshi(c,v);
+  // 競輪（7.4.0）：考えた順番。並び → 軸 → 決まり方 → 方式と組
+  if(kongo(v)&&v.tickets.length)yomi(c,v);
   // 方式の見比べ：このレースで、どの方式がどれくらい当たりそうだったか
-  if(v.hantei?.length){const fixed=!S.sport&&v.hantei.length===1;c.append(el('h4',null,fixed?v.name+'の見込み':'方式の見比べ'),table(['方式','組','当たる見込み','当たると'],v.hantei.map((h,i)=>[add(el('span'),el('b',i?null:'era',h.name)),el('span','kumi-t',h.k.map(kumiText).join('　')),p100(h.P),'約'+num(10*Math.round(h.yen/h.k.length/10))+'円']),{num:[2,3],cls:'mikurabe'}),el('p','note',fixed?'方式は、'+v.name+'だけです。':'いちばん上が、選んだ方式です。当たりやすさと、当たったときに増えるかどうかの両方を見て、毎回選びます。「当たると」は、使ったお金100円あたりの戻りの見込みです。'))}
-  if(v.pointStudy)fold(c,'points|'+v.id,'1点・2点・3点なら、どの組だったか',{cls:'plain',lazy:box=>box.append(el('p','note','結果が出たあとに、何点がよかったかを比べるための記録です。'),table(['点数','組'],v.pointStudy.plans.map(x=>[x.n+'点',x.tickets.map(t=>kumiText(t.k)+'（'+t.band+'）').join(' ／ ')])),...(v.pointStudy.plans.length<3?[el('p','note','候補不足のため全3案は未確認です。')]:[]))});
+  else if(!kongo(v)&&v.hantei?.length){const fixed=!S.sport&&v.hantei.length===1;c.append(el('h4',null,fixed?v.name+'の見込み':'方式の見比べ'),table(['方式','組','当たる見込み','当たると'],v.hantei.map((h,i)=>[add(el('span'),el('b',i?null:'era',h.name)),el('span','kumi-t',h.k.map(kumiText).join('　')),p100(h.P),'約'+num(10*Math.round(h.yen/h.k.length/10))+'円']),{num:[2,3],cls:'mikurabe'}),el('p','note',fixed?'方式は、'+v.name+'だけです。':'いちばん上が、選んだ方式です。当たりやすさと、当たったときに増えるかどうかの両方を見て、毎回選びます。「当たると」は、使ったお金100円あたりの戻りの見込みです。'))}
+  if(v.pointStudy)fold(c,'points|'+v.id,'1点・2点・3点なら、どの組だったか',{cls:'plain',lazy:box=>box.append(el('p','note','結果が出たあとに、何点がよかったかを比べるための記録です。'),table(['点数','組'],v.pointStudy.plans.map(x=>[x.n+'点',x.tickets.map(t=>(kongo(v)?nameHou(houOf(t.k))+' ':'')+kumiText(t.k)+'（'+t.band+'）').join(' ／ ')])),...(v.pointStudy.plans.length<3?[el('p','note','候補不足のため全3案は未確認です。')]:[]))});
   if(v.why?.length)konkyo(c,v);
   if(v.riders?.length)riders(c,v);
   c.append(facts([['締切',v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+(live&&closeAt(v)>now?'（あと'+ago(Math.max(1,Math.round((closeAt(v)-now)/6e4)))+'）':''):null],
@@ -67,6 +70,15 @@ export function detail(v,S,now){
     ['決めた時刻',v.before>=0?'締切の'+ago(v.before)+'前'+(v.repaste?'（'+v.repaste+'回確かめ直し）':''):v.before!=null?'締切のあと（成績に数えません）':null]]));
   fold(c,'more|'+v.id,'決めるまでの流れ',{cls:'plain',lazy:box=>nagare(box,v)});return c;
 }
+// 考えた順番（7.4.0。利用者の指示「より競輪に投票する人たちの思考に近づける」）：①先に動きそうな人 ②軸 ③決まり方 ④方式と組
+function yomi(c,v){
+  const y=v.yomi,L=[];c.append(el('h4',null,'考えた順番'));
+  if(y?.s)L.push(['先に動きそうな人',y.s+'番です。ラインの先頭で、前を走った回数（B）がいちばん多い人です。']);
+  if(y?.j)L.push(['軸（予想の中心）',y.j+'番です。'+(y.q?'いちばん頼れる選手で、3着までに入る見込みは'+p100(y.q)+'。':'')+'どの組にも、この人を入れています。']);
+  if(y?.s){const [a,b]=y.p,z=Math.max(0,1-a-b);L.push(['1着の読み',y.s+'番がそのまま'+p100(a)+(y.m?'、すぐ後ろの'+y.m+'番が抜いて'+p100(b):'')+'、ほかの人が'+p100(z)+'です。'])}
+  v.tickets.forEach((t,i)=>L.push([(i?'':'いちばんの')+'組'+(v.tickets.length>1?'（'+(i+1)+'点目）':''),nameHou(houOf(t.k))+' '+kumiText(t.k)+'。'+yakuOf(t.k)+'です。当たる見込みは'+kai(t.q)+'。']));
+  c.append(facts(L,'stack'),el('p','note','どれか1つでも当たる見込みは、'+kai(v.P)+'です。方式は、レースごとに選びます。'));
+}
 // 見直し：区分の見立て・組・方式を、結果と比べる
 function minaoshi(c,v){
   const R=v.review[0],hoka=R.hoka||[];c.append(el('h4',null,'見直し'));
@@ -74,7 +86,7 @@ function minaoshi(c,v){
   if(hoka.length)c.append(el('p','note','ほかの方式なら、'+hoka.slice(0,3).map(h=>nameHouOf(v,h.h)+' '+kumiText(h.k[0])).join('、')+'が当たっていました。'));
   if(v.kita)c.append(el('p','note','来た'+san(v)+'の組は、予想では'+v.kita+'番目に来やすい組でした。次の予想の材料にします。'));
 }
-const nameHouOf=(v,h)=>v.hantei?.find(x=>x.h===h)?.name||h;
+const nameHouOf=(v,h)=>v.hantei?.find(x=>x.h===h)?.name||nameHou(h,v.sport||null);
 // 予想の根拠（6.68.0）：選んだ組に入っている人（馬）ごとに、ほかより良いと見た所を、効いた順に出す
 function konkyo(c,v){
   const by=new Map((v.riders||[]).map(r=>[r.n,r])),box=el('div','konkyo');c.append(el('h4',null,'選んだ理由'));
@@ -124,7 +136,7 @@ function nagare(box,v){
 export function raceRow(parent,v,x){
   const {S,now}=x,s=el('span','row'),c=closeAt(v),done=v.status!=='結果待ち',mid=el('span','rm'),head=el('span','rn');
   head.append(el('b',null,nameOf(v)));if(v.hou)head.append(kubunChip(v.type));if(v.legacyForecast&&!done)head.append(el('small',null,'旧予想'));if(!done&&c>now&&v.hou&&yousu(v,S,now).buy)head.append(el('span','ima','いま買えます'));mid.append(head);
-  const k=el('span','rk');if(v.miokuri)k.append(el('b',null,'見送り・0円'));if(v.hou&&!v.miokuri)k.append(shiki(v.name));for(const t of v.tickets)k.append(kumi(t.k,'small',!!t.hit));{const b=neraime(v.tickets);if(b)k.append(el('small',null,b))}if(v.tickets.length||v.miokuri)mid.append(k);
+  const k=el('span','rk');if(v.miokuri)k.append(el('b',null,'見送り・0円'));if(v.hou&&!v.miokuri&&!kongo(v))k.append(shiki(v.name));for(const t of v.tickets)k.append(kongo(v)?kumiTo(t):kumi(t.k,'small',!!t.hit));{const b=neraime(v.tickets);if(b)k.append(el('small',null,b))}if(v.tickets.length||v.miokuri)mid.append(k);
   if(done){const net=v.back-v.stake;head.append(!v.tickets.length||!['的中','不的中'].includes(v.status)?el('span','rr','—'):el('span','rr strong '+(net>=0?'plus':'minus'),signed(net)));s.append(mark(v),mid)}
   else{if(v.hou&&!v.miokuri)head.append(add(el('span','rr'),hoshi(v.stars)));s.append(add(el('time','rt'+(c!=null&&c<=now?' past':'')),el('b',null,c==null?'—':hm(v.close)),el('small',null,c==null?'締切不明':c<=now?'結果待ち':c-now<36e5?'あと'+Math.max(1,Math.round((c-now)/6e4))+'分':'締切')),mid)}
   fold(parent,'race|'+v.id,s,{cls:'race',lazy:box=>nakami(box,v,x)});

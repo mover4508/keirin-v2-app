@@ -1,7 +1,7 @@
 // 判別の成績と点検（7.0.0）：方式・区分・自信度ごとの成績、見込みと実際の突き合わせ、決まりの点検、画面の文。
 //  数え方：どのレースも、出した組を1点100円で買ったときの計算。その方式の払戻が結果に書いてあるレースだけを数える
 //  （書いていないレースは、外れだけが分かって当たりが分からないので、入れると実際より悪く見える。払戻は、あとから取り直して補う）
-import {seisan,houOf,carsOf,keyHou,nameHou,houList,HOU,TEN,RIN} from './houshiki.mjs';
+import {seisan,houOf,carsOf,keyHou,nameHou,nameKumi,validKumi,houList,HOU,TEN,RIN} from './houshiki.mjs';
 import {KUBUN,sorotta,imaNo,validNerai,validPointStudy,validTrio,validSkip} from './hou.mjs';
 import {kotobaOf} from './engines.mjs';
 import {poissonBinomLower,tooFewHits,binomUpper} from './stats.mjs';
@@ -12,10 +12,12 @@ export const haraiAri=(res,tickets)=>{const has=new Set((res?.pays||[]).map(([k]
 export const payoutPending=r=>!!(isHou(r?.frozen)&&['normal','deadheat'].includes(r.result?.kind)&&!haraiAri(r.result,r.frozen.tickets));
 const zero=()=>({n:0,hit:0,up:0,stake:0,back:0,P:0,E:0});
 // 1レース分：h 方式・type 区分・s 自信度・P どれか当たる見込み・E 100円あたりの戻りの見込み
-export const rowOf=(f,res,more={})=>{const {hit,back}=seisan(res,f.tickets),stake=100*f.tickets.length;return {h:f.hou,type:f.type,s:f.stars,P:f.P,E:f.E,n:f.tickets.length,hit,back,stake,...more}};
+export const rowOf=(f,res,more={})=>{const {hit,back}=seisan(res,f.tickets),stake=100*f.tickets.length;return {h:f.hou,type:f.type,s:f.stars,P:f.P,E:f.E,n:f.tickets.length,hit,back,stake,...(f.hou===RIN?{bun:bunOf(f.tickets,res)}:{}),...more}};
+// 方式を組み合わせた予想（7.4.0）を、方式ごとに分ける：その方式の組だけを買ったとみなした分
+const bunOf=(T,res)=>HOU.map(h=>{const L=T.filter(t=>houOf(t.k)===h);if(!L.length)return null;const {hit,back}=seisan(res,L);return {h,n:L.length,hit,back,stake:100*L.length,P:Math.min(1,L.reduce((a,t)=>a+t.q,0)),E:L.reduce((a,t)=>a+t.e,0)/L.length}}).filter(Boolean);
 export function matomeru(rows){const x=zero();for(const r of rows){x.n++;x.hit+=r.hit?1:0;x.up+=r.back>r.stake?1:0;x.stake+=r.stake;x.back+=r.back;x.P+=r.P;x.E+=r.E*r.n}x.P=+x.P.toFixed(1);x.E=Math.round(x.E);x.net=x.back-x.stake;return x}
 const by=(rows,keys,f,name)=>keys.map(k=>({k,name:name(k),...matomeru(rows.filter(r=>f(r)===k))}));
-export const wakeru=(rows,sport)=>({all:matomeru(rows),byHou:by(rows,HOU,r=>r.h,k=>nameHou(k,sport)).filter(x=>x.n),byType:by(rows,KUBUN,r=>r.type,k=>k),byStar:by(rows,[1,2,3,4,5],r=>r.s,k=>'★'+k)});
+export const wakeru=(rows,sport)=>({all:matomeru(rows),byHou:by(rows.flatMap(r=>r.bun||[r]),HOU,r=>r.h,k=>nameHou(k,sport)).filter(x=>x.n),byType:by(rows,KUBUN,r=>r.type,k=>k),byStar:by(rows,[1,2,3,4,5],r=>r.s,k=>'★'+k)});
 // 見込みと実際：当たる見込みの高さで分けて、見込みの回数と、本当に当たった回数を並べる
 export const SEN=[0,.2,.3,.4,.5,.6,.7,.8,1.01];
 export const awase=rows=>SEN.slice(0,-1).map((lo,i)=>{const L=rows.filter(r=>r.P>=lo&&r.P<SEN[i+1]);return {lo,hi:Math.min(1,SEN[i+1]),n:L.length,exp:+L.reduce((a,r)=>a+r.P,0).toFixed(1),hit:L.filter(r=>r.hit).length}}).filter(x=>x.n);
@@ -50,7 +52,7 @@ function kurabe(r,all){
   if(all.some(T=>T.some(t=>carsOf(t.k).some(n=>scratch.has(n)))))return 'excluded';
   const top=(Array.isArray(res.finish)?res.finish:[]).filter(x=>x&&/^[123]$/.test(String(x.rank))).sort((a,b)=>+a.rank-+b.rank);if(top.length>=3&&(top.length!==3||top.some((x,i)=>+x.rank!==i+1)||keyHou('R',top.map(x=>+x.n))!==res.k))return 'unverified';
   // その方式の払戻が、着順どおりの組について、結果に書いてあるか
-  if(top.length<3||!haraiAri(res,all.flat())||!seisan(res,[{k:keyHou(f.hou,top.map(x=>+x.n))}]).hit)return 'unverified';
+  const O=top.map(x=>+x.n),H=f.hou===RIN?[...new Set(all.flat().map(t=>houOf(t.k)))]:[f.hou];if(top.length<3||!haraiAri(res,all.flat())||!H.every(h=>seisan(res,[{k:keyHou(h,O.slice(0,TEN[h]))}]).hit))return 'unverified';
   return ns.length<3||!carsOf(res.k).every(n=>known.has(n))||all.some(T=>T.some(t=>!carsOf(t.k).every(n=>known.has(n))))?'unverified':null;
 }
 // ── 記録から：実際に出した予想（live）と、今の判別でこれまでのレースを予想し直した試算（sai）
@@ -60,7 +62,7 @@ export function seiseki(sys){
   for(const r of sys.races.values()){const f=r.frozen,res=r.result,ok=res?.kind==='normal'||res?.kind==='deadheat';
     if(sp?isHou(f):imaNo(f)){if(!res){wait++;if(!sp&&validSkip(f))skipWaiting++;}else if(ok){if(!sp&&validSkip(f))skipped++;else if(haraiAri(res,f.tickets))live.push(rowOf(f,res,{id:r.id,date:r.date}));else mada++;if(res.kind==='normal')kub.push({type:f.type,pay:+res.pay,cuts:f.kubun.cuts})}}
     if(res?.kind==='normal'){const d=D.get(r.id),x=d?.decision;if(x?.h&&x.tickets.length&&haraiAri(res,x.tickets))sai.push(rowOf({hou:x.h,type:d.type,stars:d.stars,P:x.P,E:x.E,tickets:x.tickets},res,{id:r.id,date:r.date}))}}
-  const days=sai.map(x=>x.date).sort(),v={...wakeru(live,sp),wait,mada,...(!sp?{skipped,skipWaiting}:{}),kubun:kubunHit(kub),awase:awase(live),hazure:hazure(sys),sai:sai.length?{...wakeru(sai,sp),awase:awase(sai),from:days[0],to:days.at(-1)}:null,names:Object.fromEntries((sp?houList(sp,9):[RIN]).map(h=>[h,nameHou(h,sp)]))};
+  const days=sai.map(x=>x.date).sort(),v={...wakeru(live,sp),wait,mada,...(!sp?{skipped,skipWaiting}:{}),kubun:kubunHit(kub),awase:awase(live),hazure:hazure(sys),sai:sai.length?{...wakeru(sai,sp),awase:awase(sai),from:days[0],to:days.at(-1)}:null,names:Object.fromEntries(houList(sp,9).map(h=>[h,nameHou(h,sp)]))};
   sys._hou={key,v,rows:live};return v;
 }
 export const liveRows=sys=>{seiseki(sys);return sys._hou.rows};
@@ -81,7 +83,7 @@ export function houLedger(r,close){
 // ── 決まりの点検（利用者の決まり、12/30）：rows＝[{label,date,f,late}]
 //  7.2.0：1つの予想は、1回だけ点検して覚えておく（記録した予想は変わらないので。レースが何千になっても、画面が待たされない）
 const rule=(name,rows,bad)=>({name,n:rows.length,bad:rows.filter(bad).map(r=>({label:r.label,date:r.date}))}),MITA=new WeakMap(),
-  mita=f=>{let v=MITA.get(f);if(!v){const T=f.tickets||[];MITA.set(f,v={han:!sorotta(f),nashi:!T.length,miokuri:validSkip(f),en:f.stake!==100*T.length,ten:T.length>(f.cap||3),kumi:T.some(t=>houOf(t.k)!==f.hou||carsOf(t.k).length!==TEN[f.hou]||new Set(carsOf(t.k)).size!==TEN[f.hou])})}return v};
+  mita=f=>{let v=MITA.get(f);if(!v){const T=f.tickets||[];MITA.set(f,v={han:!sorotta(f),nashi:!T.length,miokuri:validSkip(f),en:f.stake!==100*T.length,ten:T.length>(f.cap||3),kumi:f.hou===RIN?T.some(t=>!validKumi(RIN,t.k)):T.some(t=>houOf(t.k)!==f.hou||carsOf(t.k).length!==TEN[f.hou]||new Set(carsOf(t.k)).size!==TEN[f.hou])})}return v};
 // 縮めた予想（shimau.mjs）に、点検の答えを引き継ぐ
 export const mitaUtsusu=(a,b)=>{if(isHou(a)&&b&&a!==b)MITA.set(b,mita(a))};
 export const houRules=(rows,allowSkip=false)=>[rule('毎回、必ず、区分と方式を判別する',rows,r=>mita(r.f).han),rule(allowSkip?'見送りは理由を記録し0点・0円':'どのレースも見送らない',rows,r=>mita(r.f).nashi&&!(allowSkip&&mita(r.f).miokuri)),rule('1点は100円',rows,r=>mita(r.f).en),rule(allowSkip?'点数は、0点から上限まで':'点数は、1点から上限まで',rows,r=>mita(r.f).ten),
@@ -100,6 +102,6 @@ export function nagare(sys,r,close){
     ba=!sp?(w?.sky?w.sky+(w.wind!=null?'・風'+w.wind+'m':''):''):sp==='fune'?(w?.wind!=null?'風'+w.wind+'m'+(w.wave!=null?'・波'+w.wave+'cm':''):r.riders.length?'展示の前':''):sp==='auto'?(r.track?'走路は'+r.track:''):(r.going?'馬場 '+r.going:''),n=r.riders.length||r.n||null,o=(f.hantei||[]).slice(1,3).map(x=>nameHou(x.h,sp)+'（'+pc(x.P)+'）').join('、');
   return {観察:[n?n+K.no+'の'+K.hyo:K.hyo,left,ba,f.learned?'学んだレース '+f.learned.toLocaleString('ja-JP'):''].filter(Boolean).join('・'),
     区分の判別:'「'+f.type+'」（'+KUBUN.map((t,i)=>t+pc(f.kubun.P[i])).join('・')+'）',
-    方式の判別:!sp&&validSkip(f)?'「'+nameHou(f.hou,sp)+'」固定・'+f.miokuri.reason:(!sp&&f.hantei?.length===1?'「'+nameHou(f.hou,sp)+'」固定（当たる見込み'+pc(f.P)+'・100円が平均'+f.E+'円）':(f.hantei||[]).length+'つの方式を見比べて、「'+nameHou(f.hou,sp)+'」（当たる見込み'+pc(f.P)+'・100円が平均'+f.E+'円）'+(o?'。次の候補は '+o:'')),
+    方式の判別:!sp&&validSkip(f)?f.miokuri.reason:f.hou===RIN?'「'+nameKumi(f.tickets,sp)+'」を組み合わせ（どれか当たる見込み'+pc(f.P)+'・100円が平均'+f.E+'円）':(!sp&&f.hantei?.length===1?'「'+nameHou(f.hou,sp)+'」固定（当たる見込み'+pc(f.P)+'・100円が平均'+f.E+'円）':(f.hantei||[]).length+'つの方式を見比べて、「'+nameHou(f.hou,sp)+'」（当たる見込み'+pc(f.P)+'・100円が平均'+f.E+'円）'+(o?'。次の候補は '+o:'')),
     実行:hm(r.at)+'に、'+(!sp&&validSkip(f)?'見送り・':'')+f.tickets.length+'点・'+100*f.tickets.length+'円で記録。結果が出たら、区分・方式・順番・払戻の見込みを、それぞれ直す'};
 }

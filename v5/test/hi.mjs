@@ -20,9 +20,9 @@ import {System,emptyState} from '../core/system.mjs';
 export const tmp=t=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'keirin-hi-'));t?.after?.(()=>fs.rmSync(d,{recursive:true,force:true}));return d};
 const at=(day,hm)=>Date.parse(day+'T'+hm+':00+09:00'),iso=t=>new Date(t).toISOString();
 // どの競技も、{sys, fetch(), summary(), detail(id), now(), told, seen, until(時刻)} の同じ形で返す。until は、その時刻まで時計を進める
-export function keirinHi(t,{day='2026-12-23',places=['熊本','宇都宮'],rounds=8,every=22,seed=21,fault=0,home=tmp(t),shiki=true,kiroku=true,houMin=.008}={}){
+export function keirinHi(t,{day='2026-12-23',places=['熊本','宇都宮'],rounds=8,every=22,seed=21,fault=0,home=tmp(t),shiki=true,kiroku=true,houMin=.05}={}){
   let clock=iso(at(day,'07:00'));const now=()=>clock,sys=new System(emptyState(clock),{now}),S=makeSite({day,places,rounds,every,seed,now,shiki}),told=[];let q=Promise.resolve();const run=fn=>{const p=q.then(fn);q=p.catch(()=>{});return p};
-  // 作り物の世界は、選手の力の差が小さく、3連単の見込みが本物より低い。本物の下限のままだと全部見送りになるので、下限だけ下げて始める（記録に残すので、控えから戻しても同じ）
+  // 作り物の世界は、選手の力の差が小さく、見込みが本物より低い。買うレースと見送るレースの両方が出るように、下限を少し変えて始める（記録に残すので、控えから戻しても同じ）
   if(houMin){sys.append('adopt',{kind:'policy',value:{...sys.pol,houMin},change:'試験の下限'});sys.rebuild()}
   const f=createFetcher({home,getSys:()=>sys,run,save:()=>{},backup:async()=>{},now,fetchImpl:S.fetchImpl(fault),sleep:async()=>{},notify:(a,b)=>told.push(a+' '+b)});f.set({enabled:true,kiroku,hoka:false});
   return {S,f,sys,home,now,told,seen:S.hits,races:[...S.races.values()].map(r=>({id:r.id,close:r.close})),fetch:()=>f.status(),summary:()=>({...sys.screen(),fetch:f.status()}),detail:id=>sys.detail(id,f.asaOf(id)),tobu(hm){clock=iso(at(day,hm))},async until(hm,step=60){for(let x=Date.parse(clock)+step*1e3;x<=at(day,hm);x+=step*1e3){clock=iso(x);await f.tick()}}};
