@@ -309,8 +309,6 @@ export function closingOdds(html,cars){
   if(!o.odds.length||o.missing.length||!t.p)return null;
   return {odds:Object.fromEntries(o.odds.map(x=>[x.k,x.odds])),p:t.p,votes:o.votes??null,tanVotes:t.votes??null};
 }
-// 終わったレースの、確定した3連複のオッズ（7.5.0）。みんなの選び方の練習にだけ使う
-export function owariOdds(html,cars){try{const o=parseOdds(html,cars);return o.odds.length&&!o.missing.length?o.odds:null}catch{return null}}
 // 結果のページ：着順と3連複の払戻。まだなら「待ち」
 // 6.10.3：スマホ向けのページでは、結果・払戻は「結果・払戻金」の欄（id が JS_CONTENTS_RESULT）にある。今場所成績の表（見出しに「着順」を含む）と取り違えない。
 // 払戻は表の作りに頼らず、文字の並び（3連複 1=2=5 110円 (1) …）でも読む（KEIRIN.JPの結果表と同じ並び）

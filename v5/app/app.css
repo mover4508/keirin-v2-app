@@ -129,7 +129,7 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .kumis{display:flex;flex-wrap:wrap;gap:10px 18px}
 /* 方式を組み合わせた予想（7.4.0） */
 .yomi{display:grid;gap:8px;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--keisen)}.yomi div{display:grid;grid-template-columns:28px 1fr;column-gap:10px}.yomi dt{display:contents;font-size:.84rem;color:var(--usu)}.yomi .caps.small .cap{width:28px;height:28px;font-size:.95rem}.yomi dt .caps{grid-row:1/3;align-self:center}.yomi dd{grid-column:2;font-size:.95rem;line-height:1.45}.yomi dd span{display:inline-block}
-.kumihyou{display:grid;gap:14px;list-style:none;margin:0;padding:0}.kumihyou .kh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.kumihyou .shiki{min-width:4.2em;text-align:center}.kumihyou .ky{margin-left:auto;font-weight:700;white-space:nowrap}.kumihyou .kn{margin-top:4px;font-size:.84rem;line-height:1.5;color:var(--usu)}
+.kumihyou{display:grid;gap:14px;list-style:none;margin:0;padding:0}.kumihyou.naga{gap:8px}.kumihyou .kh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.kumihyou .shiki{min-width:4.2em;text-align:center}.kumihyou .ky{margin-left:auto;font-weight:700;white-space:nowrap}.kumihyou .kn{margin-top:4px;font-size:.84rem;line-height:1.5;color:var(--usu)}
 .dore1{margin-top:16px;font-size:.84rem;color:var(--usu)}.dore1+.atari{margin-top:6px}
 .kt{display:inline-flex;align-items:center;gap:6px}
 .nerai{margin-top:12px;font-size:.98rem;line-height:1.6}
@@ -191,7 +191,7 @@ h4{margin:22px 0 8px;font-size:.94rem}
 .jun{display:flex;flex-wrap:wrap;gap:6px 12px;margin:2px 0 4px;font-size:.84rem}.jun span:not(.caps):not(.cap){margin-right:-8px;color:var(--usu)}
 .haraimodoshi{display:grid;margin-top:10px;font-size:.88rem;line-height:1.5}.haraimodoshi li{display:grid;grid-template-columns:4.6em 1fr auto;gap:8px;padding:5px 0;border-top:1px solid var(--keisen)}.haraimodoshi li>span:first-child{color:var(--usu)}.haraimodoshi .on{font-weight:700}.haraimodoshi .on b::after{content:"　当たり";color:var(--plus)}
 .yotta>.nani{gap:8px 12px}.yotta .obi{margin-top:10px}
-.konkyo p{display:flex;align-items:flex-start;gap:12px;padding:9px 0;line-height:1.5}.konkyo p+p{border-top:1px solid var(--keisen)}.konkyo span span,.konkyo small{display:block}.konkyo small{font-size:.84rem;color:var(--usu)}.konkyo>p>span:last-child>b{display:block;font-size:.94rem}
+.konkyo p{display:flex;align-items:flex-start;gap:12px;padding:9px 0;line-height:1.5}.konkyo p+p{border-top:1px solid var(--keisen)}.konkyo small{display:block}.konkyo small{font-size:.84rem;color:var(--usu)}.konkyo>p>span:last-child>b{display:block;font-size:.94rem}
 .mikurabe td,.mikurabe th{padding-left:5px;padding-right:5px}.mikurabe td:first-child,.mikurabe th:first-child{padding-left:0}.mikurabe td:last-child,.mikurabe th:last-child{padding-right:0}.mikurabe b{font-weight:400}.mikurabe .era{padding:1px 7px;border-radius:4px;background:var(--tsuyo);color:var(--tsuyo-ji);font-weight:700}.kumi-t{white-space:pre-wrap}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;font-size:.9rem;line-height:1.6}
 .facts dt{color:var(--usu);max-width:8.5em}.facts dd{min-width:0;overflow-wrap:anywhere}
@@ -388,3 +388,7 @@ button.col{cursor:pointer}.col.pick{background:var(--oku)}
 .pad>.nagasa+.note{margin-top:10px}.pad>.btn+.note,.pad>p+.btn{margin-top:12px}
 
 .result-search{padding:12px 0;border-bottom:1px solid var(--keisen);overflow-wrap:anywhere}.result-search .btn{text-decoration:none;text-align:center;font-size:.85rem}.result-search:last-child{border-bottom:0}
+/* 7.11.0：開いた中身の中の券は幅が狭いので、額と★がはみ出さないように */
+.detail .futatsu{grid-template-columns:1.3fr 1fr}.detail .futatsu dd{font-size:1rem}.detail .futatsu div+div{padding-left:12px}
+/* 7.11.0：次の予想に入れること（高く見すぎ・低く見すぎ） */
+.detail p.genin{display:flex;gap:10px;align-items:center;margin:8px 0}

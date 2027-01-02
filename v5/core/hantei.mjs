@@ -15,7 +15,7 @@ const zero=()=>({n:0,hit:0,up:0,stake:0,back:0,P:0,E:0});
 export const rowOf=(f,res,more={})=>{const {hit,back}=seisan(res,f.tickets),stake=100*f.tickets.length;return {h:f.hou,type:f.type,s:f.stars,P:f.P,E:f.E,n:f.tickets.length,hit,back,stake,...(f.hou===RIN?{bun:bunOf(f.tickets,res)}:{}),...more}};
 // 方式を組み合わせた予想（7.4.0）を、方式ごとに分ける：その方式の組だけを買ったとみなした分
 const bunOf=(T,res)=>HOU.map(h=>{const L=T.filter(t=>houOf(t.k)===h);if(!L.length)return null;const {hit,back}=seisan(res,L);return {h,n:L.length,hit,back,stake:100*L.length,P:Math.min(1,L.reduce((a,t)=>a+t.q,0)),E:L.reduce((a,t)=>a+t.e,0)/L.length}}).filter(Boolean);
-export function matomeru(rows){const x=zero();for(const r of rows){x.n++;x.hit+=r.hit?1:0;x.up+=r.back>r.stake?1:0;x.stake+=r.stake;x.back+=r.back;x.P+=r.P;x.E+=r.E*r.n}x.P=+x.P.toFixed(1);x.E=Math.round(x.E);x.net=x.back-x.stake;return x}
+export function matomeru(rows){const x=zero();for(const r of rows){x.n++;x.hit+=r.hit?1:0;x.up+=r.back>r.stake?1:0;x.stake+=r.stake;x.back+=r.back;x.P+=r.P;x.E+=r.E*r.n}if(x.stake){const m=x.back/x.stake;let v=0;for(const r of rows)v+=(r.back-m*r.stake)**2;x.se=+(100*Math.sqrt(v)/x.stake).toFixed(1)}x.P=+x.P.toFixed(1);x.E=Math.round(x.E);x.net=x.back-x.stake;return x}
 const by=(rows,keys,f,name)=>keys.map(k=>({k,name:name(k),...matomeru(rows.filter(r=>f(r)===k))}));
 export const wakeru=(rows,sport)=>({all:matomeru(rows),byHou:by(rows.flatMap(r=>r.bun||[r]),HOU,r=>r.h,k=>nameHou(k,sport)).filter(x=>x.n),byType:by(rows,KUBUN,r=>r.type,k=>k),byStar:by(rows,[1,2,3,4,5],r=>r.s,k=>'★'+k)});
 // 見込みと実際：当たる見込みの高さで分けて、見込みの回数と、本当に当たった回数を並べる
@@ -26,21 +26,21 @@ export function kubunHit(list){const c=KUBUN.map(()=>[0,0,0]);let n=0,hit=0;for(
 // 7.1.10：同じ確定レースについて、本予想と締切前に固定した1・2・3点案を比較する。
 // 古い予想、候補不足、時刻不明、返還・同着等は未確認。試算のために過去の予想を作り直さない。
 export function pointCompare(races){
-  const zero=()=>({n:0,hit:0,stake:0,back:0,net:0}),base=zero(),plans=[1,2,3].map(n=>({points:n,...zero()})),selection=[0,0,0,0];
+  const zero=()=>({n:0,hit:0,stake:0,back:0,net:0}),base=zero(),plans=[1,2,3].map(n=>({points:n,...zero()})),selection=[0,0,0,0],tensu={};
   let legacy=0,missing=0,incomplete=0,pending=0,unverified=0,excluded=0,skipped=0;const seen=new Set(),miokuri=[1,2,3].map(n=>({points:n,...zero()}));
   const add=(x,tickets,res)=>{const {hit,back}=seisan(res,tickets),stake=tickets.length*100;x.n++;x.hit+=hit?1:0;x.stake+=stake;x.back+=back;x.net+=back-stake};
   for(const r of races){const f=r.frozen,res=r.result;if(!f||r.sport&&r.sport!=='rin'||r.source!=='v5'||seen.has(r.id))continue;seen.add(r.id);
     // 見送ったレース（7.2.0）：見送ったときに残した案を「もし買っていたら」として、同じ点検を通ったものだけ、別に数える（見送りが正しかったかを、後から確かめる）
     if(!imaNo(f)){legacy++;continue} // 前の方式（3連複など）の予想と見送りは、混ぜない
     if(validSkip(f)){skipped++;if(f.pointStudy?.plans.length===3&&res&&!kurabe(r,f.pointStudy.plans.map(x=>x.tickets)))f.pointStudy.plans.forEach((x,i)=>add(miokuri[i],x.tickets,res));continue}
-    selection[Math.min(3,f.tickets.length-1)]++;
+    selection[Math.min(3,f.tickets.length-1)]++;tensu[f.tickets.length]=(tensu[f.tickets.length]||0)+1;
     if(!validPointStudy(f)){missing++;continue}
     if(f.pointStudy.plans.length!==3){incomplete++;continue}
     if(!res){pending++;continue}
     const all=[f.tickets,...f.pointStudy.plans.map(x=>x.tickets)],ng=kurabe(r,all);if(ng==='excluded'){excluded++;continue}if(ng){unverified++;continue}
     add(base,f.tickets,res);f.pointStudy.plans.forEach((x,i)=>add(plans[i],x.tickets,res));
   }
-  return {selection,n:base.n,base,plans,legacy,missing,incomplete,pending,unverified,excluded,skipped,miokuri:{n:miokuri[0].n,plans:miokuri},noSpend:{n:base.n,stake:0,back:0,net:0}};
+  return {selection,tensu,n:base.n,base,plans,legacy,missing,incomplete,pending,unverified,excluded,skipped,miokuri:{n:miokuri[0].n,plans:miokuri},noSpend:{n:base.n,stake:0,back:0,net:0}};
 }
 // 点数の案を、確定した結果と比べてよいレースか。よければ null、だめなら理由（excluded＝同着・返還・欠車、unverified＝時刻や払戻を確かめられない）
 function kurabe(r,all){
@@ -63,7 +63,7 @@ export function seiseki(sys){
     if(sp?isHou(f):imaNo(f)){if(!res){wait++;if(!sp&&validSkip(f))skipWaiting++;}else if(ok){if(!sp&&validSkip(f))skipped++;else if(haraiAri(res,f.tickets))live.push(rowOf(f,res,{id:r.id,date:r.date}));else mada++;if(res.kind==='normal')kub.push({type:f.type,pay:+res.pay,cuts:f.kubun.cuts})}}
     if(res?.kind==='normal'){const d=D.get(r.id),x=d?.decision;if(x?.h&&x.tickets.length&&haraiAri(res,x.tickets))sai.push(rowOf({hou:x.h,type:d.type,stars:d.stars,P:x.P,E:x.E,tickets:x.tickets},res,{id:r.id,date:r.date}))}}
   // 見送りの答え合わせ（7.8.0、競輪）：これまでのレースを、いまの線で分けて、見送る側を「もし買っていたら」で数える。予想する側（sai）と並べて、線が役に立っているかを見る
-  const mi=[];if(!sp)for(const [id,x] of sys.outcome(sys.pol)){const M=x.f?.miokuri,P=x.f?.pointStudy?.plans,T=P?.[(M?.ten||1)-1]?.tickets,r=sys.races.get(id);if(M&&T&&haraiAri(r.result,T)){const {hit,back}=seisan(r.result,T);mi.push({hit,back,stake:100*T.length,P:M.best,E:0,n:T.length})}}
+  const mi=[];if(!sp)for(const [id,x] of sys.outcome(sys.pol)){const M=x.f?.miokuri,P=x.f?.pointStudy?.plans,T=M?.moshi?.map(k=>({k}))||P?.[(M?.ten||1)-1]?.tickets,r=sys.races.get(id);if(M&&T&&haraiAri(r.result,T)){const {hit,back}=seisan(r.result,T);mi.push({hit,back,stake:100*T.length,P:M.best,E:0,n:T.length})}}
   const days=sai.map(x=>x.date).sort(),v={...wakeru(live,sp),wait,mada,...(!sp?{skipped,skipWaiting}:{}),kubun:kubunHit(kub),awase:awase(live),hazure:hazure(sys),sai:sai.length?{...wakeru(sai,sp),awase:awase(sai),...(mi.length?{mi:matomeru(mi)}:{}),from:days[0],to:days.at(-1)}:null,names:Object.fromEntries(houList(sp,9).map(h=>[h,nameHou(h,sp)]))};
   sys._hou={key,v,rows:live};return v;
 }

@@ -26,7 +26,8 @@ export const kongo=v=>v.hou==='X';
 export const kumiTo=(t,cls='small',win=!!t.hit)=>add(el('span','kt'),shiki(nameHou(houOf(t.k))),kumi(t.k,cls,win));
 // 券の中の、組の一覧：方式・車番・ねらいめ・当たると戻る額。下に、どうなれば当たりか
 export function kumiHyou(v,win=[]){
-  const g=el('ul','kumihyou');for(const t of v.tickets)g.append(add(el('li',win.includes(t.k)?'hit':''),add(el('p','kh'),shiki(nameHou(houOf(t.k))),kumi(t.k,'mid',win.includes(t.k)),el('span','ky',(t.band||'')+'　約'+yen(10*Math.round(t.yen/10)))),el('p','kn',nerai({hou:houOf(t.k),tickets:[t],n:v.n||v.field||9}))));
+  const naga=v.tickets.length>3; // 4点以上のときは、1組を1行にして、短く並べる（7.11.0）
+  const g=el('ul','kumihyou'+(naga?' naga':''));for(const t of v.tickets)g.append(add(el('li',win.includes(t.k)?'hit':''),add(el('p','kh'),shiki(nameHou(houOf(t.k))),kumi(t.k,'mid',win.includes(t.k)),el('span','ky',(t.band||'')+'　約'+yen(10*Math.round(t.yen/10)))),naga?null:el('p','kn',nerai({hou:houOf(t.k),tickets:[t],n:v.n||v.field||9}))));
   return g;
 }
 // 展開の読み（競輪、7.4.0）：軸と、先に動きそうな人。並びの分からないレースは、軸だけ
@@ -59,6 +60,7 @@ export function fuda(v,{time=null,sub='',win=[],foot=null,obi=true}={}){
   if(kongo(v))b.append(...[yomiHyou(v)].filter(Boolean),kumiHyou(v,win));else b.append(add(el('div','nani'),shiki(v.name,'big'),L),...(v.nerai?[el('p','nerai','ねらいめ：'+neraime(v.tickets))]:[]),el('p','nerai',nerai(v)));
   if(kongo(v)&&v.tickets.length>1)b.append(el('p','kn dore1','どれか1つでも当たる見込み'));
   b.append(add(el('p','atari'),ten(v.P),el('b',null,kai(v.P))),
+    ...(kongo(v)&&v.G>0&&v.goal?[el('p','kn dore1','使う'+num(100*v.tickets.length)+'円の、'+v.goal+'倍より多く戻る見込みは'+p100(v.G))]:[]),
     add(el('dl','futatsu'),add(el('div'),el('dt',null,'当たると、'+num(100*v.tickets.length)+'円が'),el('dd',null,ataruto(v))),add(el('div'),el('dt',null,'自信度'),add(el('dd'),hoshi(v.stars)))));
   a.append(h,b);if(obi&&v.kubun)a.append(add(el('div','mitate'),el('p',null,'レースの見立て'),kubunObi(v.kubun,v.type)));if(foot)a.append(foot);return a;
 }

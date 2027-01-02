@@ -14,9 +14,10 @@ const P6=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]],W=[8,5,4,3,2,1,1],O=S
 const kati=(k,pay)=>{const c=carsOf(k),J=[...c,...[7,6,5,4,3,2,1].filter(n=>!c.includes(n))].slice(0,3),key=[...J].sort((a,b)=>a-b).join('-'),P=[keyHou('S',J),keyHou('E',J.slice(0,2)),keyHou('Q',J.slice(0,2)),keyHou('W',[J[0],J[1]]),keyHou('W',[J[0],J[2]]),keyHou('W',[J[1],J[2]])];return {k:key,pay:houOf(k)==='R'?pay:500,pays:P.map(x=>[x,x===k?pay:300]),finish:J.map((n,i)=>({rank:i+1,n}))}};
 const H={sport:null,n:7,kubun:{type:'標準'},list:[],nerai:neraiTable(O,SET,[1,2,3,4,5,6,7],Object.fromEntries(MIX.map(h=>[h,[.75,0,0,0,1,75,1]])))};
 const fAt='2026-12-20T00:00:00Z',close='2026-12-20T01:00:00Z',rAt='2026-12-20T01:10:00Z';
-const make=(cap=1)=>{const d=erabu(H,withPolicyDefaults({ptsCap:cap,houMin:1e-4,miMin:.01,wakuMin:.2}));return {...d,hou:d.h,at:fAt,cap,stake:100*d.tickets.length}};
+// 1点だけの予想（1点目の案を、そのまま本予想にしたもの）と、上限なしの予想（7.11.0）
+const make=(n=1)=>{const d=erabu(H,withPolicyDefaults({houMin:1e-4,miMin:.01,wakuMin:.2})),T=n?d.pointStudy.plans[n-1].tickets.map(t=>({...d.tickets.find(x=>x.k===t.k)||{q:.05,e:70},...t})):d.tickets;return {...d,tickets:T,hou:d.h,at:fAt,cap:T.length,stake:100*T.length}};
 test('点数比較：同じ予想時点の対象3帯から1・2・3点案をそれぞれ固定。点数上限はそのまま、比較案は本予想を変更しない',()=>{
- const f=make(1);assert.ok(validPointStudy(f));assert.equal(f.tickets.length,1);assert.deepEqual(f.pointStudy.plans.map(x=>x.n),[1,2,3]);assert.ok(f.pointStudy.plans.every(x=>validNerai({...f,tickets:x.tickets})));
+ const f=make(1),nai=make(0);assert.ok(nai.tickets.length>3&&validPointStudy(nai));assert.equal(validPointStudy({...nai,cap:3}),false,'記録した点数と合わない');assert.ok(validPointStudy(f));assert.equal(f.tickets.length,1);assert.deepEqual(f.pointStudy.plans.map(x=>x.n),[1,2,3]);assert.ok(f.pointStudy.plans.every(x=>validNerai({...f,tickets:x.tickets})));
  const g=make(3);assert.ok(validPointStudy(g));assert.deepEqual(g.pointStudy,f.pointStudy);
  const x=structuredClone(f);x.pointStudy.plans[0].tickets[0].band='本命';assert.equal(validPointStudy(x),false);
  const y=structuredClone(f);y.pointStudy.plans[2].tickets.pop();assert.equal(validPointStudy(y),false);

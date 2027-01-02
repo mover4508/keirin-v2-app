@@ -33,7 +33,7 @@ export const neraiObi=(yen,hon,h=RIN,obi=OBI[h])=>!(yen>=hon)?null:yen<obi[0]?'�
 const obiOf=pol=>Array.isArray(pol?.obi)&&pol.obi.length===2?pol.obi:OBI.X,obiOk=o=>o===undefined||Array.isArray(o)&&o.length===2&&o.every(Number.isFinite)&&o[0]<o[1];
 // 選ぶための表（7.4.0）：全部の着順の見込み O と、方式ごとの払戻の見込みの式 S。組の一覧は、使うときに作る（kumiai.mjs）
 //  low：いちばん安い組の額（その額の組は、線より高くても本命とみなして選ばない）
-//  U（7.5.0）：みんなが、どの着順を選びそうかの先読み（無ければ null）
+//  U（7.5.0）：その着順に、どれくらい集まっていそうか（本当の払戻から学んだもの。nedan.mjs。無ければ null）
 export function neraiTable(O,set,ns,S,U=null){const X={kind:NERAI,total:kazuMix(ns.length),low:0,O:narabe(O,set,ns.length),...(U?{U:narabe(U,set,ns.length)}:{}),ns,S};X.low=Math.min(...zenbu(X).y);return X}
 const honOf=pol=>pol?.honYen>0?pol.honYen:1000;
 export function validNerai(f){
@@ -64,10 +64,10 @@ const kazu=(h,n)=>h==='X'?kazuMix(n):n*(n-1)*(n-2)/(h==='S'?1:6); // 全部の�
 export function skipDecision(H,pol){
   const a=H?.nerai,n=H?.n;
   if(!H||H.sport!==null&&H.sport!=='rin'||!Number.isInteger(n)||n<5||n>9||a?.kind!==NERAI||!Number.isFinite(a.low)||a.low<100||a.total!==kazu('X',n)||!a.O?.every(Number.isFinite))return null;
-  const x=erande(a,pol,obiOf(pol)),d={h:RIN,nerai:{kind:a.kind,total:a.total,low:a.low,hon:honOf(pol),obi:[...obiOf(pol)]},tickets:[],P:0,E:0,G:0,score:0,goal:pol.houGoal[KUBUN.indexOf(H.kubun.type)]??1,hantei:[]};
+  const goal=pol.masu??1,x=erande(a,pol,obiOf(pol),true,goal),d={h:RIN,nerai:{kind:a.kind,total:a.total,low:a.low,hon:honOf(pol),obi:[...obiOf(pol)]},tickets:[],P:0,E:0,G:0,score:0,goal,hantei:[]};
   if(!x.A.length)return {...d,miokuri:{kind:SKIP_KIND,field:n,reason:SKIP_REASON}};
   if(!x.ids.length)return {...d,miokuri:{kind:SKIP_LOW,field:n,reason:SKIP_LOW_REASON,min:pol.houMin,best:Math.floor(Math.min(x.best,pol.houMin*.99999)*1e5)/1e5},pointStudy:studyOf(a,x,pol)};
-  const P=naosuP(x.P,a.mi),sen=miSen(pol,x.ids.length);return P<sen-1e-7?{...d,miokuri:{kind:SKIP_UNI,field:n,reason:SKIP_UNI_REASON,min:+sen.toFixed(5),best:Math.min(Math.floor(P*1e5)/1e5,+sen.toFixed(5)-1e-5),ten:x.ids.length,...(a.mi?{naoshi:a.mi}:{})},pointStudy:studyOf(a,x,pol)}:null;
+  const P=naosuP(x.P,a.mi),sen=miSen(pol,x.ids.length);return P<sen-1e-7?{...d,miokuri:{kind:SKIP_UNI,field:n,reason:SKIP_UNI_REASON,min:+sen.toFixed(5),best:Math.min(Math.floor(P*1e5)/1e5,+sen.toFixed(5)-1e-5),ten:x.ids.length,moshi:x.ids.map(i=>nameOf(a,x.Z.T.L[i])),...(a.mi?{naoshi:a.mi}:{})},pointStudy:studyOf(a,x,pol)}:null;
 }
 export function validSkip(f){
   const s=f?.miokuri,a=f?.nerai,h=HOU_OF[a?.kind];
@@ -92,7 +92,7 @@ export function validPointStudy(f){
   return t.length>3?t.length<=a.available&&t.length<=f.cap&&new Set(t.map(x=>x.k)).size===t.length&&t.every(x=>validKumi(f.hou,x.k)):!!selected&&selected.tickets.every((x,i)=>['k','yen','band','rank2'].every(k=>x[k]===t[i][k]));
 }
 const P6=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]],NL=6,NR=3,NY=3; // NL：ラインの前後の項目の数　NR：競輪で足す、すぐ後ろの番手の項目の数（7.4.0で2つ、7.5.0で3つ：先頭のバックの回数）
-// みんなが、着順をどれだけ平らに見るか（7.5.0）：1＝自分の読みと同じだけはっきり、小さいほど平ら。3連単の本当の払戻と、いちばん合うものを、自分で選ぶ。初めは .7 あたりから
+// 着順ごとの額の読み（7.5.0）：3人の中の順番で、額がどれだけ変わるか。1＝自分の読みと同じだけはっきり、小さいほど平ら。3連単の本当の払戻と、いちばん合うものを、自分で選ぶ。初めは .7 あたりから
 const USU=[1,.85,.7,.55,.4],usu0=()=>({n:20,m:USU.map(()=>0),e:USU.map(g=>20*(.43+.5*(g-.7)**2))}),hiraku=(c,g)=>{const v=c.map(x=>Math.max(x,1e-9)**g),z=v.reduce((a,b)=>a+b,0);return v.map(x=>x/z)};
 const F=n=>new Float64Array(n),eye=(n,f)=>{const C=F(n*n);for(let i=0;i<n;i++)C[i*n+i]=f(i);return C},dot=(a,b,n,i=0,j=0)=>{let s=0;for(let k=0;k<n;k++)s+=a[i+k]*b[j+k];return s};
 // 標準正規分布で、x より下になる確率
@@ -144,15 +144,16 @@ export class Hou{
   // ── ③ 来たらいくらか：もとは「予想どおりに売れたら」（払い戻される割合÷当たる確率）。そこからのずれを、来にくさだけから学ぶ
   //  7.0.0 では、組に入る人の材料も使っていた（みんなが買いそうな人が入るほど安い）。すると、みんなが買う組（＝本当によく来る組）を「安いから損」と見て避けていた。
   //  外すと、本物の成績（競艇 49日・7,511レース、本番と同じ動かし方）で、当たりは 67.0→71.0％に増え（前半・後半とも同じ向き）、戻りはほぼ同じ（94.8→94.1円、ゆれ±0.8円）。競輪でも同じ向き。払戻の見込みの外れは、ほぼ同じ（7.1.0）
-  //  D：項目の数。みんなの選び方の先読み u を使う競輪は4つ（7.5.0。4つめ＝自分の見込みが、みんなより低いほど大きい値）。前の版の3つの学びは、4つめを0から足して続ける
+  //  D：項目の数。集まり方の読み u（nedan.mjs）を使う競輪は4つ（7.5.0。4つめ＝自分の見込みが、集まり方より低いほど大きい値）。前の版の3つの学びは、4つめを0から足して続ける
   yOf(h,D=NY){let Y=this.y[h];if(!Y)Y=this.y[h]={D,n:0,w:Float64Array.from({length:D},(_,i)=>HAJIME.w[h][i]??0),C:eye(D,i=>i<2?2:.5),ss:0,sp:0,se:0};else if(Y.D<D){const C=eye(D,()=>.5),d=Y.D;for(let i=0;i<d;i++)for(let k=0;k<d;k++)C[i*D+k]=Y.C[i*d+k];Y=this.y[h]={...Y,D,w:Float64Array.from({length:D},(_,i)=>Y.w[i]??0),C}}return Y}
   xOf(p,u=p){const z=Math.log(1/Math.max(u,1e-7))-2;return Float64Array.of(1,z,z*z/4,Math.log(Math.max(u,1e-7)/Math.max(p,1e-7)))}
   // 前の版（7.0.0）の学びの控えから戻したとき：払戻の見込みの形がちがうので、その部分だけ、初めから学び直す
-  awase(){if(Object.values(this.y).some(y=>y.D!==NY&&y.D!==NY+1)){this.y={};this.l={}}return this}
+  //  oz（7.11.0、競輪）：オッズの先読みの上で学んだ額の直し（前のはじめの学び）も、使わずに学び直す。着順の読み（j）は、そのまま使う
+  awase(oz=false){if(oz){this.y={};this.l={};this.g=null;this.k={n:0,hit:0,c:[[0,0,0],[0,0,0],[0,0,0]],a:[0,0,0],e:[0,0,0]}}else if(Object.values(this.y).some(y=>y.D!==NY&&y.D!==NY+1)){this.y={};this.l={}}return this}
   sg(h){const Y=this.y[h],o=this.o;return Math.sqrt((20*o.sg**2+(Y?.ss||0))/(20+(Y?.n||0)))}
   yen(h,p,rate,u=p){const Y=this.y[h],s=dot(this.xOf(p,u),Y?.w||HAJIME.w[h],Y?.D||NY),k=Math.max(.8,Math.min(1.6,((Y?.sp||0)+30*HAJIME.k)/((Y?.se||0)+30)));return Math.max(100,100*rate/Math.max(u,1e-7)*Math.exp(Math.max(-2.5,Math.min(2.5,s)))*k)}
   // 払戻の見込みの式を、数字だけで取り出す（kumiai.mjs が、全部の組の額を出すのに使う。yen・sen と同じ計算）
-  shiki(h,rate){const Y=this.y[h],w=Y?.w||HAJIME.w[h],k=Math.max(.8,Math.min(1.6,((Y?.sp||0)+30*HAJIME.k)/((Y?.se||0)+30))),[c0,c1]=this.sen(h,100*rate);return [rate,w[0],w[1],w[2],k,c0,c1,w[3]??0]}
+  shiki(h,rate){const Y=this.y[h],w=Y?.w||HAJIME.w[h],k=Math.max(.8,Math.min(1.6,((Y?.sp||0)+30*HAJIME.k)/((Y?.se||0)+30))),[c0,c1]=this.sen(h,100*rate);return [rate,w[0],w[1],w[2],k,c0,c1,w[3]??0,this.sg(h)]}
   learnY(h,p,pay,rate,u=null){
     const Y=this.yOf(h,u==null?NY:NY+1),v=this.xOf(p,u??p),D=Y.D,t=Math.log(pay)-Math.log(100*rate/Math.max(u??p,1e-7)),m=dot(v,Y.w,D),e=t-m,Cv=F(D);for(let i=0;i<D;i++)Cv[i]=dot(Y.C,v,D,i*D);const d=1+dot(v,Cv,D);
     for(let i=0;i<D;i++){Y.w[i]+=Cv[i]*e/d;for(let k=0;k<D;k++)Y.C[i*D+k]-=Cv[i]*Cv[k]/d}
@@ -160,7 +161,7 @@ export class Hou{
   // うまみ（当たる確率×来たらいくらか）が、本当の戻りと合っているかの線。初めは「払い戻される割合」の少し上（HAJIME.c）を通り、傾き .6（うまみが高く見えるほど、見すぎも大きいので割り引く）
   sen(h,R){const o=this.o,L=this.l[h],pa=1/o.senY**2,pb=1/o.senS**2,A=[pa+(L?.A[0]||0),L?.A[1]||0,pb+(L?.A[2]||0)],b=[pa*HAJIME.c[h]+(L?.b[0]||0),pb*o.senB+(L?.b[1]||0)],d=A[0]*A[2]-A[1]*A[1];return [R+(A[2]*b[0]-A[1]*b[1])/d,(A[0]*b[1]-A[1]*b[0])/d]}
   // ── レースごとの判別の材料
-  //  w（7.5.0、競輪）：みんなが、どの3人の組を選びそうかの先読み（minna.mjs）。練習に使うのは、終わったレースだけ。このレースのオッズは見ない
+  //  w（7.11.0、競輪）：3人の組ごとの、集まり方の読み（nedan.mjs）。本当の払戻だけから学ぶ。オッズは使わない
   look(ctx,q,mem,cuts=null,w=null){
     const sport=ctx.race.sport||null,key=sport||'rin',X=matOf(ctx),N=X.length,W=Math.min(...X.map(x=>x.length)),ns=ctx.riders.map(r=>+r.n),line=lineOf(ctx),flat=()=>new Float64Array(N).fill(1),ways=mem?.stats?.[1]?.tsuyosa?.(ctx)||[{w:1,a:flat(),b:flat(),c:flat()}],
       R=this.narabi(ctx,q,X,ways,line),{O,set}=R,fuku=fukuN(sport,N),pT=F(N),pF=F(N),pQ=F(N*N),pW=F(N*N),pE=F(N*N),two=(M,a,b,v)=>{M[a<b?a*N+b:b*N+a]+=v};
@@ -182,6 +183,8 @@ export class Hou{
   }
   // その着順が来る見込み（I：1着・2着・3着の人の番号）。上位の組だけで払戻を学ぶと、来にくい着順の分が抜けて、かたよるため
   junP(H,I){const {O,set}=H._,s=set.findIndex(S=>I.every(i=>S.includes(i)));return s<0?0:O[s*6+P6.findIndex(x=>x.every((j,i)=>set[s][j]===I[i]))]}
+  // 3人の組 s の、6通りの順番の割合（[1着,2着,3着,割合]。額の読み nedan.mjs が使う）
+  junWari(H){const {O,set}=H._,g=this.usu;return s=>{const z=O.slice(s*6,s*6+6),t=z.reduce((a,b)=>a+b,0)||1,v=hiraku(Array.from(z,x=>x/t),g);return P6.map(([x,y,c],k)=>[H.ns[set[s][x]],H.ns[set[s][y]],H.ns[set[s][c]],v[k]])}}
   // ── 結果で学ぶ。res：結果（k・pay・finish・pays）
   learn(ctx,H,res,q){
     if(!H?._)return;const {ix}=H._,sport=H.sport,O=Hou.tadashi(res);
@@ -224,12 +227,11 @@ export function erabuI(H,pol){
 const studyOf=(N,x,pol)=>x.plans.length?{kind:POINT_STUDY,available:x.A.length,plans:x.plans.map((I,i)=>({n:i+1,tickets:I.map(j=>({k:nameOf(N,x.Z.T.L[j]),yen:x.Z.y[j],band:neraiObi(x.Z.y[j],honOf(pol),RIN,obiOf(pol))}))}))}:null;
 // 競輪（7.4.0）：方式を組み合わせて選ぶ（kumiai.mjs）。選べないとき・見送るときは null（理由は skipDecision）
 function erabuX(H,pol,an=true){
-  const N=H.nerai;if(!N?.O)return null;const obi=obiOf(pol),x=erande(N,pol,obi,an),hon=honOf(pol);if(!x.ids.length||naosuP(x.P,N.mi)<miSen(pol,x.ids.length)-1e-7)return null;
-  const {Z}=x,n=x.ids.length,goal=pol.houGoal[KUBUN.indexOf(H.kubun.type)]??1,E=x.ids.reduce((s,i)=>s+Z.e[i],0)/n,sp=x.ids.reduce((s,i)=>s+Z.p[i],0),pointStudy=an?studyOf(N,x,pol):null,
-    G=x.P*x.ids.reduce((s,i)=>s+Z.p[i]*kara(Math.log(Z.y[i]/(100*n*goal))/HOU0.sg),0)/Math.max(1e-9,sp);
+  const N=H.nerai;if(!N?.O)return null;const obi=obiOf(pol),goal=pol.masu??1,x=erande(N,pol,obi,an,goal),hon=honOf(pol);if(!x.ids.length||naosuP(x.P,N.mi)<miSen(pol,x.ids.length)-1e-7)return null;
+  const {Z}=x,hi=N.hi??1,P=Math.min(1,x.P*hi),G=Math.min(1,x.G*hi),n=x.ids.length,E=x.ids.reduce((s,i)=>s+Z.e[i],0)/n,sp=x.ids.reduce((s,i)=>s+Z.p[i],0),pointStudy=an?studyOf(N,x,pol):null;
   const tickets=x.ids.map(i=>({k:nameOf(N,Z.T.L[i]),q:Z.p[i],yen:Z.y[i],e:Math.round(Z.e[i]),band:neraiObi(Z.y[i],hon,RIN,obi)}));
-  return {h:RIN,tickets,nerai:{kind:N.kind,total:N.total,low:N.low,hon,obi:[...obi]},...(pointStudy?{pointStudy}:{}),P:x.P,E,G,score:Math.max(1,E)*Math.pow(Math.max(1e-9,x.P),pol.houA),goal,yomi:{j:N.ns[x.jiku],q:+Z.T.L.reduce((s,t,i)=>t.h==='R'&&t.I.includes(x.jiku)?s+Z.p[i]:s,0).toFixed(3),...(H.yomi||{})},
-    hantei:[{h:RIN,k:tickets.map(t=>t.k),P:+x.P.toFixed(4),E:Math.round(E),yen:Math.round(tickets.reduce((s,t)=>s+t.q*t.yen,0)/Math.max(1e-9,sp))}]};
+  return {h:RIN,tickets,nerai:{kind:N.kind,total:N.total,low:N.low,hon,obi:[...obi]},...(pointStudy?{pointStudy}:{}),P,E,G,score:Math.max(1,E)*Math.pow(Math.max(1e-9,P),pol.houA),goal,yomi:{j:N.ns[x.jiku],q:+Z.T.L.reduce((s,t,i)=>t.h==='R'&&t.I.includes(x.jiku)?s+Z.p[i]:s,0).toFixed(3),...(H.yomi||{})},
+    hantei:[{h:RIN,k:tickets.map(t=>t.k),P:+P.toFixed(4),E:Math.round(E),yen:Math.round(tickets.reduce((s,t)=>s+t.q*t.yen,0)/Math.max(1e-9,sp))}]};
 }
 //  an（競輪）：1〜3点の案も作るか。学習のループの腕試しでは作らない（速くするため。選ぶ組は同じ）
 export function erabu(H,pol,an=true){

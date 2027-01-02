@@ -59,8 +59,10 @@ export function detail(v,S,now){
   if(kongo(v)&&v.tickets.length)yomi(c,v);
   // 方式の見比べ：このレースで、どの方式がどれくらい当たりそうだったか
   else if(!kongo(v)&&v.hantei?.length){const fixed=!S.sport&&v.hantei.length===1;c.append(el('h4',null,fixed?v.name+'の見込み':'方式の見比べ'),table(['方式','組','当たる見込み','当たると'],v.hantei.map((h,i)=>[add(el('span'),el('b',i?null:'era',h.name)),el('span','kumi-t',h.k.map(kumiText).join('　')),p100(h.P),'約'+num(10*Math.round(h.yen/h.k.length/10))+'円']),{num:[2,3],cls:'mikurabe'}),el('p','note',fixed?'方式は、'+v.name+'だけです。':'いちばん上が、選んだ方式です。当たりやすさと、当たったときに増えるかどうかの両方を見て、毎回選びます。「当たると」は、使ったお金100円あたりの戻りの見込みです。'))}
-  if(v.pointStudy)fold(c,'points|'+v.id,'1点・2点・3点なら、どの組だったか',{cls:'plain',lazy:box=>box.append(el('p','note','結果が出たあとに、何点がよかったかを比べるための記録です。'),table(['点数','組'],v.pointStudy.plans.map(x=>[x.n+'点',x.tickets.map(t=>(kongo(v)?nameHou(houOf(t.k))+' ':'')+kumiText(t.k)+'（'+t.band+'）').join(' ／ ')])),...(v.pointStudy.plans.length<3?[el('p','note','候補不足のため全3案は未確認です。')]:[]))});
+  if(v.pointStudy)fold(c,'points|'+v.id,'1点・2点・3点だけなら、どの組だったか',{cls:'plain',lazy:box=>box.append(el('p','note','結果が出たあとに、何点がよかったかを比べるための記録です。'),table(['点数','組'],v.pointStudy.plans.map(x=>[x.n+'点',x.tickets.map(t=>(kongo(v)?nameHou(houOf(t.k))+' ':'')+kumiText(t.k)+'（'+t.band+'）').join(' ／ ')])),...(v.pointStudy.plans.length<3?[el('p','note','候補不足のため全3案は未確認です。')]:[]))});
   if(v.why?.length)konkyo(c,v);
+  // 前の結果から直した選手（7.11.0）：予想したときに、前のレースでの「高く見すぎ・低く見すぎ」を入れて、見込みを上げ下げした人
+  if(v.oboe?.length){const up=v.oboe.filter(x=>x[1]>0).map(x=>x[0]+'番'),down=v.oboe.filter(x=>x[1]<0).map(x=>x[0]+'番').reverse();c.append(el('h4',null,'前の結果から直した選手'));if(up.length)c.append(el('p',null,'上げた：'+up.join('・')));if(down.length)c.append(el('p',null,'下げた：'+down.join('・')));c.append(el('p','note','前のレースで、見込みより上の着だった選手は上げ、下の着だった選手は下げています。'))}
   if(v.riders?.length)riders(c,v);
   c.append(facts([['締切',v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+(live&&closeAt(v)>now?'（あと'+ago(Math.max(1,Math.round((closeAt(v)-now)/6e4)))+'）':''):null],
     ['レース',[v.sport?null:v.grade,v.sport?null:v.div,v.field?v.field+kyogi(S).no+'立て':null,v.title||null,v.dist?({芝:'芝',ダ:'ダート',障:'障害'}[v.surf]||'')+num(v.dist)+'m':null,v.going?(/^水分/.test(v.going)?'馬場の'+v.going.replace('水分','水分は'):'馬場は'+v.going):null,v.distance?num(v.distance)+'m':null,v.track?'走路は'+v.track:null].filter(Boolean).join('　')],
@@ -76,14 +78,19 @@ function yomi(c,v){
   if(y?.s)L.push(['先に動きそうな人',y.s+'番です。ラインの先頭で、前を走った回数（B）がいちばん多い人です。']);
   if(y?.j)L.push(['軸（予想の中心）',y.j+'番です。'+(y.q?'いちばん頼れる選手で、3着までに入る見込みは'+p100(y.q)+'。':'')+'どの組にも、この人を入れています。']);
   if(y?.s){const [a,b]=y.p,z=Math.max(0,1-a-b);L.push(['1着の読み',y.s+'番がそのまま'+p100(a)+(y.m?'、すぐ後ろの'+y.m+'番が抜いて'+p100(b):'')+'、ほかの人が'+p100(z)+'です。'])}
-  v.tickets.forEach((t,i)=>L.push([(i?'':'いちばんの')+'組'+(v.tickets.length>1?'（'+(i+1)+'点目）':''),nameHou(houOf(t.k))+' '+kumiText(t.k)+'。'+yakuOf(t.k)+'です。当たる見込みは'+kai(t.q)+'。'+(v.haba?.[i]?'当たったときの額は、3回に2回くらいは'+num(v.haba[i][0])+'〜'+num(v.haba[i][1])+'円です。':'')]));
+  v.tickets.slice(0,3).forEach((t,i)=>L.push([(i?'':'いちばんの')+'組'+(v.tickets.length>1?'（'+(i+1)+'点目）':''),nameHou(houOf(t.k))+' '+kumiText(t.k)+'。'+yakuOf(t.k)+'です。当たる見込みは'+kai(t.q)+'。'+(v.haba?.[i]?'当たったときの額は、3回に2回くらいは'+num(v.haba[i][0])+'〜'+num(v.haba[i][1])+'円です。':'')]));
+  if(v.tickets.length>3)L.push(['ほかの'+(v.tickets.length-3)+'組','軸はそのままで、相手や順番を変えた組です。足すと、当たって増える見込みが高くなる間だけ、足しています。']);
   c.append(facts(L,'stack'),el('p','note','どれか1つでも当たる見込みは、'+kai(v.P)+'です。方式は、レースごとに選びます。'));
 }
 // 見直し：区分の見立て・組・方式を、結果と比べる
 function minaoshi(c,v){
   const R=v.review[0],hoka=R.hoka||[];c.append(el('h4',null,'見直し'));
-  for(const r of v.review)c.append(add(el('div','why'),add(el('p'),el('b',r.hit?'plus':'minus',(v.review.length>1?kumiText(r.k)+'　':'')+(r.hit?'当たり':'はずれ')),el('span',null,(r.hit?r.plus:r.plus+r.minus).replace(/とくになし。$/,'')))));
+  const miru=v.review.length>4?[...v.review.filter(r=>r.hit),...v.review.filter(r=>!r.hit)].slice(0,3):v.review;
+  for(const r of miru)c.append(add(el('div','why'),add(el('p'),el('b',r.hit?'plus':'minus',(v.review.length>1?kumiText(r.k)+'　':'')+(r.hit?'当たり':'はずれ')),el('span',null,(r.hit?r.plus:r.plus+r.minus).replace(/とくになし。$/,'')))));
   if(hoka.length)c.append(el('p','note','ほかの方式なら、'+hoka.slice(0,3).map(h=>nameHouOf(v,h.h)+' '+kumiText(h.k[0])).join('、')+'が当たっていました。'));
+  // 原因と、次の予想への取り込み（7.11.0、genin.mjs）：見込みと着が大きくちがった人
+  const G=v.genin,te=(x,t,s)=>c.append(add(el('p','genin'),caps([x.n],'small'),el('span',null,t+'（見込み'+p100(x.p)+(x.k?'で'+x.k+'着':'')+'）。次は'+s+'て見ます。')));
+  if(G?.high?.length||G?.low?.length){c.append(el('h4',null,'次の予想に入れること'));for(const x of G.high||[])te(x,'高く見すぎ','下げ');for(const x of G.low||[])te(x,'低く見すぎ','上げ');c.append(el('p','note','見込みは、3着までに入る見込みです。'))}
   if(v.kita)c.append(el('p','note','来た'+san(v)+'の組は、予想では'+v.kita+'番目に来やすい組でした。次の予想の材料にします。'));
 }
 const nameHouOf=(v,h)=>v.hantei?.find(x=>x.h===h)?.name||nameHou(h,v.sport||null);
@@ -137,7 +144,8 @@ export function raceRow(parent,v,x){
   const {S,now}=x,s=el('span','row'),c=closeAt(v),done=v.status!=='結果待ち',mid=el('span','rm'),head=el('span','rn');
   head.append(el('b',null,nameOf(v)));if(v.hou)head.append(done&&v.resultClass?kubunChip(v.resultClass):kubunChip(v.type)); // 結果が出たら、見立てではなく、本当の区分を出す（7.9.0）
   if(v.legacyForecast&&!done)head.append(el('small',null,'旧予想'));if(!done&&c>now&&v.hou&&yousu(v,S,now).buy)head.append(el('span','ima','いま買えます'));mid.append(head);
-  const k=el('span','rk');if(v.miokuri)k.append(el('b',null,'見送り・0円'));if(v.hou&&!v.miokuri&&!kongo(v))k.append(shiki(v.name));for(const t of v.tickets)k.append(kongo(v)?kumiTo(t):kumi(t.k,'small',!!t.hit));{const b=neraime(v.tickets);if(b)k.append(el('small',null,b))}if(v.tickets.length||v.miokuri)mid.append(k);
+  const k=el('span','rk');if(v.miokuri)k.append(el('b',null,'見送り・0円'));if(v.hou&&!v.miokuri&&!kongo(v))k.append(shiki(v.name));{const T=v.tickets,n=T.length,L=n>4?[...T.filter(t=>t.hit),...T.filter(t=>!t.hit)].slice(0,3):T; // 5点以上のときは、当たった組から3つだけ見せて、残りは数で（押すと全部出る。7.11.0）
+    for(const t of L)k.append(kongo(v)?kumiTo(t):kumi(t.k,'small',!!t.hit));const b=neraime(T);if(b||n>L.length)k.append(el('small',null,[n>L.length?'ほか'+(n-L.length)+'組（全部で'+n+'点）':'',b].filter(Boolean).join('・')))}if(v.tickets.length||v.miokuri)mid.append(k);
   if(done){const net=v.back-v.stake;head.append(!v.tickets.length||!['的中','不的中'].includes(v.status)?el('span','rr','—'):el('span','rr strong '+(net>=0?'plus':'minus'),signed(net)));s.append(mark(v),mid)}
   else{if(v.hou&&!v.miokuri)head.append(add(el('span','rr'),hoshi(v.stars)));s.append(add(el('time','rt'+(c!=null&&c<=now?' past':'')),el('b',null,c==null?'—':hm(v.close)),el('small',null,c==null?'締切不明':c<=now?'結果待ち':c-now<36e5?'あと'+Math.max(1,Math.round((c-now)/6e4))+'分':'締切')),mid)}
   fold(parent,'race|'+v.id,s,{cls:'race',lazy:box=>nakami(box,v,x)});

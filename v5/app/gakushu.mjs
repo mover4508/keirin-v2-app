@@ -77,6 +77,10 @@ export function gakushu(m,{S}){
     const ml=G.metaLog||[];if(ml.length){b.append(el('h4',null,'ループが自分の変数を直した記録'));for(const e of now([...ml].reverse(),S).slice(0,8))b.append(el('p','note',e.text))}}});
 
   const p2=group('tashika','予想の確かさ','');
+  // 外れた原因・当たった原因の取り込み（7.11.0、genin.mjs。利用者の指示「その原因をすべて的中につながるようにして予想に取り込む」）
+  if(G.genin?.n){const K=G.genin;fold(p2,'g-genin','外れた原因・当たった原因の取り込み',{note:num(K.hito)+'人',lazy:b=>b.append(el('p',null,num(K.n)+'レースの結果から、'+num(K.hito)+'人の「見込みとのちがい」を覚えています。同じ選手が次に走るとき、見込みを上げ下げします。'),
+    facts([['高く見すぎ',num(K.taka)+'回（次は下げて見る）'],['低く見すぎ',num(K.hiku)+'回（次は上げて見る）'],['使う強さ',Math.round(100*K.use)+'％'],['効き目',K.gain>0?'直したほうが、当たりに近づいています':'まだ、はっきりしません']]),
+    el('p','note','使う強さは50％から始めて、当たりに近づけば上がり、外せば下がります。落車や失格は、数えません。ラインの位置・場・脚質などの原因も見張っていて（使う強さ'+Math.round(100*K.hoka.use)+'％）、効き始めたら自動で使います。'))})}
   // 材料の学び（6.48.0）：コメント・対戦の成績・ほかのサイトの見方が、予想に効いているか
   if(G.kiki?.n&&G.pol?.noOdds){const K=G.kiki,L=K.top.filter(t=>Math.abs(t.z)>=.5);fold(p2,'g-kiki','材料の効き目',{note:'使う強さ '+Math.round(100*K.use)+'％',lazy:b=>b.append(el('p',null,K.use>=.5?'材料を足すと、予想が良くなっています。':'材料の効き目は、まだ小さく見ています。'),
     el('p','note','使う強さは10％から始めて、当たりに近づけば上がり、外せば下がります（'+num(K.n)+'レースで学習）。'),
@@ -88,15 +92,17 @@ export function gakushu(m,{S}){
     if(rest.length)q.append(zu('はじめの100レースは'+Math.round(K.by[0].v)+'点、そのあとは平均'+Math.round(avg)+'点',
       columns(K.by.map((x,i)=>({label:'〜'+x.to,value:Math.max(0,x.v),strong:i===K.by.length-1})),{goal:100,good:100}),
       {how:'古い順に、100レースごとの点数です。1本ごとの'+Math.round(K.sd)+'点くらいの上下は、運の範囲です。',keys:[['goal','100点（オッズと同じ）']]}))}});
-  fold(p2,'g-loss','市場との比べ',{lazy:b=>{b.append(el('p',null,G.loss.n?'確定した'+G.loss.n+'レースで、予想の外れ具合は市場より1レースあたり'+Math.abs(G.loss.mean).toFixed(3)+(G.loss.mean<0?'小さい（良い）です。':'大きい（悪い）です。'):'確定したレースがまだありません。'));
+  // 競輪（7.11.0）：オッズは採点にも使わないので、くじ引きと比べる
+  if(!S.sport&&G.loss.kuji){const K=G.loss.kuji;fold(p2,'g-kuji','くじ引きとの比べ',{note:K.bai.toFixed(1)+'倍',lazy:b=>{b.append(el('p',null,'来た3人の組に、くじ引きの'+K.bai.toFixed(1)+'倍の見込みを付けていました（'+num(K.n)+'レースの平均）。1倍なら、くじ引きと同じです。'));const why=S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check;if(why)b.append(el('p','note',why));b.append(el('p','note','オッズは、採点にも使っていません。'))}})}
+  else fold(p2,'g-loss','市場との比べ',{lazy:b=>{b.append(el('p',null,G.loss.n?'確定した'+G.loss.n+'レースで、予想の外れ具合は市場より1レースあたり'+Math.abs(G.loss.mean).toFixed(3)+(G.loss.mean<0?'小さい（良い）です。':'大きい（悪い）です。'):'確定したレースがまだありません。'));
     const why=S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check;if(why)b.append(el('p','note',why));
-    if(G.pol?.noOdds)b.append(el('p','note',oto?'市場＝みんなの見方です。オッズは取らず、来た組の払戻から逆に計算して、ここでの採点にだけ使います。':'市場＝みんなの見方（オッズ）です。終わったレースのものを、採点と、みんなの選び方の練習に使っています。これから走るレースのオッズは見ていません。'));}});
+    if(G.pol?.noOdds)b.append(el('p','note',oto?'市場＝みんなの見方です。オッズは取らず、来た組の払戻から逆に計算して、ここでの採点にだけ使います。':'市場＝みんなの見方（オッズ）です。採点にだけ使っています。'));}});
   // 全部の方式の候補の組で、見込みと実際を比べる（7.0.0）
   if(S.reliab?.races>=10)fold(p2,'g-rel','見込みは、当たっているか',{note:num(S.reliab.races)+'レース',lazy:b=>{const L=S.reliab.rows,w=t=>t.lo?Math.round(100*t.lo)+'〜'+Math.round(100*t.hi)+'％':'20％より下',big=L.filter(t=>t.exp>=5),off=big.filter(t=>Math.abs(t.hit-t.exp)>2.5*Math.sqrt(t.exp*(1-t.exp/t.n)));
     b.append(zu(off.length?'見込みとずれているのは「'+off.map(w).join('」と「')+'」の組':'見込みどおりに来ています（ちがいは運の範囲）',bars(L.map(t=>({name:'見込み'+w(t),sub:num(t.n)+'点',value:100*t.hit/t.n,pin:100*t.exp/t.n,now:off.includes(t)?true:undefined})),{max:100,format:v=>v.toFixed(v<20?1:0)+'％',tag:v=>v.toFixed(v<20?1:0)}),{how:S.sport?'選ばなかった方式もふくめて、候補の組を全部、当たる見込みの高さで分けました。':'3連複の穴・中穴・大穴の候補を、見込みと確定結果で比較しています。他の帯の確定結果も除外しません。',keys:[['s1','本当に来た割合'],['pin','見込み']]}))}});
   // 区分の見立て（7.0.0）：見立て×結果
   {const K=S.renshu?.kubun||H?.kubun;if(K?.n>=20)fold(p2,'g-kubun','区分の見立ては、当たっているか',{note:Math.round(100*K.hit/K.n)+'％',lazy:b=>{const T=['堅め','標準','荒れ'];b.append(el('p',null,num(K.n)+'レースのうち、見立てが合ったのは'+num(K.hit)+'回（'+pct(K.hit/K.n,0)+'）です。くじ引きなら33％です。'),
-    table(['見立て＼結果',...T],T.map((t,i)=>[t,...K.c[i].map((n,j)=>i===j?el('b',null,num(n)):num(n))]),{num:[1,2,3]}),el('p','note','結果は、3連複の払戻を、それまでのレースの安い方・まん中・高い方の3つに分けたものです。'+(S.sport?'':'3つのうち1つを当てるものなので、半分ほどは違います。終わったレースの本物のオッズで見立て直しても、合うのは約46％でした。')+(S.renshu?.kubun?'過去のレースの腕試しで数えました。':'')))}})}
+    table(['見立て＼結果',...T],T.map((t,i)=>[t,...K.c[i].map((n,j)=>i===j?el('b',null,num(n)):num(n))]),{num:[1,2,3]}),el('p','note','結果は、3連複の払戻を、それまでのレースの安い方・まん中・高い方の3つに分けたものです。'+(S.sport?'':'3つのうち1つを当てるものなので、半分ほどは違います。')+(S.renshu?.kubun?'過去のレースの腕試しで数えました。':'')))}})}
 
   const p3=group('shikumi','しくみ','');
   fold(p3,'g-engine',G.weights.length+'エンジンの重み',{lazy:b=>{const A=[...G.groups].sort((x,y)=>y.w-x.w),W=G.weights,one=v=>v.toFixed(1)+'％',row=w=>({name:w.name,value:100*w.w});

@@ -1,4 +1,4 @@
-// 7.5.0：着順の読みに「先頭のバックの回数」を足し、学習のループで動かせるようにした。みんなの選び方の先読みを、額の見込みと来やすさに使う
+// 7.5.0：着順の読みに「先頭のバックの回数」を足し、学習のループで動かせるようにした。7.11.0：オッズは、どこにも使わない
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Hou,erabu,validNerai,neraiObi,jikuOk,imaNo,chijimu,validPointStudy} from '../core/hou.mjs';
@@ -7,9 +7,7 @@ import {defaults,withDefaults} from '../core/engines.mjs';
 import {measureModel} from '../core/loop.mjs';
 import {modelMoves,policyMoves} from '../core/moves.mjs';
 import {policyDefaults,withPolicyDefaults} from '../core/policy.mjs';
-import {Maze,Minna,motoOf,motoShare} from '../core/minna.mjs';
 import {zenbu,yenOf} from '../core/kumiai.mjs';
-import {owariOdds} from '../core/kdreams.mjs';
 import {System,emptyState} from '../core/system.mjs';
 import {comboSet} from '../core/combos.mjs';
 import {rng} from '../core/explore.mjs';
@@ -35,29 +33,19 @@ test('着順の読みの数値も、学習のループが動かす（競輪だ�
   const ids=modelMoves(defaults).map(m=>m.id).filter(x=>x.startsWith('jun.'));assert.deepEqual(ids.sort(),['jun.gamma+','jun.gamma-','jun.lamB+','jun.lamB-','jun.lamJ+','jun.lamJ-','jun.lamL+','jun.lamL-','jun.sen']);assert.ok(!modelMoves(withDefaults({sport:'auto'})).some(m=>m.id.startsWith('jun.')));
   const {jun,...old}=withDefaults();assert.ok(jun);assert.deepEqual(withDefaults(old).jun,defaults.jun);assert.equal(withDefaults({...old,jun:{lamJ:50}}).jun.lamL,defaults.jun.lamL);const off=modelMoves(defaults).find(m=>m.id==='jun.sen').value;assert.ok(!modelMoves(off).some(m=>m.id.startsWith('jun.lamB')),'使わないときは、控えめさを試さない');
 });
-test('みんなの見方を混ぜる割合：初めは3割。先読みの方が当たれば増え、外せば減る。0と1のあいだだけ',()=>{
-  const q=Float64Array.of(.5,.3,.2),w=Float64Array.of(.1,.2,.7),A=new Maze(),C=new Maze();assert.equal(A.b,.3);const m=A.mix(q,w);assert.ok(Math.abs(m.reduce((a,b)=>a+b,0)-1)<1e-12&&m[2]>q[2]&&m[2]<w[2]);
-  for(let i=0;i<60;i++){A.learn(q,w,2);C.learn(q,w,0)}assert.equal(A.b,1);assert.equal(C.b,0);assert.equal(C.mix(q,w),q,'混ぜないときは、そのまま');const d=A.copy();d.learn(q,w,0);assert.notEqual(d.n,A.n);
+test('オッズは、どこにも使わない（7.11.0）：終わったレースの確定オッズを全部消しても、これから走るレースのオッズを逆さまにしても、予想・額の見込み・選ぶ組は、1けたも変わらない',()=>{
+  const W=world(90,{seed:11,shiki:true}),naku=W.map(r=>{const {closing,moto,...res}=r.result;void closing;void moto;return {...r,tan:null,odds:r.odds.map((o,i)=>({...o,odds:r.odds.at(-1-i).odds})),result:res}}),uso=W.map(r=>({...r,result:{...r.result,moto:{c:r.riders.map(x=>x.n),o:r.odds.map((_,i)=>2+i)}}})),A=newBrain(),B=newBrain(),C=newBrain();
+  for(let i=0;i<80;i++){learnOne(A,W[i]);learnOne(B,naku[i]);learnOne(C,uso[i])}assert.equal(A.minna.n,0,'前の先読みは、もう学ばない');assert.ok(A.nedan.n>=70);assert.ok(A.loss.every(x=>x.market==null));
+  for(let i=80;i<90;i++){const f=({result,...q})=>q,a=look(A,f(W[i])),b=look(B,f(naku[i])),c=look(C,f(uso[i]));assert.ok(a.H.nerai.U);for(const x of [b,c]){assert.deepEqual([...a.q],[...x.q]);assert.deepEqual([...a.H.nerai.U],[...x.H.nerai.U]);assert.deepEqual(a.H.kubun,x.H.kubun);assert.deepEqual(erabu(a.H,A.pol),erabu(x.H,A.pol))}}
+  assert.ok(!replay(W.slice(0,30)).derived.get(W[29].id).lite.hou.nerai.U,'払戻が40レース分たまるまでは、自分の見込みだけで額を出す');
 });
-test('みんなの選び方の練習は、終わったレースのオッズだけ。組がそろわない・払戻と合わないものは残さない',()=>{
-  const cars=[1,2,3,4,5,6,7],keys=comboSet(cars).keys,list=keys.map((k,i)=>({k,odds:5+i})),win=[{k:keys[4],pay:900}];const m=motoOf(list,[7,1,2,3,4,5,6],win);assert.deepEqual(m.c,cars);assert.equal(m.o.length,35);assert.ok(JSON.stringify(m).length<220,'小さい形');
-  assert.equal(motoOf(list.slice(1),cars,win),null);assert.equal(motoOf(list,cars,[{k:keys[4],pay:1500}]),null);assert.equal(motoOf(list,cars,[]),null);assert.equal(motoOf(null,cars,win),null);assert.equal(owariOdds('<html></html>',cars),null);
-  const p=motoShare(m,keys);assert.ok(Math.abs(p.reduce((a,b)=>a+b,0)-1)<1e-12&&p[0]>p[1]);assert.equal(motoShare(m,[...keys,'1-2-9']),null);assert.equal(motoShare(null,keys),null);assert.equal(motoShare({c:[1]},keys),null);
-  // 同じ中身なら、締切後のオッズ（前の形）で学んでも、小さい形で学んでも、同じ答え
-  const W=world(50,{seed:9,shiki:true}),Z=W.map(r=>{const o=comboSet(r.riders.map(x=>x.n)).keys.map(k=>r.result.closing.odds[k]),{closing,...res}=r.result;return {...r,result:{...res,moto:{c:r.riders.map(x=>x.n),o}}}}),A=replay(W),B=replay(Z);assert.equal(A.minna.n,50);assert.equal(B.minna.n,50);assert.deepEqual([...A.derived.get(W[49].id).lite.hou.nerai.U],[...B.derived.get(W[49].id).lite.hou.nerai.U]);
-});
-test('これから走るレースのオッズは見ない：オッズを逆さまにしても、予想も、額の見込みも変わらない。先読みは40レース練習してから使う',()=>{
-  const W=world(70,{seed:11,shiki:true}),B=newBrain();for(const r of W.slice(0,60))learnOne(B,r);assert.ok(B.maze.n>0);assert.ok(!replay(W.slice(0,30)).derived.get(W[29].id).lite.hou.nerai.U,'練習が足りない間は、自分の見込みだけ');
-  for(const r of W.slice(60)){const {result,...q}=r,O=q.odds.map(o=>o.odds).reverse(),a=look(B,q),b=look(B,{...q,odds:q.odds.map((o,i)=>({...o,odds:O[i]})),tan:null});assert.deepEqual([...a.q],[...b.q]);assert.deepEqual([...a.H.nerai.U],[...b.H.nerai.U]);assert.deepEqual(erabu(a.H,B.pol),erabu(b.H,B.pol))}
-  const c=copyBrain(B);learnOne(c,W[60]);assert.notEqual(c.maze.n,B.maze.n);assert.notEqual(c.minna.n,B.minna.n);
-});
-test('額の見込み：みんなが選びそうな組ほど安い。みんなの見方が無いときは、前と同じ計算',()=>{
+test('額の見込み：集まっていそうな組ほど安い。集まり方の読みが無いときは、前と同じ計算',()=>{
   const S=[.75,.1,-.05,-.1,1.05,76,.6];assert.equal(yenOf(S,.06),yenOf(S,.06,.06));assert.equal(yenOf([...S,.4],.06),yenOf(S,.06));assert.ok(yenOf(S,.06,.09)<yenOf(S,.06,.06));assert.ok(yenOf(S,.06,.04)>yenOf(S,.06,.06));
   const W=world(60,{seed:13,shiki:true}),B=replay(W),X=B.derived.get(W[59].id).lite.hou.nerai,Z=zenbu(X);assert.ok(Math.abs(X.U.reduce((a,b)=>a+b,0)-1)<1e-4);assert.notDeepEqual([...Z.p],[...Z.u]);const {U,...Y}=X;assert.equal(zenbu(Y).u[5],zenbu(Y).p[5]);void U;assert.ok([1,.85,.7,.55,.4].includes(B.hou.usu));
 });
 test('中穴・大穴の線も変数。使った線を予想といっしょに残し、線のちがう予想も、あとから正しく読める。軸は、どの組にも入る',()=>{
   const W=world(60,{seed:17,shiki:true}),B=replay(W),H=W.slice(20).map(r=>B.derived.get(r.id).lite.hou),P=withPolicyDefaults({obi:[2600,8000]});assert.deepEqual(P.obi,[2600,8000]);assert.deepEqual(withPolicyDefaults({obi:[9000,3000]}).obi,policyDefaults.obi);assert.deepEqual(withPolicyDefaults({}).obi,[3000,10000]);
-  let n=0;for(const h of H)for(const p of [withPolicyDefaults({}),P]){const x=erabu(h,p);if(!x)continue;n++;assert.deepEqual(x.nerai.obi,p.obi);const f={...x,hou:x.h,stake:100*x.tickets.length,cap:3};assert.ok(validNerai(f)&&jikuOk(f)&&validPointStudy(f));for(const t of x.tickets)assert.equal(t.band,neraiObi(t.yen,x.nerai.hon,'X',p.obi));
+  let n=0;for(const h of H)for(const p of [withPolicyDefaults({}),P]){const x=erabu(h,p);if(!x)continue;n++;assert.deepEqual(x.nerai.obi,p.obi);const f={...x,hou:x.h,stake:100*x.tickets.length,cap:x.tickets.length};assert.ok(validNerai(f)&&jikuOk(f)&&validPointStudy(f));for(const t of x.tickets)assert.equal(t.band,neraiObi(t.yen,x.nerai.hon,'X',p.obi));
     assert.equal(jikuOk({...f,yomi:{j:9}}),false);assert.equal(validNerai({...f,nerai:{...f.nerai,obi:[500,400]}}),false);const {obi,...old}=f.nerai;void obi;if(p!==P)assert.ok(validNerai({...f,nerai:old}),'線の書いていない、前の記録も読める')}assert.ok(n>10);
   const ids=policyMoves(policyDefaults,{},null).map(m=>m.id);assert.ok(ids.includes('obi0+')&&ids.includes('obi1-'));assert.ok(policyMoves(policyDefaults,{},null).every(m=>{const o=withPolicyDefaults(m.value).obi;return o[0]<o[1]}));
 });

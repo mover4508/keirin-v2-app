@@ -117,22 +117,25 @@ export function parseOdds(body,riders,scratched=[]){
   if(lines[pos]&&/^\d/.test(lines[pos]))throw Error('余分なオッズ行があります。');
   const rawOdds=rows.join('\n');return {rawOdds,odds:oddsFrom(rawOdds,riders)};
 }
-export function readRace(card,market,at){
-  if(card.id!==market.id)throw Error('出走表とオッズ表のレースが異なります。');
+// market：オッズ表のページ。null なら、出走表だけで読む（7.11.0、競輪。オッズは使わない）
+export function readRace(card,market,at,midashi=''){
+  const nashi=!market;if(nashi)market={id:card.id,body:midashi};if(card.id!==market.id)throw Error('出走表とオッズ表のレースが異なります。');
   let data,prices;
-  try{data=parseCard(card.body);prices=parseOdds(market.body,data.riders,data.scratched)}
+  try{data=parseCard(card.body);prices=nashi?{odds:[],rawOdds:''}:parseOdds(market.body,data.riders,data.scratched)}
   catch(error){throw Error(card.date.slice(5).replace('-','/')+' '+card.venue+' '+card.round+'R　'+error.message)}
   const gradeMatches=[...new Set((card.body+'\n'+market.body).split('\n').filter(l=>l.includes(card.venue)&&l.includes('年')&&l.includes('日')&&new RegExp('\\b'+card.round+'R\\b').test(l)).flatMap(l=>l.match(/\b(?:GP|G(?:III|II|I|[123])|F(?:II|I|[12]))\b/g)||[]))];
-  if(gradeMatches.length!==1)throw Error('対象レースのグレードを特定できません。');
-  const grade=gradeMatches[0].replace(/\d/,d=>['','I','II','III'][+d]);
+  if(gradeMatches.length!==1&&!(nashi&&!gradeMatches.length))throw Error('対象レースのグレードを特定できません。');
+  const grade=(gradeMatches[0]||'').replace(/\d/,d=>['','I','II','III'][+d]);
   const clock=(card.body+'\n'+market.body).match(/(?:発売|投票)?締(?:め)?切(?:り)?(?:予定|時刻|時間)?\s*[:：]?\s*(\d{1,2}:\d{2})/);
   const close=clock?card.date+'T'+clock[1].padStart(5,'0')+':00+09:00':null;
   if(clock&&!/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(clock[1]))throw Error('締切時刻を確認できません。');
   if((close&&Date.parse(at)>=Date.parse(close))||new Date(Date.parse(at)+9*3600000).toISOString().slice(0,10)>card.date)throw Error('締切済みまたは過去開催のため事前記録に加えません。');
   const weatherInfo=(card.body+'\n'+market.body).match(/(?:天候|天気)\s*[:：]?\s*(晴|曇|雨|雪)(?:れ|り)?(?:[\s:：・/]+風速\s*[:：]?\s*(\d+(?:\.\d+)?)\s*m)?/);
-  return {...data,...prices,id:card.id,venue:card.venue,date:card.date,round:card.round,grade,at,close,weather:weatherInfo?.[1]||'不明',wind:weatherInfo?.[2]?+weatherInfo[2]:null,sourcePages:{card:card.body,odds:market.body}};
+  return {...data,...prices,id:card.id,venue:card.venue,date:card.date,round:card.round,grade,at,close,weather:weatherInfo?.[1]||'不明',wind:weatherInfo?.[2]?+weatherInfo[2]:null,sourcePages:{card:card.body,odds:nashi?'':market.body}};
 }
 export function officialResult(raw,history,at){
+  // その組があるか：出走した選手の番号で確かめる（7.11.0。前はオッズの一覧で見ていたので、オッズの無いレースの結果を貼れなかった）
+  let race=null;const ari=k=>{const c=String(k).split('-').map(Number);return race.odds?.length?race.odds.some(o=>o.k===k):c.length===3&&new Set(c).size===3&&c.every(n=>race.riders.some(r=>+r.n===n)&&!(race.scratched||[]).some(r=>+r.n===n))};
   const s=norm(raw).replace(/\r/g,''),head=s.match(/^\s*([^\s]+?)競輪場\s+(GP|G(?:III|II|I|[123])|F(?:II|I|[12]))\b/m);
   const races=[...s.matchAll(/^\s*(\d{1,2})R\s+[^\n]*?発売締切\s+(\d{1,2}:\d\d)\s+発走予定/gm)];
   const block=s.match(/(?:■\s*)?払戻金\s*(\d{4})\/(\d{1,2})\/(\d{1,2})[^\n]*\n([\s\S]*?)(?=■\s*着順|$)/),stamp=s.match(/払戻金\s*\d{4}\/\d{1,2}\/\d{1,2}\s+(\d{1,2}):(\d{2})/);
@@ -155,12 +158,12 @@ export function officialResult(raw,history,at){
     const near=d=>history.filter(r=>r.venue===hv&&r.round===+races[0][1]&&r.date===d);
     const day=near(dates[0]).length||!near(dates[1]).length?dates[0]:dates[1],same=near(day);
     const label=day.slice(5).replace('-','/')+' '+hv+' '+races[0][1]+'R';
-    if(!same.length)throw Error(label+'は予想の記録がないため、照合できません（出走表とオッズ表を貼ったレースだけ照合できます）。');
+    if(!same.length)throw Error(label+'は予想の記録がないため、照合できません（予想の記録があるレースだけ照合できます）。');
     if(candidates.length>1)throw Error(label+'に合う記録が複数あるため、照合できません。');
     const bad=placed.filter(m=>![...same[0].riders,...(same[0].scratched||[])].some(p=>p.n===+m[2]&&sameName(p.name,m[3]))).map(m=>m[2]+'番 '+compact(m[3]));
     throw Error(label+'の選手名が予想の記録と合いません（'+bad.join('・')+'）。');
   }
-  const race=candidates[0],close=race.date+'T'+races[0][2].padStart(5,'0')+':00+09:00';
+  race=candidates[0];const close=race.date+'T'+races[0][2].padStart(5,'0')+':00+09:00';
   if(!/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(races[0][2])||!Number.isFinite(Date.parse(at)))throw Error('照合日時・公式締切を確認できません。');
   if(Date.parse(at)<Date.parse(close))throw Error('公式締切前です。');
   const trio=block[4].match(/(?:^|\n)\s*(?:3連複|3連勝複式)\s*([\s\S]*?)(?=\n\s*(?:[23](?:枠|車|連)|ワイド|■)|$)/);
@@ -181,7 +184,7 @@ export function officialResult(raw,history,at){
     const triKeys=new Set(orderedTri.map(m=>key(m[1])));
     for(const p of pays){const k=key(p[1]),nums=k.split('-').map(Number);
       const okOrder=empty?triKeys.has(k):nums.every(n=>top3.includes(n));
-      if(!race.odds.some(o=>o.k===k)||!Number.isSafeInteger(+p[2])||+p[2]<100||!okOrder)
+      if(!ari(k)||!Number.isSafeInteger(+p[2])||+p[2]<100||!okOrder)
         throw Error('同着の3連複（'+k+'）を'+(empty?'3連単の払戻':'着順')+'と照合できません。結果表全体を貼り付けてください。');}
     if(empty&&triKeys.size!==new Set(pays.map(p=>key(p[1]))).size)throw Error('着順が空欄で、同着の3連複と3連単の払戻の組が一致しません。払戻金の掲載内容を確認してください。');
   }
@@ -192,7 +195,7 @@ export function officialResult(raw,history,at){
   if(!special&&!deadheat&&pays.length!==1)throw Error('3連複の確定払戻を確認できません。');
   if(!special&&!deadheat){
     const winning=key(pays[0][1]);
-    if(!race.odds.some(o=>o.k===winning)||!Number.isSafeInteger(+pays[0][2])||+pays[0][2]<100)
+    if(!ari(winning)||!Number.isSafeInteger(+pays[0][2])||+pays[0][2]<100)
       throw Error('3連複の車番または払戻金額を確認できません。');
     if(empty){
       // 前は3連単の払戻が1つだけのときしか照合できず、金額の「,」（19,820円）も読めなかった（6.10.4）

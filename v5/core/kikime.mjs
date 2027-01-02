@@ -12,7 +12,8 @@ const N=ZAIRYO.length;
 // 記者の順位だけは、0からではなく、少し「上げる」所から始める（6.49.0）：もう1人の記者の印（楽天Kドリームス）は、682レースで重み0.11と学んでいる。2人目は見方が似るので、控えめに0.08
 // 対戦の成績だけの学び（7.4.0）：上の18個の材料といっしょに学ばせると、ほかの効かない材料と同じように疑われて、ほとんど使われていなかった。
 //  本物の記録 751レースで、1つずつ足して測ると、前半でも後半でも効いたのは、対戦の成績だけだった。だから、これだけを先に、別に学ぶ。使う強さは、これまでどおり、結果で当てた分だけ
-export const TAISEN=N,newTaiki=()=>new Mio({dim:1,lams:[300],start:.5,mu0:{0:.05}});
+//  7.11.0：控えめさを1つ（300）に決めず、3つの候補を並べて、当てた分だけ信用を上げる
+export const TAISEN=N,newTaiki=()=>new Mio({dim:1,lams:[100,300,1000],start:.5,mu0:{0:.05}});
 // 組ごとの材料から、対戦の成績だけを取り出す（元の材料からは外す）。対戦が1つも無いレースは null
 export function taisenOnly(ZF){if(!ZF||ZF.every(f=>f[N]===0))return null;const T=ZF.map(f=>Float64Array.of(f[N]));for(const f of ZF)f[N]=0;return T}
 export const newKikime=()=>new Mio({dim:KIKIME.length,mu0:{[N+1]:.08}});
