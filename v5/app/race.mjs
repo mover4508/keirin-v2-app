@@ -76,7 +76,7 @@ function yomi(c,v){
   if(y?.s)L.push(['先に動きそうな人',y.s+'番です。ラインの先頭で、前を走った回数（B）がいちばん多い人です。']);
   if(y?.j)L.push(['軸（予想の中心）',y.j+'番です。'+(y.q?'いちばん頼れる選手で、3着までに入る見込みは'+p100(y.q)+'。':'')+'どの組にも、この人を入れています。']);
   if(y?.s){const [a,b]=y.p,z=Math.max(0,1-a-b);L.push(['1着の読み',y.s+'番がそのまま'+p100(a)+(y.m?'、すぐ後ろの'+y.m+'番が抜いて'+p100(b):'')+'、ほかの人が'+p100(z)+'です。'])}
-  v.tickets.forEach((t,i)=>L.push([(i?'':'いちばんの')+'組'+(v.tickets.length>1?'（'+(i+1)+'点目）':''),nameHou(houOf(t.k))+' '+kumiText(t.k)+'。'+yakuOf(t.k)+'です。当たる見込みは'+kai(t.q)+'。']));
+  v.tickets.forEach((t,i)=>L.push([(i?'':'いちばんの')+'組'+(v.tickets.length>1?'（'+(i+1)+'点目）':''),nameHou(houOf(t.k))+' '+kumiText(t.k)+'。'+yakuOf(t.k)+'です。当たる見込みは'+kai(t.q)+'。'+(v.haba?.[i]?'当たったときの額は、3回に2回くらいは'+num(v.haba[i][0])+'〜'+num(v.haba[i][1])+'円です。':'')]));
   c.append(facts(L,'stack'),el('p','note','どれか1つでも当たる見込みは、'+kai(v.P)+'です。方式は、レースごとに選びます。'));
 }
 // 見直し：区分の見立て・組・方式を、結果と比べる

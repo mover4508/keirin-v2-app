@@ -94,5 +94,7 @@ export function createBackup({home,shared,getSys,extra=()=>({}),top=()=>({}),dri
     if(chain&&diff!==name&&fs.existsSync(path.join(d.dir,diff)))try{return join([...list,load(diff)])}catch{}
     return join(list);
   }
-  return {run,auto,files,read,state:st,first:()=>!sent.termux||(!!driveConfig()&&!sent.drive),refresh(){const cfg=driveConfig();st.driveReady=!!cfg;st.folder=cfg?.folder||null;st.shared=fs.existsSync(path.dirname(shared));return cfg}};
+  // 控えが壊れていたとき（7.7.0、hikae-tameshi.mjs）：次は、増えた分だけでなく、全部の控えを作り直す
+  const renew=reason=>{for(const s of Object.values(sent))if(s)s.spent=s.size;return run(reason)};
+  return {run,auto,renew,files,read,state:st,first:()=>!sent.termux||(!!driveConfig()&&!sent.drive),refresh(){const cfg=driveConfig();st.driveReady=!!cfg;st.folder=cfg?.folder||null;st.shared=fs.existsSync(path.dirname(shared));return cfg}};
 }

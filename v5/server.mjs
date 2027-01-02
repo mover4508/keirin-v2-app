@@ -63,7 +63,10 @@ await new Promise(ok=>http.createServer((req,res)=>answer?answer(req,res):early.
 // 記録の読み込み（6.9.1）：state.json（全体）に、その後に足した出来事（追記の控え events.add.jsonl）をつなぐ（store.mjs）
 function loadState(){const st=assertKeirinImport(readState(STATE)),n=addJournal(st,JOURNAL);if(n)log('追記の控えから'+n+'件の出来事をつなぎました');return st}
 // 学びの写し（6.23.0）：途中まで学んだ状態。起動のたびに全部のレースを学び直さず、続きから計算する。使えなければ、初めから計算する（答えは同じ）
-const STASH=path.join(HOME,'manabi.bin'),CODE=codeOf(path.join(ROOT,'core')),stash=readStash(STASH,CODE);
+const STASH=path.join(HOME,'manabi.bin'),CODE=codeOf(path.join(ROOT,'core')),NEXT=path.join(HOME,'manabi.next.bin');let stash=readStash(STASH,CODE);
+// 更新の試し起動（tameshi.mjs）が学び終えた状態があれば、そこから始める（7.7.0）
+if(!stash&&(stash=readStash(NEXT,CODE)))try{fs.renameSync(NEXT,STASH)}catch{}
+try{fs.rmSync(NEXT,{force:true})}catch{}
 installCommand();
 loadTane(undefined,log,{keirinOnly:true}); // はじめの学び（6.52.0、tane.mjs）
 let sys;
@@ -72,7 +75,7 @@ const driveConfig=()=>{try{return JSON.parse(fs.readFileSync(DRIVE_FILE,'utf8'))
 // 控え（backup.mjs）：全部の控えと、増えた分だけの控え（差分）。自動取得の状態と読み取れなかったページの見本も入れる（次の版で読み取りを直すため。復元では使わない）
 const backup=createBackup({home:HOME,shared:SHARED,getSys:()=>sys,driveConfig,send:sendDrive,log,extra:()=>({自動取得:fetcher.diag(),サーバーの停止:stops.slice(0,10)}),
   // 重くなっていないかを、次の作業のときに読めるようにする（6.20.0）
-  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),止まった回数:stops.length,見回り:COMMAND?fs.existsSync(path.join(HOME,'mimawari')):null,更新:{自動:upd.auto,前回:upd.last,動かなかった版:upd.bad,見つけた版:update.available?update.latest:null,確かめた:update.checked,止めた理由:update.hold||update.error||null,見張り:upd.guard?(upd.guard.ok?'動く':upd.guard.why):null,待ち始め:update.wait},起動し直し:ochita.slice(0,5)}})});
+  top:()=>({サーバーの動き:{起動:new Date(Date.now()-process.uptime()*1e3).toISOString(),メモリMB:Math.round(process.memoryUsage().rss/1e6),記録のファイルMB:+(saved.size/1e6).toFixed(1),学習の1周ms:Math.round(loopInfo.last),充電中:juden,控えの確かめ:modosu,止まった回数:stops.length,見回り:COMMAND?fs.existsSync(path.join(HOME,'mimawari')):null,更新:{自動:upd.auto,前回:upd.last,動かなかった版:upd.bad,見つけた版:update.available?update.latest:null,確かめた:update.checked,止めた理由:update.hold||update.error||null,見張り:upd.guard?(upd.guard.ok?'動く':upd.guard.why):null,待ち始め:update.wait},起動し直し:ochita.slice(0,5)}})});
 try{sys=fs.existsSync(STATE)?new System(loadState(),{weather:forecast,now,stash}):new System(emptyState(now()),{weather:forecast,now})}
 catch(e){log('記録を読めません：',e.message,'→ 元のファイルは state.broken.json に残します');
   if(fs.existsSync(STATE))fs.renameSync(STATE,path.join(HOME,'state.broken.json'));
@@ -123,14 +126,30 @@ function restoreFrom(json){
   return {restored:sys.state.events.length,added:r.added,aside};
 }
 // 操作は1つずつ順番に（同時に書き換えない）
+// 控えから戻せるかの、自動の確かめ（7.7.0、hikae-tameshi.mjs）：1日に1回。夜中（0〜5時台）にするが、夜中に止まっていたら、36時間たった所でする。締切前の仕事が近いときは待つ
+const MODOSU=path.join(HOME,'modosu.json');let modosu=(()=>{try{return JSON.parse(fs.readFileSync(MODOSU,'utf8'))}catch{return null}})(),modosuNow=false;
+function tashikameru(){
+  const old=modosu?.checked?Date.now()-Date.parse(modosu.checked):Infinity,h=+jst().slice(11,13);if(modosuNow||sys.blank||old<20*3600e3||h>=6&&old<36*3600e3&&!modosu.naosu||!fetcher.quiet(240))return;modosuNow=true;
+  execFile(process.execPath,['--optimize-for-size','--max-semi-space-size=2',path.join(ROOT,'hikae-tameshi.mjs'),HOME,SHARED],{timeout:5*60e3,maxBuffer:1e6},(e,out)=>{modosuNow=false;let x=null;try{x=JSON.parse(String(out).trim().split('\n').pop())}catch{}
+    // 途中でスマホに止められただけのときは、結果にせず、次の機会に確かめ直す
+    if(!x){log('控えの確かめが、途中で止まりました');modosu={...(modosu||{}),checked:new Date(Date.now()-17*3600e3).toISOString()};return}
+    //  壊れていたら、全部の控えを自分で作り直し、30分ほどで確かめ直す。それでもだめなら知らせる
+    const naosu=x.ok===false&&!modosu?.naosu;modosu={...x,...(naosu?{naosu:true}:{}),checked:new Date(Date.now()-(naosu?19.6*3600e3:0)).toISOString()};try{writeAtomic(MODOSU,JSON.stringify(modosu))}catch{}
+    log(x.ok?'控えから戻せることを確かめました（'+x.n+'件）':'控えの確かめ：'+x.why+(naosu?'。全部の控えを作り直します':''));if(naosu)backup.renew('控えの作り直し');else if(x.ok===false)defaultNotify('控えに問題があります','作り直しても戻せませんでした（'+x.why+'）')})}
+setTimeout(()=>{setInterval(tashikameru,+(process.env.KEIRIN_MODOSU_MS||15*60e3)).unref()},0);
 let queue=Promise.resolve();
 const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
 
 // 学習のループ：上限なく回し続ける。1周にかかった計算の時間を、計算の割合（変数・初め5%）で割った間隔で回す。記録が増えて1周が重くなっても、電池を使い切らない。
 // 6.18.0：1周を細かく区切り、合間に画面や自動取得の仕事を通す（前は1周の間、画面が止まっていた）。することが無ければ1分休む
 let lastLoopSave=0;const loopInfo={every:LOOP_MS,last:0,rest:false},breath=()=>new Promise(r=>setImmediate(r));
+// 充電中か（7.7.0）：充電中は、昼も夜中と同じ割合まで学習を進める。分からないとき（読めない・追加アプリが無い）は、充電していないとみなす。調べるのは10分に1回
+let juden=false;const BATTERY=COMMAND?path.join(process.env.PREFIX,'bin','termux-battery-status'):null;
+function miruJuden(){try{juden=/^(charging|full)/i.test(fs.readFileSync('/sys/class/power_supply/battery/status','utf8').trim());return}catch{}
+  if(!BATTERY||!fs.existsSync(BATTERY)){juden=false;return}execFile(BATTERY,[],{timeout:15e3,maxBuffer:1e5},(e,out)=>{try{juden=!e&&/^(CHARGING|FULL)$/.test(JSON.parse(out).status)}catch{juden=false}})}
+setTimeout(miruJuden,20e3).unref();setInterval(miruJuden,10*60e3).unref();
 const onBattery=()=>{try{return /discharging/i.test(fs.readFileSync('/sys/class/power_supply/battery/status','utf8'))}catch{return false}},night=()=>+jst().slice(11,13)<5&&!onBattery();
-const shareOf=x=>{const P=x.state.loop.params;return Math.max(.001,night()?P?.shareNight??.2:P?.share??.05)};
+const shareOf=x=>{const P=x.state.loop.params;return Math.max(.001,night()||juden?P?.shareNight??.2:P?.share??.05)};
 async function loopTick(){
   const cur=sys;
   try{const e=await cur.explore(breath);if(sys!==cur)return;
@@ -249,7 +268,7 @@ setInterval(morning,+(process.env.KEIRIN_MATOME_MS||5*60e3)).unref();
 // 古い全競技のまとめはそのまま出さず、競輪の記録だけで再計算する。
 let matCache=null;
 const previousMatome=()=>{const day=dayBefore(jst().slice(0,10));if(mat.last?.day!==day)return null;const key=day+'|'+sys.state.events.length+'|'+(sys.state.events.at(-1)?.hash||'');if(matCache?.key===key)return matCache.value;const value=makeMatome(day);matCache={key,value};return value};
-const common=()=>({matome:previousMatome(),retired:retiredStatus(HOME),rules:rules(),update,backup:{...backup.state,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
+const common=()=>({matome:previousMatome(),retired:retiredStatus(HOME),rules:rules(),update,backup:{...backup.state,modosu,shared:fs.existsSync(path.dirname(SHARED)),files:backup.files()},server:{version:VERSION,loopMs:loopInfo.every,loopLast:loopInfo.last,loopRest:loopInfo.rest,mode:'ターマックス',paired:fs.existsSync(PAIRED),denied,stops:stops.slice(0,5),
   // 見回り（止められても、自動で起動し直すか）：on＝予約できている、can＝追加アプリの命令が入っている
   watch:COMMAND?{on:fs.existsSync(path.join(HOME,'mimawari')),can:fs.existsSync(path.join(process.env.PREFIX,'bin','termux-job-scheduler'))}:null}});
 const summary=()=>({...sys.screen(),...common(),fetch:fetcher.status()});

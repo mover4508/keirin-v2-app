@@ -62,7 +62,7 @@ export function settei(m,x){
   }
   // 版
   const v=panel(section(m,'アプリ'));
-  v.append(add(el('div','line'),facts([['いまの版','Ver.'+S.version],['動き方',S.server.mode],['学習の計算',S.server.loopRest?'休み中（新しい結果を待っています）':'していることがあります（昼は全体の5％、夜中は20％まで）'],['記録',num(S.counts.races)+'レース・'+num(S.counts.events)+'件']]),
+  v.append(add(el('div','line'),facts([['いまの版','Ver.'+S.version],['動き方',S.server.mode],['学習の計算',S.server.loopRest?'休み中（新しい結果を待っています）':'していることがあります（ふだんは全体の5％、夜中と充電中は20％まで）'],['記録',num(S.counts.races)+'レース・'+num(S.counts.events)+'件']]),
     onServer?button('新しい版を確かめる',q=>work(q,'確かめています…',async()=>{const r=await api.updateCheck();S.update=r.update;if(r.update?.available){render();scrollTo(0,0)}else toast(r.update?.error?'確かめられませんでした：'+r.update.error:'今の版（Ver.'+S.version+'）が最新です')})):null));
   if(onServer&&S.update)v.append(toggle('自動で更新する','作り手が出した新しい版に、自分で切り替えます。ギットハブの中で合流したものかを署名で確かめ、中身を見張り、試してから入れます。新しい接続先などが増えていたら、自動では入れずに知らせます',S.update.auto!==false,q=>work(q,'',async()=>{const r=await api.updateAuto(S.update.auto===false);S.update=r.update;render();toast('自動の更新を'+(r.update.auto?'入れました':'切りました'))})));
   if(S.update?.last)v.append(add(el('div','line'),facts([['前の更新',when(S.update.last.at)+'　Ver.'+S.update.last.from+' → '+S.update.last.to+'（'+S.update.last.how+'）'],['動かなかった版',S.update.bad?'Ver.'+S.update.bad+'（前の版のまま続けました）':null]])));
@@ -76,7 +76,7 @@ export function settei(m,x){
   // 保存
   const s=section(m,'記録の保存'),p=panel(s);
   if(onServer){
-    p.append(add(el('div','line'),facts([['グーグルドライブ',b.driveReady?'つながっています（「'+(b.folder||'')+'」）':'まだつながっていません'],['ドライブへの保存',b.drive?hm(b.drive.at)+'に保存しました':null],['スマホの中の控え',b.local?hm(b.local.at)+'に保存しました':null],['控えの大きさ',b.size?size(b.size.full)+(b.size.diff?'　＋増えた分 '+size(b.size.diff):''):null]]),
+    p.append(add(el('div','line'),facts([['グーグルドライブ',b.driveReady?'つながっています（「'+(b.folder||'')+'」）':'まだつながっていません'],['ドライブへの保存',b.drive?hm(b.drive.at)+'に保存しました':null],['スマホの中の控え',b.local?hm(b.local.at)+'に保存しました':null],['控えから戻せるか',b.modosu?.ok?when(b.modosu.checked)+'に自動で確かめました（'+num(b.modosu.n)+'件、全部戻ります）':b.modosu?.ok===false?(b.modosu.naosu?'壊れていたので、作り直しています':'戻せません（'+b.modosu.why+'）'):'1日に1回、自動で確かめます（まだ）'],['控えの大きさ',b.size?size(b.size.full)+(b.size.diff?'　＋増えた分 '+size(b.size.diff):''):null]]),
       button('今すぐ保存する',q=>work(q,'保存しています…',async()=>{await api.backup();take(await api.summary());render();toast('保存しました')}))));
     if(b.skipped)p.append(el('p','note in',b.skipped));
     // 6.19.0までの控えがゴミ箱に残っている間（30日で自動で消える）だけの案内

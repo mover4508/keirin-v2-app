@@ -40,7 +40,7 @@ import {ceiling,shapes,kinds,kindsP,causesOf,shapeOf,KEIRIN,keirinKinds,yen100} 
 import {calProbs,ticketEV,simulate,bootstrapROI,drawdown,outlook} from './money.mjs';
 import {payClass,KUBUN_RESULT,payCuts,classify,inScope,houMode} from './policy.mjs';
 
-export const VERSION='7.6.0';
+export const VERSION='7.7.0';
 export const FORMAT='keirin-v5';
 const GENESIS='0'.repeat(64);
 const jst=iso=>new Date(Date.parse(iso)+9*3600e3).toISOString().slice(0,16).replace('T',' ');
@@ -125,7 +125,7 @@ const karui=({riders,hantei,ooda,top,lead,why,goal,vt,rel,bounds,weather,next,..
 const sigOf=r=>[r,shirushi(r,'riders'),shirushi(r,'odds'),shirushi(r,'sourcePages'),r.weather,r.groups,r.scratched,r.frozen,shirushi(r,'tan'),r.at,r.close,r.result,r.result?.k,r.result?.pay,r.result?.finish,r.result?.observedWeather,r.result?.officialClose,shirushi(r.result,'closing'),r.result?.pays];
 // 途中の状態の写しを取る場所：後ろほど細かく（20・100・500・2500…レースごとの、いちばん後ろの2か所ずつ）
 export const stepsFor=n=>{const out=new Set();for(let s=20;s<=n;s*=5){const k=Math.floor(n/s)*s;for(const x of [k,k-s])if(x>0)out.add(x)}return out};
-const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data:ev.data}));
+export const hashOf=ev=>sha256(ev.prev+canonical({seq:ev.seq,at:ev.at,type:ev.type,data:ev.data}));
 
 // 6.50.0より前に学習が決めた値：物差し（全部のレースと比べる）と2点目の条件が、前の初めの値のままなら、新しい初めの値にそろえる。学習が自分で変えた値は、そのまま使う
 //  6.64.0：使い始めた案（adopt）には、そのときの買い方の値が全部入っている。あとの版で変数が増えたときは、足りない分を、その競技の初めの値で補う（前は、全競技に共通の値になり、
@@ -1265,7 +1265,10 @@ export class System{
   }
   // 1レースのくわしい中身（7.0.0。画面で押したときに取りに行く）
   //  q：朝の予想だけのレースの、判別に使った出走表（7.1.0。記録には入れていないので、取得の側から受け取る）。選手の表と、選んだ理由を足して出す
-  detail(id,q=null){const r=this.races.get(id);if(!r)throw Error('そのレースの記録がありません。');if(!r.asa||!q)return this.view(r);const v=this.view({...q,...r,riders:q.riders,groups:q.groups,weather:q.weather,scratched:q.scratched,grade:q.grade,div:q.div}),why=v.why||this.konkyo(q,r.frozen);return why?{...v,why}:v}
+  // 当たったときの額の幅（7.7.0、競輪）：3回に2回くらいは、ここに入る。これまでの見込みと本当の払戻のずれから（選んだ組の当たり97回のうち、67回がこの幅だった）
+  habaOf(f){const H=this.brain.hou;return !this.sport&&this.hou&&f?.nerai&&f.tickets?.length&&H.n?f.tickets.map(t=>{const h=houOf(t.k),m=t.yen/H.shiki(h,ritu(h))[4],s=1.1*H.sg(h);return [Math.max(100,m*Math.exp(-s)),m*Math.exp(s)].map(v=>50*Math.round(v/50))}):null}
+  detail(id,q=null){const v=this.detail0(id,q),h=this.habaOf(this.races.get(id)?.frozen);return h?{...v,haba:h}:v}
+  detail0(id,q=null){const r=this.races.get(id);if(!r)throw Error('そのレースの記録がありません。');if(!r.asa||!q)return this.view(r);const v=this.view({...q,...r,riders:q.riders,groups:q.groups,weather:q.weather,scratched:q.scratched,grade:q.grade,div:q.div}),why=v.why||this.konkyo(q,r.frozen);return why?{...v,why}:v}
   // 学習のループの様子（画面用）：いましていること、確かめ中の案、調べた案（良い順）、記録
   loopView(){
     const L=this.state.loop,board=(k,B)=>B&&{step:B.step,n:B.n,total:B.total||null,done:Object.keys(B.rows||{}).length,inert:Object.values(B.rows||{}).filter(x=>x.same).length,result:B.result||null,
