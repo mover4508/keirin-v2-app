@@ -84,13 +84,13 @@ export function gakushu(m,{S}){
   // 予想の点数（6.22.0）：くじ引き＝0点、オッズどおり＝100点。採点の1つなので、「予想の確かさ」の中に置く（7.0.0）
   const K=G.loss.points;if(K)fold(p2,'g-ten','予想の点数',{note:Math.round(K.all)+'点',lazy:q=>{const d=100-K.all,rest=K.by.slice(1),avg=rest.reduce((a,x)=>a+x.v,0)/(rest.length||1);
     q.append(lap({value:K.all,unit:'点',top:'いまの予想',sub:d>=.5?'オッズまで、あと'+Math.round(d)+'点':d>-.5?'オッズと同じです':'オッズより上です',flag:'1周で100点（オッズと同じ）'}),
-      el('p','note','くじ引きで選ぶと0点、オッズどおりに選ぶと100点です。採点に使うだけで、予想にはオッズを使いません。'+(oto?who+'はオッズを取らないので、来た組の払戻から逆に計算しています。':'')+(K.n<100?'まだ'+K.n+'レースなので、運で大きく動きます。':'')));
+      el('p','note','くじ引きで選ぶと0点、オッズどおりに選ぶと100点です。'+(S.sport?'採点に使うだけで、予想にはオッズを使いません。':'これから走るレースのオッズは見ていません。')+(oto?who+'はオッズを取らないので、来た組の払戻から逆に計算しています。':'')+(K.n<100?'まだ'+K.n+'レースなので、運で大きく動きます。':'')));
     if(rest.length)q.append(zu('はじめの100レースは'+Math.round(K.by[0].v)+'点、そのあとは平均'+Math.round(avg)+'点',
       columns(K.by.map((x,i)=>({label:'〜'+x.to,value:Math.max(0,x.v),strong:i===K.by.length-1})),{goal:100,good:100}),
       {how:'古い順に、100レースごとの点数です。1本ごとの'+Math.round(K.sd)+'点くらいの上下は、運の範囲です。',keys:[['goal','100点（オッズと同じ）']]}))}});
   fold(p2,'g-loss','市場との比べ',{lazy:b=>{b.append(el('p',null,G.loss.n?'確定した'+G.loss.n+'レースで、予想の外れ具合は市場より1レースあたり'+Math.abs(G.loss.mean).toFixed(3)+(G.loss.mean<0?'小さい（良い）です。':'大きい（悪い）です。'):'確定したレースがまだありません。'));
     const why=S.pdca.plan.find(k=>k.name==='予想の確かさ')?.check;if(why)b.append(el('p','note',why));
-    if(G.pol?.noOdds)b.append(el('p','note',oto?'市場＝みんなの見方です。オッズは取らず、来た組の払戻から逆に計算して、ここでの採点にだけ使います。':'市場＝みんなの見方（オッズ）です。終わったレースのものを、採点に使っています。買うレースのオッズは見ていません。'));}});
+    if(G.pol?.noOdds)b.append(el('p','note',oto?'市場＝みんなの見方です。オッズは取らず、来た組の払戻から逆に計算して、ここでの採点にだけ使います。':'市場＝みんなの見方（オッズ）です。終わったレースのものを、採点と、みんなの選び方の練習に使っています。これから走るレースのオッズは見ていません。'));}});
   // 全部の方式の候補の組で、見込みと実際を比べる（7.0.0）
   if(S.reliab?.races>=10)fold(p2,'g-rel','見込みは、当たっているか',{note:num(S.reliab.races)+'レース',lazy:b=>{const L=S.reliab.rows,w=t=>t.lo?Math.round(100*t.lo)+'〜'+Math.round(100*t.hi)+'％':'20％より下',big=L.filter(t=>t.exp>=5),off=big.filter(t=>Math.abs(t.hit-t.exp)>2.5*Math.sqrt(t.exp*(1-t.exp/t.n)));
     b.append(zu(off.length?'見込みとずれているのは「'+off.map(w).join('」と「')+'」の組':'見込みどおりに来ています（ちがいは運の範囲）',bars(L.map(t=>({name:'見込み'+w(t),sub:num(t.n)+'点',value:100*t.hit/t.n,pin:100*t.exp/t.n,now:off.includes(t)?true:undefined})),{max:100,format:v=>v.toFixed(v<20?1:0)+'％',tag:v=>v.toFixed(v<20?1:0)}),{how:S.sport?'選ばなかった方式もふくめて、候補の組を全部、当たる見込みの高さで分けました。':'3連複の穴・中穴・大穴の候補を、見込みと確定結果で比較しています。他の帯の確定結果も除外しません。',keys:[['s1','本当に来た割合'],['pin','見込み']]}))}});

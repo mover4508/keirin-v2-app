@@ -5,7 +5,7 @@
 //  ・重なり（同じ着順で2つの組が当たること）は引いて数える。「どれか1つでも当たる見込み」がいちばん増える組を、1点ずつ足す
 //  ・オッズや人気は見ない
 //  残す形：全部の着順（1着→2着→3着）の見込みと、方式ごとの払戻の見込みの式だけ。組の一覧は、使うときに作る（1レース約1KB）
-import {keyHou,houOf} from './houshiki.mjs';
+import {keyHou,houOf,carsOf} from './houshiki.mjs';
 export const MIX=['S','R','E','Q','W'];
 const P6=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]],HYO=new Map();
 // 人数 N の、着順の番号の表。番号＝（3人の組の番号）×6＋（並べ方の番号）
@@ -21,13 +21,20 @@ export function hyou(N){
 export const kazuMix=N=>hyou(N).kazu;
 // look の着順の見込み（O：組の番号×6、set：組の人の番号）を、表の並びに直す
 export function narabe(O,set,N){const T=hyou(N),o=new Float32Array(T.n);set.forEach((S,s)=>{const U=[...S].sort((a,b)=>a-b),t=T.at.get(U[0]*81+U[1]*9+U[2]);P6.forEach(([x,y,z],k)=>{const V=[S[x],S[y],S[z]];o[t*6+P6.findIndex(p=>U[p[0]]===V[0]&&U[p[1]]===V[1]&&U[p[2]]===V[2])]=O[s*6+k]})});return o}
-// 払戻の見込みの式（hou.mjs の yen・sen と同じ計算）。S：方式ごとの [払い戻される割合, w0, w1, w2, k, c0, c1]
-export const yenOf=([rate,w0,w1,w2,k],p)=>{const z=Math.log(1/Math.max(p,1e-7))-2;return Math.round(Math.max(100,100*rate/Math.max(p,1e-7)*Math.exp(Math.max(-2.5,Math.min(2.5,w0+w1*z+w2*z*z/4)))*k))};
+// 払戻の見込みの式（hou.mjs の yen・sen と同じ計算）。S：方式ごとの [払い戻される割合, w0, w1, w2, k, c0, c1, w3]
+//  u（7.5.0）：みんなが、その組を選びそうな割合（minna.mjs の先読み）。払戻は、来やすさではなく、みんなの選び方で決まるため。先読みが無いときは、自分の見込み p で代える
+export const yenOf=([rate,w0,w1,w2,k,,,w3=0],p,u=p)=>{p=Math.max(p,1e-7);u=Math.max(u,1e-7);const z=Math.log(1/u)-2;return Math.round(Math.max(100,100*rate/u*Math.exp(Math.max(-2.5,Math.min(2.5,w0+w1*z+w2*z*z/4+w3*Math.log(u/p))))*k))};
 const eOf=([rate,,,,,c0,c1],p,y)=>Math.max(30*rate,Math.min(170*rate,c0+c1*(p*y-100*rate)));
 // 全部の方式の、全部の組：T.L と同じ並びの 見込み p・戻る額 y・100円あたりの戻り e
 //  minp：見込みがこれより低い組は、額を計算しない（0のまま）。学習のループが、たくさんの案を比べるとき用
-export function zenbu(X,minp=0){const T=hyou(X.ns.length),n=T.kazu,p=new Float64Array(n),y=new Float64Array(n),e=new Float64Array(n);T.L.forEach((t,i)=>{let s=0;for(const o of t.o)s+=X.O[o];p[i]=s;if(s>=minp){y[i]=yenOf(X.S[t.h],s);e[i]=eOf(X.S[t.h],s,y[i])}});return {T,p,y,e}}
+//  u：みんなが、その組を選びそうな割合（X.U が無ければ p と同じ）
+//  同じ表を続けて使うときは、前の答えをそのまま返す（7.5.0。1レースで4回、同じ計算をしていた）
+let mae=null;
+export function zenbu(X,minp=0){if(mae?.X===X&&mae.O===X.O&&mae.S===X.S&&mae.U===X.U&&mae.minp===minp)return mae.Z;const Z=zenbu0(X,minp);mae={X,O:X.O,S:X.S,U:X.U,minp,Z};return Z}
+function zenbu0(X,minp){const T=hyou(X.ns.length),n=T.kazu,U=X.U,p=new Float64Array(n),u=U?new Float64Array(n):p,y=new Float64Array(n),e=new Float64Array(n);T.L.forEach((t,i)=>{let s=0;for(const o of t.o)s+=X.O[o];p[i]=s;if(s>=minp){if(U){let v=0;for(const o of t.o)v+=U[o];u[i]=v}y[i]=yenOf(X.S[t.h],s,u[i]);e[i]=eOf(X.S[t.h],s,y[i])}});return {T,p,u,y,e}}
 export const nameOf=(X,t)=>keyHou(t.h,t.I.map(i=>X.ns[i]));
+// 組の名前から、表の番号を引く（無ければ -1）
+export function banOf(X,k){const T=hyou(X.ns.length),h=houOf(k),by=T.by||(T.by=new Map(T.L.map((t,i)=>[t.h+t.I.join(),i]))),I=carsOf(k).map(n=>X.ns.indexOf(n));if(h==='R'||h==='Q'||h==='W')I.sort((a,b)=>a-b);return by.get(h+I.join())??-1}
 // 確かめに使う一覧：見込みと戻る額のある組（y 以上、p 以上）
 export function ichiran(X,miny=0,minp=0){const {T,p,y,e}=zenbu(X),o={k:[],p:[],y:[],e:[]};T.L.forEach((t,i)=>{if(y[i]>=miny&&p[i]>=minp&&p[i]>0){o.k.push(nameOf(X,t));o.p.push(p[i]);o.y.push(y[i]);o.e.push(e[i])}});return o}
 // いくつかの組のうち、どれか1つでも当たる見込み

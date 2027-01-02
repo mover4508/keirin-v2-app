@@ -378,7 +378,7 @@ button.col{cursor:pointer}.col.pick{background:var(--oku)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 @media (min-width:384px){.strip i{width:9px;height:9px}}
 @media (max-width:379px){th,td{padding-left:6px;padding-right:6px}}
-@media (max-width:350px){main{padding-left:12px;padding-right:12px}th,td{padding-left:3px;padding-right:3px}.panel>.tablewrap th:first-child,.panel>.tablewrap td:first-child{padding-left:12px}.panel>.tablewrap th:last-child,.panel>.tablewrap td:last-child{padding-right:12px}}
+@media (max-width:350px){main{padding-left:12px;padding-right:12px}.futatsu{grid-template-columns:1.25fr 1fr}.futatsu dd{font-size:1rem}.futatsu div+div{padding-left:12px}th,td{padding-left:3px;padding-right:3px}.panel>.tablewrap th:first-child,.panel>.tablewrap td:first-child{padding-left:12px}.panel>.tablewrap th:last-child,.panel>.tablewrap td:last-child{padding-right:12px}}
 
 /* 5つの競技の切り替え */
 .kind{display:flex;gap:4px;width:calc(100% - 36px);max-width:524px;margin:8px auto 0;padding:4px;border-radius:14px;background:var(--oku)}

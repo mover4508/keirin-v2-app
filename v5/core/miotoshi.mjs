@@ -33,10 +33,12 @@ export class Mio{
     for(const x of this.L)this.step(x,F,lp,y);
   }
   step(x,F,lp,y){
-    const v=Float64Array.from(x.mu),DK=v.length;let H;
+    //  7.5.0：どの組でも0の項目は、合計に入らないので飛ばす（答えは1けたも変わらない）
+    const v=Float64Array.from(x.mu),DK=v.length,N=F.length,A=[];for(let j=0;j<DK;j++)for(let i=0;i<N;i++)if(F[i][j]!==0){A.push(j);break}
+    const K=A.length,e=new Float64Array(K);let H;
     for(let it=0;it<this.o.newton;it++){const p=tiltBy(F,lp,v),m=new Float64Array(DK),g=new Float64Array(DK);H=Array.from({length:DK},()=>new Float64Array(DK));
-      F.forEach((f,i)=>{for(let j=0;j<DK;j++)m[j]+=p[i]*f[j]});
-      F.forEach((f,i)=>{for(let a=0;a<DK;a++){const d=p[i]*(f[a]-m[a]);if(d){const h=H[a];for(let b=0;b<=a;b++)h[b]+=d*(f[b]-m[b])}}});
+      for(let i=0;i<N;i++){const f=F[i],w=p[i];for(let k=0;k<K;k++){const j=A[k];m[j]+=w*f[j]}}
+      for(let i=0;i<N;i++){const f=F[i],w=p[i];for(let k=0;k<K;k++)e[k]=f[A[k]]-m[A[k]];for(let k=0;k<K;k++){const d=w*e[k];if(d){const h=H[A[k]];for(let q=0;q<=k;q++)h[A[q]]+=d*e[q]}}}
       for(let a=0;a<DK;a++)for(let b=0;b<a;b++)H[b][a]=H[a][b];
       for(let a=0;a<DK;a++){let s=F[y][a]-m[a];for(let b=0;b<DK;b++)s-=x.P[a][b]*(v[b]-x.mu[b]);g[a]=s}
       const st=solve(H.map((r,a)=>r.map((h,b)=>h+x.P[a][b])),g);for(let a=0;a<DK;a++)v[a]+=st[a]}

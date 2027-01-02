@@ -41,10 +41,10 @@ test('画面：競輪の1日の途中。つぎのレースは券で、このあ�
     // くわしい中身：どの方式を、どう見比べたか・決めるまでの流れ
     assert.match(t,/考えた順番.*軸（予想の中心）\d番です。.*いちばんの組.*どれか1つでも当たる見込みは/);assert.match(t,/決めるまでの流れ観察.*区分の判別「(堅め|標準|荒れ)」.*方式の判別「[^」]*(3連単|3連複|2車単|2車複|ワイド)[^」]*」を組み合わせ/);assert.match(t,/並び/);
     // 使い方とことば：その競技で選べる方式だけを説明する（競輪に単勝・複勝は無い）
-    assert.match(t,/区分（どんなレースになりそうか）堅め.*標準.*荒れ/);assert.match(t,/考える順番① 並びを見る.*方式（買い方の種類）ワイド.*3連単/);assert.doesNotMatch(t,/単勝|複勝/);assert.match(t,/オッズ当たると何倍になるか。このアプリは、予想にも、組を選ぶのにも、オッズを使いません。/);
+    assert.match(t,/区分（どんなレースになりそうか）堅め.*標準.*荒れ/);assert.match(t,/考える順番① 並びを見る.*方式（買い方の種類）ワイド.*3連単/);assert.doesNotMatch(t,/単勝|複勝/);assert.match(t,/オッズ当たると何倍になるか。これから走るレースのオッズは見ません。/);
     assert.match(T.kekka.text,/これまでの結果12月23日/);assert.match(T.kekka.text,/結果1着\d2着\d3着\d/);assert.match(T.kekka.text,/見直し/);assert.match(T.kekka.text,/(はずれ|当たり)/);
     const s=T.seiseki.text,A=S.hou.all;assert.match(s,new RegExp('100円が、平均'+Math.round(100*A.back/A.stake)+'円になっています'));assert.match(s,new RegExp('レース'+A.n+'当たり'+A.hit+'回'));assert.match(s,/分けて見る方式区分自信度/);assert.match(s,/見込みでは、当たり\d+回・100円が平均\d+円でした/);assert.match(s,/これまでのレースで試すと|版ごと/);
-    const g=T.gakushu.text;ways(g);assert.match(g,/結果が出る前に、3人の組ごとの来やすさを出し、区分と方式を判別します。/);assert.match(g,/毎回、必ず、区分と方式を判別する/);assert.match(g,/見送りは理由を記録し0点・0円/);assert.match(g,/予想の点数88点.*いまの予想88点オッズまで、あと12点/);assert.match(g,/採点に使うだけで、予想にはオッズを使いません/);assert.match(T.hozon.text,/最後に確かめる時刻/);assert.match(T.hozon.text,/異常なし/);
+    const g=T.gakushu.text;ways(g);assert.match(g,/結果が出る前に、3人の組ごとの来やすさを出し、区分と方式を判別します。/);assert.match(g,/毎回、必ず、区分と方式を判別する/);assert.match(g,/見送りは理由を記録し0点・0円/);assert.match(g,/予想の点数88点.*いまの予想88点オッズまで、あと12点/);assert.match(g,/これから走るレースのオッズは見ていません/);assert.match(T.hozon.text,/最後に確かめる時刻/);assert.match(T.hozon.text,/異常なし/);
     // 開いた折りたたみは、描き直しても開いたまま。1秒ごとの動き（残り時間）でも止まらない
     a.go('hozon');assert.ok([...a.main.walk()].filter(x=>x.tagName==='DETAILS'&&x.open).length>=2);a.go('yoso');for(const q of a.timers)if(q.ms===1000)q.f();assert.match(a.main.textContent,/あと(\d+分|\d+:\d\d)/)}
   finally{a.close()}

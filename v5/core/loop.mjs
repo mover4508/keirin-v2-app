@@ -74,9 +74,10 @@ export function metaNote(sys,text){const L=sys.state.loop;L.metaLog=(L.metaLog||
 // ── 案の良さを測る。どちらも「正なら案の方が良い」向きにそろえる
 //  予想の案：予想の外れ具合（来た組に付けていた確率の対数）を、同じレースどうしで比べる
 //  6.39.0：締切後のオッズがあるレースが30以上あれば、「オッズが見落とした所をどれだけ当てたか」（beat）で比べる。100円を超えるのに要るのは、この力だけのため
+//  7.5.0（競輪）：「どの3人が来るか」（raw）に「どの順で来るか」（jun）の外れを足して、3連単の外れ具合で比べる。3連単・2車単も使うようになったのに、案を比べるときは3人の組だけを見ていた
 //  6.51.0：オッズを使わずに予想だけで買い目を決めるとき（own）は、予想だけの当てる力で比べる。6.44.0で買い方を変えたのに、採点だけが「オッズに足したときに役立つか」のままだった
 export function measureModel(baseLoss,candLoss,ids=null,own=false){
-  const want=ids&&new Set(ids),pick=k=>{const c=new Map(candLoss.filter(x=>Number.isFinite(x[k])).map(x=>[x.id,x[k]]));return baseLoss.filter(x=>Number.isFinite(x[k])&&c.has(x.id)&&(!want||want.has(x.id))).map(x=>x[k]-c.get(x.id))};let d=own?[]:pick('beat'),beat=true;if(d.length<30){d=pick('raw');if(!d.length)d=pick('model');beat=false}
+  const want=ids&&new Set(ids),pick=k=>{const c=new Map(candLoss.filter(x=>Number.isFinite(x[k])).map(x=>[x.id,x]));return baseLoss.filter(x=>Number.isFinite(x[k])&&c.has(x.id)&&(!want||want.has(x.id))).map(x=>{const y=c.get(x.id);return x[k]-y[k]+(k==='raw'&&Number.isFinite(x.jun)&&Number.isFinite(y.jun)?x.jun-y.jun:0)})};let d=own?[]:pick('beat'),beat=true;if(d.length<30){d=pick('raw');if(!d.length)d=pick('model');beat=false}
   const n=d.length,avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0,mean=avg(d);
   const sd=n>1?Math.sqrt(d.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)):0,h=n>>1;
   return {n,mean,sd,gain:mean,beat,z:sd>0?mean/(sd/Math.sqrt(n)):0,p:pairedLess(d.map(x=>-x)),pWorse:pairedLess(d),half:[avg(d.slice(0,h)),avg(d.slice(h))],same:d.every(x=>Math.abs(x)<1e-12)};
