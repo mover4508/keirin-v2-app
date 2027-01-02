@@ -80,6 +80,8 @@ test('自動の更新：合流した新しい版に、自分で切り替える�
   assert.match(fs.readFileSync(path.join(P.app,'v5/core/system.mjs'),'utf8'),/VERSION='99\.0\.0'/);
   const u=JSON.parse(fs.readFileSync(path.join(P.home,'koushin.json'),'utf8'));assert.deepEqual([u.last.from,u.last.to,u.last.how,u.bad],[VERSION,'99.0.0','自動',null]);
   assert.equal(fs.readFileSync(path.join(P.home,'koushin-mae'),'utf8'),P.prev,'前の版の印を残す');
+  // 7.13.0：更新で終えたのは「落ちた」に数えない。止まっていた秒を、更新の記録に残す
+  const a=JSON.parse(fs.readFileSync(path.join(P.home,'alive.json'),'utf8'));assert.deepEqual([a.clean,a.why],[true,'update']);const N=await boot(t,P,{KEIRIN_NO_UPDATE:'1'}),yomu=()=>{try{return JSON.parse(fs.readFileSync(path.join(P.home,'koushin.json'),'utf8')).last}catch{return {}}};assert.ok(await wait(async()=>Number.isInteger(yomu().sec)),'起動し直した新しい版が、止まっていた秒を残す '+JSON.stringify(yomu()));assert.ok(yomu().sec<120);assert.ok(!fs.existsSync(path.join(P.home,'ochita.json')),'落ちた、には数えない');N.child.kill();await N.exited;
 });
 
 test('試し起動：動かない版には切り替えず、今の版のまま動き続ける。同じ版は、自動では二度と試さない',async t=>{

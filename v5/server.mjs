@@ -234,7 +234,7 @@ async function doUpdate(how='手動'){
     if(!process.env.KEIRIN_SUPERVISED&&!process.env.KEIRIN_NO_RESPAWN)try{const out=fs.openSync(path.join(HOME,'server.log'),'a');
       spawn('bash',['-c','sleep 3; exec bash "$0"',path.join(ROOT,'supervise.sh')],{detached:true,stdio:['ignore',out,out],env:process.env}).unref();log('見張り役を起動しました')}
       catch(e){log('見張り役を起動できません：',e.message)}
-    setTimeout(()=>process.exit(0),800);
+    setTimeout(()=>{koushinde=true;markAlive(true);process.exit(0)},800);
   }finally{update.busy=false}
 }
 // 自動の更新：1分ごとに、切り替えてよいかを見る
@@ -367,13 +367,15 @@ for(const [req,res] of early.splice(0))answer(req,res);
 // 6.12.3 止まっていた間の記録：1分ごとに「動いている」印を書く。起動したとき前の印が3分より前なら、その時刻から今までを「止まっていた間」として残す。
 // 止めた（keirin stop・更新）ときは印に「止めた」と書くので、スマホに止められた（終了の記録なし）のと区別できる
 // 終わり方（6.25.0）：止めた印（keirin stop）があるときと、そのほかの合図（スマホの再起動や電源切れ、更新の命令）を分けて残す
-const why=()=>fs.existsSync(path.join(HOME,'tometa'))?'stop':'signal';
+//  更新（7.13.0）：新しい版に切り替えるために、自分で終えたとき。前は「落ちて起動し直した」に数えていて、「止まった回数」が、本当より多く出ていた
+var koushinde;const why=()=>koushinde?'update':fs.existsSync(path.join(HOME,'tometa'))?'stop':'signal';
 function markAlive(clean){try{fs.writeFileSync(ALIVE,JSON.stringify({at:new Date().toISOString(),pid:process.pid,version:VERSION,clean:!!clean,...(clean?{why:why()}:{})}))}catch{}}
 {let a=null;try{a=JSON.parse(fs.readFileSync(ALIVE,'utf8'))}catch{}
   const gap=a?.at?Date.now()-Date.parse(a.at):0;
   if(a?.at&&!a.clean){let why=null;try{const t=fs.readFileSync(path.join(HOME,'server.log'),'utf8').slice(-20000).split('\n');let i=t.length-1;while(i>0&&!/ を起動しました/.test(t[i]))i--;why=t.slice(i+1).filter(x=>/Error|FATAL|heap|Killed|終了コード|起動の失敗/.test(x)).slice(-3).join(' ／ ').slice(0,300)||null}catch{}
     ochita.unshift({at:new Date().toISOString(),版:a.version||null,止まっていた秒:Math.round(gap/1e3),手がかり:why});ochita.splice(10);try{writeAtomic(OCHITA,JSON.stringify(ochita))}catch{}}
-  if(gap>3*60e3){const how=a.clean?a.why==='stop'?'自分で止めた（keirin stop）':'止める合図で終わった（スマホの再起動・電源切れ、または更新の可能性）':'終了の記録なし（スマホに止められた可能性）';
+  if(a?.clean&&a.why==='update'&&upd.last){upd.last.sec=Math.round(gap/1e3);saveUpd();log('更新の切り替えで止まっていた時間：'+upd.last.sec+'秒')}
+  if(gap>3*60e3){const how=a.clean&&a.why==='update'?'更新の切り替え':a.clean?a.why==='stop'?'自分で止めた（keirin stop）':'止める合図で終わった（スマホの再起動・電源切れ、または更新の可能性）':'終了の記録なし（スマホに止められた可能性）';
     stops.unshift({from:a.at,to:new Date().toISOString(),min:Math.round(gap/60e3),how});stops.splice(20);try{fs.writeFileSync(STOPS,JSON.stringify(stops))}catch{}
     log('前回は '+new Date(a.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' まで動いていました（約'+Math.round(gap/60e3)+'分止まっていた・'+how+'）')}}
 // 落ちて、すぐ起動し直したとき（6.59.0）：3分より短いと「止まっていた間」に残らず、理由も分からなかった。動作の記録（server.log）の終わりから、失敗の行を拾って残す

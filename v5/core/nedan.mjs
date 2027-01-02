@@ -4,7 +4,8 @@
 //  ・使い道は、額の見込み（穴・中穴・大穴の線、区分、戻る額）だけ。来る見込みには混ぜない（来る見込みは、着順の結果から学ぶ）
 import {statFeatures,PAY_W} from './stat.mjs';
 import {ritu,houOf,carsOf} from './houshiki.mjs';
-export const HIROSA=[.06,.12,.25,.5],HITO=.25,MIN=40,ZURE=.4; // HIROSA：覚える速さの候補（小さいほど控えめ。結果で、いちばん外れの小さいものを使う）　HITO：1人ずつの材料は、組の材料の何倍の速さで覚えるか　ZURE：払戻1つのゆれの初めの値
+//  HIROSA：覚える速さの候補 [組の材料, 1人ずつの材料は、その何倍か]。結果で、いちばん外れの小さいものを使う（7.13.0で、2つとも候補にした）　ZURE：払戻1つのゆれの初めの値。あとは、本当の外れから自分で決まる（7.13.0）
+export const HIROSA=[[.12,.5],[.25,.12],[.25,.25],[.25,.5],[.5,.12]],MIN=40,ZURE=.4;
 const hira=a=>{const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/a.length)},ju=(R,k)=>R.map(r=>+r[k]||0).sort((a,b)=>b-a),HS=['R','S','Q','E','W'];
 // レースの種類（額の散らばり方を変えるもの）
 export const SHURUI=[['人数',o=>(o.R.length-7)/2],['ガールズ',o=>/ガール/.test(o.r.div)?1:0],['グレード',o=>(({FI:1,GIII:2,GII:3,GI:3,GP:3})[o.r.grade]??0)/2],['ラインの数',o=>o.ln.length?(o.ln.length-3)/1:0],['いちばん長いライン',o=>o.ln.length?Math.max(...o.ln)-3:0],['得点の散らばり',o=>Math.min(3,hira(ju(o.R,'score'))/3)-1],['3着までの割合の散らばり',o=>Math.min(3,hira(ju(o.R,'top3'))/15)-1],['記者の印の強さ',o=>o.R.filter(x=>+x.mark).length/4-1]];
@@ -26,27 +27,32 @@ export function kumiX(ctx,q){
 }
 const B=HS.length;
 export class Nedan{
-  constructor(){this.n=0;this.A=null;this.e=HIROSA.map(()=>0)}
-  hajime(D){return HIROSA.map(h=>{const w=new Float64Array(D+B);const iz=D-KT-SHURUI.length-2;w[iz]=.85;const C=new Float64Array((D+B)**2);for(let i=0;i<D+B;i++)C[i*(D+B)+i]=i>=D?.04:i===iz?.04:(i>=D-KT&&i<D?(HITO*h)**2:h*h);return {w,C,ss:0,m:0}})}
+  constructor(){this.n=0;this.en=0;this.A=null;this.e=HIROSA.map(()=>0)}
+  hajime(D){return HIROSA.map(([h,hito])=>{const w=new Float64Array(D+B);const iz=D-KT-SHURUI.length-2;w[iz]=.85;const C=new Float64Array((D+B)**2);for(let i=0;i<D+B;i++)C[i*(D+B)+i]=i>=D?.04:i===iz?.04:(i>=D-KT&&i<D?(hito*h)**2:h*h);return {w,C,ss:0,m:0}})}
+  // 払戻1つのゆれ：これまでの3連複の外れ（2乗の平均）から。はじめは ZURE（20レース分の重さ）
+  zure(i){return Math.sqrt((20*ZURE**2+this.e[i])/(20+(this.en||0)))}
   get ban(){return this.e.indexOf(Math.min(...this.e))}
   wari(F,w){const D=F[0].length,h=F.map(f=>{let s=0;for(let j=0;j<D;j++)s+=f[j]*w[j];return s}),top=Math.max(...h);let z=0;const p=Float64Array.from(h,x=>{const v=Math.exp(x-top);z+=v;return v});return p.map(x=>x/z)}
   // 組ごとの、集まり方の見込み（合計1）。まだ結果が足りなければ null
   look(ctx,q){if(ctx.race.sport)return null;const F=ctx.neF=kumiX(ctx,q);if(!this.A||this.A[0].w.length!==F[0].length+B)this.A=this.hajime(F[0].length);return this.n<MIN?null:this.wari(F,this.A[this.ban].w)}
   // 結果のあと：払戻の1つずつから学ぶ。jun(s)：3人の組 s の中の、6通りの順番の割合（3連単・2車単・2車複に使う）
   learn(ctx,res,jun=null){
-    const F=ctx.neF;if(!F)return;const D=F[0].length,N=D+B,L=[...new Map([[res.k,+res.pay],...(res.pays||[])])].filter(([,p])=>p>=100),S=ctx.combos.map(c=>c.map(Number));let any=0;
-    this.A.forEach((a,i)=>{const u=this.wari(F,a.w);
-      for(const [k,pay] of L){const h=houOf(k),b=HS.indexOf(h),I=carsOf(k).map(Number);if(b<0)continue;
-        let t=0;const v=new Float64Array(F.length);S.forEach((c,s)=>{if(!I.every(n=>c.includes(n)))return;let g=1;if(h==='S'||h==='Q'||h==='E'){if(!jun)return;g=0;const J=jun(s);J.forEach(([x,y,z,p])=>{if(h==='S'?x===I[0]&&y===I[1]&&z===I[2]:h==='E'?x===I[0]&&y===I[1]:(x===I[0]&&y===I[1])||(x===I[1]&&y===I[0]))g+=p})}v[s]=u[s]*g;t+=v[s]});if(!(t>0))continue;
-        const x=new Float64Array(N);F.forEach((f,s)=>{const c=v[s]/t-u[s];if(c)for(let j=0;j<D;j++)x[j]+=c*f[j]});x[D+b]=1;
-        const y=Math.log(100*ritu(h,null)/pay),m=Math.log(t)+a.w[D+b],e=Math.max(-1.5,Math.min(1.5,y-m)),Cx=new Float64Array(N);for(let r=0;r<N;r++){let s=0;for(let j=0;j<N;j++)s+=a.C[r*N+j]*x[j];Cx[r]=s}let d=ZURE**2*(h==='R'?1:2);for(let j=0;j<N;j++)d+=x[j]*Cx[j];
+    const F=ctx.neF;if(!F)return;const D=F[0].length,N=D+B,L=[...new Map([[res.k,+res.pay],...(res.pays||[])])].filter(([,p])=>p>=100),S=ctx.combos.map(c=>c.map(Number)),J=[];let any=0;
+    this.A.forEach((a,i)=>{const u=this.wari(F,a.w),z2=this.zure(i)**2,x=new Float64Array(N),Cx=new Float64Array(N),v=new Float64Array(F.length),C=a.C;
+      for(const [k,pay] of L){const h=houOf(k),b=HS.indexOf(h),I=carsOf(k).map(Number);if(b<0||h!=='R'&&h!=='W'&&!jun)continue;
+        // その組に入る3人の組と、その割合（3連単・2車単・2車複は、順番の割合も掛ける）
+        let t=0;v.fill(0);for(let s=0;s<S.length;s++){const c=S[s];if(!I.every(n=>c.includes(n)))continue;let g=1;if(h==='S'||h==='Q'||h==='E'){g=0;for(const [p,q,r,w] of J[s]||(J[s]=jun(s)))if(h==='S'?p===I[0]&&q===I[1]&&r===I[2]:h==='E'?p===I[0]&&q===I[1]:(p===I[0]&&q===I[1])||(p===I[1]&&q===I[0]))g+=w}v[s]=u[s]*g;t+=v[s]}if(!(t>0))continue;
+        x.fill(0);for(let s=0;s<F.length;s++){const c=v[s]/t-u[s],f=F[s];if(c)for(let j=0;j<D;j++)x[j]+=c*f[j]}x[D+b]=1;
+        const y=Math.log(100*ritu(h,null)/pay),m=Math.log(t)+a.w[D+b],e=Math.max(-1.5,Math.min(1.5,y-m));let d=z2*(h==='R'?1:2);
+        for(let r=0;r<N;r++){let s=0;const o=r*N;for(let j=0;j<N;j++)s+=C[o+j]*x[j];Cx[r]=s;d+=x[r]*s}
         if(h==='R'&&this.n>=MIN)this.e[i]+=e*e;
-        for(let r=0;r<N;r++){a.w[r]+=Cx[r]*e/d;for(let j=0;j<N;j++)a.C[r*N+j]-=Cx[r]*Cx[j]/d}any=1}});
+        for(let r=0;r<N;r++){const c=Cx[r]/d;a.w[r]+=c*e;if(!c)continue;const o=r*N;for(let j=0;j<N;j++)C[o+j]-=c*Cx[j]}any=1}});
+    if(any&&this.n>=MIN&&L.some(([k])=>houOf(k)==='R'))this.en=(this.en||0)+1;
     this.n+=any;
   }
   // はじめの学びに入れる形（小さくするため、いちばん合っている速さの1つだけ）と、そこから始める形
   hitotsu(){const c=new Nedan();c.n=this.n;c.A=this.A&&[this.A[this.ban]];return c}
   hajimeru(){if(this.A&&this.A.length<HIROSA.length)this.A=HIROSA.map(()=>({...this.A[0],w:this.A[0].w.slice(),C:this.A[0].C.slice()}));return this}
-  summary(){return {n:this.n,hirosa:HIROSA[this.ban]}}
-  copy(){const c=new Nedan();c.n=this.n;c.e=[...this.e];c.A=this.A&&this.A.map(a=>({...a,w:a.w.slice(),C:a.C.slice()}));return c}
+  summary(){return {n:this.n,hirosa:HIROSA[this.ban][0],hito:HIROSA[this.ban][1],zure:+this.zure(this.ban).toFixed(3)}}
+  copy(){const c=new Nedan();c.n=this.n;c.en=this.en;c.e=[...this.e];c.A=this.A&&this.A.map(a=>({...a,w:a.w.slice(),C:a.C.slice()}));return c}
 }

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Genin,zure,p3Of,GENIN_SHURUI} from '../core/genin.mjs';
-import {Nedan,kumiX,MIKATA} from '../core/nedan.mjs';
+import {Nedan,kumiX,MIKATA,HIROSA} from '../core/nedan.mjs';
 import {replay,copyBrain,learnOne,newBrain,look} from '../core/brain.mjs';
 import {foldBrain,unfoldBrain} from '../core/utsushi.mjs';
 import {makeTane,plant} from '../core/tane.mjs';
@@ -42,14 +42,14 @@ test('本体につながっている：予想の前に直し、結果のあと�
 test('写し・続きからでも、同じ答え。はじめの学び（公開する数値）には、選手の名前も、選手ごとのずれも入らない。オッズの先読みの上で学んだ前の数値は、額の所だけ学び直す',()=>{
   const W=nazuke(world(130,{seed:53,shiki:true})),A=newBrain();for(const r of W.slice(0,100))learnOne(A,r,false);const c=copyBrain(A),u=unfoldBrain(foldBrain(copyBrain(A)));for(const r of W.slice(100,125))for(const B of [A,c,u])learnOne(B,r,false);
   const sign=B=>JSON.stringify([B.genin.summary(),[...B.genin.m],B.nedan.summary(),[...B.nedan.A[0].w]]);assert.equal(sign(c),sign(A));assert.equal(sign(u),sign(A));
-  const T=JSON.parse(JSON.stringify(makeTane(A,{id:'試験',races:125,until:'2027-01-02'}))),J=JSON.stringify(T);assert.ok(!/試験選手/.test(J)&&!T.parts.genin);assert.ok(T.parts.nedan);const P=plant(newBrain(),T);assert.ok(P.planted.got.includes('nedan')&&!P.planted.got.includes('minna'));near(P.nedan.A[0].w[0],A.nedan.A[A.nedan.ban].w[0],1e-5);assert.equal(P.nedan.A.length,4);assert.ok(P.hou.y.S.n>0);
+  const T=JSON.parse(JSON.stringify(makeTane(A,{id:'試験',races:125,until:'2027-01-02'}))),J=JSON.stringify(T);assert.ok(!/試験選手/.test(J)&&!T.parts.genin);assert.ok(T.parts.nedan);const P=plant(newBrain(),T);assert.ok(P.planted.got.includes('nedan')&&!P.planted.got.includes('minna'));near(P.nedan.A[0].w[0],A.nedan.A[A.nedan.ban].w[0],1e-5);assert.equal(P.nedan.A.length,HIROSA.length);assert.ok(P.hou.y.S.n>0);
   delete T.parts.nedan;const Q=plant(newBrain(),T);assert.ok(Q.planted.got.includes('hou')&&!Object.keys(Q.hou.y).length&&Q.hou.j.n>0,'着順の読みは使い、額の直しは学び直す');const {result,...o}=W[126];void result;assert.ok(look(Q,o).q.every(Number.isFinite));learnOne(Q,W[126],false);
 });
 test('額の読み：本当の払戻だけから、どんな組が安くなるかを覚える。記者の印が付いた選手の組に集まる世界で、額の見込みが本当の払戻に近づく',()=>{
   const R=rng(9),N=new Nedan(),rate=.75;let a=0,b=0,n=0;
   for(let i=0;i<500;i++){const riders=cars.map(c=>hito(c,'選'+c,{score:80+20*R(),win:10+20*R(),top3:40+20*R(),mark:null})),star=1+Math.floor(R()*7);riders[star-1].mark=5;const h=combos.map(()=>R()),z=h.reduce((x,y)=>x+y,0),q=Float64Array.from(h,x=>x/z),m=combos.map((c,k)=>q[k]**.8*(c.includes(star)?2.5:1)),t=m.reduce((x,y)=>x+y,0),u=m.map(x=>x/t),ctx={race:{id:i,riders,groups:[],div:'Ａ級',grade:'FII',round:3},combos,keys,weather:null};
     const w=N.look(ctx,q);assert.equal(!w,i<40);let v=R(),y=0;while(y<34&&(v-=q[y])>0)y++;const pay=Math.max(100,Math.floor(100*rate/u[y]/10)*10);if(w&&i>250){a+=Math.abs(Math.log(u[y]/q[y]));b+=Math.abs(Math.log(u[y]/w[y]));n++;near(w.reduce((x,y)=>x+y,0),1,1e-9)}N.learn(ctx,{k:keys[y],pay,pays:[]})}
-  assert.ok(b<a*.5,'読みの外れ '+(b/n).toFixed(3)+'、自分の見込みだけなら '+(a/n).toFixed(3));assert.ok([.06,.12,.25,.5].includes(N.summary().hirosa));assert.ok(!MIKATA.some(([k])=>/オッズ|人気/.test(k)));
+  assert.ok(b<a*.5,'読みの外れ '+(b/n).toFixed(3)+'、自分の見込みだけなら '+(a/n).toFixed(3));assert.ok(HIROSA.some(x=>x[0]===N.summary().hirosa)&&N.summary().zure>0);assert.ok(!MIKATA.some(([k])=>/オッズ|人気/.test(k)));
   const c=N.copy(),ctx={race:{id:'x',riders:cars.map(k=>hito(k,'選'+k)),groups:[],div:'',grade:'FII',round:1},combos,keys,weather:null};kumiX(ctx,Float64Array.from(combos,()=>1/35));assert.deepEqual([...c.look(ctx,Float64Array.from(combos,()=>1/35))],[...N.look(ctx,Float64Array.from(combos,()=>1/35))]);
 });
 test('結果が出たレースは、画面へ送る一覧に、本当の区分（払戻から決めたもの）が入る。額の見込みは、来た組の払戻と、大きくは離れない',()=>{
