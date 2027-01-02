@@ -27,7 +27,7 @@ const lastR=r=>{const c=new r.constructor(),L=Array.from(r);for(const v of L.sli
 // 学んだ状態から、まとめた数だけを取り出す
 export function makeTane(B,{id,sport=null,races,until}){
   const {stats,...mem}=B.mem;
-  return {format:'keirin-tane',id,sport,races,until,signs:signs(B),parts:out({mem:fold(Object.assign(new Memory(),mem)),stats:(stats||[]).map(fold),meta:fold(B.meta),kiki:fold(B.kiki),harai:fold(B.harai),minna:fold(Object.assign(B.minna.copy(),{w:null})),...(B.maze?.n?{maze:fold(B.maze)}:{}),...(B.taiki?.n?{taiki:fold(B.taiki)}:{}),histA:fold(last(B.hist.are)),
+  return {format:'keirin-tane',id,sport,races,until,signs:signs(B),parts:out({mem:fold(Object.assign(new Memory(),mem)),stats:(stats||[]).map(fold),meta:fold(B.meta),kiki:fold(B.kiki),harai:fold(B.harai),minna:fold((m=>{m.w=null;if(m.s)m.s={...m.s,w:null,kuse:new Map()};return m})(B.minna.copy())),...(B.maze?.n?{maze:fold(B.maze)}:{}),...(B.taiki?.n?{taiki:fold(B.taiki)}:{}),histA:fold(last(B.hist.are)),
     // 7.0.0：方式と区分の判別の学び（順番・払戻・戻りの線）と、自信度をくらべる相手（新しい方から LAST 件の点数）（払戻の一覧は入れない。7.5.0で外した）
     ...(B.hou?.n?{hou:fold(B.hou),edges:fold(lastR(B.edges))}:{})})};
 }
