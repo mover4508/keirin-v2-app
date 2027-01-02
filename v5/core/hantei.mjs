@@ -62,7 +62,9 @@ export function seiseki(sys){
   for(const r of sys.races.values()){const f=r.frozen,res=r.result,ok=res?.kind==='normal'||res?.kind==='deadheat';
     if(sp?isHou(f):imaNo(f)){if(!res){wait++;if(!sp&&validSkip(f))skipWaiting++;}else if(ok){if(!sp&&validSkip(f))skipped++;else if(haraiAri(res,f.tickets))live.push(rowOf(f,res,{id:r.id,date:r.date}));else mada++;if(res.kind==='normal')kub.push({type:f.type,pay:+res.pay,cuts:f.kubun.cuts})}}
     if(res?.kind==='normal'){const d=D.get(r.id),x=d?.decision;if(x?.h&&x.tickets.length&&haraiAri(res,x.tickets))sai.push(rowOf({hou:x.h,type:d.type,stars:d.stars,P:x.P,E:x.E,tickets:x.tickets},res,{id:r.id,date:r.date}))}}
-  const days=sai.map(x=>x.date).sort(),v={...wakeru(live,sp),wait,mada,...(!sp?{skipped,skipWaiting}:{}),kubun:kubunHit(kub),awase:awase(live),hazure:hazure(sys),sai:sai.length?{...wakeru(sai,sp),awase:awase(sai),from:days[0],to:days.at(-1)}:null,names:Object.fromEntries(houList(sp,9).map(h=>[h,nameHou(h,sp)]))};
+  // 見送りの答え合わせ（7.8.0、競輪）：これまでのレースを、いまの線で分けて、見送る側を「もし買っていたら」で数える。予想する側（sai）と並べて、線が役に立っているかを見る
+  const mi=[];if(!sp)for(const [id,x] of sys.outcome(sys.pol)){const M=x.f?.miokuri,P=x.f?.pointStudy?.plans,T=P?.[(M?.ten||1)-1]?.tickets,r=sys.races.get(id);if(M&&T&&haraiAri(r.result,T)){const {hit,back}=seisan(r.result,T);mi.push({hit,back,stake:100*T.length,P:M.best,E:0,n:T.length})}}
+  const days=sai.map(x=>x.date).sort(),v={...wakeru(live,sp),wait,mada,...(!sp?{skipped,skipWaiting}:{}),kubun:kubunHit(kub),awase:awase(live),hazure:hazure(sys),sai:sai.length?{...wakeru(sai,sp),awase:awase(sai),...(mi.length?{mi:matomeru(mi)}:{}),from:days[0],to:days.at(-1)}:null,names:Object.fromEntries(houList(sp,9).map(h=>[h,nameHou(h,sp)]))};
   sys._hou={key,v,rows:live};return v;
 }
 export const liveRows=sys=>{seiseki(sys);return sys._hou.rows};

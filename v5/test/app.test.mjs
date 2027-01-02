@@ -60,7 +60,7 @@ test('画面：成績は、方式・区分・自信度の1つの切り替えで�
   const x=layoutHi(null,{rounds:11,seed:9});await x.until('22:00');const S={...x.summary(),...base()},A=S.hou.all,a=await open({sums:{keirin:S},race:(k,id)=>x.detail(id)});assert.equal(A.n+S.hou.skipped,22);assert.ok(A.n>=8&&S.hou.skipped>=1);
   try{a.go('seiseki');const rows=()=>a.of('w-row').map(r=>r.textContent),n=()=>rows().reduce((s,t)=>s+ +/(\d+)レース/.exec(t)[1],0);assert.ok(n()>=A.n,'方式は、1つのレースでいくつも組み合わせる');assert.ok(rows().every(t=>/(ワイド|2車複|2車単|3連複|3連単)\d+レース[\d.]+回\d+円/.test(t)),rows()[0]);
     a.find('区分').click();assert.equal(n(),A.n);assert.ok(rows().every(t=>/^(堅め|標準|荒れ)/.test(t)));assert.match(a.main.textContent,/見立てが合ったのは\d+レースのうち\d+％（くじ引きなら33％）/);a.find('自信度').click();assert.equal(n(),A.n);assert.ok(rows().every(t=>t.startsWith('★★★★★')));a.find('方式').click();
-    const t=await a.all('seiseki');clean(t);assert.match(t,/見込みどおりに当たっているか/);assert.match(t,new RegExp('見送りの答え合わせ見送りは'+S.hou.skipped+'レース。.*もし買っていたら.*1点.*2点.*3点'));assert.match(t,/お金の流れはじめから[\d,]+円(減りました|増えました)/)}
+    const t=await a.all('seiseki');clean(t);assert.match(t,/見込みどおりに当たっているか/);assert.match(t,new RegExp('見送りの答え合わせ.*本当に見送ったレース'+S.hou.skipped+'レース.*もし買っていたら.*1点.*2点.*3点'));assert.match(t,/お金の流れはじめから[\d,]+円(減りました|増えました)/)}
   finally{a.close()}
 });
 test('画面：前の買い方のころの記録は、いまの成績に混ぜず、別の折りたたみに分けて見せる。予想の画面には出さない',async()=>{

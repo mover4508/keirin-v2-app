@@ -37,6 +37,10 @@ export const nameOf=(X,t)=>keyHou(t.h,t.I.map(i=>X.ns[i]));
 export function banOf(X,k){const T=hyou(X.ns.length),h=houOf(k),by=T.by||(T.by=new Map(T.L.map((t,i)=>[t.h+t.I.join(),i]))),I=carsOf(k).map(n=>X.ns.indexOf(n));if(h==='R'||h==='Q'||h==='W')I.sort((a,b)=>a-b);return by.get(h+I.join())??-1}
 // 確かめに使う一覧：見込みと戻る額のある組（y 以上、p 以上）
 export function ichiran(X,miny=0,minp=0){const {T,p,y,e}=zenbu(X),o={k:[],p:[],y:[],e:[]};T.L.forEach((t,i)=>{if(y[i]>=miny&&p[i]>=minp&&p[i]>0){o.k.push(nameOf(X,t));o.p.push(p[i]);o.y.push(y[i]);o.e.push(e[i])}});return o}
+// 見送りの線（7.8.0）：選んだ組の、どれか1つでも当たる見込みが、これに届かないレースは見送る。線は点数に合わせる（3点で miMin、2点・1点は、使うお金が少ない分だけ低い。下げ方は miTen：0＝同じ線、1＝点数に比例）
+export const miSen=(pol,n)=>pol.miMin*(n/3)**pol.miTen;
+// 見込み P を、s だけ直す（s は mikiwame.mjs が学ぶ。0なら、そのまま）
+export const naosuP=(P,s)=>{if(!s||!(P>0))return P;P=Math.min(.97,Math.max(.002,P));return 1/(1+Math.exp(-(Math.log(P/(1-P))+s)))};
 // いくつかの組のうち、どれか1つでも当たる見込み
 const dore=(X,T,I)=>{const c=new Uint8Array(T.n);let s=0;for(const i of I)for(const o of T.L[i].o)if(!c[o]){c[o]=1;s+=X.O[o]}return s};
 // 組を選ぶ。答え：ids 選んだ組（T.L の番号。先頭が本線）・jiku 軸（人の番号）・P どれか当たる見込み・plans 1〜3点の案

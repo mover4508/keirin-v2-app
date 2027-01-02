@@ -17,7 +17,7 @@ const K_INT=new Set(['consTop36','selfBands']);
 export const SCOPES=['全体','車立','グレード','種別','日目']; // 区分・票数（オッズ・票数から決まる）は予想の分け方に使わない
 // 初めの動かす幅：割合の境目は±5ポイント、ほかは何倍・何分の1
 //  6.63.0：意味のある範囲がせまい変数は、初めから細かく動かす。前は3倍・3分の1でしか試さず、増やす側が範囲の外に出るので、片方の遠い値しか試せていなかった（着の決まり方 0.8→2.4 は作れず、0.27だけ）
-const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02,houMin:1.2,honYen:1.15,obi0:1.15,obi1:1.3,miMin:1.2,wakuMin:1.1,modoB:1.4};
+const SEMAI={'stat.g2':1.15,'stat.g3':1.15,'stat.deep':1.5,'k.capTop3':1.02,houMin:1.2,honYen:1.15,obi0:1.15,obi1:1.3,miMin:1.2,miTen:.2,wakuMin:1.1,modoB:1.4};
 export const widthOf=v=>SEMAI[v]?SEMAI[v]:v==='valueMix'||v==='aimGate'?.15:v==='aimPow'?.1:v==='aimFav'?.5:v==='aimVote'?.05:/^(typeQ|anaQ|bigQ|bands|starQ)/.test(v)?.05:/^(stat|comb)/.test(v)?3:v==='meta.sharp'?1.2:/^(meta|smooth|valueMax|gamiQ)/.test(v)?2:1.5;
 
 // 予想の案
@@ -94,7 +94,8 @@ export function policyMoves(pol,W={},sport=null){
     if(!rin)['堅め','標準','荒れ'].forEach((t,i)=>{const d=.2*(w('houGoal'+i)-1);for(const [m,v] of [['+',sig(p.houGoal[i]+d)],['-',sig(p.houGoal[i]-d)]])if(v>=1)put('houGoal'+i+m,'「'+t+'」の区分で、増えたとみなす戻り '+sig(p.houGoal[i])+'倍→'+v+'倍',{houGoal:p.houGoal.map((x,j)=>j===i?v:x)})});
     for(const v of [p.ptsCap+1,p.ptsCap-1])if(v>=1&&!(rin&&v>3))put('ptsCap.'+v,'1レースの点数の上限 '+p.ptsCap+'点→'+v+'点',{ptsCap:v});
     if(rin){const f=w('houMin');for(const [d,v] of [['+',sig(p.houMin*f)],['-',sig(p.houMin/f)]])if(v<.5)put('houMin'+d,'1点ごとに求める、当たる見込みの増え方の下限 '+pt(p.houMin)+'→'+pt(v),{houMin:v})}
-    if(rin){const f=w('miMin');for(const [d,v] of [['+',sig(p.miMin*f)],['-',sig(p.miMin/f)]])if(v>=.01&&v<=.5)put('miMin'+d,'見送る線（どれか1つでも当たる見込み） '+pt(p.miMin)+'未満→'+pt(v)+'未満',{miMin:v})}
+    if(rin){const f=w('miMin');for(const [d,v] of [['+',sig(p.miMin*f)],['-',sig(p.miMin/f)]])if(v>=.01&&v<=.5)put('miMin'+d,'見送る線（3点のときの、どれか1つでも当たる見込み） '+pt(p.miMin)+'未満→'+pt(v)+'未満',{miMin:v})}
+    if(rin){const d=w('miTen');for(const [m,v] of [['+',sig(Math.min(1,p.miTen+d))],['-',sig(Math.max(0,p.miTen-d))]])if(v!==p.miTen)put('miTen'+m,'点数が少ないレースの、見送る線の下げ方 '+sig(p.miTen)+'→'+v+'（0＝同じ線、1＝点数に比例）',{miTen:v})}
     if(rin)for(const v of [p.jikuN+1,p.jikuN-1])if(v>=1&&v<=5)put('jikuN.'+v,'軸の候補 '+p.jikuN+'人→'+v+'人',{jikuN:v});
     if(rin){const f=w('modoB');for(const [d,v] of [['+',sig(p.modoB*f)],['-',sig(p.modoB/f)]])if(v>=.1&&v<=20)put('modoB'+d,'組を選ぶときの、戻りの見込みの重み '+sig(p.modoB)+'→'+v,{modoB:v})}
     if(rin){const f=w('wakuMin');for(const [d,v] of [['+',sig(p.wakuMin*f)],['-',sig(p.wakuMin/f)]])if(v>=.001&&v<=.2)put('wakuMin'+d,'中穴・大穴の枠に求める、当たる見込みの下限 '+pt(p.wakuMin)+'→'+pt(v)+'（大穴は、もっと低くてよい）',{wakuMin:v})}

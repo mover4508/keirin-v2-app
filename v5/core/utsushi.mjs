@@ -16,8 +16,9 @@ import {Harai} from './harai.mjs';
 import {Taisen} from './taisen.mjs';
 import {Minna,Maze} from './minna.mjs';
 import {Hou,liteH} from './hou.mjs';
+import {Mikiwame} from './mikiwame.mjs';
 
-const KINDS={Memory,StatModel,Combiner,Meta,Stack,Kau,Flow,Move,Hist,Haba,Kb,Mio,Naoshi,Harai,Taisen,Minna,Maze,Hou},NAME=new Map(Object.entries(KINDS).map(([k,c])=>[c,k]));
+const KINDS={Memory,StatModel,Combiner,Meta,Stack,Kau,Flow,Move,Hist,Haba,Kb,Mio,Naoshi,Harai,Taisen,Minna,Maze,Hou,Mikiwame},NAME=new Map(Object.entries(KINDS).map(([k,c])=>[c,k]));
 // 競技ごとの部品（オートの統計の模型など）を足す
 export const addKind=(name,C)=>{KINDS[name]=C;NAME.set(C,name)};
 // ファイルに書ける形（部品の種類を名札に替える）。知らない種類があれば止める（あいまいなまま残さない）
