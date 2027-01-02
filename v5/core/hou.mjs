@@ -184,10 +184,12 @@ export function erabuI(H,pol){
   // 競輪（方式は1つだけ）：当たる見込みが下限（houMin）に届く組だけを、1〜3点で買う（7.2.0。前は、点数を増やすほど良く見える計算だったので、どのレースも3点になっていた）
   const t=KUBUN.indexOf(H.kubun.type),a=pol.houA,goal=pol.houGoal[t]??pol.houGoal[0],off=allowed?.length===1?[]:pol.houOff||[],kagen=only?Math.max(0,(pol.houMin||0)-1e-7):0,cap=Math.min(only?3:Infinity,Math.max(1,Math.round(pol.ptsCap||1))),out=[],plans=[],some=list.some(x=>x.p.length&&!off.includes(x.h));
   for(const L of list){const J=only?atari(L,pol):null,N=only?J.length:Math.min(MIRU,L.p.length);if(!N||some&&off.includes(L.h))continue;let best=null;
-    const todoku=only&&katai(H.nerai,pol)?0:kagen?J.filter(i=>L.p[i]>=kagen).length:N;
+    // 7.3.1 中穴・大穴の枠：下限（houMin）に届く組は、計算のうえで全部「穴」になり、中穴・大穴は1つも選ばれなかった。2点以上のレースは、いちばん後の1点を、見込みのある中穴か大穴（wakuMin。大穴は、帯の額が2倍なので半分）に入れ替える。無ければ、前と同じく穴。点数は、下限に届く組の数で決まり、枠では増やさない（増やす形も測ったが、当たりはほとんど増えず、3点ばかりになった）
+    const A=kagen?J.filter(i=>L.p[i]>=kagen):[],[y1,y2]=OBI[L.h]||[],waku=i=>L.y[i]<y1?0:L.p[i]/(pol.wakuMin*(L.y[i]<y2?1:y1/y2)),X=only&&pol.wakuMin>0&&A.length?J.reduce((b,i)=>waku(i)>=1-1e-6&&(b<0||waku(i)>waku(b))?i:b,-1):-1;
+    const todoku=only&&katai(H.nerai,pol)?0:kagen?A.length:N;
     for(let n=1;n<=(L.h==='F'?1:Math.min(only?3:cap,N));n++){
       const g=[],v=[];for(const i of J||Array(N).keys()){g[i]=L.p[i]*kara(Math.log(L.y[i]/(100*n*goal))/L.sg);v[i]=Math.log(Math.max(1,L.e[i]))+a*Math.log(Math.max(g[i],1e-9))}
-      const I=(J?[...J]:[...v.keys()]).sort((x,y)=>(kagen?(L.p[y]>=kagen)-(L.p[x]>=kagen):0)||v[y]-v[x]||L.p[y]-L.p[x]).slice(0,n);let sp=0,E=0,G=0;for(const i of I){sp+=L.p[i];E+=L.e[i];G+=g[i]}
+      const I=(J?[...J]:[...v.keys()]).sort((x,y)=>(kagen?(L.p[y]>=kagen)-(L.p[x]>=kagen):0)||v[y]-v[x]||L.p[y]-L.p[x]).slice(0,n);if(X>=0&&n>1&&n===Math.min(Math.max(2,cap),A.length)&&!I.includes(X))I[n-1]=X;let sp=0,E=0,G=0;for(const i of I){sp+=L.p[i];E+=L.e[i];G+=g[i]}
       const P=L.h==='W'&&n>1&&L.x?doreka(I,L.p,L.x):Math.min(1,sp);E/=n;G*=sp>0?P/sp:1;const s=Math.log(Math.max(1,E))+a*Math.log(Math.max(1e-9,G));
       const x={h:L.h,n,I,P,E,G,s,L,...(only?{N,hon:honOf(pol)}:{})};if(only)plans.push(x);if(n<=cap&&n<=todoku&&(!best||s>best.s))best=x}
     if(best)out.push(best)}
