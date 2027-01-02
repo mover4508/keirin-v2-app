@@ -65,7 +65,7 @@ export function detail(v,S,now){
   if(v.oboe?.length){const up=v.oboe.filter(x=>x[1]>0).map(x=>x[0]+'番'),down=v.oboe.filter(x=>x[1]<0).map(x=>x[0]+'番').reverse();c.append(el('h4',null,'前の結果から直した選手'));if(up.length)c.append(el('p',null,'上げた：'+up.join('・')));if(down.length)c.append(el('p',null,'下げた：'+down.join('・')));c.append(el('p','note','前のレースで、見込みより上の着だった選手は上げ、下の着だった選手は下げています。'))}
   if(v.riders?.length)riders(c,v);
   c.append(facts([['締切',v.close?hm(v.close)+(v.closeBasis&&v.closeBasis!=='公式'?'ごろ':'')+(live&&closeAt(v)>now?'（あと'+ago(Math.max(1,Math.round((closeAt(v)-now)/6e4)))+'）':''):null],
-    ['レース',[v.sport?null:v.grade,v.sport?null:v.div,v.field?v.field+kyogi(S).no+'立て':null,v.title||null,v.dist?({芝:'芝',ダ:'ダート',障:'障害'}[v.surf]||'')+num(v.dist)+'m':null,v.going?(/^水分/.test(v.going)?'馬場の'+v.going.replace('水分','水分は'):'馬場は'+v.going):null,v.distance?num(v.distance)+'m':null,v.track?'走路は'+v.track:null].filter(Boolean).join('　')],
+    ['レース',[v.sport?null:v.grade,v.sport?null:v.div,v.sport?null:v.shumoku||null,v.field?v.field+kyogi(S).no+'立て':null,v.title||null,v.dist?({芝:'芝',ダ:'ダート',障:'障害'}[v.surf]||'')+num(v.dist)+'m':null,v.going?(/^水分/.test(v.going)?'馬場の'+v.going.replace('水分','水分は'):'馬場は'+v.going):null,v.distance?num(v.distance)+'m':null,v.track?'走路は'+v.track:null].filter(Boolean).join('　')],
     ['並び',v.sport?null:v.lines?lineup(v.lines):live?'まだ発表されていません':null],
     ['天気',v.weather?.sky&&v.sport!=='fune'?v.weather.sky+(v.weather.wind!=null?'　風'+v.weather.wind+'m':''):null],
     [{keiba:'取消・除外',chihou:'取消・除外',fune:'欠場'}[v.sport]||'欠車',v.scratched?.length?v.scratched.map(x=>x.n+'番 '+x.name).join('、'):null],

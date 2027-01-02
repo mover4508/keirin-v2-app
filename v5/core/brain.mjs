@@ -21,6 +21,7 @@ import {Taisen} from './taisen.mjs';
 import {Minna} from './minna.mjs';
 import {Nedan} from './nedan.mjs';
 import {Genin} from './genin.mjs';
+import {Shurui} from './shurui.mjs';
 import {Mikiwame} from './mikiwame.mjs';
 import {newKikime,newTaiki,kikimeFeatures,taisenOnly} from './kikime.mjs';
 import {Harai} from './harai.mjs';
@@ -59,7 +60,7 @@ function step(r,B){
   // 材料の学び（6.48.0、kikime.mjs）：コメント・対戦の成績・ほかのサイトの見方で、予想を直す。使う強さは、結果で当てた分だけ
   const ZF=free?kikimeFeatures(r,ctx.combos,B.tai):null,ZT=ZF&&!r.sport&&houMode(B.pol)?taisenOnly(ZF):null,q0=ZT?B.taiki.mix(tq,ZT):tq,qa=ZF?B.kiki.mix(q0,ZF):q0,HM=houMode(B.pol),
   // 競輪（7.11.0）：①前のレースの外れた原因・当たった原因で、選手の見込みを直す（genin.mjs）②来たらいくらかを、本当の払戻だけから読む（nedan.mjs）。どちらも、オッズは使わない
-    RK=HM&&!r.sport,q=RK?B.genin.look(ctx,qa):qa,w=RK?B.nedan.look(ctx,q):null;
+    RK=HM&&!r.sport,q1=RK?B.genin.look(ctx,qa):qa,q=RK?B.shurui.look(ctx,q1):q1,w=RK?B.nedan.look(ctx,q):null;
   // 買う側の見込み（6.21.0、closing.mjs の Kau）：今の3連単（p3）・締切のオッズの見込み（oc）・来やすさ（qc）。区分・帯・見込み・選び方は、この値で決める。
   //  3連単が無いレースでは、予想と3連複を合わせた来やすさ（5.17.0）。どちらで買うかは変数 buyProb
   if(free){ownOdds(ctx,q,B.pol);if(!HM){ctx.yen=B.harai.yen(ctx,q);const w=B.minna.look(ctx,q);ctx.edge=w&&Float32Array.from(q,(p,i)=>p/Math.max(w[i],1e-9))}}
@@ -111,14 +112,14 @@ export const sortRaces=races=>[...races].map(r=>({r,t:timeOf(r)})).sort((a,b)=>a
 //  start（6.52.0）：はじめの学び（tane.mjs）を植える働き。はじめて使う人だけが使う
 export function newBrain({cfg=defaults,pol=policyDefaults,seed=SEED,start=null}={}){
   cfg=withDefaults(cfg);pol=withPolicyDefaults(pol);
-  const B={mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),nao:new Naoshi(),harai:new Harai(),hou:new Hou(cfg.jun),kiki:newKikime(),taiki:newTaiki(),tai:new Taisen(),minna:new Minna(),nedan:new Nedan(),genin:new Genin(),miki:new Mikiwame(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
+  const B={mem:new Memory(),kau:new Kau(cfg.comb),mio:new Mio(),nao:new Naoshi(),harai:new Harai(),hou:new Hou(cfg.jun),kiki:newKikime(),taiki:newTaiki(),tai:new Taisen(),minna:new Minna(),nedan:new Nedan(),genin:new Genin(),shurui:new Shurui(),miki:new Mikiwame(),meta:new Meta(cfg.meta,useMask(cfg)),hist:{h:new Hist(),o:new Hist(),fav:new Hist(),are:new Hist(),aim:new Hist()},edges:new Ranked(),cfg,pol,seed,derived:new Map(),loss:[],pools:new Map(),haba:new Haba(),kb:new Kb(cfg),rel:newRel(),vt:{hist:new Hist(),keys:new Map(),cal:newCal()}};
   start?.(B);return B;
 }
 // 学習の状態の写し（6.18.0）：途中の状態を取っておき、後ろのレースだけを作り直すため。1レース分の答え（derived）は、できた後は変わらないので同じものを指す
 export function copyBrain(B){
   const pools=new Map();for(const [k,v] of B.pools)pools.set(k,v.copy());
   const rel={};for(const [k,v] of Object.entries(B.rel))rel[k]={n:v.n,c:[...v.c],pays:v.pays.copy()};
-  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),mio:B.mio.copy(),nao:B.nao.copy(),harai:B.harai.copy(),hou:B.hou.copy(),kiki:B.kiki.copy(),taiki:B.taiki.copy(),tai:B.tai.copy(),minna:B.minna.copy(),nedan:B.nedan.copy(),genin:B.genin.copy(),miki:B.miki.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
+  return {...B,mem:B.mem.copy(),kau:B.kau.copy(),mio:B.mio.copy(),nao:B.nao.copy(),harai:B.harai.copy(),hou:B.hou.copy(),kiki:B.kiki.copy(),taiki:B.taiki.copy(),tai:B.tai.copy(),minna:B.minna.copy(),nedan:B.nedan.copy(),genin:B.genin.copy(),shurui:B.shurui.copy(),miki:B.miki.copy(),meta:B.meta.copy(),hist:{h:B.hist.h.copy(),o:B.hist.o.copy(),fav:B.hist.fav.copy(),are:B.hist.are.copy(),aim:B.hist.aim.copy()},edges:B.edges.copy(),derived:new Map(B.derived),loss:B.loss.slice(),pools,haba:B.haba.copy(),kb:B.kb.copy(),rel,
     vt:{hist:B.vt.hist.copy(),keys:new Map(B.vt.keys),cal:{pts:B.vt.cal.pts.slice()}}};
 }
 // 1レース分：その時点までの学習で予想し、結果があれば学ぶ
@@ -147,7 +148,7 @@ export function learnOne(B,r,keep=true){
       if(H)B.hou.learn(ctx,H,r.result,q);else if(ctx.free)B.harai.learn(ctx,y,+r.result.pay);
       if(s.ZT)B.taiki.learn(s.tq,s.ZT,y);if(s.ZF)B.kiki.learn(s.q0||s.tq,s.ZF,y);
       B.tai.learn(r,r.result.finish);
-      if(rin){B.nedan.learn(ctx,r.result,B.hou.junWari(H));const g=B.genin.learn(ctx,s.qa,y,r.result.finish);if(g)d.genin=g}
+      if(rin){B.nedan.learn(ctx,r.result,B.hou.junWari(H));B.shurui.learn(ctx,y);const g=B.genin.learn(ctx,s.qa,y,r.result.finish);if(g)d.genin=g}
       if(ctx.free&&!H)B.minna.learn(ctx,mk?.pm);
       if(!ctx.free)B.kau.learn(r,ctx.keys,q,ctx.pm,ctx.p3,y);
       remember(B.mem,ctx,r.result.k,r.result.finish);
